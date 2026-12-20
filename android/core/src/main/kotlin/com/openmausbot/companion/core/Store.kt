@@ -97,6 +97,8 @@ data class CompanionState(
 
     fun transcript(threadId: String): List<Message> = messages[threadId].orEmpty()
 
+    val transcriptInputs: List<Any?> get() = listOf(messages, activeLeafIds, pendingEdits, bots, rooms)
+
     /** An SSE tail is partial history; only a fetched page establishes its boundary. */
     fun hasLoadedPage(threadId: String): Boolean = hasMore.containsKey(threadId)
 
@@ -264,6 +266,11 @@ data class CompanionState(
             .reconcileAllQueued()
     }
 
+    fun hydrateBesideStream(fleet: Fleet): CompanionState =
+        messages.entries.fold(hydrate(fleet)) { state, (threadId, kept) ->
+            if (threadId in state.messages && kept.isNotEmpty()) state.merge(ThreadPage(kept), threadId) else state
+        }.copy(hasMore = emptyMap(), streaming = streaming, reasoning = reasoning, threadStatuses = threadStatuses)
+
     fun prepend(page: ThreadPage, threadId: String): CompanionState =
         prependPages(listOf(page), threadId)
 
@@ -294,17 +301,6 @@ data class CompanionState(
             hasMore = hasMore + (threadId to (page.hasMore ?: hasMore[threadId] ?: false)),
             activeLeafIds = page.activeLeafId?.let { activeLeafIds + (threadId to it) } ?: activeLeafIds,
         ).reconcileQueued(threadId)
-    }
-
-    fun versions(message: Message, threadId: String): List<Message> {
-        // Peer-ask / incident-report lines arrive as role USER but are not the
-        // person's own edits; only user-authored text has edit branches.
-        if (!message.isUserAuthored || message.kind != Message.Kind.TEXT) return emptyList()
-        return transcript(threadId)
-            .filter {
-                it.isUserAuthored && it.kind == Message.Kind.TEXT && it.parentId == message.parentId
-            }
-            .sortedWith(compareBy<Message> { it.at }.thenBy { it.id })
     }
 
     fun apply(streamFrame: StreamFrame): CompanionState = apply(streamFrame.frame)
@@ -708,4 +704,12 @@ data class CompanionState(
         const val MAX_DRAINED_QUEUE_IDS = 64
     }
 
+}
+
+fun List<Message>.versionsOf(message: Message): List<Message> {
+    // Peer-ask / incident-report lines arrive as role USER but are not the
+    // person's own edits; only user-authored text has edit branches.
+    if (!message.isUserAuthored || message.kind != Message.Kind.TEXT) return emptyList()
+    return filter { it.isUserAuthored && it.kind == Message.Kind.TEXT && it.parentId == message.parentId }
+        .sortedWith(compareBy<Message> { it.at }.thenBy { it.id })
 }

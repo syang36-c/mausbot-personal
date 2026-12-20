@@ -331,6 +331,16 @@ describe("the / menu in the composer", () => {
     expect(input.value).toBe("write it up with /standup ");
   });
 
+  it("keeps Work until done on when a skill is picked", () => {
+    const input = fill("write it up with /");
+    flushSync(() => restoreComposerDraft(draftId, { text: input.value, attachments: [], channelMode: "goal" }));
+    flushSync(() => input.dispatchEvent(new KeyboardEvent("keyup", { key: "/", bubbles: true })));
+    expect(container.querySelector("[data-goal-chip]")).not.toBeNull();
+    flushSync(() => options()[1]!.click());
+    expect(input.value).toBe("write it up with /standup ");
+    expect(container.querySelector("[data-goal-chip]")).not.toBeNull();
+  });
+
   it("adds no second space when text already follows the pick", () => {
     const input = fill("use /st later", "use /st".length);
     flushSync(() => options()[0]!.click());

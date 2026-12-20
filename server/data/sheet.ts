@@ -31,6 +31,7 @@ export class DataSheetStore {
   private readonly dir: string;
   private readonly deps: SheetDeps;
   private stored: StoredSheet | null = null;
+  private unreadable = false;
 
   constructor(deps: SheetDeps) {
     this.deps = deps;
@@ -45,20 +46,23 @@ export class DataSheetStore {
   private load(): StoredSheet {
     if (this.stored) return this.stored;
     const fresh = (): StoredSheet => ({ version: 1, botId: this.botId, cards: [], sources: [], updatedAt: this.now(), seq: 0 });
+    const unreadable = (why: string): StoredSheet => {
+      if (!this.unreadable) console.warn(`data sheet for ${this.botId}: ${why}; nothing is written over it until it is repaired`);
+      this.unreadable = true;
+      return fresh();
+    };
     let parsed: unknown;
     try {
       parsed = JSON.parse(readFileSync(join(this.dir, SHEET_FILE), "utf8"));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`data sheet for ${this.botId}: unreadable, starting empty (${String(error)})`);
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return unreadable(`unreadable (${String(error)})`);
+      this.unreadable = false;
       this.stored = fresh();
       return this.stored;
     }
     const sheet = parsed as Partial<StoredSheet> | null;
-    if (!sheet || typeof sheet !== "object" || sheet.version !== 1 || !Array.isArray(sheet.cards) || !Array.isArray(sheet.sources)) {
-      console.warn(`data sheet for ${this.botId}: unexpected shape, starting empty`);
-      this.stored = fresh();
-      return this.stored;
-    }
+    if (!sheet || typeof sheet !== "object" || sheet.version !== 1 || !Array.isArray(sheet.cards) || !Array.isArray(sheet.sources)) return unreadable("unexpected shape");
+    this.unreadable = false;
     const cards = sheet.cards.filter((card): card is DataCard => !!card && typeof card === "object" && typeof card.id === "string");
     // A card still "running" was cut off by a restart: nothing will finish it.
     const now = this.now();
@@ -89,6 +93,7 @@ export class DataSheetStore {
   }
 
   private persist(): void {
+    if (this.unreadable) throw new Error(`The data sheet file of ${this.botId} exists but could not be read, so nothing was written over it. Repair it, or move it aside, then try again.`);
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     writeFileAtomic(join(this.dir, SHEET_FILE), JSON.stringify(this.load(), null, 2), { mode: 0o600 });
   }

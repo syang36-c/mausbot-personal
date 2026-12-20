@@ -223,6 +223,22 @@ describe("the Devices page", () => {
     expect(requests).toContain('PATCH /api/config {"computerName":"garage-voice"}');
   });
 
+  it("asks for the devices again only once the last read has answered", async () => {
+    let changed!: () => void;
+    environments.onStatus = vi.fn((listener: () => void) => { changed = listener; return () => {}; });
+    await render({ here: true });
+    const before = environments.status.mock.calls.length;
+    let answer!: () => void;
+    environments.status.mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve([]); }));
+    await act(async () => changed());
+    await act(async () => { changed(); changed(); });
+    await settle();
+    expect(environments.status).toHaveBeenCalledTimes(before + 1);
+    await act(async () => answer());
+    await settle();
+    expect(environments.status).toHaveBeenCalledTimes(before + 2);
+  });
+
   it("lists each device group by what a person calls it, every row with its state in a mark and words, and puts this computer in its own tab", async () => {
     await render();
     expect([...document.querySelectorAll("section:is([data-settings-block=phones], [data-settings-block^=group-]) > div h3")].map((heading) => heading.textContent))

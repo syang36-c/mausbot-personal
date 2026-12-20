@@ -75,6 +75,7 @@ export class MuxStream extends Duplex {
   #pending: Buffer | null = null;
   #pendingDone: ((error?: Error | null) => void) | null = null;
   #ungranted = 0;
+  readonly #flushLater = () => this.flush();
 
   constructor(session: E2ESession<unknown>, streamId: number) {
     super({ allowHalfOpen: true, readableHighWaterMark: 256 * 1024 });
@@ -131,8 +132,7 @@ export class MuxStream extends Duplex {
     const mux = this.#session.mux;
     while (this.#pending && this.#pending.length > 0) {
       if (!mux || !mux.has(this.streamId)) return void this.destroy(new Error("stream reset"));
-      if (this.#session.congested) return this.#session.whenDrained(() => this.flush());
-      
+      if (this.#session.congested) return this.#session.whenDrained(this.#flushLater);
       const taken = mux.write(this.streamId, this.#pending);
       if (taken === 0) return;
       this.#pending = this.#pending.subarray(taken);
@@ -158,9 +158,9 @@ export class E2ESession<Id> {
   #deadline: ReturnType<typeof setTimeout> | null = null;
   #pingTimer: ReturnType<typeof setInterval> | null = null;
   #pongTimer: ReturnType<typeof setTimeout> | null = null;
-  #awaitingPong: number | null = null;
   #pingCounter = 0;
-  #drainWaiters: Array<() => void> = [];
+  #sentBytes = 0;
+  #drainWaiters = new Set<() => void>();
   #settleReady!: (error?: Error) => void;
   #settleClosed!: (code: number) => void;
   #connectOrigin: (() => Promise<Duplex>) | null = null;
@@ -255,11 +255,12 @@ export class E2ESession<Id> {
   }
 
   whenDrained(listener: () => void): void {
-    this.#drainWaiters.push(listener);
-    if (this.#drainWaiters.length > 1) return;
+    const waiting = this.#drainWaiters.size > 0;
+    this.#drainWaiters.add(listener);
+    if (waiting) return;
     this.#transport.onceDrained(() => {
       const waiters = this.#drainWaiters;
-      this.#drainWaiters = [];
+      this.#drainWaiters = new Set();
       for (const waiter of waiters) waiter();
     });
   }
@@ -284,6 +285,7 @@ export class E2ESession<Id> {
     } catch {
       return this.close(CLOSE.protocol);
     }
+    this.#heard();
     try {
       (this.#mux as Mux).receive(decodeFrame(plaintext));
     } catch (error) {
@@ -335,7 +337,7 @@ export class E2ESession<Id> {
     for (const stream of this.#streams.values()) stream.remoteReset();
     this.#streams.clear();
     const waiters = this.#drainWaiters;
-    this.#drainWaiters = [];
+    this.#drainWaiters = new Set();
     for (const waiter of waiters) waiter();
     if (wasHandshake) this.#settleReady(new SessionClosed(code));
     this.#settleClosed(code);
@@ -360,24 +362,34 @@ export class E2ESession<Id> {
         if (code === GO_AWAY.removed && this.role === "phone") this.#removed = true;
         else if (code !== GO_AWAY.normal) this.close(CLOSE.protocol);
       },
-      pong: (value) => {
-        if (value !== this.#awaitingPong) return;
-        this.#awaitingPong = null;
-        if (this.#pongTimer) clearTimeout(this.#pongTimer);
-      },
     });
     this.#pingTimer = setInterval(() => this.#ping(), this.#timers.pingIntervalMs);
     this.#pingTimer.unref?.();
     this.#settleReady();
   }
 
+  #heard(): void {
+    if (this.#pongTimer) clearTimeout(this.#pongTimer);
+    this.#pongTimer = null;
+  }
+
   #ping(): void {
-    if (this.#awaitingPong !== null || !this.#mux) return;
+    if (this.#pongTimer || !this.#mux) return;
     this.#pingCounter = (this.#pingCounter + 1) >>> 0;
-    this.#awaitingPong = this.#pingCounter;
     this.#mux.ping(this.#pingCounter);
-    this.#pongTimer = setTimeout(() => this.close(CLOSE.goingAway), this.#timers.pingTimeoutMs);
+    this.#awaitPong(this.#flushed);
+  }
+
+  #awaitPong(flushed: number): void {
+    this.#pongTimer = setTimeout(() => {
+      if (this.#flushed > flushed) this.#awaitPong(this.#flushed);
+      else this.close(CLOSE.goingAway);
+    }, this.#timers.pingTimeoutMs);
     this.#pongTimer.unref?.();
+  }
+
+  get #flushed(): number {
+    return this.#sentBytes - this.#transport.bufferedAmount;
   }
 
   #send(frame: Frame): void {
@@ -389,6 +401,7 @@ export class E2ESession<Id> {
       if (error instanceof NoiseError) return this.close(CLOSE.normal);
       throw error;
     }
+    this.#sentBytes += record.length;
     this.#transport.send(record);
     // Well before the counter could repeat; the phone reconnects.
     if (this.#keys.send.nonce >= NONCE_LIMIT - 1024) queueMicrotask(() => this.close(CLOSE.normal));

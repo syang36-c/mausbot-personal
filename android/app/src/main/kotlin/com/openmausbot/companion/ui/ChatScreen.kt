@@ -214,7 +214,7 @@ fun ChatScreen(
     // and so does a navigation stack restored after the process was killed: wait
     // for it rather than concluding the chat is gone and bouncing back to the
     // roster, which would make the tap open nothing.
-    val resolution = remember(state, destination) {
+    val resolution = remember(state.bots, state.rooms, state.activeLeafIds, ThreadResolution.hydrated(state), destination) {
         ThreadResolution.resolve(state, destination)
     }
     when (resolution) {
@@ -290,7 +290,10 @@ private fun LoadedChat(
     val scope = rememberCoroutineScope()
     var threadOpenJob by remember { mutableStateOf<Job?>(null) }
     DisposableEffect(threadId) {
-        onDispose { threadOpenJob?.cancel() }
+        onDispose {
+            threadOpenJob?.cancel()
+            session.leaveThread(threadId)
+        }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     val roomChat = chat as? Chat.RoomChat
@@ -400,12 +403,6 @@ private fun LoadedChat(
     var filePreview by remember(threadId) { mutableStateOf<FilePreviewItem?>(null) }
     var fileDownloadJob by remember(threadId) { mutableStateOf<Job?>(null) }
     val filePreviews = remember(context) { FilePreviews(context) }
-    DisposableEffect(filePreviews) {
-        onDispose {
-            fileDownloadJob?.cancel()
-            filePreviews.clear()
-        }
-    }
     DisposableEffect(filePreviews, threadId) {
         onDispose {
             // LoadedChat follows the bot when its task changes. Invalidate the
@@ -549,7 +546,7 @@ private fun LoadedChat(
     val dictationError by dictation.error.collectAsStateWithLifecycle()
     val dictationLocked = dictationListening || dictationStarting
 
-    val rawTranscript = remember(state, threadId) { state.visibleTranscript(threadId) }
+    val rawTranscript = remember(state.transcriptInputs, threadId) { state.visibleTranscript(threadId) }
     val activityDetail by environment.chatPreferences.activityDetail.collectAsStateWithLifecycle()
     val quickReplies by environment.chatPreferences.quickReplies.collectAsStateWithLifecycle()
     val sendOnlyWithShiftEnter by environment.chatPreferences.sendOnlyWithShiftEnter.collectAsStateWithLifecycle()

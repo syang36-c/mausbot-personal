@@ -202,11 +202,11 @@ const Bubble = memo(function Bubble({
   const generatedPaths = attached.images;
   const linkedFiles = useMemo(
     () => user || isLiveReply(message) ? [] : [...attached.files, ...collectMessageFiles(text, [...attached.images, ...attached.files.map((file) => file.path)])],
-    [user, text, attached],
+    [user, text, attached, message.id],
   );
   const group = useMemo(
     () => !user && !isLiveReply(message) && text.trim() ? replyAttachmentGroup(text, message.attachments) : null,
-    [user, text, message.attachments],
+    [user, text, message.attachments, message.id],
   );
   const voiceNotes = useMemo(
     () => message.attachments?.filter((attachment): attachment is VoiceNoteAttachment => attachment.kind === "audio") ?? [],

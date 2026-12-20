@@ -514,7 +514,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         if (current.interruptTimer) clearTimeout(current.interruptTimer);
         for (const finish of current.asks.values()) finish("cancel", "system");
         session.acp.failAll(new Error("turn settled"));
-        if (current.state.stopped && !current.state.cancelling && support.backgroundWork && session.sessionId) {
+        if (current.state.stopped && !current.state.cancelling && !session.closing && support.backgroundWork && session.sessionId) {
           current.state.cancelling = true;
           if (!await endBackground(threadId, session)) { ok = false; stopReason = "stop_failed"; }
         }

@@ -70,7 +70,7 @@ import {
   replyTargetTakesFocus,
   isLongPaste,
   pasteAttachment,
-  releaseAttachmentImagePreview,
+  releaseAttachmentImagePreview, draftAttachmentsFrom, splitTranscriptAttachments,
   type Attachment,
   type PasteAttachment,
 } from "@/lib/composer-attachments";
@@ -411,7 +411,7 @@ export function Composer({
     editText(next.text);
     setCaret(next.caret);
     setDismissedSlashAt(slash.start);
-    setChannelMode(command.kind === "command" && command.id === "goal" ? "goal" : "chat");
+    if (command.kind === "command") setChannelMode(command.id === "goal" ? "goal" : "chat");
     requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(next.caret, next.caret);
@@ -446,9 +446,9 @@ export function Composer({
   };
   useEffect(() => setSteering(false), [threadId, queueHeadId]);
   const restoreQueuedEdit = (text: string) => {
-    const cited = splitTranscriptCitations(text);
-    if (cited.display) prependComposerDraft(draftId, cited.display);
-    appendDraftAttachments(draftId, cited.citations);
+    const cited = splitTranscriptCitations(text), attached = splitTranscriptAttachments(cited.display);
+    if (attached.display) prependComposerDraft(draftId, attached.display);
+    appendDraftAttachments(draftId, [...cited.citations, ...draftAttachmentsFrom(attached)]);
   };
   const editQueued = (queueId: string, text: string) => {
     const onCancelled = () => {

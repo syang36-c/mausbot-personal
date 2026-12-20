@@ -26,11 +26,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +48,8 @@ import java.io.InputStream
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * What the composer decides about attachments, with no Android in it — the
@@ -342,21 +344,11 @@ internal fun PendingAttachmentChip(
 @Composable
 private fun AttachmentThumbnail(attachment: PendingMessageAttachment) {
     val shape = RoundedCornerShape(8.dp)
-    val bitmap = remember(attachment.id) {
-        if (attachment.kind != PendingMessageAttachment.Kind.IMAGE) return@remember null
-        runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(attachment.data, 0, attachment.data.size, bounds)
-            var sample = 1
-            while (max(bounds.outWidth, bounds.outHeight) / sample > 256) sample *= 2
-            BitmapFactory.decodeByteArray(
-                attachment.data,
-                0,
-                attachment.data.size,
-                BitmapFactory.Options().apply { inSampleSize = sample },
-            )?.asImageBitmap()
-        }.getOrNull()
-    }
+    val bitmap = produceState<ImageBitmap?>(null, attachment.id) {
+        if (attachment.kind == PendingMessageAttachment.Kind.IMAGE) {
+            value = withContext(Dispatchers.Default) { decodeAttachmentImage(attachment.data, 256) }
+        }
+    }.value
     if (bitmap != null) {
         Image(
             bitmap = bitmap,

@@ -3,6 +3,7 @@ package com.openmausbot.companion.core
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
@@ -113,6 +114,27 @@ class SessionPowerTest {
         assertEquals(2, attempts)
 
         session.disconnect()
+    }
+
+    @Test
+    fun aNetworkChangeAfterADeliberateDisconnectOpensNoStream() = runTest {
+        var opens = 0
+        val session = pairedSession(
+            eventsFn = { _, _, _ ->
+                flow {
+                    opens += 1
+                    awaitCancellation()
+                }
+            },
+        )
+        session.connect()
+        runCurrent()
+        assertEquals(1, opens)
+
+        session.disconnect()
+        session.onNetworkChanged()
+        runCurrent()
+        assertEquals(1, opens)
     }
 
     private fun TestScope.pairedSession(

@@ -5,10 +5,10 @@
 export function streamCursorSeq(streamId: string, raw: string | string[] | undefined): number | null {
   const value = Array.isArray(raw) ? raw[0] : raw;
   if (!value) return null;
-  const [stream, seq] = value.split(":");
-  if (stream !== streamId) return null;
+  const [stream, seq, ...rest] = value.split(":");
+  if (stream !== streamId || rest.length || !/^\d+$/.test(seq ?? "")) return null;
   const parsed = Number(seq);
-  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+  return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 /** The stream's heartbeat interval: whole milliseconds within Node's 1–2^31-1 timer range, else 15 seconds. */

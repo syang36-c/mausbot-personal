@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { DEFAULT_FOLLOW_UP, type FollowUpDefault } from "../../shared/follow-up";
 import { isMacPlatform } from "./keyboard-shortcuts";
 import type { SendKey } from "./send-key";
+import { windowPrefChanged } from "./window-pref-changes";
 
 /** What Enter does while a bot works: steer the message into the running turn, or queue it. On this device only. */
 export const FOLLOW_UP_KEY = "omb-follow-up";
@@ -65,6 +66,7 @@ export function setFollowUpDefault(choice: FollowUpDefault): void {
   } catch {
   }
   for (const listener of listeners) listener();
+  windowPrefChanged();
 }
 
 export function useFollowUpDefault(): FollowUpDefault {

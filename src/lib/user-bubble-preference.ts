@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { windowPrefChanged } from "./window-pref-changes";
 
 export const USER_BUBBLE_COLOR_KEY = "omb-color-user-bubbles";
 
@@ -53,6 +54,7 @@ export function setColorUserBubbles(enabled: boolean): void {
   } catch {
   }
   notify();
+  windowPrefChanged();
 }
 
 export function useColorUserBubbles(): boolean {

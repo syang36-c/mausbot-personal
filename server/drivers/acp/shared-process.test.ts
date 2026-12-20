@@ -394,6 +394,16 @@ describe("ACP threads sharing one agent process", () => {
       expect(child!.exitCode !== null || child!.signalCode !== null).toBe(true);
     });
 
+    it("leaves a turn's background work to the close when stopAll ends its session", async () => {
+      const end = vi.fn(async () => true);
+      const f = await fixture({ shareProcess: false, backgroundWork: { wakes: () => false, resumeCursor: () => null, end } }, { FAKE_ACP_HANG_ON: "HANG" });
+      const stopped = f.run("thread-a", { text: "HANG" });
+      await promptsSent(f, 1);
+      await f.instance.adapter.stopAll();
+      await stopped;
+      expect(end).not.toHaveBeenCalled();
+    });
+
     it("fails the turn when Stop could not end the process", async () => {
       const f = await fixture({ shareProcess: false }, { FAKE_ACP_HANG_ON: "HANG", FAKE_ACP_IGNORE_CANCEL: "1" });
       const stopped = f.run("thread-a", { text: "HANG" });

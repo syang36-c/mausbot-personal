@@ -92,6 +92,28 @@ class SessionTaskCrudTest {
     }
 
     @Test
+    fun taskSettingsLandWithoutReopeningTheStream() = runTest {
+        val host = bot("b1", "task-1", "task-1", "task-2")
+        val room = room("r1", "task-1", "task-1", "task-2")
+        val renamedRoom = room.copy(tasks = room.tasks!!.map { if (it.threadId == "task-2") it.copy(title = "Room name") else it })
+        var streams = 0
+        val session = session(events = { streams += 1 }) { Fleet(emptyList(), listOf(renamedRoom)) }
+        val task = BotTask("task-2", "Task 2", 2.0)
+
+        val renamed = host.copy(tasks = host.tasks!!.map { if (it.threadId == "task-2") it.copy(title = "New name") else it })
+        server.enqueue(json("""{"bot":${CompanionJson.encodeToString(renamed)}}"""))
+        assertEquals(true, session.renameTask(task, host, "New name"))
+        assertEquals("New name", session.state.value.bot("b1")?.tasks?.first { it.threadId == "task-2" }?.title)
+
+        server.enqueue(json("""{"task":{"threadId":"task-2","title":"Room name","createdAt":2}}"""))
+        assertEquals(true, session.renameTask(task, room, "Room name"))
+        assertEquals("Room name", session.state.value.rooms.single().tasks?.first { it.threadId == "task-2" }?.title)
+
+        assertEquals(0, streams)
+        assertNull(session.actionError)
+    }
+
+    @Test
     fun cancellationAfterTheErrorWriteStillThrowsRatherThanYieldingTheFallback() = runTest {
         val session = session()
         val caller = Job()
@@ -120,6 +142,7 @@ class SessionTaskCrudTest {
     private suspend fun TestScope.session(): Session = session { Fleet(emptyList(), emptyList()) }
 
     private suspend fun TestScope.session(
+        events: () -> Unit = {},
         hydrate: suspend () -> Fleet,
     ): Session {
         val connection = requireNotNull(Connection.parse(server.url("/").toString()))
@@ -142,8 +165,9 @@ class SessionTaskCrudTest {
             },
             onboardingStore = InMemoryOnboardingStore(),
             deviceNameProvider = { "Pixel" },
-            eventsFn = { _, _, _ -> emptyFlow() },
+            eventsFn = { _, _, _ -> events(); emptyFlow() },
             hydrateFn = { _, _ -> hydrate() },
+            instancesFn = { emptyList() },
         ).also { it.awaitRestored() }
     }
 

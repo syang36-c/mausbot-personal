@@ -58,7 +58,7 @@ export const AUTO_EXPAND_TOP_THRESHOLD = 250;
 const STEP_AHEAD_VIEWS = 1.5;
 const stepAhead = (el: HTMLElement) => Math.max(AUTO_EXPAND_TOP_THRESHOLD, el.clientHeight * STEP_AHEAD_VIEWS);
 
-const WIDGETS_WITH_OWN_ARROW_KEYS = '[role="menu"], [role="menubar"], [role="listbox"], [role="tree"], [role="grid"], [role="tablist"], [role="radiogroup"], [role="slider"], select, [contenteditable="true"]';
+const WIDGETS_WITH_OWN_ARROW_KEYS = '[role="menu"], [role="menubar"], [role="listbox"], [role="tree"], [role="grid"], [role="tablist"], [role="radiogroup"], [role="slider"], select, [contenteditable="true"], dialog, [role="dialog"]';
 
 const gapBelow = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight;
 const atEndOf = (el: HTMLElement | null) => !el || gapBelow(el) < BOTTOM_FOLLOW_THRESHOLD;
@@ -492,7 +492,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
       const typing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
       const ownKeys = typeof (e.target as Element | null)?.closest === "function" &&
         Boolean((e.target as Element).closest(WIDGETS_WITH_OWN_ARROW_KEYS));
-      if (ownKeys || !canScroll()) return;
+      if (e.defaultPrevented || ownKeys || !canScroll()) return;
       if (e.key === "PageUp" || ((e.key === "Home" || e.key === "ArrowUp") && !typing)) {
         setBottomFollow(false);
       }

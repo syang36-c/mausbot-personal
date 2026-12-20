@@ -370,16 +370,16 @@ class PeerMessageContentTest {
         )
 
         // Neither peer-ask message is a user-edit branch candidate...
-        assertEquals(emptyList(), state.versions(incident, "t1"))
-        assertEquals(emptyList(), state.versions(peerHeader, "t1"))
+        assertEquals(emptyList(), state.transcript("t1").versionsOf(incident))
+        assertEquals(emptyList(), state.transcript("t1").versionsOf(peerHeader))
 
         // ...and neither leaks into the branches of a real user message sharing the parent.
-        assertEquals(listOf("first", "second"), state.versions(first, "t1").map(Message::id))
-        assertEquals(listOf("first", "second"), state.versions(second, "t1").map(Message::id))
+        assertEquals(listOf("first", "second"), state.transcript("t1").versionsOf(first).map(Message::id))
+        assertEquals(listOf("first", "second"), state.transcript("t1").versionsOf(second).map(Message::id))
 
         // The pre-existing rule for bot and non-text messages is untouched.
-        assertEquals(emptyList(), state.versions(botReply, "t1"))
+        assertEquals(emptyList(), state.transcript("t1").versionsOf(botReply))
         val activity = second.copy(id = "activity", kind = Message.Kind.ACTIVITY, text = "tool")
-        assertEquals(emptyList(), state.versions(activity, "t1"))
+        assertEquals(emptyList(), state.transcript("t1").versionsOf(activity))
     }
 }

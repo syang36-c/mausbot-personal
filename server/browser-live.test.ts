@@ -515,6 +515,18 @@ describe("authenticated browser viewer relay", () => {
   ])("refuses a batch with %s", (_name, events) => {
     expect(() => parseBrowserLiveAction({ type: "input_batch", events })).toThrow("Invalid browser action.");
   });
+  it("opens a blank tab before the person closes the last one, as the agent's own tab close does", async () => {
+    const a = await open();
+    await a.action({ type: "take" });
+    const tabCalls = () => execute.mock.calls.map((call) => call[1] as string[]).filter((args) => args[0] === "tab").map((args) => args.slice(0, 3));
+    a.socket.receive({ type: "tabs", tabs: [{ tabId: "t1", title: "", url: "about:blank", active: true }] });
+    await a.action({ type: "tab-close", tabId: "t1" });
+    expect(tabCalls()).toEqual([["tab", "new", "--json"], ["tab", "close", "t1"]]);
+    a.socket.receive({ type: "tabs", tabs: [{ tabId: "t2", title: "", url: "about:blank", active: true }, { tabId: "t3", title: "", url: "about:blank", active: false }] });
+    await a.action({ type: "tab-close", tabId: "t3" });
+    expect(tabCalls().slice(2)).toEqual([["tab", "close", "t3"]]);
+  });
+
   it("requires the person's own human lease and releases only theirs on disconnect", async () => {
     const a = await open(); const b = await open({ botId: "bot-b", owner: "admin-b" });
     await expect(a.action({ type: "navigate", url: "https://example.com" })).rejects.toThrow("Browser control changed");

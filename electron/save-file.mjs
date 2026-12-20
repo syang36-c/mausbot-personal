@@ -178,10 +178,10 @@ export async function revealInFolder(rawPath, { reveal, fsp = fs.promises, pathA
 // (Name.app, or a folder with Contents/Info.plist), a network share, or a link to any of them.
 // A dead network mount can leave these checks pending: past checkMs the link falls back, and a late answer opens nothing.
 // xdg-open can stay running after the file manager shows the folder, so an open still pending after openMs counts as done.
-export async function openFolder(rawPath, { open, fsp = fs.promises, pathApi = path, checkMs = 3_000, openMs = 10_000 }) {
+export async function openFolder(rawPath, { open, fsp = fs.promises, pathApi = path, platform = process.platform, checkMs = 3_000, openMs = 10_000 }) {
   const target = localTarget(rawPath, pathApi);
   if (!target) return "invalid";
-  const checked = await settleWithin(plainFolder(target, fsp, pathApi), checkMs, { problem: "not-folder" });
+  const checked = await settleWithin(plainFolder(target, fsp, pathApi, platform), checkMs, { problem: "not-folder" });
   if (checked.problem) return checked.problem;
   let error = "";
   try { error = await settleWithin(Promise.resolve(open(checked.real)), openMs, ""); } catch (failure) { error = failure?.message ?? String(failure); }
@@ -195,7 +195,7 @@ async function settleWithin(promise, ms, fallback) {
 
 const absent = (error) => error?.code === "ENOENT" || error?.code === "ENOTDIR";
 
-async function plainFolder(target, fsp, pathApi) {
+async function plainFolder(target, fsp, pathApi, platform) {
   let real;
   let stats;
   try {
@@ -205,7 +205,7 @@ async function plainFolder(target, fsp, pathApi) {
   } catch {
     return { problem: "missing" };
   }
-  if (!stats.isDirectory() || /.\.[^.]+$/.test(pathApi.basename(real))) return { problem: "not-folder" };
+  if (!stats.isDirectory() || (platform === "darwin" && /.\.[^.]+$/.test(pathApi.basename(real)))) return { problem: "not-folder" };
   const bundle = await fsp.stat(pathApi.join(real, "Contents", "Info.plist")).then(() => true, (error) => !absent(error));
   return bundle ? { problem: "not-folder" } : { real };
 }

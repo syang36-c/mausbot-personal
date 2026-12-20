@@ -113,6 +113,20 @@ describe("DataSheetStore", () => {
     expect(store(dir).sheet.cards()).toEqual([]);
   });
 
+  it("never writes over a file it could not read, and reads it again once it is repaired", () => {
+    const dir = freshDir();
+    const file = join(dir, SHEET_FILE);
+    writeFileSync(file, "{not json");
+    const { sheet } = store(dir);
+    expect(sheet.cards()).toEqual([]);
+    expect(() => sheet.nextResultName()).toThrow();
+    expect(() => sheet.recordSource({ name: "orders", kind: "csv", source: "/tmp/orders.csv", rowCount: 3, columns: [], loadedAt: "2026-10-09T00:00:00.000Z" })).toThrow();
+    expect(readFileSync(file, "utf8")).toBe("{not json");
+    writeFileSync(file, JSON.stringify({ version: 1, botId: "bot-1", cards: [{ id: "c_7", title: "kept" }], sources: [], seq: 7 }));
+    expect(sheet.cards().map((card) => card.id)).toEqual(["c_7"]);
+    expect(sheet.nextResultName()).toBe("q_8");
+  });
+
   it("records sources by name, replacing an earlier load of the same table, and carries no catalog copy", () => {
     const dir = freshDir();
     const { sheet, frames } = store(dir);

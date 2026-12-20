@@ -579,6 +579,14 @@ export type TranscriptAttachments = {
   files: TranscriptFileAttachment[];
 };
 
+export function draftAttachmentsFrom({ images, files }: Pick<TranscriptAttachments, "images" | "files">): Attachment[] {
+  const guessMime = (path: string) => Object.entries(IMAGE_EXTENSION_BY_MIME).find(([, extension]) => path.toLowerCase().endsWith(extension))?.[0] ?? "image/jpeg";
+  return [
+    ...images.map((image): Attachment => ({ kind: "image", id: randomUuid(), path: image.path, name: image.name, size: 0, mime: guessMime(image.path) })),
+    ...files.map((file): Attachment => ({ kind: "file", id: randomUuid(), path: file.path, name: file.name, size: 0, ...(file.local ? { local: true } : {}) })),
+  ];
+}
+
 /** A second encoded pass stays encoded rather than turning attacker-controlled text into markup. */
 export function decodeAttachmentAttribute(value: string): string {
   return value.replace(/&(quot|lt|gt|amp);|&#(9|10|13);/g, (entity, named: string | undefined, numeric: string | undefined) => {

@@ -268,6 +268,7 @@ export function createChromeRail({ createView, preload, args, url, wanted, sever
       contents.on("unresponsive", () => { hung = true; rail.refresh(); });
       contents.on("responsive", () => { hung = false; rail.refresh(); });
       win.once("closed", () => {
+        if (win !== next) return;
         if (view && !view.webContents.isDestroyed()) view.webContents.close?.({ waitForBeforeUnload: false });
         stopGrace(); stopTabsGrace(); clearTimeout(frameGrace); frameGrace = null;
         view = null; win = null; shown = false; expanded = false; offered = false;

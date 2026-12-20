@@ -8,6 +8,7 @@ import type { NotificationOpenTarget } from "@/lib/notify";
 import { openOwnTeamChat, teamChats } from "./team-chats";
 import { teamThreadToOpen } from "./team-side";
 import { openFeedThread, roomFeedShows, type FeedRoom } from "@/lib/room-feed";
+import { clearWorkspaceSelection } from "@/lib/external-agents-store";
 
 interface NotificationThreadOwner extends Partial<FeedRoom> {
   id: string;
@@ -194,6 +195,7 @@ export function openThread(
   state: ThreadOpeningState,
   threadsShown: boolean,
 ): boolean {
+  clearWorkspaceSelection();
   const owns = (owner: NotificationThreadOwner) =>
     owner.threadId === target.threadId || (owner.tasks ?? []).some((task) => task.threadId === target.threadId);
   // A room notification carries the asker bot with the room's thread id; switching the bot to it would 404.

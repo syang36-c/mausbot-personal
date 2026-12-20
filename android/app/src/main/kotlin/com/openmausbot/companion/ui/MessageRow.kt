@@ -64,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -137,6 +138,7 @@ import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.generatedImages
 import com.openmausbot.companion.core.isUserAuthored
 import com.openmausbot.companion.core.peerAskContent
+import com.openmausbot.companion.core.versionsOf
 import com.openmausbot.companion.core.voiceNotes
 import com.openmausbot.companion.core.webhookContent
 import kotlinx.coroutines.CancellationException
@@ -249,7 +251,10 @@ fun MessageRow(
     val session = LocalCompanion.current.session
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
-    val state by session.state.collectAsStateWithLifecycle()
+    val live = session.state.collectAsStateWithLifecycle()
+    val thread by remember(chat.threadId) { derivedStateOf { live.value.transcript(chat.threadId) } }
+    val editPending by remember(chat.threadId) { derivedStateOf { live.value.pendingEdits[chat.threadId] } }
+    val bots by remember { derivedStateOf { live.value.bots } }
     val lang = LocalAppStrings.current.lang
     val clipboard = LocalClipboard.current
     val focusManager = LocalFocusManager.current
@@ -265,11 +270,10 @@ fun MessageRow(
         MessageActions.copyableText(message) != null
 
     val bot = (chat as? Chat.BotChat)?.bot
-    val versions = remember(state, message.id) { state.versions(message, chat.threadId) }
+    val versions = remember(thread, message) { thread.versionsOf(message) }
     val versionIndex = versions.indexOfFirst { it.id == message.id }
     // The stand-in for an edit the computer has not answered yet. It has no
     // server identity, so nothing may react to it or edit it again.
-    val editPending = state.pendingEdits[chat.threadId]
     val isPendingEdit = editPending?.placeholderId == message.id
     // A peer-ask / incident-report line arrives as role USER but is another bot's message:
     // it is never "mine" (right-aligned, user bubble, editable).
@@ -305,14 +309,14 @@ fun MessageRow(
         ) {
             if (peer != null) {
                 // The peer header is always drawn (PC `Ya`), never gated by showSenderHeader.
-                PeerSenderHeader(peer = peer, bots = state.bots)
+                PeerSenderHeader(peer = peer, bots = bots)
             } else if (showSenderHeader && !mine) {
                 val sender = message.from ?: bot?.let {
                     com.openmausbot.companion.core.Sender(it.id, it.name, it.color)
                 }
                 if (sender != null) {
-                    val senderBot = remember(state.bots, sender.botId) {
-                        state.bots.firstOrNull { it.id == sender.botId }
+                    val senderBot = remember(bots, sender.botId) {
+                        bots.firstOrNull { it.id == sender.botId }
                     }
                     Row(
                         modifier = Modifier.padding(start = 2.dp, top = 2.dp),

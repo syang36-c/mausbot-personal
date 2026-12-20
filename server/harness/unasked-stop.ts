@@ -19,6 +19,7 @@ export function unaskedStopMessage(said: string): string {
 export function withUnaskedStops(instance: ProviderInstance): ProviderInstance {
   const adapter = instance.adapter;
   const running = new Set<string>();
+  const starting = new Set<string>();
   const asked = new Set<string>();
   const shown = (item: RuntimeEvent): RuntimeEvent => {
     if (item.type === "turn.started") running.add(item.threadId);
@@ -33,8 +34,17 @@ export function withUnaskedStops(instance: ProviderInstance): ProviderInstance {
   (instance as { adapter: ProviderInstance["adapter"] }).adapter = {
     ...adapter,
     onEvent: (listener) => adapter.onEvent((item) => listener(shown(item))),
+    sendTurn: async (input) => {
+      starting.add(input.threadId);
+      try {
+        return await adapter.sendTurn(input);
+      } finally {
+        starting.delete(input.threadId);
+        if (!running.has(input.threadId)) asked.delete(input.threadId);
+      }
+    },
     interruptTurn: (threadId, turnId) => {
-      asked.add(threadId);
+      if (running.has(threadId) || starting.has(threadId)) asked.add(threadId);
       return adapter.interruptTurn(threadId, turnId);
     },
     stopAll: () => {

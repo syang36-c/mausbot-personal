@@ -230,8 +230,8 @@ beforeEach(() => {
   };
 });
 
-const press = (key: string, target: unknown = {}) => {
-  for (const listener of keyListeners) listener({ key, target } as unknown as KeyboardEvent);
+const press = (key: string, target: unknown = {}, defaultPrevented = false) => {
+  for (const listener of keyListeners) listener({ key, target, defaultPrevented } as unknown as KeyboardEvent);
 };
 
 describe("transcript viewport", () => {
@@ -627,6 +627,13 @@ describe("transcript viewport", () => {
     expect(view.current.following).toBe(true);
     view.act(() => press("ArrowUp", { closest: () => null }));
     expect(view.current.following).toBe(false);
+  });
+
+  it("keeps following when a dialog or another handler takes the key", () => {
+    const view = mount({ messages: rows(30) });
+    view.act(() => press("ArrowUp", { closest: (selector: string) => (selector.includes('[role="dialog"]') ? {} : null) }));
+    view.act(() => press("PageUp", {}, true));
+    expect(view.current.following).toBe(true);
   });
 
   it("re-arms following when another bot or room opens", () => {

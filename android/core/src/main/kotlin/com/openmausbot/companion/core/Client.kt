@@ -1122,13 +1122,11 @@ class CompanionClient(
         makeRequest("POST", "/api/bots/${segment(botId)}/tasks/${segment(threadId)}"),
     ).bot
 
-    suspend fun renameTask(botId: String, threadId: String, title: String) {
-        sendUnit(makeRequest(
-            "PATCH",
-            "/api/bots/${segment(botId)}/tasks/${segment(threadId)}",
-            body = jsonBody("title" to title),
-        ))
-    }
+    suspend fun renameTask(botId: String, threadId: String, title: String): Bot = send<BotResponse>(makeRequest(
+        "PATCH",
+        "/api/bots/${segment(botId)}/tasks/${segment(threadId)}",
+        body = jsonBody("title" to title),
+    )).bot
 
     /**
      * 0 sleeps until new activity, a timestamp until it passes, and null — a
@@ -1136,24 +1134,20 @@ class CompanionClient(
      * milliseconds, never Double: the stamp must not travel in scientific
      * notation, and an omitted field would leave the snooze untouched.
      */
-    suspend fun snoozeTask(botId: String, threadId: String, snoozedUntil: Long?) {
-        sendUnit(makeRequest(
-            "PATCH",
-            "/api/bots/${segment(botId)}/tasks/${segment(threadId)}",
-            body = buildJsonObject { put("snoozedUntil", JsonPrimitive(snoozedUntil)) },
-        ))
-    }
+    suspend fun snoozeTask(botId: String, threadId: String, snoozedUntil: Long?): Bot = send<BotResponse>(makeRequest(
+        "PATCH",
+        "/api/bots/${segment(botId)}/tasks/${segment(threadId)}",
+        body = buildJsonObject { put("snoozedUntil", JsonPrimitive(snoozedUntil)) },
+    )).bot
 
     /** The unarchive PATCH carries an explicit null, so jsonBody's skip-nulls
      * rule cannot be used here. Stamps are whole milliseconds: a Double would
      * serialize large ones in scientific notation. */
-    suspend fun setTaskPinned(botId: String, threadId: String, pinned: Boolean) {
-        sendUnit(makeRequest(
-            "PATCH",
-            "/api/bots/${segment(botId)}/tasks/${segment(threadId)}",
-            body = buildJsonObject { put("pinned", pinned) },
-        ))
-    }
+    suspend fun setTaskPinned(botId: String, threadId: String, pinned: Boolean): Bot = send<BotResponse>(makeRequest(
+        "PATCH",
+        "/api/bots/${segment(botId)}/tasks/${segment(threadId)}",
+        body = buildJsonObject { put("pinned", pinned) },
+    )).bot
 
     /** Title is echoed so an older server does not rename the thread to empty. */
     suspend fun setRoomTaskPinned(groupId: String, threadId: String, pinned: Boolean, title: String) {
@@ -1167,13 +1161,11 @@ class CompanionClient(
         ))
     }
 
-    suspend fun setTaskArchived(botId: String, threadId: String, archivedAt: Double?) {
-        sendUnit(makeRequest(
-            "PATCH",
-            "/api/bots/${segment(botId)}/tasks/${segment(threadId)}",
-            body = buildJsonObject { put("archivedAt", JsonPrimitive(archivedAt?.toLong())) },
-        ))
-    }
+    suspend fun setTaskArchived(botId: String, threadId: String, archivedAt: Double?): Bot = send<BotResponse>(makeRequest(
+        "PATCH",
+        "/api/bots/${segment(botId)}/tasks/${segment(threadId)}",
+        body = buildJsonObject { put("archivedAt", JsonPrimitive(archivedAt?.toLong())) },
+    )).bot
 
     suspend fun deleteTask(botId: String, threadId: String): Bot = send<BotResponse>(
         makeRequest("DELETE", "/api/bots/${segment(botId)}/tasks/${segment(threadId)}"),

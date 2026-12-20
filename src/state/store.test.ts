@@ -2157,6 +2157,12 @@ describe("pending queued chip", () => {
     });
     expect(cancelled.pendingQueued).toEqual({});
   });
+
+  it("keeps a cancelled channel follow-up gone when its queued receipt comes late", () => {
+    const cancelled = reducer(initialState, { type: "cancelGroupQueued", groupId: "room-1", threadId: "room-task-1", queueId: "q-late" });
+    const late = reducer(cancelled, { type: "pendingQueued", threadId: "room-task-1", queueId: "q-late", text: "never mind" });
+    expect(late.pendingQueued).toEqual({});
+  });
 });
 
 describe("scrollback pages", () => {

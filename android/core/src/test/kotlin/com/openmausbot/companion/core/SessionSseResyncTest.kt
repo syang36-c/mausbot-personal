@@ -297,6 +297,74 @@ class SessionSseResyncTest {
     }
 
     @Test
+    fun `after the chat closes an unknown thread failure hydrates instead of reloading it`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val hydrates = AtomicInteger(0)
+        val session = session(
+            scope,
+            resyncGate = SseResyncGate(clock = { 0L }),
+            hydrate = {
+                hydrates.incrementAndGet()
+                Fleet(emptyList(), emptyList())
+            },
+            events = { _, _, _, onHint ->
+                flow {
+                    onHint(SseResyncHint(threadId = null, kind = null))
+                    awaitCancellation()
+                }
+            },
+        )
+        try {
+            server.enqueue(jsonPage("opened", "Opened"))
+            session.loadThreadIfNeeded("open-thread")
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            session.leaveThread("open-thread")
+
+            session.connect()
+            awaitCondition { hydrates.get() == 1 }
+            assertEquals(1, server.requestCount)
+        } finally {
+            session.disconnect()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a silent hydrate keeps the running turn and the messages the stream already delivered`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val hydrates = AtomicInteger(0)
+        val preview = Message("preview", Message.Role.USER, Message.Kind.TEXT, 1.0, text = "hi")
+        val arrived = Message("arrived", Message.Role.BOT, Message.Kind.TEXT, 2.0, text = "done", parentId = "preview")
+        val session = session(
+            scope,
+            resyncGate = SseResyncGate(clock = { 0L }),
+            hydrate = {
+                val name = if (hydrates.incrementAndGet() == 1) "first" else "refreshed"
+                Fleet(listOf(Bot(id = "b1", threadId = "t1", name = name, messages = listOf(preview))), emptyList())
+            },
+            events = { _, _, _, onHint ->
+                flow {
+                    emit(StreamFrame(Frame.Hello("c0", resumed = false)))
+                    emit(StreamFrame(Frame.Message("t1", arrived), seq = 1))
+                    emit(StreamFrame(Frame.Runtime(RuntimeEvent("content.delta", "t1", "partial", "assistant_text")), seq = 2))
+                    onHint(SseResyncHint(threadId = null, kind = null))
+                    awaitCancellation()
+                }
+            },
+        )
+        try {
+            session.connect()
+            awaitCondition { session.state.value.bots.singleOrNull()?.name == "refreshed" }
+            val state = session.state.value
+            assertEquals("partial", state.streaming["t1"])
+            assertEquals(listOf("preview", "arrived"), state.transcript("t1").map(Message::id))
+        } finally {
+            session.disconnect()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `a real malformed SSE message frame silently reloads its thread through the production stream`() = runBlocking {
         SseDiagnostics.reset()
         val paths = Collections.synchronizedList(mutableListOf<String>())

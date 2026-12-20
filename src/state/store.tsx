@@ -1631,13 +1631,11 @@ function reduceApp(state: AppState, action: Action): AppState {
     case "steerQueued":
       return state;
     case "cancelGroupQueued": {
-      const prev = state.pendingQueued[action.threadId] ?? [];
-      const rest = prev.filter((entry) => entry.queueId !== action.queueId);
-      if (rest.length === prev.length) return state;
+      const rest = (state.pendingQueued[action.threadId] ?? []).filter((entry) => entry.queueId !== action.queueId);
       const pendingQueued = { ...state.pendingQueued };
       if (rest.length) pendingQueued[action.threadId] = rest;
       else delete pendingQueued[action.threadId];
-      return { ...state, pendingQueued };
+      return { ...state, pendingQueued, consumedQueueIds: rememberConsumedQueueId(state.consumedQueueIds, action.queueId) };
     }
     case "send": {
       const animated = addForkOptimistic(withMascotMotion(
@@ -2730,7 +2728,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             });
           break;
         }
-        case "forkMessage": case "openForkPanel": {
+        case "forkMessage": case "openForkPanel": case "closeForkPanel": {
           runForkEffect(action, dispatch, rawDispatch, showError);
           break;
         }

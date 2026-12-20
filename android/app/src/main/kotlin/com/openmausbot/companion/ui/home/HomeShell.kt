@@ -132,9 +132,9 @@ internal fun HomeShell(
         }
     }
 
-    val approvals = remember(state) { state.pendingApprovals }
+    val approvals = remember(state.transcriptInputs) { state.pendingApprovals }
     val updates = remember(state, approvals, lang) { state.updates(approvals, lang) }
-    val inboxBadgeCount = remember(updates, inboxView, spacesSnapshot.agents, markedReadConvIds, state) {
+    val inboxBadgeCount = remember(updates, inboxView, spacesSnapshot.agents, markedReadConvIds, state.bots, state.rooms) {
         countInboxNeedsYou(
             updates = updates,
             inboxView = inboxView,

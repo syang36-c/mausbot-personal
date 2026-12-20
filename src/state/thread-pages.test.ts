@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("./api", () => ({ api: vi.fn() }));
 
 import { api } from "./api";
-import { FORK_PANEL_PAGES_PER_UPDATE, loadForkPanel, reduceForkPanel } from "./fork-panel";
+import { FORK_PANEL_PAGES_PER_UPDATE, loadForkPanel, reduceForkPanel, runForkEffect } from "./fork-panel";
 import { loadFullThread, MESSAGE_PAGE_SIZE, threadPagesNewestFirst } from "./message-history";
 import { initialState, type Action, type AppState, type Message } from "./store";
 
@@ -107,6 +107,27 @@ describe("the fork panel on a long thread", () => {
     release();
     await Promise.all([stale, newer]);
     expect(older).toHaveLength(1);
+  });
+
+  it("stops paging and says nothing once the panel closes", async () => {
+    serveThread(8);
+    let fail!: () => void;
+    const held = new Promise<void>((_, reject) => { fail = () => reject(new Error("offline")); });
+    const first = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string) => {
+      if (path.includes("before=")) await held;
+      return first(path);
+    });
+    const actions: Action[] = [];
+    const errors: unknown[] = [];
+    const done = loadForkPanel("t", "load-1", (action) => actions.push(action), (error) => errors.push(error));
+    await vi.waitFor(() => expect(actions).toHaveLength(1));
+    runForkEffect({ type: "closeForkPanel" }, () => {}, () => {}, () => {});
+    fail();
+    await done;
+    expect(actions).toHaveLength(1);
+    expect(errors).toEqual([]);
+    expect(apiMock).toHaveBeenCalledTimes(2);
   });
 
   it("reports a failure only when nothing could be shown", async () => {

@@ -115,7 +115,7 @@ export function QueuedComposerMessages({
       <ul className="divide-y divide-hairline/25" aria-label={t("composer.queued.list")}>
         {items.map((item, index) => {
           if (editing === item.queueId && onEdit) return <li key={item.queueId} className="p-2">
-            <QueuedEditor initial={item.text} onCancel={() => setEditing(null)} onSubmit={(text) => onEdit(item.queueId, text)} onUnsent={(text) => onEditUnsent?.(text)} />
+            <QueuedEditor initial={item.text} onCancel={() => setEditing(null)} onSubmit={(text) => { setEditing(null); onEdit(item.queueId, text); }} onUnsent={(text) => onEditUnsent?.(text)} />
           </li>;
           const label = queuedMessageLabel(item.text);
           const editLabel = t("composer.queued.editAria", { index: index + 1, count: items.length });

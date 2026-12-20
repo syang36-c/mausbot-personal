@@ -26,7 +26,8 @@ export function onParsedBody(req: IncomingMessage, check: (body: unknown) => { s
   bodyChecks.set(req, previous ? (body) => previous(body) ?? check(body) : check);
 }
 
-export function json(res: ServerResponse, status: number, body: unknown) {
+export function json(res: ServerResponse, status: number, body: unknown): void {
+  if (res.headersSent) return void res.destroy();
   const hook = jsonHooks.get(res);
   const data = JSON.stringify(hook ? hook(body) : body);
   // API JSON is per-session data: keep it out of caches and stop a browser guessing its type. A handler that set its

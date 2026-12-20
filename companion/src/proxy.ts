@@ -227,6 +227,7 @@ function streamScrubbedJson(harness: IncomingMessage, res: ServerResponse, held:
     if (zip) zip.end(text);
     else res.end(text);
   };
+  res.on("close", () => zip?.destroy());
   const cut = (): void => {
     harness.destroy();
     zip?.destroy();
@@ -692,11 +693,8 @@ export function createProxyHandler(options: ProxyOptions) {
               res.end();
               return;
             }
-            if (!rewritten) return;
-            // Backpressure, or a slow phone buffers unbounded in this process.
-            if (!res.write(rewritten)) harness.pause();
+            if (rewritten) toDevice(res, rewritten, harness);
           });
-          res.on("drain", () => harness.resume());
           harness.on("end", () => {
             release();
             res.end();

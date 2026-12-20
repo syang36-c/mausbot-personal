@@ -23,8 +23,7 @@ function retainedChars(entry: ReplayFrame): number {
   return chars + clientChars + (entry.payload ? chars : 0);
 }
 
-/** Kinds that mean something only live: the buffer keeps their sequence slot, so resume-gap detection still works, and
- * never the frame. A screen is a large picture, stale at once; a Cloud home's `power` frame ("going to sleep"), replayed
+/** Kinds that mean something only live: the buffer never keeps them. A screen is a large picture, stale at once; a Cloud home's `power` frame ("going to sleep"), replayed
  * to a page that reconnects after waking the home, would send that page straight back to sleep. */
 const LIVE_ONLY = new Set(["screen", "power"]);
 
@@ -32,6 +31,7 @@ const LIVE_ONLY = new Set(["screen", "power"]);
 export class ReplayBuffer {
   private frames: ReplayFrame[] = [];
   private chars = 0;
+  private dropped = 0;
   private readonly maxFrames: number;
   private readonly maxChars: number;
 
@@ -41,18 +41,19 @@ export class ReplayBuffer {
   }
 
   push(entry: ReplayFrame): void {
-    const kept = LIVE_ONLY.has(entry.kind) ? { ...entry, json: null, clientJson: null, payload: null } : entry;
-    this.frames.push(kept);
-    this.chars += retainedChars(kept);
+    if (LIVE_ONLY.has(entry.kind)) return;
+    this.frames.push(entry);
+    this.chars += retainedChars(entry);
     while (this.frames.length > 1 && (this.frames.length > this.maxFrames || this.chars > this.maxChars)) {
-      this.chars -= retainedChars(this.frames.shift()!);
+      const oldest = this.frames.shift()!;
+      this.chars -= retainedChars(oldest);
+      this.dropped = oldest.seq;
     }
   }
 
   /** Whether every frame after `since` is still here, so a stream resuming from it misses nothing. */
-  covers(since: number, lastSeq: number): boolean {
-    const oldest = this.frames[0];
-    return oldest === undefined ? since === lastSeq : oldest.seq <= since + 1;
+  covers(since: number): boolean {
+    return since >= this.dropped;
   }
 
   [Symbol.iterator](): Iterator<ReplayFrame> {

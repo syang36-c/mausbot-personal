@@ -695,22 +695,7 @@ class Session(
         activeClient.resetTransport()
         reconnectDelaySeconds = 0
         reconnectWakeup.trySend(Unit)
-        val st = _status.value
-        if (st !is Status.Live && st !is Status.Connecting && st !is Status.Offline) return
-        if (streamJob != null) return restartStreamLocked()
-        streamGeneration += 1
-        val generation = streamGeneration
-        streamJob = scope.launch {
-            try {
-                runStream()
-            } finally {
-                gate.withLock {
-                    if (streamGeneration == generation) {
-                        streamJob = null
-                    }
-                }
-            }
-        }
+        restartStreamLocked()
     }
 
     private fun offlineComputerMessage(): String = uiLanguage().pick(en = "This computer is offline.", zh = "这台电脑已离线。")
@@ -1051,10 +1036,10 @@ class Session(
                             }
                             else -> {
                                 _state.update { it.apply(frame).advance(frame.seq) }
+                                notificationSink.setBadge(_state.value.unreadCount)
                                 if (payload is Frame.Notify) {
                                     notificationSink.deliver(payload.notification, frame.seq)
                                 }
-                                notificationSink.setBadge(_state.value.unreadCount)
                             }
                         }
                     }
@@ -1147,6 +1132,7 @@ class Session(
         currentCoroutineContext().ensureActive()
         if (client !== activeClient || _connection.value?.id != connectionId) return
         _state.update { old ->
+            if (silent) return@update old.hydrateBesideStream(fleet)
             val fresh = old.hydrate(fleet)
             val viewed = openThreadId
             val shown = viewed?.let { old.messages[it] }
@@ -2077,6 +2063,10 @@ class Session(
         outcome.exceptionOrNull()?.let { _actionError.value = readable(it) }
     }
 
+    fun leaveThread(threadId: String) {
+        if (openThreadId == threadId) openThreadId = null
+    }
+
     suspend fun loadThreadIfNeeded(threadId: String) {
         openThreadId = threadId
         if (!_state.value.hasLoadedPage(threadId)) loadThread(threadId)
@@ -2338,23 +2328,23 @@ class Session(
     }
 
     suspend fun renameTask(task: BotTask, forBot: Bot, title: String): Boolean = mutateTask(false) { client ->
-        client.renameTask(forBot.id, task.threadId, title)
-        refresh()
+        _state.update { it.apply(Frame.Bot(client.renameTask(forBot.id, task.threadId, title))) }
         true
     }
 
     suspend fun pinTask(task: BotTask, chat: Chat, pinned: Boolean): Boolean = mutateTask(false) { client ->
         when (chat) {
-            is Chat.BotChat -> client.setTaskPinned(chat.bot.id, task.threadId, pinned)
-            is Chat.RoomChat -> client.setRoomTaskPinned(chat.room.id, task.threadId, pinned, task.title)
+            is Chat.BotChat -> _state.update { it.apply(Frame.Bot(client.setTaskPinned(chat.bot.id, task.threadId, pinned))) }
+            is Chat.RoomChat -> {
+                client.setRoomTaskPinned(chat.room.id, task.threadId, pinned, task.title)
+                hydrate(silent = true, source = client)
+            }
         }
-        refresh()
         true
     }
 
     suspend fun archiveTask(task: BotTask, forBot: Bot, archivedAt: Double?): Boolean = mutateTask(false) { client ->
-        client.setTaskArchived(forBot.id, task.threadId, archivedAt)
-        refresh()
+        _state.update { it.apply(Frame.Bot(client.setTaskArchived(forBot.id, task.threadId, archivedAt))) }
         true
     }
 
@@ -2364,22 +2354,9 @@ class Session(
         }
     }
 
-    /**
-     * Snooze or wake one thread. The PATCH's bot frame also lands on the
-     * stream; the refresh keeps the sheet from waiting for it, exactly as
-     * rename does.
-     */
-    suspend fun snoozeTask(task: BotTask, forBot: Bot, snoozedUntil: Long?): Boolean {
-        val activeClient = client ?: return false
-        return try {
-            activeClient.snoozeTask(forBot.id, task.threadId, snoozedUntil)
-            refresh()
-            true
-        } catch (error: Throwable) {
-            if (error is CancellationException) throw error
-            _actionError.value = readable(error)
-            false
-        }
+    suspend fun snoozeTask(task: BotTask, forBot: Bot, snoozedUntil: Long?): Boolean = mutateTask(false) { client ->
+        _state.update { it.apply(Frame.Bot(client.snoozeTask(forBot.id, task.threadId, snoozedUntil))) }
+        true
     }
 
     suspend fun createTask(forRoom: Room, title: String?): Room? = mutateTask(null) { client ->
@@ -2399,7 +2376,7 @@ class Session(
 
     suspend fun renameTask(task: BotTask, forRoom: Room, title: String): Boolean = mutateTask(false) { client ->
         client.renameRoomTask(forRoom.id, task.threadId, title)
-        refresh()
+        hydrate(silent = true, source = client)
         true
     }
 

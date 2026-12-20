@@ -296,7 +296,7 @@ describe("the Advanced composer in a bot chat", () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(editor, "Updated");
       editor.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    return { field, editor, edited: queuedImage.text.replace("Check this", "Updated") };
+    return { field, editor };
   };
   const drain = () => {
     fixture.queued = { [bot.threadId]: [] };
@@ -304,20 +304,23 @@ describe("the Advanced composer in a bot chat", () => {
   };
 
   it("puts an open edit back in the composer when its queued message sends first", async () => {
-    const { field, edited } = editQueuedImage();
+    const { field } = editQueuedImage();
     drain();
     await settle();
-    expect(field.value).toBe(`${edited}\n\nother draft`);
+    expect(field.value).toBe("Updated\n\nother draft");
+    expect(container.textContent).toContain("shot.png");
   });
 
   it("puts a submitted edit back in the composer when the queued message cannot be removed", async () => {
-    const { field, editor, edited } = editQueuedImage();
+    const { field, editor } = editQueuedImage();
     flushSync(() => editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     const cancel = fixture.dispatch.mock.calls.find(([action]) => action.type === "cancelQueued")![0];
     flushSync(() => cancel.onError());
+    expect([...container.querySelectorAll("textarea")]).toEqual([field]);
     drain();
     await settle();
-    expect(field.value).toBe(`${edited}\n\nother draft`);
+    expect(field.value).toBe("Updated\n\nother draft");
+    expect(container.textContent).toContain("shot.png");
     expect(fixture.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "send" }));
   });
 

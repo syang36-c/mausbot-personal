@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { parseWebPanels, type WebPanel } from "./web-panels";
+import { windowPrefChanged } from "./window-pref-changes";
 
 export const WEB_PANELS_KEY = "omb-web-panels";
 
@@ -68,6 +69,7 @@ export function setWebPanels(panels: readonly WebPanel[]): void {
     writeFailed = true;
   }
   notify();
+  windowPrefChanged();
 }
 
 /** The stored list as it is now, including another window's edit whose storage event hasn't arrived yet: base an edit on this, not on a rendered snapshot. */

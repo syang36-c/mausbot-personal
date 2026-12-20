@@ -282,6 +282,7 @@ class E2eTunnel(
             val deadline = if (timeoutMs > 0) System.nanoTime() + timeoutMs * 1_000_000L else Long.MAX_VALUE
             while (at < end) {
                 while (socket.queueSize() > MAX_QUEUED_BYTES) {
+                    synchronized(this) { stream.check() }
                     if (System.nanoTime() > deadline) throw SocketTimeoutException("write timed out")
                     Thread.sleep(5)
                 }

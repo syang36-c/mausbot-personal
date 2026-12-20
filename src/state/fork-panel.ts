@@ -105,9 +105,10 @@ export function removeForkOptimistic(state: AppState, action: Extract<Action, { 
       ? action.restoreLeafId ?? optimistic.parentId ?? null : panel.activeLeafId } };
 }
 
-type ForkEffect = Extract<Action, { type: "forkMessage" | "openForkPanel" }>;
+type ForkEffect = Extract<Action, { type: "forkMessage" | "openForkPanel" | "closeForkPanel" }>;
 export function runForkEffect(action: ForkEffect, dispatch: (action: Action) => void,
   rawDispatch: (action: Action) => void, showError: (error: unknown) => void): void {
+  if (action.type === "closeForkPanel") { panelLoads += 1; return; }
   if (action.type === "forkMessage") {
     const owner = action.kind === "bot" ? "bots" : "groups";
     const latest = action.messageId === undefined;

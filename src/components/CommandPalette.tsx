@@ -12,6 +12,7 @@ import { useShowThreads } from "@/lib/thread-preferences";
 import { cn } from "@/lib/cn";
 import type { SearchHit } from "@/lib/search-hit";
 import { landOnSearchHit } from "@/lib/focus-message";
+import { clearWorkspaceSelection } from "@/lib/external-agents-store";
 import { imeComposing } from "@/lib/send-key";
 import { readColorScheme } from "@/lib/color-scheme";
 import { applySkinChoice, THEME_SKINS } from "@/lib/skins";
@@ -121,9 +122,9 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
       applySkinChoice(readColorScheme() === "dark" ? THEME_SKINS.light : THEME_SKINS.dark);
     } else if (entry.kind === "bot") {
       const bot = store.state().bots.find((candidate) => candidate.id === entry.bot.id);
-      if (bot) openBot(dispatch, bot, showThreads);
+      if (bot) { clearWorkspaceSelection(); openBot(dispatch, bot, showThreads); }
     } else {
-      dispatch({ type: "select", id: entry.group.id });
+      clearWorkspaceSelection(); dispatch({ type: "select", id: entry.group.id });
     }
     setOpen(false);
   };

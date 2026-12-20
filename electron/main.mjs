@@ -1811,7 +1811,6 @@ const mediaDownloads = createMediaDownloads({ dialog, shell, t: (...args) => nat
   openDir: () => path.join(app.getPath("temp"), "openmausbot-open-media"), downloadsDir: () => app.getPath("downloads") });
 
 function createWindow({ deferNavigation = false, hidden = false } = {}) {
-  const waitsForSkinSync = process.platform === "win32";
   const primary = screen.getPrimaryDisplay();
   const displays = [primary, ...screen.getAllDisplays().filter((display) => display.id !== primary.id)];
   const restored = resolveWindowState(windowStateFile.read(), displays.map((display) => display.workArea));
@@ -1823,7 +1822,7 @@ function createWindow({ deferNavigation = false, hidden = false } = {}) {
     ...restored.bounds,
     minWidth: MIN_BOUNDS.width,
     minHeight: MIN_BOUNDS.height,
-    show: !hidden && !waitsForSkinSync && !startupScreen,
+    show: !hidden && !startupScreen,
     icon: APP_ICON,
     backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
     autoHideMenuBar: process.platform !== "darwin",
@@ -1851,15 +1850,6 @@ function createWindow({ deferNavigation = false, hidden = false } = {}) {
   watchWorkspaceRenderer(page, { isQuitting: () => desktopShutdownStarted, origin: activeOrigin, t: nativeT });
   if (startupScreen) startupScreen.attach(win, { maximized: restored.maximized });
   else if (hidden) win.setSkipTaskbar(true);
-  else if (waitsForSkinSync) {
-    const skinSyncFallback = setTimeout(() => {
-      if (!win.isDestroyed() && !win.isVisible()) win.show();
-    }, 5_000);
-    skinSyncFallback.unref?.();
-    const clearSkinSyncFallback = () => clearTimeout(skinSyncFallback);
-    win.once("show", clearSkinSyncFallback);
-    win.once("closed", clearSkinSyncFallback);
-  }
   windowStateFile.install(win);
   applyUnreadBadge(win);
   if (restored.maximized && !startupScreen) {

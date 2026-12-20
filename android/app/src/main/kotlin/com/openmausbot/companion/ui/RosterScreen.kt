@@ -208,30 +208,31 @@ fun RosterScreen(
     }
 
     // Folding the fleet walks every thread's transcript, so it is keyed on the
-    // state and the activity level alone: typing filters the fold instead of
+    // transcript inputs and the activity level alone: typing filters the fold instead of
     // repeating it.
     val lang = language.ui
-    val summaries = remember(state, activityDetail, lang) { state.chatSummaries(activityDetail, lang) }
+    val fleet = state.transcriptInputs
+    val summaries = remember(fleet, activityDetail, lang) { state.chatSummaries(activityDetail, lang) }
     // Only a search has rows to filter; the unsearched roster is assembled
     // section by section below.
     val rows = remember(summaries, query, state.queuedThreadIds) {
         rosterThreadRows(summaries, query, state.queuedThreadIds)
     }
-    val approvals = remember(state) { state.pendingApprovals }
-    val waiting = remember(state, approvals) { RosterLayout.waitingChats(state, approvals) }
+    val approvals = remember(fleet) { state.pendingApprovals }
+    val waiting = remember(fleet, approvals) { RosterLayout.waitingChats(state, approvals) }
     // One pass over the fleet rather than one per row: resolving a face walks the
     // chat's visible transcript.
-    val faces = remember(state, summaries) {
+    val faces = remember(fleet, summaries) {
         summaries.associate { it.id to MausState.forChat(it.chat, state) }
     }
     val summariesById = remember(summaries) { summaries.associateBy { it.id } }
     // Hoisted out of the list: read inside a lazy item, `state` would make that
     // item's recompose scope the whole fleet.
     val rooms = state.rooms
-    val tiles = remember(state) {
+    val tiles = remember(rooms, state.bots) {
         rooms.associate { it.id to RosterLayout.memberBots(state, it) }
     }
-    val canCreateSection = remember(state) { SectionRules.selectable(state).isNotEmpty() }
+    val canCreateSection = remember(state.bots) { SectionRules.selectable(state).isNotEmpty() }
     var searchFilter by rememberSaveable { mutableStateOf(SearchFilter.ALL) }
     var plusMenuOpen by remember { mutableStateOf(false) }
 
@@ -278,7 +279,7 @@ fun RosterScreen(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     // Pinned tiles at the top of the sidebar (PC layout): Chief of Staff ALWAYS first + pinned bots.
-    val pinnedTiles: List<Bot> = remember(state) {
+    val pinnedTiles: List<Bot> = remember(state.bots) {
         buildList {
             state.bots.filter { it.hidden != true && it.chiefOfStaff == true }.forEach { add(it) }
             state.pinnedBots.forEach { bot ->

@@ -241,7 +241,7 @@ export function collectTranscriptImages(
     if (isPureLeakedSystemHarnessMessage(m.text) && !m.attachments?.length) continue;
     const botText = stripLeakedSystemHarnessMessages(rawText);
     const live = isLiveReply(m);
-    if (botText) {
+    if (botText.includes("![")) {
       appendMarkdownImages(entries, botText, threadId, m.id, approvedExternal, !live);
     }
     if (!live && m.attachments?.length) {

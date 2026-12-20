@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { windowPrefChanged } from "./window-pref-changes";
 
 /** The sidebar as it is, or "icons": the column of avatars the person dragged its edge down to. */
 export type SidebarDensity = "comfortable" | "icons";
@@ -160,6 +161,7 @@ export function setSidebarToolsLayout(layout: SidebarToolsLayout): void {
   toolsLayoutSessionChoice = layout;
   saveSidebarToolsLayout(layout);
   notifyToolsLayout();
+  windowPrefChanged();
 }
 
 export function useSidebarToolsLayout(): SidebarToolsLayout {
@@ -280,6 +282,7 @@ export function setPinnedCircles(enabled: boolean): void {
   sessionPinnedCircles = enabled;
   savePinnedCircles(enabled);
   notifyPinnedCircles();
+  windowPrefChanged();
 }
 
 export function usePinnedCircles(): boolean {
@@ -372,6 +375,7 @@ export function setUniversalPins(enabled: boolean): void {
   sessionUniversalPins = enabled;
   saveUniversalPins(enabled);
   notifyUniversalPins();
+  windowPrefChanged();
 }
 
 export function useUniversalPins(): boolean {

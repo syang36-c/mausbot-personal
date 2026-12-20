@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyWindowPref, reportWindowPrefs, windowPrefValues } from "./window-prefs";
+import { setFollowUpDefault } from "./follow-up";
+import { setFinishedNotifications, setNotificationFeed } from "./notification-preferences";
+import { setPinnedCircles, setSidebarToolsLayout, setUniversalPins } from "./sidebar-preferences";
+import { setShowThreads } from "./thread-preferences";
+import { setColorUserBubbles } from "./user-bubble-preference";
+import { setWebPanels } from "./web-panel-preferences";
 
 const values = new Map<string, string>();
 beforeEach(() => {
@@ -47,6 +53,25 @@ describe("window preferences", () => {
     const [url, init] = fetched.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/window-prefs");
     expect(JSON.parse(String(init.body)).values).toMatchObject({ "general.sendKey": "shift-enter" });
+  });
+
+  it.each([
+    ["user bubbles", () => setColorUserBubbles(true)],
+    ["threads", () => setShowThreads(true)],
+    ["tools layout", () => setSidebarToolsLayout("rows")],
+    ["pinned circles", () => setPinnedCircles(true)],
+    ["universal pins", () => setUniversalPins(true)],
+    ["pinned pages", () => setWebPanels([])],
+    ["follow-up", () => setFollowUpDefault("queue")],
+    ["notification feed", () => setNotificationFeed(false)],
+    ["finished notifications", () => setFinishedNotifications(false)],
+  ])("tells the server when Settings changes %s", async (_name, change) => {
+    vi.useFakeTimers();
+    const fetched = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetched);
+    change();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(fetched).toHaveBeenCalledTimes(1);
   });
 
   it("leaves out a preference whose desktop bridge this window lacks, so the server refuses it here", async () => {

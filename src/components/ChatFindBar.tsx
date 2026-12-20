@@ -65,7 +65,7 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, 
           if (request === requestRef.current) setLoading(false);
         });
     }, 180);
-    return () => window.clearTimeout(timer);
+    return () => { window.clearTimeout(timer); requestRef.current += 1; };
   }, [dispatch, query, threadId]);
 
   const land = (next: number) => {

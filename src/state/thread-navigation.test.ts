@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setTeamChats } from "./team-chats";
-import { markedThread, openBotRow, openNotificationTarget, openRoomThread, openTaskRow } from "./thread-navigation";
+import { markedThread, openBotRow, openNotificationTarget, openRoomThread, openTaskRow, openThread } from "./thread-navigation";
+import { getSelectedExternalAgentId, selectExternalAgent } from "@/lib/external-agents-store";
 import type { Message } from "./store";
 
 type Task = { threadId: string; activity?: string; unread?: boolean; busy?: boolean; routineRunId?: string; archivedAt?: number; createdAt?: number; updatedAt?: number };
@@ -181,5 +182,13 @@ describe("following a notification that names a knowledge base page", () => {
       openNotificationTarget(dispatch, target, { bots: [], groups: [] } as never, false);
       expect(dispatch.mock.calls.map(([action]) => action)).toEqual([{ type: "showKb", path: "wiki/a.md" }]);
     }
+  });
+});
+
+describe("following a link to the bot already selected", () => {
+  it("leaves an external agent on screen for that bot's thread", () => {
+    selectExternalAgent("agent-1");
+    openThread(vi.fn(), { botId: "cos", threadId: "main" }, { bots: [{ ...chief([]), name: "Chief" }], groups: [] }, false);
+    expect(getSelectedExternalAgentId()).toBeNull();
   });
 });

@@ -96,6 +96,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -480,8 +481,8 @@ class FilePreviews(private val context: Context) {
         val discarded = synchronized(lock) {
             ++generation
             current.also { current = null }
-        }
-        discarded?.deleteRecursively()
+        } ?: return
+        cleanupScope.launch { discarded.deleteRecursively() }
     }
 
     fun dismiss(item: FilePreviewItem) {
@@ -490,14 +491,6 @@ class FilePreviews(private val context: Context) {
             if (current == directory) current = null
         }
         directory.deleteRecursively()
-    }
-
-    fun clear() {
-        synchronized(lock) {
-            ++generation
-            current = null
-        }
-        root.deleteRecursively()
     }
 
     /** Hand the file to the system. Returns the sentence to show when nothing will take it. */
@@ -564,6 +557,7 @@ class FilePreviews(private val context: Context) {
         const val AUTHORITY_SUFFIX = "transcripts"
         private val staleCleanupStarted = AtomicBoolean(false)
         private val staleCleanupComplete = CompletableDeferred<Unit>()
+        private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         /** One cleanup per process; stores share its barrier across instances. */
         fun startStaleCleanup(context: Context, scope: CoroutineScope) {

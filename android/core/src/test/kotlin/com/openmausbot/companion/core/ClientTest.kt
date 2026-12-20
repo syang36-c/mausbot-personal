@@ -191,7 +191,7 @@ class ClientTest {
             """{"activeLeafId":"m2"}""", // branch
             """{"bot":$bot}""", // create task
             """{"bot":$bot}""", // switch task
-            "{}", // rename task
+            """{"bot":$bot}""", // rename task
             """{"bot":$bot}""", // delete task
             """{"group":$room}""", // create room task
             """{"group":$room}""", // switch room task
@@ -201,8 +201,8 @@ class ClientTest {
             """{"joinUrl":"https://desktop.example/session/fresh"}""", // cloud desktop
             "{}", // bot read
             "{}", // room read
-            "{}", // archive task
-            "{}", // unarchive task
+            """{"bot":$bot}""", // archive task
+            """{"bot":$bot}""", // unarchive task
         ).forEach { server.enqueue(json(it)) }
 
         client.createBot()

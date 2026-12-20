@@ -358,8 +358,16 @@ describe("openFolder for a folder a chat links to", () => {
     fs.writeFileSync(path.join(bundle, "Contents", "Info.plist"), "");
     const link = path.join(home, "innocent-looking");
     fs.symlinkSync(app, link, process.platform === "win32" ? "junction" : "dir");
-    for (const target of [app, bundle, link]) assert.equal(await openFolder(target, { open }), "not-folder", target);
+    for (const target of [app, bundle, link]) assert.equal(await openFolder(target, { open, platform: "darwin" }), "not-folder", target);
     assert.deepEqual(opened, []);
+  });
+
+  it("opens a Windows folder whose name has a dot in it", async () => {
+    const { opened, open } = shell();
+    const dotted = path.join(home, "my.project");
+    fs.mkdirSync(dotted, { recursive: true });
+    assert.equal(await openFolder(dotted, { open, platform: "win32" }), "opened");
+    assert.deepEqual(opened, [await fs.promises.realpath(dotted)]);
   });
 
   it("says a missing folder is missing, and reports a failed open", async () => {

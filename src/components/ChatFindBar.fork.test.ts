@@ -71,3 +71,22 @@ it.each([
     else expect(fixture.navigate.mock.calls[0][0].messageId).toBe("status");
   } finally { await act(async () => root.unmount()); }
 });
+
+it("says nothing about a search that fails after the bar closed", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let fail!: (error: Error) => void;
+  fixture.api.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => root.render(createElement(ChatFindBar, { threadId: "fork", inForkPanel: true, messages: [], showToolCalls: false, onClose: () => {} })));
+  const input = host.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Matching");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => vi.waitFor(() => expect(fixture.api).toHaveBeenCalled()));
+  await act(async () => root.unmount());
+  fail(new Error("offline"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(fixture.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+});

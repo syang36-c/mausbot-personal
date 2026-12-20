@@ -312,9 +312,9 @@ export class AgentHost {
   private async follow(sessionId: string, session: Session, run: Run): Promise<Record<string, unknown>> {
     const streamed = (async () => {
       for await (const message of run.stream()) for (const acp of streamMessageUpdates(message)) this.options.notify(sessionId, acp);
-    })();
+    })().catch(() => {});
     const reply = await this.finish(sessionId, session, run);
-    await streamed.catch(() => {});
+    await streamed;
     return reply;
   }
 

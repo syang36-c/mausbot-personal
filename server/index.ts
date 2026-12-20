@@ -14366,7 +14366,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         active = client;
         threadPages.opened(client, url);
         const since = cursorSeq(req.headers["last-event-id"]) ?? cursorSeq(url.searchParams.get("since") ?? undefined);
-        const resumed = since !== null && since <= lastSeq && replayBuffer.covers(since, lastSeq)
+        const resumed = since !== null && since <= lastSeq && replayBuffer.covers(since)
           && botFrames.resumable(since, threadFramesFor(client))
           && !(viewer.kind === "member" && audienceChangedAt > 0 && since <= audienceChangedAt);
         if (!client.send("hello", JSON.stringify({ kind: "hello", cursor: `${STREAM_ID}:${lastSeq}`, resumed } satisfies ServerFrame))) return;

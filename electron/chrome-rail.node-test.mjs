@@ -135,6 +135,18 @@ test("the rail's page stays this app's rail: no other page, no new window; the w
   assert.equal(w.rail.shown(), false);
 });
 
+test("a window that replaced another keeps the rail when the old one closes after it", () => {
+  const w = world();
+  w.attach();
+  const replacement = appWindow();
+  w.attach(replacement.win);
+  w.rail.refresh();
+  w.win.emit("closed");
+  assert.equal(w.made[0].webContents.closed, false);
+  assert.equal(w.rail.shown(), true);
+  assert.deepEqual(replacement.children, [w.made[0]]);
+});
+
 test("nothing to show: no view is made at all", () => {
   const w = world({ wanted: false });
   w.attach();

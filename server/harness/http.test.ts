@@ -77,4 +77,16 @@ describe("json", () => {
     expect(captured.headers).not.toHaveProperty("cache-control");
     expect(captured.headers).toMatchObject({ "x-content-type-options": "nosniff" });
   });
+
+  it("ends the connection instead of throwing when a streamed reply already sent its headers", () => {
+    let destroyed = false;
+    const res = {
+      headersSent: true,
+      writeHead() { throw Object.assign(new Error("Cannot write headers after they are sent"), { code: "ERR_HTTP_HEADERS_SENT" }); },
+      end() { return this; },
+      destroy() { destroyed = true; },
+    } as unknown as Parameters<typeof json>[0];
+    expect(() => json(res, 500, { error: "late" })).not.toThrow();
+    expect(destroyed).toBe(true);
+  });
 });

@@ -93,6 +93,7 @@ export function setNotificationFeed(enabled: boolean): void {
   } catch {
   }
   notify();
+  windowPrefChanged();
 }
 
 export function useNotificationFeed(): boolean {
@@ -119,6 +120,7 @@ export function setFinishedNotifications(enabled: boolean): void {
   } catch {
   }
   notify();
+  windowPrefChanged();
 }
 
 export function useFinishedNotifications(): boolean {

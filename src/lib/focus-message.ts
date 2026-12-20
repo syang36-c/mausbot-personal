@@ -6,6 +6,7 @@ import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import type { SearchHit } from "@/lib/search-hit";
 import { t } from "@/lib/i18n";
 import { scrollToCenter } from "@/lib/scroll-within";
+import { clearWorkspaceSelection } from "@/lib/external-agents-store";
 
 const FLASH_CLASSES = ["ring-2", "ring-accent/70", "rounded-2xl", "transition-shadow"];
 
@@ -31,6 +32,7 @@ export async function landOnSearchHit(
   dispatch: React.Dispatch<Action>,
   threadsShown: boolean,
 ): Promise<void> {
+  clearWorkspaceSelection();
   searches.get(dispatch)?.abort();
   const controller = new AbortController();
   searches.set(dispatch, controller);

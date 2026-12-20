@@ -216,6 +216,7 @@ interface Viewer extends OpenOptions {
   page: LivePage;
   /** The active tab's target, from the stream's tab list. */
   target: string | null;
+  tabIds?: string[];
   /** The dropdown list this view drew for its last press on one; that press's release never reaches the page. */
   select?: OpenSelect & { releasing: boolean };
 }
@@ -781,6 +782,7 @@ export class BrowserLive {
         this.progress.answered(viewer.session);
         const target = activeTargetOf(raw);
         if (target !== undefined) viewer.target = target;
+        if (message?.type === "tabs") viewer.tabIds = (message.tabs as Array<{ tabId: string }>).map((tab) => tab.tabId);
         if (!message) { if (raw?.type === "frame") this.close(viewer); return; }
         const heldBy = this.runtime.heldBy(viewer.session);
         if (heldBy && heldBy !== viewer.person && ["tabs", "url"].includes(String(message.type))) return;
@@ -922,9 +924,14 @@ export class BrowserLive {
           viewer.select = undefined;
           refused = open?.id !== action.id || !await viewer.page.choose(open, action.index);
         }
-        else if (action.type === "command") await this.command(viewer, action.args, COMMAND_TIMEOUT_MS, true).catch(async (error: unknown) => {
-          throw error instanceof BrowserBusyError && viewer.port && await this.ended(viewer.port) ? new BrowserSlowActionError() : error;
-        });
+        else if (action.type === "command") {
+          const run = (args: string[]) => this.command(viewer, args, COMMAND_TIMEOUT_MS, true).catch(async (error: unknown) => {
+            throw error instanceof BrowserBusyError && viewer.port && await this.ended(viewer.port) ? new BrowserSlowActionError() : error;
+          });
+          const [verb, sub, tabId] = action.args;
+          if (verb === "tab" && sub === "close" && viewer.tabIds?.length === 1 && viewer.tabIds[0] === tabId) await run(["tab", "new"]);
+          await run(action.args);
+        }
       });
       return refused ? { ok: true, notice: INPUT_REFUSED } : { ok: true };
     } catch (error) {

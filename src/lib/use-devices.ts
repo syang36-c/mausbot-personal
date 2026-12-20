@@ -71,14 +71,23 @@ export function useDevices({ here, client, name, kind }: { here: boolean; client
     ]);
     if (alive.current) setAnswered(true);
   }, [here, client]);
+  const reading = useRef(false), again = useRef(false);
+  const poll = useCallback(function poll() {
+    if (reading.current) { again.current = true; return; }
+    reading.current = true;
+    void read().finally(() => {
+      reading.current = false;
+      if (again.current && alive.current) { again.current = false; poll(); }
+    });
+  }, [read]);
 
   useEffect(() => {
     alive.current = true;
-    void read();
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void read(); }, DEVICES_POLL_MS);
-    const stop = here ? window.ogb?.environments?.onStatus?.(() => void read()) : undefined;
+    poll();
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") poll(); }, DEVICES_POLL_MS);
+    const stop = here ? window.ogb?.environments?.onStatus?.(() => poll()) : undefined;
     return () => { alive.current = false; window.clearInterval(timer); stop?.(); };
-  }, [read, here]);
+  }, [poll, here]);
 
   const vps = useMemo(() => {
     const servers = vpsConfig?.servers ?? [];
@@ -91,5 +100,5 @@ export function useDevices({ here, client, name, kind }: { here: boolean; client
     places, statuses, lending, companion, phoneApps, sessions, lent, vps, tunnels,
   }), botRows, kind, (botId) => bots.find((bot) => bot.id === botId)?.name ?? null), [name, kind, places, statuses, lending, companion, phoneApps, sessions, lent, vps, tunnels, botRows, bots]);
 
-  return { devices, companion, phoneApps: phoneApps ?? [], loaded: answered, refresh: () => void read() };
+  return { devices, companion, phoneApps: phoneApps ?? [], loaded: answered, refresh: poll };
 }

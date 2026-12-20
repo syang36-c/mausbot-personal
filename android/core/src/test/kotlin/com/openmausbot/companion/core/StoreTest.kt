@@ -331,7 +331,7 @@ class StoreTest {
         val second = message("second", 3.0).copy(parentId = root.id)
         val reply = message("reply", 4.0).copy(role = Message.Role.BOT, parentId = root.id)
         val state = CompanionState(messages = mapOf("t1" to listOf(root, second, reply, first)))
-        assertEquals(listOf("first", "second"), state.versions(first, "t1").map(Message::id))
+        assertEquals(listOf("first", "second"), state.transcript("t1").versionsOf(first).map(Message::id))
     }
 
     @Test
