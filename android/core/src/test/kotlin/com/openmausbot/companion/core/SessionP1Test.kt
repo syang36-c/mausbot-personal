@@ -318,7 +318,7 @@ class SessionP1Test {
         assertEquals(
             listOf(
                 "POST /api/bots/b1/tasks",
-                "POST /api/bots/b1/tasks/task-1",
+                "POST /api/bots/b1/tasks/task-1?messages=50",
                 "DELETE /api/bots/b1/tasks/old-inactive",
                 "DELETE /api/bots/b1/tasks/task-1",
             ),

@@ -182,6 +182,8 @@ class Session(
     /** The thread the UI last asked to load; used only when a failed frame cannot name one. */
     @Volatile
     private var openThreadId: String? = null
+    /** One newest-page load per thread at a time: a reconnect's refill and the chat's own retry would otherwise both fetch it. */
+    private val firstPageLoads = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
     private val gate = Mutex()
     private val notificationGate = Mutex()
     private val attachmentDownloads = AttachmentDownloadCache(scope)
@@ -1189,7 +1191,7 @@ class Session(
     private fun refillViewedThread(activeClient: CompanionClient, connectionId: String?) {
         val viewed = openThreadId ?: return
         if (_state.value.hasLoadedPage(viewed)) return
-        scope.launch { loadThreadPage(viewed, activeClient, connectionId) }
+        scope.launch { loadFirstPage(viewed, activeClient, connectionId) }
     }
 
     /**
@@ -2100,7 +2102,13 @@ class Session(
     /** Opening a chat loads on its own; a failure is the screen's retry state, not a dialog over a chat the phone can still show. */
     suspend fun loadThreadIfNeeded(threadId: String) {
         openThreadId = threadId
-        if (!_state.value.hasLoadedPage(threadId)) loadThreadPage(threadId)
+        loadFirstPage(threadId)
+    }
+
+    private suspend fun loadFirstPage(threadId: String, source: CompanionClient? = null, expectedConnectionId: String? = null) {
+        firstPageLoads.getOrPut(threadId) { Mutex() }.withLock {
+            if (!_state.value.hasLoadedPage(threadId)) loadThreadPage(threadId, source, expectedConnectionId)
+        }
     }
 
     private suspend fun switchRoomThread(activeClient: CompanionClient, roomId: String, threadId: String): Room {
