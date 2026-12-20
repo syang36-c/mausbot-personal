@@ -864,6 +864,19 @@ function dismissOnboardingCard(state: AppState, botId: string): AppState {
   return quiz ? patchCard(state, botId, quiz.id, { dismissed: true }) : state;
 }
 
+/** The most conversations whose frames are kept for a load that may land on them, newest activity last. */
+const BACKGROUND_THREADS_KEPT = 16;
+/** Frames of conversations not on screen wait for the load that opens one: a bounded tail for each of the busiest few,
+ * never one a load is under way for. */
+function keepBackgroundFrame(state: AppState, action: Extract<Action, { type: "messageAdded" | "messagePatched" | "threadActive" | "optimisticMessageRemoved" }>): AppState["backgroundThreadEvents"] {
+  const { [action.threadId]: held = [], ...others } = state.backgroundThreadEvents;
+  const kept = { ...others, [action.threadId]: [...held, action].slice(-256) };
+  const loading = new Set(state.bots.flatMap((bot) => [bot.switchingTo, bot.awaitingThreadSnapshot ? bot.threadId : undefined]));
+  const idle = Object.keys(kept).filter((threadId) => !loading.has(threadId));
+  for (const threadId of idle.slice(0, Math.max(0, idle.length - BACKGROUND_THREADS_KEPT))) delete kept[threadId];
+  return kept;
+}
+
 export const CLOUD_LINK_SETTINGS = { type: "toggleAppSettings", open: true, section: "cloudAccount", cloudLink: true } as const satisfies Action;
 export function reducer(state: AppState, action: Action): AppState { return olderThanHeld(state, action) ? state : capHeldInBackground(reduceApp(state, action), action); }
 function reduceApp(state: AppState, action: Action): AppState {
@@ -873,8 +886,7 @@ function reduceApp(state: AppState, action: Action): AppState {
     const owner = state.bots.find((bot) => bot.switchingTo === action.threadId ||
       ((bot.threadId !== action.threadId || bot.awaitingThreadSnapshot) && bot.tasks?.some((task) => task.threadId === action.threadId)));
     if (owner) {
-      const frames = [...(state.backgroundThreadEvents[action.threadId] ?? []), action].slice(-256);
-      state = { ...state, backgroundThreadEvents: { ...state.backgroundThreadEvents, [action.threadId]: frames } };
+      state = { ...state, backgroundThreadEvents: keepBackgroundFrame(state, action) };
       if (owner.threadId !== action.threadId || owner.awaitingThreadSnapshot) {
         return (action.type === "messageAdded" || action.type === "messagePatched") && movesThreadToTop(action.message)
           ? bumpThreadUpdatedAt(state, action.threadId, action.message.at, true, action.message.turnCompletedAt ?? action.message.at)

@@ -349,6 +349,19 @@ describe("independent bot threads", () => {
     expect(currentTaskBot(state.bots[0]!).modelSelection.model).toBe("other-model");
   });
 
+  it("keeps frames for the busiest few background conversations, and always for the one a switch is loading", () => {
+    const tasks = Array.from({ length: 40 }, (_, index) => ({ threadId: `routine-${index}`, title: `Run ${index}`, createdAt: index }));
+    let state = reducer({ ...start(), bots: [{ ...bot, tasks: [...(bot.tasks ?? []), ...tasks] }] }, { type: "switchTask", botId: bot.id, threadId: "routine-0" });
+    for (const [index, task] of tasks.entries()) {
+      state = reducer(state, { type: "messageAdded", threadId: task.threadId, message: { id: `m${index}`, role: "bot", kind: "text", text: "done", at: 10 + index, parentId: null } });
+    }
+    const kept = Object.keys(state.backgroundThreadEvents);
+    expect(kept).toHaveLength(17);
+    expect(kept).toContain("routine-0");
+    expect(kept).toContain("routine-39");
+    expect(kept).not.toContain("routine-1");
+  });
+
   it("can start a new thread while another waits and cancels only the pinned queue", () => {
     const opened = reducer(start(), { type: "newTask", botId: bot.id });
     expect(opened.selectedId).toBe(bot.id);
