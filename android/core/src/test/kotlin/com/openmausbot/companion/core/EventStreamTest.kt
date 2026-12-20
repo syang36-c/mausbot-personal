@@ -43,6 +43,17 @@ class EventStreamTest {
     }
 
     @Test
+    fun aBotFrameSaysWhenItCarriesOnlyTheChangedThreads() = runBlocking {
+        val bot = "\"bot\":{\"id\":\"b1\",\"threadId\":\"t1\",\"tasks\":[{\"threadId\":\"t2\",\"title\":\"Two\",\"updatedAt\":2}]}"
+        val body = ChunkedBody(listOf(
+            "data: {\"kind\":\"bot\",\"seq\":1,\"tasksPartial\":true,$bot}\n\n",
+            "data: {\"kind\":\"bot\",\"seq\":2,$bot}\n\n",
+        ))
+        val frames = eventStream(request, client(body)).take(2).toList().map { it.frame as Frame.Bot }
+        assertEquals(listOf(true, false), frames.map { it.tasksPartial })
+    }
+
+    @Test
     fun survivesAFrameSplitAcrossReads() = runBlocking {
         val body = ChunkedBody(listOf(
             "data: {\"kind\":\"hel",

@@ -415,6 +415,7 @@ class ClientTest {
         val request = server.takeRequest()
         assertEquals("GET", request.method)
         assertEquals("on", request.requestUrl?.queryParameter("screens"))
+        assertEquals("thread", request.requestUrl?.queryParameter("frames"))
         assertEquals("stream:6", request.requestUrl?.queryParameter("since"))
         assertEquals("text/event-stream", request.getHeader("Accept"))
         assertEquals("Bearer device-token", request.getHeader("Authorization"))

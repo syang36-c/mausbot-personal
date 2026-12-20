@@ -508,6 +508,20 @@ class StoreTest {
     }
 }
 
+class PartialBotFrameTest {
+    private fun task(id: String, title: String, at: Double) = BotTask(id, title, at)
+
+    @Test
+    fun aPartialFrameReplacesTheCarriedThreadsAndKeepsTheRest() {
+        val whole = Bot(id = "b1", threadId = "t1", tasks = listOf(task("t1", "One", 1.0), task("t2", "Two", 2.0), task("t3", "Three", 3.0)))
+        val state = CompanionState().apply(Frame.Bot(whole))
+        val partial = Bot(id = "b1", threadId = "t1", tasks = listOf(task("t2", "Two renamed", 5.0), task("t4", "Four", 4.0)))
+        val next = state.apply(Frame.Bot(partial, tasksPartial = true))
+        assertEquals(listOf("One", "Two renamed", "Three", "Four"), next.bot("b1")?.tasks?.map { it.title })
+        assertEquals(state, state.apply(Frame.Bot(partial.copy(id = "unknown"), tasksPartial = true)))
+    }
+}
+
 class StreamingTest {
     private fun delta(text: String, thread: String = "t1", kind: String = "assistant_text") =
         Frame.Runtime(RuntimeEvent("content.delta", thread, text, kind))

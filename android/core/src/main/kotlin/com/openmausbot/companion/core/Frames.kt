@@ -138,7 +138,8 @@ sealed interface Frame {
     data class Message(val threadId: String, val message: com.openmausbot.companion.core.Message) : Frame
     data class MessagePatch(val threadId: String, val message: com.openmausbot.companion.core.Message) : Frame
     data class Thread(val threadId: String, val activeLeafId: String?) : Frame
-    data class Bot(val bot: com.openmausbot.companion.core.Bot) : Frame
+    /** `tasksPartial`: [bot] carries only its changed threads; the others stay as known. */
+    data class Bot(val bot: com.openmausbot.companion.core.Bot, val tasksPartial: Boolean = false) : Frame
     data class BotDeleted(val botId: String) : Frame
     data class BotQueued(val queues: Map<String, List<QueuedSend>>) : Frame
     data class Room(val room: com.openmausbot.companion.core.Room) : Frame
@@ -213,10 +214,13 @@ object FrameSerializer : KSerializer<Frame> {
                 threadId = objectValue.requiredString("threadId"),
                 activeLeafId = objectValue["activeLeafId"]?.jsonPrimitive?.contentOrNull,
             )
-            "bot" -> Frame.Bot(input.json.decodeFromJsonElement(
-                com.openmausbot.companion.core.Bot.serializer(),
-                objectValue.required("bot"),
-            ))
+            "bot" -> Frame.Bot(
+                input.json.decodeFromJsonElement(
+                    com.openmausbot.companion.core.Bot.serializer(),
+                    objectValue.required("bot"),
+                ),
+                tasksPartial = objectValue["tasksPartial"]?.jsonPrimitive?.booleanOrNull == true,
+            )
             "bot.deleted" -> Frame.BotDeleted(objectValue.requiredString("botId"))
             "bot.queued" -> decodeBotQueued(objectValue) ?: Frame.Unknown(kind)
             "group" -> Frame.Room(input.json.decodeFromJsonElement(

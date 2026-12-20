@@ -367,7 +367,10 @@ data class CompanionState(
             },
         ).clearStream(frame.threadId)
 
-        is Frame.Bot -> applyBot(frame.bot)
+        is Frame.Bot -> if (!frame.tasksPartial) applyBot(frame.bot) else {
+            val known = bots.firstOrNull { it.id == frame.bot.id }
+            if (known == null) this else applyBot(frame.bot.copy(tasks = known.tasks.carrying(frame.bot.tasks.orEmpty())))
+        }
         is Frame.BotDeleted -> deleteBot(frame.botId)
         is Frame.BotQueued -> replaceBotQueues(frame.queues)
         is Frame.Room -> applyRoom(frame.room)
@@ -512,10 +515,19 @@ data class CompanionState(
         )
     }
 
+    /** The known threads with each carried one replacing its known self in place; a new one goes last. */
+    private fun List<BotTask>?.carrying(changed: List<BotTask>): List<BotTask> {
+        val byThread = changed.associateBy(BotTask::threadId)
+        val known = orEmpty()
+        val knownIds = known.mapTo(HashSet(), BotTask::threadId)
+        return known.map { byThread[it.threadId] ?: it } + changed.filter { it.threadId !in knownIds }
+    }
+
     private fun List<BotTask>?.mergingStamps(previous: List<BotTask>?): List<BotTask>? {
         val incoming = this ?: return previous
+        val known = previous?.associateBy(BotTask::threadId)
         return incoming.map { task ->
-            val local = previous?.firstOrNull { it.threadId == task.threadId }?.updatedAt
+            val local = known?.get(task.threadId)?.updatedAt
             val next = when {
                 local != null && task.updatedAt != null -> maxOf(local, task.updatedAt)
                 else -> local ?: task.updatedAt

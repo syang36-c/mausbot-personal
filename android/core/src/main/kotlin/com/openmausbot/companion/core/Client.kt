@@ -1393,6 +1393,7 @@ class CompanionClient(
     ): Flow<StreamFrame> {
         val query = buildList {
             add("screens" to if (screens) "on" else "off")
+            add("frames" to "thread")
             since?.let { add("since" to it) }
         }
         val request = makeRequest("GET", "/api/events", query).newBuilder()
