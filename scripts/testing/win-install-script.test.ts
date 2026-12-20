@@ -80,4 +80,11 @@ describe("scripts/win-install.sh install log synchronization", () => {
     expect(checks[1]).toBeGreaterThan(build);
     expect(checks[1]).toBeLessThan(launch);
   });
+
+  it("verifies that the answer on 8799 is MausBot's, and that its old ports are kept rather than the whole machine's unchanged", () => {
+    const source = readFileSync(SCRIPT, "utf8");
+    expect(source).toMatch(/healthy\(\).*grep -q '"app":"openmausbot"'/);
+    expect(source).not.toMatch(/"\$\(ports\)" (=|!=) "\$\(cat/);
+    expect(source).toContain("comm -23");
+  });
 });

@@ -11,7 +11,9 @@ LOG=$B/install.log
 UNPACKED=$S/release/win-unpacked/resources
 
 ports() { netstat.exe -ano | tr -d '\r' | awk '$4 == "LISTENING" && $2 ~ /:(8799|88[0-9][0-9])$/ { print $2 }' | sort -u; }
-healthy() { curl --noproxy '*' -sf -m 5 http://127.0.0.1:8799/api/health > /dev/null; }
+healthy() { curl --noproxy '*' -sf -m 5 http://127.0.0.1:8799/api/health | grep -q '"app":"openmausbot"'; }
+# Every port listening before still is; one that is new, from some other program, is not this install's business.
+ports_kept() { [ -z "$(comm -23 "$B/ports.before" <(ports))" ]; }
 
 if [ "${1:-}" = --install ]; then
   # Detached from the caller: killing the app ends any session running in one of its terminals.
@@ -29,8 +31,8 @@ if [ "${1:-}" = --install ]; then
   explorer.exe 'C:\Users\admin\AppData\Local\Programs\openmausbot\OpenMausBot.exe' || true
   for _ in $(seq 60); do healthy && break; sleep 3; done
   healthy || { echo "=== INSTALL FAILED: /api/health does not answer"; exit 1; }
-  for _ in $(seq 30); do [ "$(ports)" = "$(cat "$B/ports.before")" ] && break; sleep 2; done
-  if [ -s "$B/ports.before" ] && [ "$(ports)" != "$(cat "$B/ports.before")" ]; then
+  for _ in $(seq 30); do ports_kept && break; sleep 2; done
+  if ! ports_kept; then
     echo "listening before:"; cat "$B/ports.before"; echo "listening now:"; ports
     echo "=== INSTALL FAILED: the app does not serve the ports it served before"; exit 1
   fi
