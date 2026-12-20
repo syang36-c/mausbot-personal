@@ -30,7 +30,7 @@ function computer(t, { home = "cloud", frozen = home === "cloud", stayed = null 
       showCloud: async () => { w.shown = null; w.onScreen = "cloud"; },
     },
     showLocal: () => { w.showLocalCount++; w.onScreen = "local"; }, showServer: async () => { if (w.serverBack === "throw") throw new Error("no window"); if (w.serverBack === false) return false; w.onScreen = "server"; }, onLocal: () => w.onScreen === "local",
-    busy: async () => w.busy[0] ?? null,
+    busy: async () => { if (w.busyFails) throw new Error("timed out"); return w.busy[0] ?? null; },
     trash: async (dir) => { if (w.trashFails) throw new Error("no Trash here"); w.trashed.push(dir); rmSync(dir, { recursive: true, force: true }); },
     reserved: () => "This Mac", remember: (place) => w.remembered.push(place), changed: () => { w.changes++; }, stayed: () => w.stayed, log: (line) => w.logs.push(line), now: w.now,
     sleep: async (ms) => { clock += ms; w.waits++; w.onWait?.(); } });
@@ -176,6 +176,18 @@ test("a switch waits for the work under way in the workspace it leaves, says so 
   assert.deepEqual(seen, { id: "work", name: "Work", color: null, swatch: null, settling: "Scout" });
   assert.equal(w.profiles.places({ activeLocal: true }).find((row) => row.id === "work").settling, undefined, "and the circle says nothing once it went");
   assert.equal(w.running, profileDir(w.dataDir, "work"));
+});
+
+test("a switch whose busy check fails waits as for unnamed work, and goes once it can see nothing is working", async (t) => {
+  const w = computer(t);
+  w.profiles.create({ name: "Work" });
+  await w.profiles.open(DEFAULT_PROFILE);
+  w.busyFails = true;
+  let seen = null;
+  w.onWait = () => { seen ??= w.profiles.places({ activeLocal: true }).find((row) => row.id === "work"); if (w.waits === 3) w.busyFails = false; };
+  assert.equal(await w.profiles.open("work"), true);
+  assert.equal(w.waits, 3, "an answer it could not read did not let it go");
+  assert.equal(seen.settling, "");
 });
 
 test("a switch waits with no time limit while the work goes on: nothing is cut short", async (t) => {

@@ -159,7 +159,8 @@ export function createLocalProfiles({ registry, clean, dataDir, home, window: sh
     for (;;) {
       if (mine !== turn) return false;
       let who = null;
-      try { who = await busy(); } catch {}
+      // An answer it can't read is work it can't rule out: the same wait, unnamed, and a second click still opens.
+      try { who = await busy(); } catch { who = { name: "" }; }
       if (mine !== turn) return false;
       if (!who) break;
       if (settling?.id !== target || settling.name !== who.name) { settling = { id: target, name: who.name || "" }; tell(); }
