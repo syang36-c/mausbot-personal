@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "@/lib/i18n";
-import type { Bot } from "@/state/store";
+import { api, type Bot } from "@/state/store";
 
 vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
@@ -109,4 +109,13 @@ it("leaves the command out when the search does not name it", () => {
   const input = open("midnight");
   type(input, "juniper");
   expect(command()).toBeUndefined();
+});
+
+it("marks a message hit that lies on another version of its thread before it is opened", async () => {
+  const hit = { name: "Juniper", role: "bot", kind: "text", at: 1, snippet: "needle", matchStart: 0, matchLength: 6, botId: "theme-bot", threadId: "t", messageId: "m" };
+  vi.mocked(api).mockResolvedValueOnce({ hits: [{ ...hit, onActivePath: true }, { ...hit, messageId: "m2", onActivePath: false }] });
+  type(open("daylight"), "needle");
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const rows = [...document.querySelectorAll('[role="dialog"] button')].filter((button) => button.textContent?.includes("needle"));
+  expect(rows.map((row) => row.textContent?.includes("other version"))).toEqual([false, true]);
 });

@@ -1,7 +1,7 @@
 import { groupDisplayName } from "@/lib/group-name";
 import { t } from "@/lib/i18n";
 import { memo, useEffect, useRef, useState } from "react";
-import { MessageSquare, Search, Sparkles, SunMoon, Users } from "lucide-react";
+import { GitBranch, MessageSquare, Search, Sparkles, SunMoon, Users } from "lucide-react";
 import { BotAvatar } from "./Avatar";
 import { api, openBot } from "@/state/store";
 import { useBotsApartFromTurns, useGroupsApartFromTurns, type BotApartFromTurns, type GroupApartFromTurns } from "@/state/apart-from-turns";
@@ -285,6 +285,11 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
                   <span className="line-clamp-2 text-[13px] text-ink-secondary">
                     {before}<mark className="rounded-sm bg-accent/25 px-0.5 text-ink">{match}</mark>{after}
                   </span>
+                  {!hit.onActivePath && (
+                    <span className="flex items-center gap-1 text-[11px] text-ink-secondary">
+                      <GitBranch size={10} /> {t("search.otherVersion")}
+                    </span>
+                  )}
                 </>,
                 true,
               );
