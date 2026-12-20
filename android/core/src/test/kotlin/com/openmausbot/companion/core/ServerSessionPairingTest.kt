@@ -98,7 +98,8 @@ class ServerSessionPairingTest {
 
     @Test
     fun publicHttpIsRejectedBeforeManualPairingOrSendingSavedCredentials() = runBlocking<Unit> {
-        val public = assertNotNull(Connection.parse("http://public.example:8799"))
+        assertNull(Connection.parse("http://public.example:8799"), "a typed public HTTP address is refused before anything else")
+        val public = Connection(id = "public", name = "Public", host = "public.example", port = 8799)
         Fixture().use { f ->
             assertFailsWith<APIError.Transport> { f.session.pair(public, "ABCDEFGHJKLM") }
             assertFailsWith<APIError.Transport> {

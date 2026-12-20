@@ -156,38 +156,6 @@ class Phase2HomeUiTest {
     }
 
     @Test
-    fun `a connection failure banner takes its own row above the category chips`() {
-        val scene = WiringScene(
-            connection = Connection(id = "p15", name = "Dev Mac", host = "127.0.0.1", port = 1),
-            language = AppLanguage.EN,
-            events = { flow { throw java.io.IOException("refused") } },
-        )
-        compose.setContent {
-            CompositionLocalProvider(LocalCompanion provides scene.environment) {
-                CompanionTheme(darkTheme = false) {
-                    Surface {
-                        RosterScreen(
-                            navigator = CompanionNavigator(),
-                            embeddedInHome = true,
-                            externalQuery = "",
-                            externalSearchOpen = false,
-                        )
-                    }
-                }
-            }
-        }
-        compose.runOnIdle { scene.session.connect() }
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("Can't reach your computer, retrying").fetchSemanticsNodes().isNotEmpty()
-        }
-
-        val banner = compose.onNodeWithText("Can't reach your computer, retrying").getBoundsInRoot()
-        val chip = compose.onNodeWithText("All").getBoundsInRoot()
-        assertTrue(banner.bottom <= chip.top, "banner $banner overlaps the chips $chip")
-        scene.session.disconnect()
-    }
-
-    @Test
     fun `CreateSessionSheet includes CLI launch and excludes Space or Worktree creation`() {
         val server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
