@@ -71,6 +71,13 @@ class RosterLayoutTest {
     }
 
     @Test
+    fun `a task the computer reports as waiting marks its bot even when no transcript holds the card`() {
+        val waiting = com.openmausbot.companion.core.BotTask("thread-side", "Side task", activity = "waiting-on-you")
+        val state = CompanionState(bots = listOf(bot().copy(tasks = listOf(waiting)), bot(id = "bot-2")), cursor = "s:1")
+        assertEquals(setOf("bot-1"), RosterLayout.waitingChats(state, emptyList()))
+    }
+
+    @Test
     fun `an approval on a thread the fleet does not know is dropped, not guessed`() {
         val state = CompanionState(bots = listOf(bot()), cursor = "s:1")
         val pending = listOf(PendingApproval("thread-gone", pendingCardMessage()))

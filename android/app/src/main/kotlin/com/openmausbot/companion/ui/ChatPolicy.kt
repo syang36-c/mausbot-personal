@@ -18,6 +18,8 @@ import com.openmausbot.companion.core.SearchHit
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.chat
 import com.openmausbot.companion.core.TranscriptRow
+import com.openmausbot.companion.core.isArchived
+import com.openmausbot.companion.core.isClosed
 import com.openmausbot.companion.core.isUserAuthored
 import com.openmausbot.companion.core.peerAskContent
 import com.openmausbot.companion.core.webhookContent
@@ -339,10 +341,16 @@ object RosterLayout {
      * row. [pending] is passed in because [CompanionState.pendingApprovals] walks
      * every thread's transcript and the screen already holds the answer.
      */
-    fun waitingChats(state: CompanionState, pending: List<PendingApproval>): Set<String> =
-        pending.mapNotNullTo(mutableSetOf()) {
-            ThreadResolution.chatOrNull(state, it.threadId)?.id
+    fun waitingChats(state: CompanionState, pending: List<PendingApproval>): Set<String> {
+        // A task the computer reports as waiting also counts: a pending card in a thread this phone
+        // has not loaded is not in any transcript, but the task's own activity still says so.
+        val waitingTasks = (state.bots.flatMap { it.tasks.orEmpty() } + state.rooms.flatMap { it.tasks.orEmpty() })
+            .filter { it.activity == "waiting-on-you" && !it.isClosed && !it.isArchived }
+            .map { it.threadId }
+        return (pending.map { it.threadId } + waitingTasks).mapNotNullTo(mutableSetOf()) {
+            ThreadResolution.chatOrNull(state, it)?.id
         }
+    }
 
     /** The first two of these are the faces a group tile stacks. */
     fun memberBots(state: CompanionState, room: Room): List<Bot> =
