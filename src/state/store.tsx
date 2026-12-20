@@ -1222,8 +1222,9 @@ function reduceApp(state: AppState, action: Action): AppState {
       if (optimisticIndex >= 0) {
         return updateBot(stamped, bot.id, (current) => ({
           ...current,
+          // A later send queued behind the provisional row is its child: it follows the server's copy.
           messages: current.messages.map((message, index) =>
-            index === optimisticIndex ? action.message : message
+            index === optimisticIndex ? action.message : message.parentId === optimisticId ? { ...message, parentId: action.message.id } : message
           ),
           activeLeafId: current.activeLeafId === optimisticId
             ? action.message.id

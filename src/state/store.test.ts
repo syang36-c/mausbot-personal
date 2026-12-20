@@ -1373,6 +1373,19 @@ describe("optimistic sent messages", () => {
     expect(openBot.activeLeafId).toBe(delivered.id);
   });
 
+  it("keeps a second send under the first one's server copy while both wait for their answers", () => {
+    const { threadId } = bot;
+    const busy = { ...initialState, bots: [{ ...bot, busy: true }], selectedId: bot.id };
+    const twice = reducer(reducer(busy, { type: "send", botId: bot.id, threadId, sendId: "s1", text: "one" }),
+      { type: "send", botId: bot.id, threadId, sendId: "s2", text: "two" });
+    const first: Message = { id: "r1", role: "user", kind: "text", text: "one", at: 5, parentId: root.id, sendId: "s1" };
+    const confirmed = reducer(twice, { type: "messageAdded", threadId, message: first });
+    expect(visibleMessages(confirmed.bots[0]!).map((message) => message.id)).toEqual([root.id, "r1", "optimistic-s2"]);
+    const queued = reducer(confirmed, { type: "optimisticMessageRemoved", threadId, sendId: "s2" });
+    expect(visibleMessages(queued.bots[0]!).map((message) => message.id)).toEqual([root.id, "r1"]);
+    expect(queued.bots[0]?.activeLeafId).toBe("r1");
+  });
+
   it("rolls a send back to the server's leaf when a late parent insertion lands after its children", () => {
     const reply: Message = {
       id: "live-reply", role: "bot", kind: "text", text: "Finished", at: 3, parentId: root.id,
