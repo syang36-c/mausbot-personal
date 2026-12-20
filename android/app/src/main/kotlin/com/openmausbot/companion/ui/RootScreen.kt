@@ -424,8 +424,9 @@ internal class CallController {
     var activeBot by mutableStateOf<Bot?>(null)
     var minimized by mutableStateOf(false)
 
+    /** One call at a time: another Call tap reopens the live call instead of re-labelling it. */
     fun start(bot: Bot) {
-        activeBot = bot
+        if (activeBot == null) activeBot = bot
         minimized = false
     }
 

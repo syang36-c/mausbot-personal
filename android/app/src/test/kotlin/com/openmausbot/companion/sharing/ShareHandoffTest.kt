@@ -57,3 +57,45 @@ class ShareHandoffTest {
         assertEquals("Send up to 4 items at a time.", (delivered as SharePayload.Failed).message)
     }
 }
+
+class ShareInboxTest {
+    private fun share(name: String): SharePayload.Failed {
+        val dir = java.nio.file.Files.createTempDirectory(name).toFile()
+        return SharePayload.Failed(name, dir)
+    }
+
+    @Test
+    fun aShareArrivingMidSendWaitsAndTheSendKeepsItsFiles() {
+        val inbox = ShareInbox()
+        val first = share("first")
+        val second = share("second")
+        inbox.offer(first)
+        val sending = inbox.pending.value!!
+        inbox.sessionFor(sending.generation).phase = ShareSheetPhase.SENDING
+
+        inbox.offer(second)
+
+        assertEquals(first, inbox.pending.value?.payload)
+        assertTrue(first.inboxDir!!.exists())
+        assertTrue(second.inboxDir!!.exists())
+
+        inbox.consume()
+
+        assertEquals(second, inbox.pending.value?.payload)
+        assertTrue(!first.inboxDir!!.exists())
+        assertTrue(second.inboxDir!!.exists())
+    }
+
+    @Test
+    fun aShareArrivingOverAnUnsentSheetReplacesIt() {
+        val inbox = ShareInbox()
+        val first = share("first")
+        val second = share("second")
+        inbox.offer(first)
+
+        inbox.offer(second)
+
+        assertEquals(second, inbox.pending.value?.payload)
+        assertTrue(!first.inboxDir!!.exists())
+    }
+}

@@ -966,6 +966,8 @@ class Session(
         streamJob = null
         endpointRefreshJob?.cancel()
         endpointRefreshJob = null
+        // A cancelled stream leaves its last status behind; work gated on Live (phone jobs) must stop with it.
+        if (_status.value is Status.Live) _status.value = Status.Offline(uiLanguage().pick(en = "Disconnected in the background.", zh = "已在后台断开。"))
     }
 
     private suspend fun runStream() {
@@ -2895,14 +2897,15 @@ class Session(
         }
     }
 
-    suspend fun loadRoutines(): RoutinesResponse {
-        val activeClient = client ?: return RoutinesResponse(emptyList(), emptyList())
+    /** Null when the computer could not be read, so a screen keeps what it already shows. */
+    suspend fun loadRoutines(): RoutinesResponse? {
+        val activeClient = client ?: return null
         return try {
             activeClient.routines(System.currentTimeMillis() - ROUTINE_RUNS_WINDOW_MS)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             _actionError.value = readable(error)
-            RoutinesResponse(emptyList(), emptyList())
+            null
         }
     }
 

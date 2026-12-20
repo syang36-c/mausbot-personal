@@ -24,4 +24,12 @@ class SpacesSendTest {
         assertFalse(canSendDraft("run", busy = true, canSend = true, uploadingFile = false))
         assertFalse(canSendDraft("run", busy = false, canSend = false, uploadingFile = false))
     }
+
+    @Test
+    fun aBlockedPromptTakesTheTypedAnswerWithForce() {
+        assertTrue(forcesExternalSend("blocked"))
+        assertTrue(forcesExternalSend("working"))
+        assertFalse(forcesExternalSend("idle"))
+        assertFalse(forcesExternalSend(null))
+    }
 }

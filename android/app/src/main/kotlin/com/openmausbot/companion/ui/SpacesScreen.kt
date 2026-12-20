@@ -247,10 +247,11 @@ fun ExternalSessionScreen(
     var failure by remember(agentId) { mutableStateOf<String?>(null) }
     var uploadNotice by remember(agentId) { mutableStateOf<String?>(null) }
     var showScreen by rememberSaveable(agentId) { mutableStateOf<Boolean?>(null) }
-    val drafts = remember(agentId) { ChatDraftHolder() }
+    val drafts = environment.chatDrafts
     val composer = rememberSaveable(agentId, saver = ChatComposerDraft.saver(agentId, drafts)) {
         drafts.composer(agentId)
     }
+    val sendOnlyWithShiftEnter by environment.chatPreferences.sendOnlyWithShiftEnter.collectAsStateWithLifecycle()
     val dictation = environment.dictation
     val listening by dictation.isListening.collectAsStateWithLifecycle()
     val starting by dictation.isStarting.collectAsStateWithLifecycle()
@@ -593,7 +594,7 @@ fun ExternalSessionScreen(
         val interrupt = if (!busy && agent.canInterrupt && (agent.attention == "working" || agent.attention == "blocked")) {
             { pendingConfirm = PendingExternalConfirm.Interrupt }
         } else null
-        val willForce = agent.attention == "working"
+        val willForce = forcesExternalSend(agent.attention)
         uploadNotice?.let { notice ->
             Text(
                 text = notice,
@@ -628,8 +629,11 @@ fun ExternalSessionScreen(
                 draftValue = composer.value,
                 onDraftValueChange = composer::onValueChange,
                 enabled = agent.canSend,
-                placeholder = if (willForce) {
+                shiftEnterOnly = sendOnlyWithShiftEnter,
+                placeholder = if (agent.attention == "working") {
                     lang.pick(en = "Interrupt & send message…", zh = "插话或发送指令…")
+                } else if (willForce) {
+                    lang.pick(en = "Answer the prompt…", zh = "回答当前提示…")
                 } else {
                     lang.pick(en = "Message", zh = "发消息")
                 },
@@ -1077,6 +1081,9 @@ private fun ScreenText(text: String) {
         Text(text, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp, softWrap = false)
     }
 }
+
+/** A blocked terminal rejects an unforced send, and the typed text is the answer the prompt waits for. */
+internal fun forcesExternalSend(attention: String?) = attention == "working" || attention == "blocked"
 
 internal fun canSendDraft(draft: String, busy: Boolean, canSend: Boolean, uploadingFile: Boolean) =
     !busy && !uploadingFile && canSend && draft.isNotBlank()

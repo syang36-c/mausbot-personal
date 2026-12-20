@@ -244,7 +244,6 @@ internal fun RoutineEditorSheet(
                                     prompt = prompt,
                                     botId = agent.botId,
                                     runOn = runOn,
-                                    enabled = opened.enabled,
                                     schedule = schedule,
                                     durationMinutes = legacyDurationMinutes,
                                     timeoutMinutes = timeoutMinutes,
@@ -330,7 +329,11 @@ internal fun RoutineEditorSheet(
 
             FormSection(
                 header = lang.pick(en = "Schedule", zh = "计划"),
-                footer = RoutineRules.scheduleFooter(kind == RoutineSchedule.Kind.INTERVAL, lang),
+                footer = RoutineRules.scheduleFooter(
+                    interval = kind == RoutineSchedule.Kind.INTERVAL,
+                    continues = RoutineRules.continuesConversation(kind, seed),
+                    lang = lang,
+                ),
             ) {
                 if (kind == RoutineSchedule.Kind.UNKNOWN) {
                     RadioRow(

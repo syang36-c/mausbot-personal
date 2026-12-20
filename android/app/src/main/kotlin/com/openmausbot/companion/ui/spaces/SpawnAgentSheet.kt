@@ -59,7 +59,11 @@ internal data class SpawnTargetOption(
     val machine: String,
     val cwd: String,
     val spaceId: String?,
+    val agyProjectId: String? = null,
 )
+
+/** A plain terminal runs no agent, so there is nothing to hand an initial task to. */
+internal fun spawnTakesTask(program: String, hasTemplate: Boolean): Boolean = program != "shell" || hasTemplate
 
 private val PROGRAM_OPTIONS = listOf(
     "claude" to "Claude Code",
@@ -108,6 +112,7 @@ internal fun SpawnAgentSheet(
                             machine = "win32",
                             cwd = projCwd,
                             spaceId = null,
+                            agyProjectId = proj.id,
                         ),
                     )
                 }
@@ -144,6 +149,8 @@ internal fun SpawnAgentSheet(
             program == "agy" && effectiveMachine == "win32" -> "agy-desktop"
             else -> null
         }
+        val projectId = selectedTarget?.agyProjectId.takeIf { effectiveSource == "agy-desktop" }
+        val launchTask = task.trim().takeIf { it.isNotEmpty() && spawnTakesTask(program, selectedTemplate != null) }
         launching = true
         errorMessage = null
         scope.launch {
@@ -153,9 +160,10 @@ internal fun SpawnAgentSheet(
                     space = effectiveSpace,
                     cwd = effectiveCwd,
                     machine = effectiveMachine,
-                    task = task.trim().takeIf { it.isNotEmpty() },
+                    task = launchTask,
                     template = selectedTemplate?.name,
                     source = effectiveSource,
+                    projectId = projectId,
                 )
             } else {
                 session.withExternalAgents {
@@ -164,9 +172,10 @@ internal fun SpawnAgentSheet(
                         space = effectiveSpace,
                         cwd = effectiveCwd,
                         machine = effectiveMachine,
-                        task = task.trim().takeIf { it.isNotEmpty() },
+                        task = launchTask,
                         template = selectedTemplate?.name,
                         source = effectiveSource,
+                        projectId = projectId,
                     )
                 }
             }
@@ -326,7 +335,7 @@ internal fun SpawnAgentSheet(
                 }
             }
 
-            OutlinedTextField(
+            if (spawnTakesTask(program, selectedTemplate != null)) OutlinedTextField(
                 value = task,
                 onValueChange = { task = it },
                 minLines = 2,

@@ -2,8 +2,6 @@ package com.openmausbot.companion.ui
 
 import android.Manifest
 import android.content.ClipData
-import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -448,14 +446,8 @@ fun SettingsScreen(
                     "connector",
                     "calendar",
                     "contacts",
-                    "notifications",
-                    "phone",
-                    "dial",
                     "日历",
                     "通讯录",
-                    "通知",
-                    "电话",
-                    "拨号",
                 )
             ) {
                 val context = LocalContext.current
@@ -1030,12 +1022,10 @@ private fun AndroidConnectorSection(
 
     var calendarGranted by remember { mutableStateOf(permissions.calendarGranted()) }
     var contactsGranted by remember { mutableStateOf(permissions.contactsGranted()) }
-    var notificationAccess by remember { mutableStateOf(permissions.notificationAccessEnabled(context)) }
 
     fun refreshPermissions() {
         calendarGranted = permissions.calendarGranted()
         contactsGranted = permissions.contactsGranted()
-        notificationAccess = permissions.notificationAccessEnabled(context)
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -1082,33 +1072,6 @@ private fun AndroidConnectorSection(
                 null
             },
             onActionClick = { contactsLauncher.launch(Manifest.permission.READ_CONTACTS) },
-        )
-
-        ConnectorToolRow(
-            title = lang.pick(en = "Recent notifications", zh = "最近的通知"),
-            subtitle = when (lang) {
-                UiLanguage.EN -> "Notification access: ${if (notificationAccess) "Enabled" else "Disabled"} (notification access permission required)"
-                UiLanguage.ZH -> "通知使用权：${if (notificationAccess) "已开启" else "未开启"}（需要通知使用权）"
-            },
-            checked = config.notificationsEnabled,
-            onCheckedChange = { preferences.setEnabled(ConnectorToolKind.NOTIFICATIONS, it) },
-            actionLabel = lang.pick(en = "Open settings", zh = "打开设置"),
-            onActionClick = {
-                val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                runCatching { context.startActivity(intent) }
-            },
-        )
-
-        ConnectorToolRow(
-            title = lang.pick(en = "Phone dialer", zh = "电话拨号盘"),
-            subtitle = lang.pick(
-                en = "Only opens the dialer screen (never auto-calls). Works only while the app is open.",
-                zh = "只会打开拨号界面，不会自动拨出。仅在应用打开时可用。",
-            ),
-            checked = config.phoneDialEnabled,
-            onCheckedChange = { preferences.setEnabled(ConnectorToolKind.PHONE_DIAL, it) },
         )
     }
 }

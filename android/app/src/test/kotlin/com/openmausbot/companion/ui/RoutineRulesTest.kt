@@ -48,6 +48,23 @@ class RoutineRulesTest {
     }
 
     @Test
+    fun `the schedule footer says whether a repeat continues the conversation`() {
+        val daily = RoutineSchedule.Kind.DAILY
+        val saved = routine().copy(sameConversation = true)
+
+        assertTrue(RoutineRules.continuesConversation(daily, null), "a new repeating routine keeps one conversation")
+        assertTrue(RoutineRules.continuesConversation(RoutineSchedule.Kind.INTERVAL, saved))
+        assertFalse(RoutineRules.continuesConversation(RoutineSchedule.Kind.ONCE, null), "a single run is always fresh")
+        assertFalse(RoutineRules.continuesConversation(daily, routine()), "a saved routine without the flag starts fresh")
+
+        val continued = RoutineRules.scheduleFooter(interval = false, continues = true)
+        assertTrue(continued.contains("continues the same conversation"))
+        assertFalse(continued.contains("fresh context"))
+        assertTrue(RoutineRules.scheduleFooter(interval = true, continues = true).contains("skipped instead of queued"))
+        assertTrue(RoutineRules.scheduleFooter(interval = false, continues = false).contains("fresh context"))
+    }
+
+    @Test
     fun `routines sort by next run, and one with none sorts last`() {
         val soon = routine(id = "soon", nextRunAt = 1_000.0)
         val later = routine(id = "later", nextRunAt = 9_000.0)
@@ -419,7 +436,6 @@ class RoutineRulesTest {
             prompt = "\n" + "p".repeat(30_000),
             botId = "bot-1",
             runOn = RoutineRunLocation.CLOUD,
-            enabled = false,
             schedule = RoutineSchedule.daily("09:00", listOf(1)),
             durationMinutes = 5,
             timeoutMinutes = 45,
@@ -428,28 +444,9 @@ class RoutineRulesTest {
         assertEquals(80, input.name.length)
         assertEquals(20_000, input.prompt.length)
         assertEquals("cloud", input.runOn)
-        assertEquals(false, input.enabled)
         assertEquals(5, input.durationMinutes)
         assertEquals(45, input.timeoutMinutes)
         assertFalse(input.clearTimeout)
-    }
-
-    @Test
-    fun `a new routine sends no enabled flag at all`() {
-        val input = RoutineRules.input(
-            name = "Nightly",
-            prompt = "Do the thing",
-            botId = "bot-1",
-            runOn = RoutineRunLocation.MAUS,
-            enabled = null,
-            schedule = RoutineSchedule.daily("09:00", listOf(1)),
-            durationMinutes = RoutineRules.LEGACY_DURATION_MINUTES,
-        )
-
-        assertNull(input.enabled)
-        assertEquals(30, input.durationMinutes)
-        assertNull(input.timeoutMinutes)
-        assertTrue(input.clearTimeout)
     }
 
     @Test
@@ -773,7 +770,6 @@ class RoutineRulesTest {
                 prompt = "Do the thing",
                 botId = "bot-1",
                 runOn = RoutineRunLocation.MAUS,
-                enabled = true,
                 schedule = schedule,
                 durationMinutes = 30,
             ).schedule.at,
@@ -893,7 +889,6 @@ class RoutineRulesTest {
                 prompt = "Do the thing",
                 botId = "bot-1",
                 runOn = RoutineRunLocation.MAUS,
-                enabled = null,
                 schedule = RoutineSchedule.daily("09:00", listOf(1)),
                 durationMinutes = RoutineRules.LEGACY_DURATION_MINUTES,
                 timeoutMinutes = 4,

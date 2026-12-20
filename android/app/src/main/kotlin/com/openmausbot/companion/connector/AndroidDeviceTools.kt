@@ -1,8 +1,6 @@
 package com.openmausbot.companion.connector
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import com.openmausbot.companion.permissions.CompanionPermissions
@@ -23,13 +21,12 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
- * Platform implementations of the 4 Android Connector tools.
- * Never logs personal information (events, contacts, notifications, phone numbers).
+ * Platform implementations of the Android Connector tools.
+ * Never logs personal information (events, contacts, phone numbers).
  */
 class AndroidDeviceTools(
     private val context: Context,
     private val permissions: CompanionPermissions,
-    private val notificationBuffer: DeviceNotificationBuffer = DeviceNotificationBuffer.shared,
 ) : DeviceToolExecutor {
 
     override suspend fun calendarList(args: JsonObject): JsonObject {
@@ -296,50 +293,6 @@ class AndroidDeviceTools(
         }
     }
 
-    override suspend fun notificationsRecent(args: JsonObject): JsonObject {
-        if (!permissions.notificationAccessEnabled(context)) {
-            throw SecurityException("Notification access is not enabled")
-        }
-        val limit = (args.optionalInt("limit") ?: DEFAULT_NOTIFICATIONS_LIMIT).coerceIn(1, MAX_NOTIFICATIONS_LIMIT)
-        val sinceMs = args.optionalLong("sinceMs")
-        val items = notificationBuffer.recent(limit = limit, sinceMs = sinceMs)
-
-        return buildJsonObject {
-            put(
-                "notifications",
-                buildJsonArray {
-                    items.forEach { item ->
-                        add(
-                            buildJsonObject {
-                                put("packageName", item.packageName)
-                                item.title?.let { put("title", it) }
-                                item.text?.let { put("text", it) }
-                                put("postedAtMs", item.postedAtMs)
-                            },
-                        )
-                    }
-                },
-            )
-        }
-    }
-
-    override suspend fun phoneDial(args: JsonObject): JsonObject {
-        val rawNumber = args.optionalString("phoneNumber")?.trim()
-            ?.takeIf { it.isNotEmpty() && VALID_DIAL_REGEX.matches(it) }
-            ?: throw IllegalArgumentException("Invalid phoneNumber")
-
-        withContext(Dispatchers.Main.immediate) {
-            val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", rawNumber, null)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        }
-
-        return buildJsonObject {
-            put("opened", true)
-        }
-    }
-
     private fun JsonObject.optionalString(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull
 
@@ -355,9 +308,6 @@ class AndroidDeviceTools(
         private const val MAX_CALENDAR_LIMIT = 100
         private const val DEFAULT_CONTACTS_LIMIT = 20
         private const val MAX_CONTACTS_LIMIT = 50
-        private const val DEFAULT_NOTIFICATIONS_LIMIT = 20
-        private const val MAX_NOTIFICATIONS_LIMIT = 50
-        private val VALID_DIAL_REGEX = Regex("^[0-9+*#\\-() ]+$")
 
         internal fun parseEpochMillis(element: JsonElement?, fieldName: String): Long {
             val primitive = element as? JsonPrimitive

@@ -36,14 +36,15 @@ object UsageRules {
         return percent + lang.pick(en = " · resets $at", zh = " · $at 重置")
     }
 
-    /** What a bot's threads have spent together; the cost is null when no thread reported one. */
+    /** What a bot's threads have spent together; [ThreadTotals.input] excludes the cached share, as the week's totals do, and the cost is null when no thread reported one. */
     fun threadTotals(tasks: List<BotTask>): ThreadTotals {
         val usages = tasks.mapNotNull { it.usage }
+        val cached = usages.map { minOf(it.cachedInput ?: 0L, it.input) }
         return ThreadTotals(
             turns = usages.sumOf { it.turns },
-            input = usages.sumOf { it.input },
+            input = usages.zip(cached).sumOf { (usage, hit) -> usage.input - hit },
             output = usages.sumOf { it.output },
-            cachedInput = usages.sumOf { it.cachedInput ?: 0L },
+            cachedInput = cached.sum(),
             costUsd = usages.mapNotNull { it.costUsd }.takeIf { it.isNotEmpty() }?.sum(),
         )
     }

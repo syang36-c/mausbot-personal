@@ -204,7 +204,6 @@ class ProfileRoutineWireTest {
                 prompt = " Do the thing ",
                 botId = "bot-1",
                 runOn = RoutineRunLocation.MAUS,
-                enabled = null,
                 schedule = schedule,
                 durationMinutes = 45,
             ),
@@ -255,7 +254,6 @@ class ProfileRoutineWireTest {
                 prompt = "Check for updates",
                 botId = "bot-1",
                 runOn = RoutineRunLocation.MAUS,
-                enabled = null,
                 schedule = RoutineRules.schedule(
                     kind = RoutineSchedule.Kind.INTERVAL,
                     onceAtMillis = 1_700_000_000_000.0,
@@ -293,7 +291,6 @@ class ProfileRoutineWireTest {
                 prompt = "  " + "p".repeat(30_000) + "  ",
                 botId = "bot-1",
                 runOn = RoutineRunLocation.MAUS,
-                enabled = null,
                 schedule = RoutineSchedule.daily("09:00", listOf(1)),
                 durationMinutes = 30,
             ),
@@ -306,7 +303,7 @@ class ProfileRoutineWireTest {
     }
 
     @Test
-    fun `editing a routine keeps its enabled state and PATCHes its id`() = runTest {
+    fun `editing a routine PATCHes its id and never sends the enabled flag`() = runTest {
         val session = session()
         server.enqueue(json("""{"routine":${CompanionJson.encodeToString(routineJson())}}"""))
 
@@ -316,7 +313,6 @@ class ProfileRoutineWireTest {
                 prompt = "Do the thing",
                 botId = "bot-1",
                 runOn = RoutineRunLocation.CLOUD,
-                enabled = false,
                 schedule = RoutineRules.schedule(
                     kind = RoutineSchedule.Kind.ONCE,
                     onceAtMillis = 1_700_000_000_000.0,
@@ -333,7 +329,7 @@ class ProfileRoutineWireTest {
         assertEquals("PATCH", request.method)
         assertEquals("/api/routines/routine-1", request.path)
         val sent = body(request)
-        assertEquals(false, sent.getValue("enabled").jsonPrimitive.content.toBoolean())
+        assertTrue("enabled" !in sent, "pause and resume own the flag; an edit must not undo a pause made elsewhere")
         assertEquals("cloud", sent.getValue("runOn").jsonPrimitive.content)
         val wire = sent.getValue("schedule").jsonObject
         assertEquals(setOf("type", "at"), wire.keys)

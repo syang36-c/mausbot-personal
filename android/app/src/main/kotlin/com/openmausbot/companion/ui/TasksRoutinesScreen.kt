@@ -95,12 +95,14 @@ internal fun TasksRoutinesScreen(
         mutableStateOf<RoutineEditorTarget?>(null)
     }
     var deleting by remember { mutableStateOf<Routine?>(null) }
+    var startingRuns by remember { mutableStateOf(emptySet<String>()) }
 
     suspend fun reload() {
         loading = true
-        val loaded = session.loadRoutines()
-        routines = RoutineRules.sorted(loaded.routines)
-        runs = loaded.runs
+        session.loadRoutines()?.let { loaded ->
+            routines = RoutineRules.sorted(loaded.routines)
+            runs = loaded.runs
+        }
         loading = false
     }
 
@@ -208,11 +210,19 @@ internal fun TasksRoutinesScreen(
                         RoutineRow(
                             routine = routine,
                             bot = state.bot(routine.botId),
+                            starting = routine.id in startingRuns,
                             onEdit = { editor = RoutineEditorTarget.edit(routine) },
                             onRunNow = {
+                                startingRuns += routine.id
                                 scope.launch {
-                                    session.runRoutine(routine)
-                                    reload()
+                                    try {
+                                        session.runRoutine(routine)?.let { started ->
+                                            runs = listOf(started) + runs.filter { it.id != started.id }
+                                        }
+                                        reload()
+                                    } finally {
+                                        startingRuns -= routine.id
+                                    }
                                 }
                             },
                             onToggle = {
@@ -308,7 +318,7 @@ internal fun TasksRoutinesScreen(
  * `@State` and so survives an orientation change without closing the sheet or
  * forgetting what was typed into it.
  *
- * Only [routineId] and [enabled] are written to saved state. [seed] is the live
+ * Only [routineId] is written to saved state. [seed] is the live
  * record and deliberately is not: the form's fields are themselves
  * `rememberSaveable` and keyed to [stateKey], so after a recreation they carry
  * the user's draft, and re-seeding would overwrite it with a stale copy. The key
@@ -317,18 +327,16 @@ internal fun TasksRoutinesScreen(
  */
 internal data class RoutineEditorTarget(
     val routineId: String?,
-    /** An edit must send the flag back unchanged; a new routine sends none. */
-    val enabled: Boolean?,
     val seed: Routine?,
 ) {
     val stateKey: String get() = "routine-editor:${routineId ?: "new"}"
 
     companion object {
         fun new(): RoutineEditorTarget =
-            RoutineEditorTarget(routineId = null, enabled = null, seed = null)
+            RoutineEditorTarget(routineId = null, seed = null)
 
         fun edit(routine: Routine): RoutineEditorTarget =
-            RoutineEditorTarget(routineId = routine.id, enabled = routine.enabled, seed = routine)
+            RoutineEditorTarget(routineId = routine.id, seed = routine)
 
         /** An empty save is the closed sheet; restoring it runs the init instead. */
         val Saver: Saver<RoutineEditorTarget?, Any> = listSaver(
@@ -336,18 +344,14 @@ internal data class RoutineEditorTarget(
                 if (target == null) {
                     emptyList()
                 } else {
-                    listOf(target.routineId ?: "", target.enabled?.toString() ?: "")
+                    listOf(target.routineId ?: "")
                 }
             },
             restore = { saved ->
-                if (saved.size < 2) {
+                if (saved.isEmpty()) {
                     null
                 } else {
-                    RoutineEditorTarget(
-                        routineId = saved[0].ifEmpty { null },
-                        enabled = saved[1].toBooleanStrictOrNull(),
-                        seed = null,
-                    )
+                    RoutineEditorTarget(routineId = saved[0].ifEmpty { null }, seed = null)
                 }
             },
         )
@@ -366,6 +370,7 @@ internal data class RoutineEditorTarget(
 private fun RoutineRow(
     routine: Routine,
     bot: Bot?,
+    starting: Boolean,
     onEdit: () -> Unit,
     onRunNow: () -> Unit,
     onToggle: () -> Unit,
@@ -447,6 +452,7 @@ private fun RoutineRow(
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
                     text = { Text(lang.pick(en = "Run now", zh = "立即运行")) },
+                    enabled = !starting,
                     onClick = {
                         menuOpen = false
                         onRunNow()

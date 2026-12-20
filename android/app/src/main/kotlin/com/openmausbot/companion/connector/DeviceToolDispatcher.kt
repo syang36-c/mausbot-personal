@@ -1,8 +1,6 @@
 package com.openmausbot.companion.connector
 
 import android.content.Context
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
 import com.openmausbot.companion.core.DeviceToolResult
 import com.openmausbot.companion.core.Frame
 import com.openmausbot.companion.core.PhoneJob
@@ -18,19 +16,16 @@ interface DeviceToolExecutor {
     suspend fun phoneListEvents(args: JsonObject): JsonObject
     suspend fun contactsSearch(args: JsonObject): JsonObject
     suspend fun phoneSearchContacts(args: JsonObject): JsonObject
-    suspend fun notificationsRecent(args: JsonObject): JsonObject
-    suspend fun phoneDial(args: JsonObject): JsonObject
 }
 
 /**
  * Dispatches [Frame.DeviceToolRequest] frames and `/api/phones/self/jobs`
  * [PhoneJob] items to the corresponding Android tool provider after verifying
- * tool name, opt-in toggle state, and foreground BAL constraints.
+ * tool name and opt-in toggle state.
  * Never logs arguments or personal data.
  */
 class DeviceToolDispatcher(
     private val isToolEnabled: (ConnectorToolKind) -> Boolean,
-    private val isAppInForeground: () -> Boolean,
     private val executor: DeviceToolExecutor,
 ) {
     constructor(
@@ -39,9 +34,6 @@ class DeviceToolDispatcher(
         permissions: CompanionPermissions,
     ) : this(
         isToolEnabled = preferences::isEnabled,
-        isAppInForeground = {
-            ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        },
         executor = AndroidDeviceTools(context.applicationContext, permissions),
     )
 
@@ -79,13 +71,6 @@ class DeviceToolDispatcher(
             )
         }
 
-        if (kind == ConnectorToolKind.PHONE_DIAL && !isAppInForeground()) {
-            return PhoneJobResult.failure(
-                error = "Cannot open dialer while app is in background",
-                code = PhoneJobErrorCode.FOREGROUND_REQUIRED,
-            )
-        }
-
         return try {
             val result = when (tool) {
                 PHONE_LIST_EVENTS -> executor.phoneListEvents(args)
@@ -93,8 +78,6 @@ class DeviceToolDispatcher(
                 else -> when (kind) {
                     ConnectorToolKind.CALENDAR -> executor.calendarList(args)
                     ConnectorToolKind.CONTACTS -> executor.contactsSearch(args)
-                    ConnectorToolKind.NOTIFICATIONS -> executor.notificationsRecent(args)
-                    ConnectorToolKind.PHONE_DIAL -> executor.phoneDial(args)
                 }
             }
             PhoneJobResult.success(result)

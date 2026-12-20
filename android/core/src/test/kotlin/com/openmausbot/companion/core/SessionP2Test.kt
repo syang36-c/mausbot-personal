@@ -49,6 +49,23 @@ class SessionP2Test {
     }
 
     @Test
+    fun aFailedRoutineLoadIsNotAnEmptyList() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val connection = requireNotNull(Connection.parse(server.url("/").toString()))
+                .copy(id = "connection-1")
+            val session = session(connection)
+            session.awaitRestored()
+            server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
+
+            assertEquals(null, session.loadRoutines())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun routineSessionMethodsLoadSaveToggleRunAndDelete() = runTest {
         val server = MockWebServer()
         server.start()
@@ -69,7 +86,7 @@ class SessionP2Test {
             ).forEach { server.enqueue(json(it)) }
 
             val before = System.currentTimeMillis()
-            val loaded = session.loadRoutines()
+            val loaded = assertNotNull(session.loadRoutines())
             val routine = assertNotNull(loaded.routines.firstOrNull())
             val input = RoutineInput(
                 name = "Brief",

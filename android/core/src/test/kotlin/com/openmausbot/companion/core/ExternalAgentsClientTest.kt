@@ -125,6 +125,24 @@ class ExternalAgentsClientTest {
     }
 
     @Test
+    fun `an Antigravity spawn carries the chosen project id`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true,"sessionId":"conv-1"}"""))
+
+        client.spawnExternalAgent(
+            program = "agy",
+            machine = "win32",
+            task = "Fix login",
+            source = "agy-desktop",
+            projectId = "proj-7",
+        )
+
+        assertEquals(
+            """{"program":"agy","source":"agy-desktop","machine":"win32","task":"Fix login","projectId":"proj-7"}""",
+            server.takeRequest().body.readUtf8(),
+        )
+    }
+
+    @Test
     fun `workspace fs and git endpoints encode query params and decode payloads`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"cwd":"/repo","path":"src","entries":[{"name":"Main.kt","path":"src/Main.kt","isDir":false,"size":42}]}"""))
         server.enqueue(MockResponse().setBody("""{"path":"src/Main.kt","content":"fun main() {}","size":13,"binary":false,"truncated":false}"""))

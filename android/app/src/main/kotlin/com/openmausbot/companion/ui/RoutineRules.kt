@@ -101,6 +101,13 @@ object RoutineRules {
         "Each occurrence starts with fresh context. Results collect in one thread, " +
             "and full run logs remain available. If the previous run is still active, " +
             "the next occurrence is skipped instead of queued."
+    const val CONTINUED_SCHEDULE_FOOTER: String =
+        "Each occurrence continues the same conversation, so earlier instructions and " +
+            "replies carry over. Full run logs remain available. No cron syntax is used."
+    const val CONTINUED_INTERVAL_SCHEDULE_FOOTER: String =
+        "Each occurrence continues the same conversation, so earlier instructions and " +
+            "replies carry over. Full run logs remain available. If the previous run is " +
+            "still active, the next occurrence is skipped instead of queued."
     const val UNKNOWN_SCHEDULE_NOTE: String =
         "This routine uses a schedule added by a newer OpenMausBot. Choose One time, " +
             "Selected days, or Every X minutes before saving."
@@ -143,8 +150,28 @@ object RoutineRules {
             zh = "这个例行任务使用了更新版本的 OpenMausBot 添加的计划。保存前请选择“仅一次”“指定星期”或“每 X 分钟”。",
         )
 
-    fun scheduleFooter(interval: Boolean, lang: UiLanguage = UiLanguage.EN): String =
-        if (interval) {
+    /**
+     * What the computer does with the conversation: a repeating routine it saved as
+     * continuing keeps one conversation; a new one does too (the computer's default
+     * for a single agent), a one-time run always starts fresh.
+     */
+    fun continuesConversation(kind: RoutineSchedule.Kind, saved: Routine?): Boolean =
+        kind != RoutineSchedule.Kind.ONCE && (saved == null || saved.sameConversation == true)
+
+    fun scheduleFooter(interval: Boolean, continues: Boolean, lang: UiLanguage = UiLanguage.EN): String =
+        if (continues) {
+            if (interval) {
+                lang.pick(
+                    en = CONTINUED_INTERVAL_SCHEDULE_FOOTER,
+                    zh = "每次运行都会接着同一个对话，之前的指令和回复会保留。完整的运行日志也会保留。如果上一次运行还没结束，下一次会被跳过，而不是排队。",
+                )
+            } else {
+                lang.pick(
+                    en = CONTINUED_SCHEDULE_FOOTER,
+                    zh = "每次运行都会接着同一个对话，之前的指令和回复会保留。完整的运行日志也会保留。不使用 cron。",
+                )
+            }
+        } else if (interval) {
             lang.pick(
                 en = INTERVAL_SCHEDULE_FOOTER,
                 zh = "每次运行都从全新的上下文开始，结果汇总到同一个对话中，完整的运行日志也会保留。如果上一次运行还没结束，下一次会被跳过，而不是排队。",
@@ -419,7 +446,6 @@ object RoutineRules {
         prompt: String,
         botId: String,
         runOn: RoutineRunLocation,
-        enabled: Boolean?,
         schedule: RoutineSchedule,
         durationMinutes: Int,
         timeoutMinutes: Int? = null,
@@ -432,7 +458,6 @@ object RoutineRules {
             prompt = prompt.trim().take(PROMPT_LIMIT),
             botId = botId,
             runOn = runOn.wireValue,
-            enabled = enabled,
             schedule = schedule,
             durationMinutes = durationMinutes,
             timeoutMinutes = timeoutMinutes,

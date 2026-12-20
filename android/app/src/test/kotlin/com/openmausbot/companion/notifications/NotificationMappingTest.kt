@@ -18,6 +18,15 @@ class NotificationMappingTest {
     }
 
     @Test
+    fun aPasswordOrSignInRequestIsAsUrgentAsAnApproval() {
+        for (kind in listOf("secret", "sign-in")) {
+            val request = frame(kind)
+            assertEquals(NotificationMapping.CHANNEL_BLOCKING, NotificationMapping.channelId(request), kind)
+            assertTrue(NotificationMapping.isHighImportance(request), kind)
+        }
+    }
+
+    @Test
     fun doneAndRoutineUseNormalChannels() {
         assertEquals(NotificationMapping.CHANNEL_DONE, NotificationMapping.channelId(frame("done")))
         assertEquals(

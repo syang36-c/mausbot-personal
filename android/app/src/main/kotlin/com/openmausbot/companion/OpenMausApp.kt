@@ -237,6 +237,16 @@ class OpenMausApp : Application() {
                     }
                 }
         }
+        // Removing the last computer leaves nothing to hold the process open for: the
+        // service would sit on "reconnecting" forever.
+        appScope.launch {
+            session.restoreState
+                .map { it is Session.RestoreState.Unpaired }
+                .distinctUntilChanged()
+                .collect { unpaired ->
+                    if (unpaired && AlwaysOnConnectionState.active) AlwaysOnConnectionService.stop(this@OpenMausApp)
+                }
+        }
     }
 
     @Suppress("DEPRECATION")

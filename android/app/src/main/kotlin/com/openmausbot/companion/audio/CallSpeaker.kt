@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** Playback could not happen — focus was denied or a clip failed; the call surfaces it as a note. */
+class CallSpeechFailure : Exception()
+
 /**
  * Sequential playback of the utterances a call fetched from the computer —
  * `CallSpeaker` in `ios/App/CallView.swift`.
@@ -32,7 +35,7 @@ class CallSpeaker internal constructor(
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
 
-    /** Speak every clip in order. Returns false when stopped early. */
+    /** Speak every clip in order. Returns false when stopped early; throws [CallSpeechFailure] when playback itself failed. */
     suspend fun speak(clips: List<ByteArray>): Boolean {
         val mine = synchronized(lock) {
             stopLocked()
@@ -41,7 +44,7 @@ class CallSpeaker internal constructor(
             generation
         }
         try {
-            focus.request(onInterrupted = { stop() })
+            if (!focus.request(onInterrupted = { stop() })) throw CallSpeechFailure()
             for (clip in clips) {
                 val done = CompletableDeferred<Boolean>()
                 val started = synchronized(lock) {
@@ -55,13 +58,14 @@ class CallSpeaker internal constructor(
                 }
                 if (!started) {
                     synchronized(lock) { releaseCurrentLocked() }
-                    continue
+                    throw CallSpeechFailure()
                 }
-                done.await()
+                val completed = done.await()
                 synchronized(lock) {
                     if (generation != mine) return false
                     releaseCurrentLocked()
                 }
+                if (!completed) throw CallSpeechFailure()
             }
             return synchronized(lock) { generation == mine }
         } finally {

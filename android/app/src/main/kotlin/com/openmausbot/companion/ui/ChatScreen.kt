@@ -90,6 +90,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -2016,6 +2017,8 @@ internal fun ConversationTime(at: Double, nowMs: Long, lang: UiLanguage) {
 internal fun ConversationDictation(threadId: String, onTranscript: (String) -> Unit) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val dictation = LocalCompanion.current.dictation
+    // A call listens through the same recognizer; its speech is not this composer's draft.
+    val callActive by rememberUpdatedState(LocalCallController.current?.activeBot != null)
     // Bind dictation to this chat's lifecycle: leaving the screen (including
     // pushing Computer) and process background both stop capture.
     DisposableEffect(lifecycleOwner, threadId) {
@@ -2034,6 +2037,7 @@ internal fun ConversationDictation(threadId: String, onTranscript: (String) -> U
                 first = false
                 return@collect
             }
+            if (callActive) return@collect
             val merged = Dictation.draft(base = dictation.base, transcript = next)
             onTranscript(merged)
         }
@@ -2808,7 +2812,7 @@ private fun Composer(
     onRemoveAttachment: (PendingMessageAttachment) -> Unit,
     onPreviewAttachment: (PendingMessageAttachment) -> Unit = {},
     onDismissError: () -> Unit,
-    shiftEnterOnly: Boolean = false,
+    shiftEnterOnly: Boolean,
     /** Stop the running turn. Null where no turn can be stopped: the round
      * action then keeps the send rules instead of becoming an interrupt. */
     onInterrupt: (() -> Unit)? = null,
@@ -2977,12 +2981,12 @@ internal fun ConversationComposer(
     canSend: Boolean,
     onSend: () -> Unit,
     onInterrupt: (() -> Unit)?,
+    shiftEnterOnly: Boolean,
     enabled: Boolean = true,
     plusOpen: Boolean = false,
     plusEnabled: Boolean = true,
     plusLabel: String? = null,
     onVoice: (() -> Unit)? = null,
-    shiftEnterOnly: Boolean = false,
 ) {
     val draft = draftValue.text
     val voice = onVoice != null

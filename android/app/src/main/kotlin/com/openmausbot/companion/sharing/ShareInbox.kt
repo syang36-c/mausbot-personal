@@ -11,13 +11,15 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * The trampoline copies the sender's URIs into the app cache, then deposits
  * the local result here. MainActivity never sees the original Intent extras.
- * A newer share replaces an unsent one and deletes that copy.
+ * A newer share replaces an unsent one and deletes that copy, but waits behind
+ * a send that is uploading: the sheet owns its files until that send ends.
  */
 class ShareInbox {
     private val generation = AtomicLong(0)
     private val _pending = MutableStateFlow<PendingShare?>(null)
     val pending: StateFlow<PendingShare?> = _pending.asStateFlow()
     private val sessions = mutableMapOf<Long, ShareSheetSession>()
+    private var waiting: SharePayload? = null
 
     data class PendingShare(
         val generation: Long,
@@ -26,14 +28,27 @@ class ShareInbox {
 
     fun offer(payload: SharePayload) {
         val previous = _pending.value
-        val next = PendingShare(generation.incrementAndGet(), payload)
-        _pending.value = next
-        previous?.let { drop(it) }
+        if (previous != null && synchronized(sessions) { sessions[previous.generation]?.phase } == ShareSheetPhase.SENDING) {
+            ShareItemLoader.cleanUp(waiting)
+            waiting = payload
+            return
+        }
+        show(payload)
     }
 
     fun consume() {
         val previous = _pending.value
         _pending.value = null
+        previous?.let { drop(it) }
+        waiting?.let { next ->
+            waiting = null
+            show(next)
+        }
+    }
+
+    private fun show(payload: SharePayload) {
+        val previous = _pending.value
+        _pending.value = PendingShare(generation.incrementAndGet(), payload)
         previous?.let { drop(it) }
     }
 

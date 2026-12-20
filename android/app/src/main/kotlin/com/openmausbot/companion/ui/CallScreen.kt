@@ -104,7 +104,7 @@ internal fun CallScreen(
     val scope = rememberCoroutineScope()
     val speaker = remember { CallSpeaker(context) }
     val state by session.state.collectAsState()
-    val current = state.bot(bot.id) ?: bot
+    val current = CallRules.target(state, bot)
     val messages = remember(state, current.threadId) { state.visibleTranscript(current.threadId) }
     val transcript by microphone.transcript.collectAsState()
     val microphoneError by microphone.error.collectAsState()
@@ -311,6 +311,7 @@ internal fun CallScreen(
             micDenied = false
             if (wasBlocked) note = null
         }
+        if (mode.resumesListening(phase, microphone.isListening.value || microphone.isStarting.value)) listen()
         onPauseOrDispose {}
     }
 

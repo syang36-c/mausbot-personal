@@ -69,7 +69,6 @@ class RoutineClientTest {
                 prompt = exactPrompt,
                 botId = "bot-1",
                 runOn = "cloud",
-                enabled = false,
                 schedule = RoutineSchedule.daily("08:05", listOf(1, 2, 3, 4, 5)),
                 durationMinutes = 240,
                 timeoutMinutes = 240,
@@ -131,7 +130,7 @@ class RoutineClientTest {
 
         val update = CompanionJson.parseToJsonElement(requests[2].body.readUtf8()).jsonObject
         assertEquals("cloud", update.getValue("runOn").jsonPrimitive.content)
-        assertFalse(update.getValue("enabled").jsonPrimitive.content.toBoolean())
+        assertFalse("enabled" in update)
         assertEquals(240, update.getValue("durationMinutes").jsonPrimitive.content.toInt())
         assertEquals(240, update.getValue("timeoutMinutes").jsonPrimitive.content.toInt())
         val schedule = update.getValue("schedule").jsonObject

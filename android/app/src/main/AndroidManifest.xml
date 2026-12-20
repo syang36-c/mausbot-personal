@@ -221,15 +221,6 @@
             android:foregroundServiceType="microphone"
             android:stopWithTask="true" />
 
-        <service
-            android:name=".connector.DeviceNotificationListenerService"
-            android:exported="true"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-
         <!--
           Restarts AlwaysOnConnectionService after a reboot, only when the user
           left the Settings toggle on. Not exported beyond what BOOT_COMPLETED

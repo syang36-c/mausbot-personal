@@ -1533,6 +1533,8 @@ data class Routine(
     val durationMinutes: Int,
     /** Optional execution guard. Missing means the routine has no time limit. */
     val timeoutMinutes: Int? = null,
+    /** Each run continues the previous run's conversation. Absent means every run starts fresh. */
+    val sameConversation: Boolean? = null,
     val nextRunAt: Double? = null,
     val createdAt: Double,
     val updatedAt: Double,
@@ -1581,7 +1583,6 @@ data class RoutineInput(
     val prompt: String,
     val botId: String,
     val runOn: String = "maus",
-    val enabled: Boolean? = null,
     val schedule: RoutineSchedule,
     /** Still required by older paired desktops; it is not the execution timeout. */
     val durationMinutes: Int = 30,

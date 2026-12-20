@@ -259,6 +259,7 @@ class SpacesRepository(
         template: String? = null,
         source: String? = null,
         name: String? = null,
+        projectId: String? = null,
     ): Result<ExternalAgentSpawnResult> = session.withExternalAgents {
         spawnExternalAgent(
             program = program,
@@ -269,6 +270,7 @@ class SpacesRepository(
             template = template,
             source = source,
             name = name,
+            projectId = projectId,
         )
     }.onSuccess { res ->
         res.agent?.let { created ->

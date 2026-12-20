@@ -30,8 +30,6 @@ class DeviceToolDispatcherTest {
         override suspend fun phoneListEvents(args: JsonObject): JsonObject = execute("phoneListEvents")
         override suspend fun contactsSearch(args: JsonObject): JsonObject = execute("contactsSearch")
         override suspend fun phoneSearchContacts(args: JsonObject): JsonObject = execute("phoneSearchContacts")
-        override suspend fun notificationsRecent(args: JsonObject): JsonObject = execute("notificationsRecent")
-        override suspend fun phoneDial(args: JsonObject): JsonObject = execute("phoneDial")
 
         private fun execute(method: String): JsonObject {
             called = true
@@ -42,11 +40,17 @@ class DeviceToolDispatcherTest {
     }
 
     @Test
+    fun `only tools the computer can call are offered as switches`() {
+        // The computer's phone catalog (PHONE_LIST_EVENTS, PHONE_SEARCH_CONTACTS) has no
+        // notification or dialer tool, so no switch, listener or permission exists for them.
+        assertEquals(listOf(ConnectorToolKind.CALENDAR, ConnectorToolKind.CONTACTS), ConnectorToolKind.entries)
+    }
+
+    @Test
     fun `toggle OFF returns error without calling provider`() = runTest {
         val executor = FakeExecutor()
         val dispatcher = DeviceToolDispatcher(
             isToolEnabled = { false },
-            isAppInForeground = { true },
             executor = executor,
         )
 
@@ -65,7 +69,6 @@ class DeviceToolDispatcherTest {
         val executor = FakeExecutor()
         val dispatcher = DeviceToolDispatcher(
             isToolEnabled = { true },
-            isAppInForeground = { true },
             executor = executor,
         )
 
@@ -84,7 +87,6 @@ class DeviceToolDispatcherTest {
         val executor = FakeExecutor().apply { throwSecurity = true }
         val dispatcher = DeviceToolDispatcher(
             isToolEnabled = { true },
-            isAppInForeground = { true },
             executor = executor,
         )
 
@@ -100,43 +102,18 @@ class DeviceToolDispatcherTest {
     }
 
     @Test
-    fun `background android_phone_dial is blocked by BAL guard`() = runTest {
-        val executor = FakeExecutor()
-        val dispatcher = DeviceToolDispatcher(
-            isToolEnabled = { kind -> kind == ConnectorToolKind.PHONE_DIAL },
-            isAppInForeground = { false },
-            executor = executor,
-        )
-
-        val result = dispatcher.dispatch(
-            Frame.DeviceToolRequest(
-                requestId = "r4",
-                tool = "android_phone_dial",
-                args = buildJsonObject { put("phoneNumber", "12345") },
-            ),
-        )
-
-        assertEquals("r4", result.requestId)
-        assertFalse(result.ok)
-        assertFalse(executor.called)
-        assertEquals("Cannot open dialer while app is in background", result.error)
-    }
-
-    @Test
     fun `toggle ON returns ok true with provider result`() = runTest {
-        val expected = buildJsonObject { put("opened", true) }
+        val expected = buildJsonObject { put("events", JsonPrimitive(0)) }
         val executor = FakeExecutor().apply { response = expected }
         val dispatcher = DeviceToolDispatcher(
             isToolEnabled = { true },
-            isAppInForeground = { true },
             executor = executor,
         )
 
         val result = dispatcher.dispatch(
             Frame.DeviceToolRequest(
                 requestId = "r5",
-                tool = "android_phone_dial",
-                args = buildJsonObject { put("phoneNumber", "12345") },
+                tool = "android_calendar_list",
             ),
         )
 
@@ -153,7 +130,6 @@ class DeviceToolDispatcherTest {
         val executor = FakeExecutor()
         val dispatcher = DeviceToolDispatcher(
             isToolEnabled = { true },
-            isAppInForeground = { false },
             executor = executor,
         )
 
@@ -186,7 +162,6 @@ class DeviceToolDispatcherTest {
         val executor = FakeExecutor()
         val dispatcher = DeviceToolDispatcher(
             isToolEnabled = { false },
-            isAppInForeground = { true },
             executor = executor,
         )
 
@@ -202,23 +177,12 @@ class DeviceToolDispatcherTest {
     }
 
     @Test
-    fun `dispatchPhoneJob returns foreground_required for background dial and denied on SecurityException`() = runTest {
+    fun `dispatchPhoneJob returns denied on SecurityException`() = runTest {
         val executor = FakeExecutor().apply { throwSecurity = true }
         val dispatcher = DeviceToolDispatcher(
             isToolEnabled = { true },
-            isAppInForeground = { false },
             executor = executor,
         )
-
-        val bgDial = dispatcher.dispatchPhoneJob(
-            PhoneJob(
-                id = "j5",
-                tool = "android_phone_dial",
-                arguments = buildJsonObject { put("phoneNumber", "12345") },
-            ),
-        )
-        assertFalse(bgDial.ok)
-        assertEquals(PhoneJobErrorCode.FOREGROUND_REQUIRED, bgDial.code)
 
         val secErr = dispatcher.dispatchPhoneJob(
             PhoneJob(id = "j6", tool = "PHONE_SEARCH_CONTACTS"),

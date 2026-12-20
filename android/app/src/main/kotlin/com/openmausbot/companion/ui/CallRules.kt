@@ -1,8 +1,11 @@
 package com.openmausbot.companion.ui
 
 import android.media.AudioDeviceInfo
+import com.openmausbot.companion.core.Bot
+import com.openmausbot.companion.core.CompanionState
 import com.openmausbot.companion.core.Message
 import com.openmausbot.companion.core.UiLanguage
+import com.openmausbot.companion.core.forTask
 
 /** What an audio-route update should do with the platform's communication device. */
 sealed class CallAudioRoute {
@@ -77,6 +80,9 @@ sealed class CallAction {
  * sends it back as a message, and the two of them talk forever.
  */
 object CallRules {
+    /** The live record of the thread the call was started on — never the bot's main thread when a task was chosen. */
+    fun target(state: CompanionState, bot: Bot): Bot = state.bot(bot.id)?.forTask(bot.threadId) ?: bot
+
     /** The turn ends this long after the transcript last changed — the desktop's endpointer. */
     const val ENDPOINT_GAP_MILLIS: Long = 850L
 
@@ -159,6 +165,9 @@ internal enum class CallMode {
     fun dictation(heard: String) = if (allowsTurns) heard.trim() else null
 
     fun canInterrupt(phase: CallPhase) = allowsTurns && phase == CallPhase.SPEAKING
+
+    /** Backgrounding stops the recognizer without a callback; a call still showing "Listening" has to start it again. */
+    fun resumesListening(phase: CallPhase, capturing: Boolean) = allowsTurns && phase == CallPhase.LISTENING && !capturing
 
     fun label(phaseLabel: String, muted: Boolean, lang: UiLanguage) = when {
         this == ENDED -> lang.pick(en = "Call ended", zh = "通话已结束")

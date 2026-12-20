@@ -498,6 +498,7 @@ class CompanionClient(
         template: String? = null,
         source: String? = null,
         name: String? = null,
+        projectId: String? = null,
     ): ExternalAgentSpawnResult {
         val body = buildJsonObject {
             put("program", program)
@@ -512,6 +513,7 @@ class CompanionClient(
             name?.takeIf { it.isNotBlank() }?.let { put("name", it) }
             template?.takeIf { it.isNotBlank() }?.let { put("template", it) }
             space?.takeIf { it.isNotBlank() }?.let { put("space", it) }
+            projectId?.takeIf { it.isNotBlank() }?.let { put("projectId", it) }
         }
         return send(makeRequest("POST", "/api/external-agents/spawn", body = body))
     }
@@ -1762,7 +1764,6 @@ class CompanionClient(
             put("prompt", input.prompt)
             put("botId", input.botId)
             put("runOn", input.runOn)
-            input.enabled?.let { put("enabled", it) }
             put("schedule", buildJsonObject {
                 put("type", input.schedule.type.name.lowercase())
                 input.schedule.at?.let { put("at", it) }

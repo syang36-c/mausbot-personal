@@ -30,13 +30,13 @@ class UsageRulesTest {
     }
 
     @Test
-    fun `thread totals add the counters the computer sends, and leave an unreported cost unknown`() {
+    fun `thread totals add the counters the computer sends, count cache reads apart from input, and leave an unreported cost unknown`() {
         val tasks = CompanionJson.decodeFromString<List<BotTask>>(
             """[{"threadId":"t1","usage":{"input":1200,"output":300,"cachedInput":800,"costUsd":null,"turns":2}},
                 {"threadId":"t2","usage":{"input":100,"output":50,"costUsd":null,"turns":1}},
                 {"threadId":"t3"}]""",
         )
-        assertEquals(ThreadTotals(turns = 3, input = 1300, output = 350, cachedInput = 800, costUsd = null), UsageRules.threadTotals(tasks))
+        assertEquals(ThreadTotals(turns = 3, input = 500, output = 350, cachedInput = 800, costUsd = null), UsageRules.threadTotals(tasks))
         val priced = tasks.take(1).map { it.copy(usage = it.usage!!.copy(costUsd = 0.25)) }
         assertEquals(0.25, UsageRules.threadTotals(priced).costUsd)
     }

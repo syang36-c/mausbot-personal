@@ -1,6 +1,10 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.Bot
+import com.openmausbot.companion.core.BotTask
+import com.openmausbot.companion.core.CompanionState
 import com.openmausbot.companion.core.ConfigFlag
+import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.ConfigStatus
 import com.openmausbot.companion.core.Message
 import com.openmausbot.companion.core.OptionCard
@@ -9,6 +13,7 @@ import com.openmausbot.companion.core.UiLanguage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -130,5 +135,23 @@ class CallRulesTest {
         assertEquals("已静音", CallMode.LIVE.label(listening, true, UiLanguage.ZH))
         assertEquals(listening, CallMode.LIVE.label(listening, false, UiLanguage.EN))
         assertEquals("Call ended", CallMode.ENDED.label(listening, true, UiLanguage.EN))
+    }
+
+    @Test
+    fun `a call started from a selected task stays on that task`() {
+        val main = Bot(id = "b1", threadId = "main-thread", name = "Scout", tasks = listOf(BotTask("task-b", "Fix login", 0.0)))
+        val state = CompanionState(bots = listOf(main))
+        val selected = assertNotNull(main.forTask("task-b"))
+
+        assertEquals("task-b", CallRules.target(state, selected).threadId)
+        assertEquals("main-thread", CallRules.target(state, main).threadId)
+    }
+
+    @Test
+    fun `a call that still says Listening but lost its recognizer starts it again`() {
+        assertTrue(CallMode.TURN.resumesListening(CallPhase.LISTENING, capturing = false))
+        assertFalse(CallMode.TURN.resumesListening(CallPhase.LISTENING, capturing = true))
+        assertFalse(CallMode.TURN.resumesListening(CallPhase.SPEAKING, capturing = false))
+        assertFalse(CallMode.LIVE.resumesListening(CallPhase.LISTENING, capturing = false))
     }
 }

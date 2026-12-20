@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.openmausbot.companion.core.CompanionEndpoint
 import com.openmausbot.companion.core.CompanionEndpointKind
@@ -61,9 +60,6 @@ class CompanionPermissions(
     fun calendarGranted(): Boolean = granted(Manifest.permission.READ_CALENDAR)
 
     fun contactsGranted(): Boolean = granted(Manifest.permission.READ_CONTACTS)
-
-    fun notificationAccessEnabled(context: Context): Boolean =
-        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
     private fun read(): Snapshot {
         val missingDiscovery = buildList {
