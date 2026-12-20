@@ -9,8 +9,8 @@ export type CodexAsk = (
 ) => void | Promise<RequestOutcome>;
 
 type AsyncQuestionEvent =
-  | { type: "request.opened"; requestId: string; requestType: "question"; tool: string; summary: string; questions: AskQuestion[]; choices?: string[] }
-  | { type: "request.resolved"; requestId: string; behavior: "answer" | "deny"; source: "user" | "timeout" | "system" };
+  | { type: "request.opened"; requestId: string; requestType: "question"; advisory: true; tool: string; summary: string; questions: AskQuestion[]; choices?: string[] }
+  | { type: "request.resolved"; requestId: string; advisory: true; behavior: "answer" | "deny"; source: "user" | "timeout" | "system" };
 
 /**
  * Codex's request_user_input_async posts its questions on an agent message (`delivery: "async"`) and keeps working;
@@ -29,19 +29,19 @@ export function openAsyncQuestion(
   asks.set(requestId, async (behavior, message, source = "user") => {
     if (!asks.delete(requestId)) return "unavailable";
     if (behavior !== "answer" || source !== "user" || !message?.trim()) {
-      emit({ type: "request.resolved", requestId, behavior: "deny", source });
+      emit({ type: "request.resolved", requestId, advisory: true, behavior: "deny", source });
       return "rejected";
     }
     if (await steer(message) === "refused") {
-      emit({ type: "request.resolved", requestId, behavior: "deny", source: "system" });
+      emit({ type: "request.resolved", requestId, advisory: true, behavior: "deny", source: "system" });
       return "unavailable";
     }
-    emit({ type: "request.resolved", requestId, behavior: "answer", source: "user" });
+    emit({ type: "request.resolved", requestId, advisory: true, behavior: "answer", source: "user" });
     return "answered";
   });
   const choices = questionChoices(questions);
   emit({
-    type: "request.opened", requestId, requestType: "question", tool: "ask_user", summary: askQuestionSummary(questions), questions,
+    type: "request.opened", requestId, requestType: "question", advisory: true, tool: "ask_user", summary: askQuestionSummary(questions), questions,
     ...(choices ? { choices } : {}),
   });
 }

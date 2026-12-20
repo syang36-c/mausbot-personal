@@ -14,6 +14,8 @@ export interface WatchedTurn {
   startedAt: number;
   lastEventAt: number;
   waitingOnHuman: boolean;
+  /** The open requests the engine cannot go on without; a turn is parked on the person while any is open. */
+  blocking: Set<string>;
   waitingOnComputer: boolean;
   runningTools: Map<string, RunningTool>;
 }
@@ -164,7 +166,7 @@ export class TurnWatchdog {
 
   watch(threadId: string, botId: string): void {
     const at = this.now();
-    this.turns.set(threadId, { threadId, botId, startedAt: at, lastEventAt: at, waitingOnHuman: false, waitingOnComputer: false,
+    this.turns.set(threadId, { threadId, botId, startedAt: at, lastEventAt: at, waitingOnHuman: false, blocking: new Set(), waitingOnComputer: false,
       runningTools: new Map() });
   }
 
@@ -172,6 +174,8 @@ export class TurnWatchdog {
     const turn = this.turns.get(event.threadId);
     if (!turn) return;
     turn.lastEventAt = this.now();
+    if (event.type === "request.opened" && !event.advisory) { turn.blocking.add(event.requestId ?? ""); turn.waitingOnHuman = true; }
+    else if (event.type === "request.resolved" && !event.advisory) { turn.blocking.delete(event.requestId ?? ""); turn.waitingOnHuman = turn.blocking.size > 0; }
     if ((event.type !== "item.started" && event.type !== "item.completed") || event.itemType !== "tool" || !event.itemId) return;
     if (event.type === "item.completed") turn.runningTools.delete(event.itemId);
     else turn.runningTools.set(event.itemId, { startedAt: turn.lastEventAt, ...(event.summary ? { command: event.summary } : {}) });
@@ -181,6 +185,7 @@ export class TurnWatchdog {
     const turn = this.turns.get(threadId);
     if (!turn) return;
     turn.waitingOnHuman = waiting;
+    if (!waiting) turn.blocking.clear();
     turn.lastEventAt = this.now();
   }
 

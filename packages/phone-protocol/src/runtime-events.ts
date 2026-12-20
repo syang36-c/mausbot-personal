@@ -175,6 +175,9 @@ export type RuntimeEvent = RuntimeEventBase &
     | {
         type: "request.opened";
         requestType: "permission" | "question";
+        /** The engine goes on working while this card is open (Codex's asynchronous question); its answer is steered in,
+         * so the turn is not waiting on the person. Its `request.resolved` carries the flag too. */
+        advisory?: true;
         tool: string;
         summary: string;
         /** Fixed `chat.notice.*` summary words beside their English fallback; absent for provider-authored text. */
@@ -224,6 +227,7 @@ export type RuntimeEvent = RuntimeEventBase &
       }
     | {
         type: "request.resolved";
+        advisory?: true;
         behavior: "allow" | "deny" | "answer";
         /** who decided: a person, auto mode, the ask's own timeout, the
          * harness (turn ended / settings changed), or nobody — the answerer

@@ -131,6 +131,16 @@ describe("room turn timeout", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("does not pause for a card the engine works on past", async () => {
+    vi.useFakeTimers();
+    const onTimeout = vi.fn();
+    const deadline = new RoomTurnDeadline(1, onTimeout);
+    deadline.start();
+    deadline.observe({ ...cardOpened, requestType: "question", advisory: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(onTimeout).toHaveBeenCalledOnce();
+  });
+
   it("keeps progress during a wait after the wall clock moves backwards", async () => {
     vi.useFakeTimers();
     const onTimeout = vi.fn();

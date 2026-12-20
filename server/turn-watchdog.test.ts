@@ -115,6 +115,27 @@ describe("TurnWatchdog", () => {
     }
   });
 
+  it("parks a turn only on a request the engine cannot go on without", () => {
+    const { dog, stalls, tick } = rig();
+    dog.watch("t1", "bot1");
+    const opened = (requestId: string, advisory?: true): RuntimeEvent => ({ ...base, type: "request.opened", requestId, requestType: "question", tool: "ask_user", summary: "?", ...(advisory ? { advisory } : {}) });
+    const resolved = (requestId: string, advisory?: true): RuntimeEvent => ({ ...base, type: "request.resolved", requestId, behavior: "answer", source: "user", ...(advisory ? { advisory } : {}) });
+    dog.observe(opened("later", true));
+    expect(dog.waiting("t1"), "an asynchronous question the engine works on past").toBe(false);
+    tick(STALL + 1);
+    dog.sweep();
+    expect(stalls, "a silent turn with only that card open still stalls").toHaveLength(1);
+
+    const second = rig();
+    second.dog.watch("t1", "bot1");
+    second.dog.observe(opened("a"));
+    second.dog.observe(opened("b"));
+    second.dog.observe(resolved("a"));
+    expect(second.dog.waiting("t1"), "one blocking request is still open").toBe(true);
+    second.dog.observe(resolved("b"));
+    expect(second.dog.waiting("t1")).toBe(false);
+  });
+
   it("stops a parked turn whose engine is known to be gone, once it has been silent past the parked limit", () => {
     for (const park of ["human", "computer"] as const) {
       for (const [name, adapter] of [["no process tracked for the turn", tracked(undefined)], ["its process exited", tracked(ENGINE_PID)]] as const) {
