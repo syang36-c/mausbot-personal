@@ -1203,7 +1203,8 @@ export class RoutineManager {
       if (result.run) hook.release(result.run.key);
       return this.settleUnrunScript(this.closing ? undefined : queued?.id, { dropped: true });
     }
-    if (this.closing || !current || !codeFirst(current) || (manual === undefined ? !current.enabled && !ran : !queued)) {
+    // A schedule that ran out of occurrences switches itself off before its last check; the owner switching it off (or editing it) changes updatedAt.
+    if (this.closing || !current || !codeFirst(current) || (manual === undefined ? !current.enabled && !ran && current.updatedAt !== revision : !queued)) {
       if (result.run) hook.release(result.run.key);
       return;
     }

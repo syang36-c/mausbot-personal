@@ -1502,6 +1502,21 @@ describe("RoutineManager", () => {
     }
   });
 
+  it("starts the run a scheduled check found on the routine's last occurrence", async () => {
+    const h = harness();
+    const at = new Date(2026, 7, 17, 9, 0).getTime();
+    const checks = { check: async () => ({ run: { prompt: "Triage the new mail", key: "chk-last" } }), release: vi.fn(), settled: vi.fn(), sleepReads: () => "connected" as const };
+    const manager = new RoutineManager({ ...h.options, checks });
+    const routine = manager.create({ name: "Mail", prompt: "Check mail", botId: "maus-1", checks: ["mail"], access: "read-and-draft", schedule: { type: "interval", everyMinutes: 60, anchorAt: at, endsAt: at + 30 * 60_000 } });
+    h.setNow(at + 60_000);
+    await manager.tick();
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    await manager.tick();
+    expect(manager.routineById(routine.id)?.enabled).toBe(false);
+    expect(checks.release).not.toHaveBeenCalled();
+    expect(h.started.map((turn) => turn.prompt)).toEqual([expect.stringContaining("Triage the new mail")]);
+  });
+
   it("validates and normalizes interval restrictions", () => {
     const h = harness();
     const anchorAt = new Date(2026, 7, 17, 8, 5).getTime();
