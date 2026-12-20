@@ -6,17 +6,18 @@ import { activeLocale, documentLanguage, t } from "@/lib/i18n";
 import { listenLiveFrames } from "@/lib/live-events";
 import { modelColor, modelFamily } from "@/lib/model-color";
 import { formatTokens, hasFiniteCost, headlineTokens } from "@/lib/usage";
-import { currentBotName, fetchTraces, formatCost, formatDuration, localPeriodRange, runTitle, USAGE_PERIODS, usageExportHref, type UsagePeriod } from "@/lib/usage-trace";
+import { currentBotName, formatCost, formatDuration, localPeriodRange, runTitle, USAGE_PERIODS, usageExportHref, usagePeriodQuery, type UsagePeriod } from "@/lib/usage-trace";
 import { api } from "@/state/store";
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import type { LocaleKey } from "@/locales";
-import type { TraceList, TraceRootSummary } from "../../shared/usage-trace";
+import type { TraceRootSummary } from "../../shared/usage-trace";
 import { BotAvatar } from "./Avatar";
 import { PlanUsage } from "./PlanUsage";
 import { Select } from "./Select";
 import { UsageBudgetCards, type BudgetState } from "./UsageBudget";
 import { UsageCapsCard, type UsageCapView } from "./UsageCaps";
 import { TraceView } from "./usage/TraceView";
+import { useTraceList } from "./usage/use-trace-list";
 import { LiveBadge, modelName } from "./usage/TraceWaterfall";
 import { UsageInsightsPanel, type InsightMetric } from "./usage/UsageInsights";
 
@@ -111,7 +112,7 @@ function useUsageGroups(
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   useEffect(() => {
     let current = true;
-    void api(`/api/usage?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}&groupBy=${groupBy}${splitBy ? `&splitBy=${splitBy}` : ""}`)
+    void api(`/api/usage?${usagePeriodQuery(range)}&groupBy=${groupBy}${splitBy ? `&splitBy=${splitBy}` : ""}`)
       .then((next: UsageSummary) => { if (current) setSummary(next); })
       .catch(() => { if (current) setSummary(null); });
     return () => { current = false; };
@@ -289,21 +290,12 @@ export function UsageSection() {
   const [period, setPeriod] = useState<UsagePeriod>("days30");
   const [metric, setMetric] = useState<InsightMetric>("cost");
   const range = useMemo(() => localPeriodRange(period), [period]);
-  const [list, setList] = useState<TraceList | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  const { list, error, more } = useTraceList(range, version);
   const summary = useUsageGroups(range, "bot", version);
   const budget = summary?.budget ?? null;
   const [open, setOpen] = useState<{ id: string; at: number } | null>(null);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    let current = true;
-    void fetchTraces(range)
-      .then((next) => { if (current) { setList(next); setError(null); } })
-      .catch((cause) => { if (current) setError(cause instanceof Error ? cause.message : String(cause)); });
-    return () => { current = false; };
-  }, [range, version]);
 
   useEffect(() => listenLiveFrames({
     onFrame: (frame) => {
@@ -316,10 +308,6 @@ export function UsageSection() {
   }), []);
   useEffect(() => () => { if (pending.current) clearTimeout(pending.current); }, []);
 
-  const more = () => {
-    if (!list?.next) return;
-    void fetchTraces(range, list.next).then((page) => setList((current) => current ? { ...page, roots: [...current.roots, ...page.roots] } : page));
-  };
   const untimed = list?.roots.some((root) => !root.timed);
   const choosePeriod = (next: UsagePeriod) => { setPeriod(next); setOpen(null); };
   const controls = (
