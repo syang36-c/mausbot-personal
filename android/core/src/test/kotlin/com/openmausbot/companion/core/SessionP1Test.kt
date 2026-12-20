@@ -101,6 +101,21 @@ class SessionP1Test {
     }
 
     @Test
+    fun aHeldSendWithAFileKeepsTheFileForEditing() = runTest {
+        val session = session()
+        val chat = Chat.RoomChat(room("g1", "task-a", "task-a"))
+        server.enqueue(json("""{"path":"/tmp/plan.pdf","name":"plan.pdf","mime":"application/pdf","bytes":1}"""))
+        server.enqueue(json("""{"ok":true,"queued":true,"queueId":"q1","threadId":"task-a"}""", code = 202))
+
+        val file = PendingMessageAttachment(data = "x".toByteArray(), name = "plan.pdf", mime = "application/pdf", kind = PendingMessageAttachment.Kind.FILE)
+        assertTrue(session.send("the caption", listOf(file), chat), session.actionError)
+
+        val held = session.state.value.pendingQueued["task-a"].orEmpty().single()
+        assertEquals(listOf("plan.pdf"), AttachedMessageContent.parse(held.text).attachments.map { it.name })
+        assertEquals("the caption", AttachedMessageContent.parse(held.text).text)
+    }
+
+    @Test
     fun plainSendReportsAcceptanceAndRetriesTheSameTextWithTheSameSendId() = runTest {
         val session = session()
         val chat = Chat.BotChat(bot("b1", "task-a", "task-a"))

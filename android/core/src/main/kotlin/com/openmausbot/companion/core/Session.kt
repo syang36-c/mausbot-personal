@@ -1610,11 +1610,7 @@ class Session(
                 attachments = uploaded,
             )
             val receipt = activeClient.send(message, destination, sendId)
-            // The row shows what was typed, not what was sent: `message`
-            // carries the <attached-file …> tags the harness reads, and a
-            // held message is a person's own words waiting, not transport.
-            // An attachment-only send has no words, so it falls back.
-            record(receipt, text.trim().ifEmpty { message }, to.threadId)
+            record(receipt, message, to.threadId)
             attachmentSendIds.remove(key)
             _actionError.value = null
             true
