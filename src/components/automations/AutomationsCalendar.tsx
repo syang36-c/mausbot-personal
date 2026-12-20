@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 import { botInDepartment } from "@/lib/department-filter";
 import { activeLocale, t } from "@/lib/i18n";
 import { useShowThreads } from "@/lib/thread-preferences";
-import { addDays, calendarRangeLabel, projectCalls, projectedRoutineItems, scheduleAt, startOfDay, startOfWeek } from "@/lib/routine-calendar";
+import { addDays, calendarRangeLabel, omittedReceipts, projectCalls, projectedRoutineItems, scheduleAt, startOfDay, startOfWeek } from "@/lib/routine-calendar";
 import { resetMarkers, useEngineLimits, type ResetMarker } from "@/lib/limit-resets";
 import { automationsFrom, automationStatus } from "@/lib/automations";
 import type { RoutineRun } from "@/lib/routines";
@@ -98,6 +98,13 @@ export function AutomationsCalendar({ botFilter, department = "all", selectedAut
       .filter((item) => botFilter === "all" || (item.kind === "call" ? item.call.botIds.includes(botFilter) : (item.routine?.botId ?? item.run?.botId) === botFilter))
       .sort((left, right) => left.at - right.at);
   }, [routines, routineRuns, bots, calls, rangeStart, rangeEnd, botFilter, department]);
+
+  const omittedRuns = useMemo(() => {
+    const shown = new Set(items.flatMap((item) => item.kind === "routine" && item.run ? [item.run.routineId] : []));
+    let count = 0;
+    for (const [routineId, omitted] of omittedReceipts(routineRuns, rangeStart, rangeEnd)) if (shown.has(routineId)) count += omitted;
+    return count;
+  }, [items, routineRuns, rangeStart, rangeEnd]);
 
   const shownPending = useMemo(() => {
     const byId = new Map(visibleBots.map((bot) => [bot.id, bot]));
@@ -189,6 +196,7 @@ export function AutomationsCalendar({ botFilter, department = "all", selectedAut
           <button type="button" aria-pressed={days === 1} onClick={() => setDays(1)} className={segment(days === 1)}>{t("routines.view.day")}</button>
           <button type="button" aria-pressed={days === 7} onClick={() => setDays(7)} className={segment(days === 7)}>{t("routines.view.week")}</button>
         </div>
+        {omittedRuns > 0 && <p data-calendar-omitted-runs="" className="w-full text-[12px] text-ink-secondary">{t("automations.calendar.omittedRuns", { count: omittedRuns })}</p>}
         {error && <button type="button" onClick={() => setError("")} className="w-full text-left text-[12px] text-danger">{error}</button>}
         {pendingFailed && <div role="alert" data-calendar-pending-error="" className="w-full text-[12px] text-danger">
           {t("botPanel.pending.loadError")}{" "}

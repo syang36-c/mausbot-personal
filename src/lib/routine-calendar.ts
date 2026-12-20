@@ -182,14 +182,9 @@ export function scheduleAt(schedule: RoutineSchedule, occurrenceAt: number, next
   };
 }
 
-export function projectedRoutineItems(
-  routines: Routine[],
-  runs: RoutineRun[],
-  from: number,
-  to: number,
-): RoutineCalendarItem[] {
-  const routineById = new Map(routines.map((routine) => [routine.id, routine]));
-  const receiptCounts = new Map<string, number>();
+/** A range's runs, newest first, with each routine's finished ones capped so a dense schedule stays drawable; the rest are counted by routine. */
+function receiptsInRange(runs: RoutineRun[], from: number, to: number) {
+  const receiptCounts = new Map<string, number>(), omitted = new Map<string, number>();
   const visibleRuns = runs
     .filter((run) => run.scheduledFor >= from && run.scheduledFor < to)
     .sort((left, right) => right.scheduledFor - left.scheduledFor)
@@ -198,10 +193,24 @@ export function projectedRoutineItems(
         return true;
       }
       const count = receiptCounts.get(run.routineId) ?? 0;
-      if (count >= MAX_RECEIPTS_PER_ROUTINE_PER_RANGE) return false;
+      if (count >= MAX_RECEIPTS_PER_ROUTINE_PER_RANGE) { omitted.set(run.routineId, (omitted.get(run.routineId) ?? 0) + 1); return false; }
       receiptCounts.set(run.routineId, count + 1);
       return true;
     });
+  return { visibleRuns, omitted };
+}
+
+/** How many finished runs of each routine the calendar leaves off this range. */
+export const omittedReceipts = (runs: RoutineRun[], from: number, to: number) => receiptsInRange(runs, from, to).omitted;
+
+export function projectedRoutineItems(
+  routines: Routine[],
+  runs: RoutineRun[],
+  from: number,
+  to: number,
+): RoutineCalendarItem[] {
+  const routineById = new Map(routines.map((routine) => [routine.id, routine]));
+  const { visibleRuns } = receiptsInRange(runs, from, to);
   const items: RoutineCalendarItem[] = visibleRuns
     .map((run) => ({
       id: `run-${run.id}`,

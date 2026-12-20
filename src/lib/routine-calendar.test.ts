@@ -9,6 +9,7 @@ import {
   nextIntervalAnchor,
   fromLocalDateAndTime,
   packCalendarCollisions,
+  omittedReceipts,
   projectedRoutineItems,
   scheduleAt,
   slotAt,
@@ -358,6 +359,16 @@ describe("routine calendar projection", () => {
 
     expect(items).toHaveLength(12);
     expect(items.at(-1)?.at).toBe(from + 99 * 5 * 60_000);
+  });
+
+  it("counts the receipts the cap leaves off a routine's range, so the calendar can say so", () => {
+    const from = new Date(2026, 7, 31, 9).getTime();
+    const runs: RoutineRun[] = Array.from({ length: 20 }, (_, index) => ({
+      id: `run-${index}`, routineId: index < 15 ? "dense" : "sparse", routineName: "Pulse", target: "bot", botId: "b1", runOn: "maus",
+      scheduledFor: from + index * 5 * 60_000, status: "completed", manual: false, createdAt: from,
+    }));
+    expect([...omittedReceipts(runs, from, from + 24 * 60 * 60_000)]).toEqual([["dense", 3]]);
+    expect(omittedReceipts(runs, from, from + 5 * 60_000).size).toBe(0);
   });
 
   it("keeps queued, running, and waiting receipts outside the terminal history cap", () => {

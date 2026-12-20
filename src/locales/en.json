@@ -10685,6 +10685,7 @@
   "skins.tagline.classic-midnight": "Midnight in its earlier colours. A darker page.",
   "skins.name.classic-daylight": "Classic Daylight",
   "skins.name.classic-midnight": "Classic Midnight",
+  "automations.calendar.omittedRuns": "{count} older finished runs in this range aren't drawn. Open an automation to see its latest runs.",
   "automations.calendar.cronMove": "Open this automation to change its repeating schedule.",
   "automations.calendar.moveSeries": "Move every time it repeats?",
   "automations.address.copyAddressFailed": "Couldn't copy the address",
