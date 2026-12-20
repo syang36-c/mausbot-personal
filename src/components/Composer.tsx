@@ -540,7 +540,7 @@ export function Composer({
     }
   };
   const send = (followUp: FollowUp | undefined = followUpFor(false), fromCiteCard = false, emailAsked = false) => {
-    if (locked || attachmentPending) return;
+    if (locked || blocking || attachmentPending) return;
     const newMessage = threadCommand === "new" && !group && bot && (freshPrompt || attachments.length > 0) ? freshPrompt : null;
     if (threadCommand && newMessage === null) { setDismissedSlashAt(slash?.start ?? 0); runThreadCommand(); return; }
     if (side.command && attachments.length) return void dispatch({ type: "error", message: t("sideQuestion.textOnly") });
@@ -624,7 +624,7 @@ export function Composer({
     setChannelMode("chat");
   };
 
-  useSendOnRequest(draftId, () => send(followUpFor(false), true), !locked && !attachmentPending);
+  useSendOnRequest(draftId, () => send(followUpFor(false), true), !locked && !blocking && !attachmentPending);
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const pastedFiles = clipboardFilesToAttach(e.clipboardData); if (placed && (pastedFiles.length || clipboardHasImages(e.clipboardData))) { e.preventDefault(); filesThere(); return; }
     if (pastedFiles.length > 0) {
@@ -957,7 +957,7 @@ export function Composer({
         {callShown && group && !advanced && <GroupCallButton group={group} members={members ?? []} placement="composer" fill={slot.fill} ink={slot.ink} />}
         {sendable && !locked && (
           <ComposerSendButton compact={simpleDock} waits={!fork.command && !side.command && busy && !steersNow} label={sendNames.label} title={sendNames.title} look={slot.button}
-            disabled={attachmentPending} onSend={(alternate) => send(followUpFor(alternate))} onChoose={send}
+            disabled={attachmentPending || blocking} onSend={(alternate) => send(followUpFor(alternate))} onChoose={send}
             menu={!fork.command && !side.command && !group && followUpFor(false) ? { choices: followUpChoices(followUpDefault, canSteer), name: busyName, sendKey: sendLabel, alternateKey: alternateSendLabel(sendKey) } : undefined} />
           )}
           </div>

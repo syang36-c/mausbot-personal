@@ -251,6 +251,18 @@ describe("the Simple composer in a bot chat", () => {
     expectBotButton(sendButton(), "yellow");
   });
 
+  it("takes the draft's Send away while an approval holds the composer", () => {
+    restoreComposerDraft(`bot:${bot.id}:${bot.threadId}`, { text: "hello", attachments: [] });
+    const approval = { id: "approval-1", at: 1, role: "bot", kind: "options", card: { title: "Approval needed", subtitle: "git push", options: ["Allow", "Deny"], tool: "Bash", requestId: "request-1" } } as const;
+    render({ bot: { ...bot, messages: [approval] } });
+    expect(container.querySelector("textarea")!.disabled).toBe(true);
+    const send = sendButton();
+    expect(send).not.toBeNull();
+    if (send) click(send);
+    expect(send?.disabled ?? true).toBe(true);
+    expect(fixture.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "send" }));
+  });
+
   it("keeps Call beside Stop until the person starts typing", () => {
     const busy = { ...bot, busy: true };
     render({ bot: busy });
