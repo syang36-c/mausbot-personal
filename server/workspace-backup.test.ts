@@ -298,6 +298,18 @@ describe("encrypted full workspace backups", () => {
     expect(readJson(join(target, "routines.json")).runs).toHaveLength(1700);
   });
 
+  it("restores no pending check-backs and no routine hold that could switch a routine back on", async () => {
+    const source = directory(), target = directory();
+    json(join(source, "check-backs.json"), { version: 1, checkBacks: [{ id: "due", botId: "bot", threadId: "thread", dueAt: 1 }] });
+    json(join(source, "routines.json"), { version: 1, holds: ["no_connections"], routines: [{ id: "routine", enabled: false, heldFor: "no_connections" }], runs: [] });
+    const saved = await createWorkspaceBackupSnapshot(source, { password: PASSWORD });
+    const staged = await stageWorkspaceBackup(target, saved.path, { password: PASSWORD });
+    commitPendingWorkspaceRestore(target, staged.id);
+    expect(applyPendingWorkspaceRestore(target).restored).toBe(true);
+    expect(readJson(join(target, "check-backs.json")).checkBacks).toEqual([]);
+    expect(readJson(join(target, "routines.json")).routines[0]).not.toHaveProperty("heldFor");
+  });
+
   it("leaves waits out of backups and Cloud sends", () => expect(omittedFromWorkspaceBackup("waits.json")).toBe(true));
   it("leaves the Grok Bot connector's key out of backups and Cloud sends", () => expect(omittedFromWorkspaceBackup("grok-connector-key")).toBe(true));
 
