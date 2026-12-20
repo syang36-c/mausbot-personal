@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bot, Group } from "@/state/store";
+import type { Bot, Group, Message } from "@/state/store";
 import { restoreComposerDraft } from "@/lib/drafts";
 import { setCallMode } from "@/lib/call-mode";
 import { userBubbleTone } from "@/lib/user-bubble-tone";
@@ -253,7 +253,7 @@ describe("the Simple composer in a bot chat", () => {
 
   it("takes the draft's Send away while an approval holds the composer", () => {
     restoreComposerDraft(`bot:${bot.id}:${bot.threadId}`, { text: "hello", attachments: [] });
-    const approval = { id: "approval-1", at: 1, role: "bot", kind: "options", card: { title: "Approval needed", subtitle: "git push", options: ["Allow", "Deny"], tool: "Bash", requestId: "request-1" } } as const;
+    const approval: Message = { id: "approval-1", at: 1, role: "bot", kind: "options", card: { title: "Approval needed", subtitle: "git push", options: ["Allow", "Deny"], tool: "Bash", requestId: "request-1" } };
     render({ bot: { ...bot, messages: [approval] } });
     expect(container.querySelector("textarea")!.disabled).toBe(true);
     const send = sendButton();
