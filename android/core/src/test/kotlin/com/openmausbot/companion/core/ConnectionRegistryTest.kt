@@ -24,6 +24,18 @@ class ConnectionRegistryTest {
     }
 
     @Test
+    fun anotherComputerSharingARouteIsNotTheSameComputer() {
+        val first = air.copy(e2e = E2ePin("key-a"))
+        val registry = ConnectionRegistry(listOf(first), first.id)
+        val other = Connection(name = "Other", host = "air.local", port = 8810, e2e = E2ePin("key-b"))
+        val server = Connection(name = "Server", host = "air.local", port = 8810, serverEnvironmentId = "env-b")
+
+        assertNull(registry.matchingConnection(other))
+        assertNull(registry.matchingConnection(server))
+        assertEquals(first, registry.matchingConnection(other.copy(e2e = E2ePin("key-a"), host = "moved.local")))
+    }
+
+    @Test
     fun matchingUsesAdvertisedRoutesNotTheDisplayName() {
         val sameComputerNewPairing = Connection(
             id = "new-id",

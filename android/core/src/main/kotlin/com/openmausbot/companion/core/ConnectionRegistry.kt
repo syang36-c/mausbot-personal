@@ -43,11 +43,15 @@ data class ConnectionRegistry(
         return ConnectionRegistryUnchecked(next, active).value.normalized()
     }
 
+    /** The saved pairing of the same computer: by its pinned key or server environment, by shared routes only for a pairing with neither. */
     fun matchingConnection(candidate: Connection): Connection? {
+        candidate.e2e?.let { pin -> return connections.firstOrNull { it.e2e == pin } }
+        candidate.serverEnvironmentId?.let { id -> return connections.firstOrNull { it.serverEnvironmentId == id } }
         val candidateRoutes = candidate.orderedEndpoints.map { it.url }.toSet()
         if (candidateRoutes.isEmpty()) return null
         return connections.firstOrNull { saved ->
-            saved.orderedEndpoints.any { it.url in candidateRoutes }
+            saved.e2e == null && saved.serverEnvironmentId == null &&
+                saved.orderedEndpoints.any { it.url in candidateRoutes }
         }
     }
 
