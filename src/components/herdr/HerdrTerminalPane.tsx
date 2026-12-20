@@ -263,6 +263,8 @@ export function HerdrTerminalPane({
   const [dragOverImage, setDragOverImage] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<TerminalContextMenuState | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [exited, setExited] = useState(false);
   const { onOpenInWorkbench } = useWorkspaceFileContext();
 
   const callbacksRef = useRef({ onSplitRight, onSplitDown, onToggleZoom, onClosePane });
@@ -406,6 +408,9 @@ export function HerdrTerminalPane({
     let disposed = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let receivedStreamData = false;
+    // The bridge attaches the terminal after the socket opens; input before its `ready` waits here.
+    let attached = false;
+    let exitedByBridge = false;
 
     const sendWsJson = (payload: Record<string, unknown>) => {
       const sock = wsRef.current;
@@ -422,8 +427,9 @@ export function HerdrTerminalPane({
     };
 
     const dataSub = term.onData((data) => {
-      if (sendWsJson({ type: "input", data })) return;
-      if (wsRef.current && wsRef.current.readyState === WebSocket.CONNECTING) {
+      const sock = wsRef.current;
+      if (sock && sock.readyState === WebSocket.OPEN && attached) { sock.send(JSON.stringify({ type: "input", data })); return; }
+      if (sock && (sock.readyState === WebSocket.CONNECTING || sock.readyState === WebSocket.OPEN)) {
         pendingInputsRef.current.push(data);
         return;
       }
@@ -438,16 +444,11 @@ export function HerdrTerminalPane({
       const ws = new WebSocket(buildPtySocketUrl(`/api/external-agents/${encodeURIComponent(agent.id)}/pty-stream?${query}`));
       ws.binaryType = "arraybuffer";
       wsRef.current = ws;
+      attached = false;
 
       ws.addEventListener("open", () => {
         if (disposed) { ws.close(); return; }
-        setReconnecting(false);
         try { fitAddon.fit(); ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows })); } catch { /* ignore */ }
-        if (pendingInputsRef.current.length > 0) {
-          for (const chunk of pendingInputsRef.current.splice(0)) {
-            try { ws.send(JSON.stringify({ type: "input", data: chunk })); } catch { postFallbackKeys(chunk); }
-          }
-        }
       });
 
       ws.addEventListener("message", (ev) => {
@@ -455,14 +456,22 @@ export function HerdrTerminalPane({
         if (ev.data instanceof ArrayBuffer) { receivedStreamData = true; term.write(new Uint8Array(ev.data)); return; }
         if (typeof ev.data === "string") {
           try {
-            const msg = JSON.parse(ev.data) as { type?: string; data?: string };
+            const msg = JSON.parse(ev.data) as { type?: string; data?: string; message?: string };
             if (msg.type === "data" && typeof msg.data === "string") { receivedStreamData = true; term.write(msg.data); }
+            else if (msg.type === "ready") {
+              attached = true;
+              setReconnecting(false);
+              setAttachError(null);
+              for (const chunk of pendingInputsRef.current.splice(0)) ws.send(JSON.stringify({ type: "input", data: chunk }));
+            } else if (msg.type === "error") setAttachError(msg.message ?? null);
+            else if (msg.type === "exit") { exitedByBridge = true; setExited(true); }
           } catch { receivedStreamData = true; term.write(ev.data); }
         }
       });
 
       ws.addEventListener("close", () => {
         if (disposed) return;
+        if (exitedByBridge) { pendingInputsRef.current = []; return; }
         if (pendingInputsRef.current.length > 0) {
           for (const chunk of pendingInputsRef.current.splice(0)) postFallbackKeys(chunk);
         }
@@ -478,6 +487,8 @@ export function HerdrTerminalPane({
       });
     };
 
+    setExited(false);
+    setAttachError(null);
     connectStream();
 
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -715,9 +726,9 @@ export function HerdrTerminalPane({
         </div>
       </div>
 
-      {(agent.attention === "finished" || reconnecting) && (
+      {(agent.attention === "finished" || exited || reconnecting || attachError) && (
         <div role="status" className="shrink-0 border-b border-hairline/60 bg-warning/10 px-3 py-1 text-[12px] leading-4 text-ink-secondary">
-          {t(agent.attention === "finished" ? "externalAgents.pane.exited" : "externalAgents.pane.reconnecting")}
+          {agent.attention === "finished" || exited ? t("externalAgents.pane.exited") : attachError ?? t("externalAgents.pane.reconnecting")}
         </div>
       )}
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden" onContextMenu={handleTerminalContextMenu}>
