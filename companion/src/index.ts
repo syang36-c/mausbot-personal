@@ -291,11 +291,17 @@ const control = createControlServer({
   connectedDeviceIds: connectedDevices.ids,
   disconnectDevice,
   revoked: deviceRevoked,
-  setDirectRoutes: (body) => {
+  setDirectRoutes: async (body) => {
     const next = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
     if (!next || typeof next.wifi !== "boolean" || typeof next.tailscale !== "boolean") return false;
+    const before = directRoutes();
     setDirectRoutes(next);
-    void syncDirectListener().catch((error: Error) => console.warn(`companion: ${error.message}`));
+    try {
+      await syncDirectListener();
+    } catch (error) {
+      setDirectRoutes(before);
+      throw error;
+    }
     void watcher.check();
     return true;
   },

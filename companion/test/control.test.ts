@@ -55,8 +55,9 @@ beforeAll(async () => {
     revoked: (deviceId) => {
       revokedDeviceIds.push(deviceId);
     },
-    setDirectRoutes: (body) => {
+    setDirectRoutes: async (body) => {
       routeBodies.push(body);
+      if ((body as { portTaken?: unknown })?.portTaken) throw new Error("port 8810 is in use");
       return typeof (body as { wifi?: unknown })?.wifi === "boolean";
     },
   });
@@ -200,6 +201,12 @@ describe("origins the control server will change state for", () => {
     expect(routeBodies.at(-1)).toEqual({ wifi: false, tailscale: true, tailnetName: "mac.tail1.ts.net" });
     expect((await ask("PUT", "/routes", { "content-type": "application/json" }, JSON.stringify({ wifi: "yes" }))).status).toBe(400);
     expect((await ask("POST", "/tailscale/refresh")).status).toBe(404);
+  });
+
+  it("says so when a route could not start listening, instead of answering as if it were on", async () => {
+    const put = await ask("PUT", "/routes", { "content-type": "application/json" }, JSON.stringify({ wifi: true, tailscale: false, portTaken: true }));
+    expect(put.status).toBe(409);
+    expect(put.body).toEqual({ error: "port 8810 is in use" });
   });
 
   it("refuses a routes change from a foreign page", async () => {

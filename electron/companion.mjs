@@ -87,12 +87,20 @@ export function rememberCompanionKeepAwake(keepAwake) {
   writeCompanionSettings({ ...companionSettings(), keepAwake: keepAwake === true });
 }
 
-/** Turns one way in on or off for good, and tells a running sidecar which direct ways in to listen on. */
+/** Turns one way in on or off for good, and tells a running sidecar which direct ways in to listen on. A sidecar that
+ * could not start listening for it (the port is taken) rejects, and the saved choice stays as it was. */
 export async function rememberCompanionRoute(route, on, extra) {
-  const next = setRoute(companionSettings(), route, on, extra);
+  const before = companionSettings();
+  const next = setRoute(before, route, on, extra);
   writeCompanionSettings(next);
   if (proc && (route === "wifi" || route === "tailscale")) {
-    await control("PUT", "/routes", { ...directRoutesOn(next), tailnetName: next.routes.tailscale.name ?? null }).catch(() => {});
+    try {
+      await control("PUT", "/routes", { ...directRoutesOn(next), tailnetName: next.routes.tailscale.name ?? null });
+    } catch (error) {
+      if (!on) return next;
+      writeCompanionSettings(before);
+      throw error;
+    }
   }
   return next;
 }
