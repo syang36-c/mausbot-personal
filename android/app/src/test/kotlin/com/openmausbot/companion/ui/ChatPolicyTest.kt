@@ -7,6 +7,7 @@ import com.openmausbot.companion.core.ChatSummary
 import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.CompanionJson
 import com.openmausbot.companion.core.CompanionState
+import com.openmausbot.companion.core.DraftProvenance
 import com.openmausbot.companion.core.GroupResponder
 import com.openmausbot.companion.core.Message
 import com.openmausbot.companion.core.ModelSelection
@@ -858,12 +859,32 @@ class ScrollFollowPolicyTest {
     }
 }
 
+class FirstPagePolicyTest {
+    @Test
+    fun `a failed first page keeps its retry row above a roster preview`() {
+        assertTrue(FirstPagePolicy.showsRow(transcriptEmpty = true, pageLoaded = false, loadFailed = false))
+        assertFalse(FirstPagePolicy.showsRow(transcriptEmpty = false, pageLoaded = false, loadFailed = false))
+        assertTrue(FirstPagePolicy.showsRow(transcriptEmpty = false, pageLoaded = false, loadFailed = true))
+        assertFalse(FirstPagePolicy.showsRow(transcriptEmpty = false, pageLoaded = true, loadFailed = true))
+    }
+}
+
 class ComposerDraftPolicyTest {
     @Test
     fun `a failed send gives the words back in front of what was typed since`() {
         assertEquals("hello", ComposerDraftPolicy.afterFailedSend("hello", ""))
         assertEquals("hello\nnext", ComposerDraftPolicy.afterFailedSend("hello", "next"))
         assertEquals("next", ComposerDraftPolicy.afterFailedSend("", "next"))
+    }
+
+    @Test
+    fun `leaving mid-send saves only the typed half of the cleared draft`() {
+        val spoken = DraftProvenance(typedSnapshot = "typed ", contaminated = true)
+
+        val saved = ComposerDraftPolicy.provenanceAfterFailedSend(spoken, DraftProvenance())
+
+        assertEquals("typed ", saved.typedSnapshot)
+        assertTrue(saved.contaminated)
     }
 }
 

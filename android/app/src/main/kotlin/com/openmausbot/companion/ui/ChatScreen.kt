@@ -164,6 +164,7 @@ import com.openmausbot.companion.core.target
 import com.openmausbot.companion.core.transcriptRows
 import com.openmausbot.companion.core.visibleTasks
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -735,7 +736,9 @@ private fun LoadedChat(
     // After a reconnect the session itself refills the open chat's newest page.
     var pageAttempt by remember(threadId) { mutableIntStateOf(0) }
     var pageFailed by remember(threadId) { mutableStateOf(false) }
-    LaunchedEffect(threadId, pageAttempt) {
+    // Also re-keyed on the page being loaded: a reconnect drops it, and the refill that follows may fail unseen.
+    val pageLoaded = state.hasLoadedPage(threadId)
+    LaunchedEffect(threadId, pageAttempt, pageLoaded) {
         pageFailed = false
         session.loadThreadIfNeeded(threadId)
         pageFailed = !session.state.value.hasLoadedPage(threadId)
@@ -749,7 +752,7 @@ private fun LoadedChat(
     val showDmEmptyHint = isDmRoom && !hasMore && transcript.isEmpty() && liveCount == 0
     val showGenericEmptyHint = !isDmRoom && !hasMore && transcript.isEmpty() && liveCount == 0 && state.hasLoadedPage(threadId)
     // Until the first page lands the list would be blank: say it is loading, or offer a retry.
-    val showFirstPageLoad = !isDmRoom && transcript.isEmpty() && liveCount == 0 && !state.hasLoadedPage(threadId)
+    val showFirstPageLoad = !isDmRoom && liveCount == 0 && FirstPagePolicy.showsRow(transcript.isEmpty(), pageLoaded, pageFailed)
     val itemCount = headerCount + transcript.size + liveCount +
         (if (showDmEmptyHint || showGenericEmptyHint || showFirstPageLoad) 1 else 0) + 1
 
@@ -966,6 +969,7 @@ private fun LoadedChat(
         }
         if (typed.isEmpty() || sendingMessage) return
         val rawBeforeSend = draft
+        val provenanceBeforeSend = composer.provenance
         val payload = outgoingText(typed)
         autoFollow = true
         scrollToBottomTrigger++
@@ -986,17 +990,22 @@ private fun LoadedChat(
                 if (session.send(payload, chat)) {
                     clearReplyIfSame()
                 } else {
-                    val restored = ComposerDraftPolicy.afterFailedSend(rawBeforeSend, composer.text)
-                    if (restored != composer.text) {
-                        composer.onTypedChange(restored)
-                        publishFrom(composer)
-                    }
+                    composer.restoreAfterFailedSend(rawBeforeSend, provenanceBeforeSend)
+                    publishFrom(composer)
                     attachmentError = session.actionError ?: lang.pick(
                         en = "Couldn't send this message. Try again.",
                         zh = "无法发送这条消息，请重试。",
                     )
                     session.actionError = null
                 }
+            } catch (cancelled: CancellationException) {
+                // Leaving the chat cancels the request, and the draft was already cleared:
+                // keep the typed words where the next open of this chat finds them.
+                chatPreferences.saveThreadDraft(
+                    draftKey,
+                    ComposerDraftPolicy.provenanceAfterFailedSend(provenanceBeforeSend, composer.provenance).typedSnapshot,
+                )
+                throw cancelled
             } finally {
                 sendingMessage = false
             }

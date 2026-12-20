@@ -133,6 +133,14 @@ class ChatComposerDraft(
         publish("", Dictation.afterClear())
     }
 
+    /** The send failed: put the words back in front of what was typed since, keeping what was spoken out of the saved draft. */
+    fun restoreAfterFailedSend(original: String, originalProvenance: DraftProvenance) {
+        publish(
+            ComposerDraftPolicy.afterFailedSend(original, text),
+            ComposerDraftPolicy.provenanceAfterFailedSend(originalProvenance, provenance),
+        )
+    }
+
     companion object {
         /** Envelope marker — reject anything that is not `[TYPED_MARKER, snapshot]`. */
         private const val TYPED_MARKER = "typed:"

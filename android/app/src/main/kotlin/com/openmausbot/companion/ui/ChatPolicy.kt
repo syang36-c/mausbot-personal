@@ -3,6 +3,7 @@ package com.openmausbot.companion.ui
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.AttachedMessageContent
 import com.openmausbot.companion.core.Bot
+import com.openmausbot.companion.core.DraftProvenance
 import com.openmausbot.companion.core.CardAction
 import com.openmausbot.companion.core.CardChoice
 import com.openmausbot.companion.core.Chat
@@ -899,6 +900,12 @@ object ComposerAccessories {
     }
 }
 
+object FirstPagePolicy {
+    /** A roster preview row is not the page: a failed load of the real one keeps its retry row above whatever is already shown. */
+    fun showsRow(transcriptEmpty: Boolean, pageLoaded: Boolean, loadFailed: Boolean): Boolean =
+        !pageLoaded && (transcriptEmpty || loadFailed)
+}
+
 object ComposerDraftPolicy {
     /** A failed send puts the words back in front of whatever the reader has typed since. */
     fun afterFailedSend(original: String, typedSince: String): String = when {
@@ -906,6 +913,12 @@ object ComposerDraftPolicy {
         typedSince.isEmpty() -> original
         else -> original + "\n" + typedSince
     }
+
+    /** The same merge for the typed-only half, so words that were dictated stay out of what is saved. */
+    fun provenanceAfterFailedSend(original: DraftProvenance, since: DraftProvenance): DraftProvenance = DraftProvenance(
+        typedSnapshot = afterFailedSend(original.typedSnapshot, since.typedSnapshot),
+        contaminated = original.contaminated || since.contaminated,
+    )
 }
 
 /**

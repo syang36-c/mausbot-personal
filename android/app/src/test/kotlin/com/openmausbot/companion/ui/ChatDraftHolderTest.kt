@@ -90,6 +90,40 @@ class ChatDraftHolderTest {
     }
 
     @Test
+    fun aFailedSendNeverSavesDictatedWordsAsTypedText() {
+        val saved = mutableListOf<String>()
+        val draft = ChatComposerDraft("thread-s", ChatDraftHolder(), initialSaveable = "", onTypedSnapshotChanged = { saved += it })
+        draft.onTypedChange("note: ")
+        draft.onDictation("note: spoken secret")
+        val original = draft.text
+        val provenance = draft.provenance
+        draft.onSend()
+        saved.clear()
+
+        draft.restoreAfterFailedSend(original, provenance)
+
+        assertEquals("note: spoken secret", draft.text)
+        assertEquals("note: ", draft.saveableValue)
+        assertTrue(draft.contaminated)
+        assertTrue(saved.none { "secret" in it })
+    }
+
+    @Test
+    fun aFailedSendOfTypedWordsRestoresThemBeforeWhatWasTypedSince() {
+        val draft = ChatComposerDraft("thread-t", ChatDraftHolder(), initialSaveable = "")
+        draft.onTypedChange("first")
+        val original = draft.text
+        val provenance = draft.provenance
+        draft.onSend()
+        draft.onTypedChange("later")
+
+        draft.restoreAfterFailedSend(original, provenance)
+
+        assertEquals("first\nlater", draft.text)
+        assertEquals("first\nlater", draft.saveableValue)
+    }
+
+    @Test
     fun pushingComputerKeepsDraftButPopToRosterDropsIt() {
         val chatId = "bot-7"
         val holder = ChatDraftHolder()
