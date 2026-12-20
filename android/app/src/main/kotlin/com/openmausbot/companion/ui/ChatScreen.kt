@@ -1750,8 +1750,7 @@ private fun LoadedChat(
                 filePreview = null
                 scope.launch(Dispatchers.IO) { filePreviews.dismiss(item) }
             },
-            onShare = { filePreviews.share(item, lang) },
-            onOpen = { filePreviews.openWithSystem(item, lang) },
+            filePreviews = filePreviews,
         )
     }
 }

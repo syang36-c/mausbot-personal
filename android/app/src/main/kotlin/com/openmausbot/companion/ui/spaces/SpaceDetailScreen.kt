@@ -77,7 +77,6 @@ import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.ui.AppColors
 import com.openmausbot.companion.ui.EmptyState
 import com.openmausbot.companion.ui.FilePreviewItem
-import com.openmausbot.companion.ui.FilePreviewKind
 import com.openmausbot.companion.ui.FilePreviewSheet
 import com.openmausbot.companion.ui.FilePreviews
 import com.openmausbot.companion.ui.HeaderBackButton
@@ -257,16 +256,7 @@ internal fun SpaceDetailScreen(
                             actionError = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件")
                         }
                     } else {
-                        val leaf = Spaces.leafName(change.path)
-                        previewItem = FilePreviewItem.fromText(
-                            filename = "$leaf.diff",
-                            content = diffRes.diff,
-                            contentType = "text/x-diff",
-                            subtitlePath = change.path,
-                            diffStats = diffRes.additions to diffRes.deletions,
-                            forceKind = FilePreviewKind.DIFF,
-                            truncatedRemote = diffRes.truncated,
-                        )
+                        previewItem = FilePreviewItem.gitDiff(change, diffRes)
                     }
                 }.onFailure { err ->
                     actionError = err.message ?: lang.pick(en = "Couldn't load diff", zh = "读取 Diff 失败")
@@ -834,15 +824,8 @@ internal fun SpaceDetailScreen(
                 previewItem = null
                 scope.launch(Dispatchers.IO) { filePreviews.dismiss(item) }
             },
-            onShare = { filePreviews.share(item, lang) },
-            onOpen = { filePreviews.openWithSystem(item, lang) },
-            onLoadFullBytes = item.subtitlePath?.takeIf { item.truncatedRemote }?.let { relTarget ->
-                {
-                    session.withExternalAgents {
-                        fsRaw(path = relTarget, cwd = cwd.takeIf { it.isNotBlank() }, machine = effectiveMachine)
-                    }.getOrNull()?.data
-                }
-            },
+            filePreviews = filePreviews,
+            onLoadFullBytes = session::loadFullFile,
             onOpenComputerLink = { target ->
                 val resolvedPath = if (target.startsWith("/") || target.startsWith("\\") || (target.length > 2 && target[1] == ':')) {
                     target

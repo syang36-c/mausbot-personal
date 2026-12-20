@@ -3,11 +3,19 @@ package com.openmausbot.companion.ui
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import com.openmausbot.companion.core.AttachmentPolicy
+import com.openmausbot.companion.core.GitChange
+import com.openmausbot.companion.core.GitDiffResponse
 import com.openmausbot.companion.core.PendingMessageAttachment
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
 
 /**
  * What the composer decides about attachments and downloaded files, read off
@@ -66,6 +74,119 @@ class AttachmentRulesTest {
         assertEquals("48 KB", AttachmentImportRules.formatBytes(48_000))
         assertEquals("1.2 MB", AttachmentImportRules.formatBytes(1_200_000))
         assertEquals("a.txt is larger than the 25.0 MB remaining attachment limit.", AttachmentImportRules.tooLarge("a.txt", 25_000_000))
+    }
+
+    private val workspace = WorkspaceFile("/repo/logs/a.log", "/repo", "wsl", "desktop")
+
+    @Test
+    fun failedFullReadNeverExportsPreviewBytes() = runTest {
+        val preview = FilePreviewItem.fromText("a.log", "prefix", source = workspace)
+        val errors = listOf(IOException("That file is larger than 25 MB."), IOException("Disconnected"), null)
+        var writes = 0
+        var receipts = 0
+        for (error in errors) {
+            val loader: FullFileLoader? = if (error == null) null else { _ -> Result.failure(error) }
+            val result = runCatching {
+                preview.complete(loader).writeTo {
+                    writes++
+                    ByteArrayOutputStream()
+                }
+                receipts++
+            }
+            assertEquals(0, writes)
+            assertEquals(0, receipts)
+            assertTrue(result.isFailure)
+            if (error != null) assertSame(error, result.exceptionOrNull())
+            assertEquals("prefix", preview.data.decodeToString())
+        }
+    }
+
+    @Test
+    fun exportReusesCompleteBytes() = runTest {
+        val preview = FilePreviewItem.fromText("a.log", "prefix", source = workspace)
+        val original = "prefix plus the rest".encodeToByteArray()
+        var reads = 0
+        val loader: FullFileLoader = { source ->
+            assertEquals(workspace, source)
+            reads++
+            Result.success(original)
+        }
+        val output = ByteArrayOutputStream()
+        preview.complete(loader).writeTo { output }
+        assertContentEquals(original, output.toByteArray())
+        assertSame(original, preview.complete(loader).data)
+        assertSame(original, preview.data)
+        output.reset()
+        preview.complete(null).writeTo { output }
+        assertContentEquals(original, output.toByteArray())
+        assertEquals(1, reads)
+
+        val chat = FilePreviewItem(null, "a.bin", "application/octet-stream", byteArrayOf(-1, 0, 1))
+        output.reset()
+        chat.complete(null).writeTo { output }
+        assertContentEquals(chat.data, output.toByteArray())
+        for (failOnClose in listOf(false, true)) {
+            var saved = false
+            val failure = assertFailsWith<IOException> {
+                chat.complete(null).writeTo {
+                    object : ByteArrayOutputStream() {
+                        override fun write(bytes: ByteArray) {
+                            if (!failOnClose) throw IOException("write")
+                            super.write(bytes)
+                        }
+
+                        override fun close() = throw IOException("close")
+                    }
+                }
+                saved = true
+            }
+            assertEquals(if (failOnClose) "close" else "write", failure.message)
+            assertFalse(saved)
+        }
+    }
+
+    @Test
+    fun truncatedGitDiffNeverReadsWorkingFile() = runTest {
+        for (group in listOf("index", "workingTree")) {
+            val change = GitChange("src/Main.kt", group = group)
+            val preview = FilePreviewItem.gitDiff(change, GitDiffResponse(diff = "-old", truncated = true))
+            var reads = 0
+            var writes = 0
+            val result = runCatching {
+                preview.complete {
+                    reads++
+                    Result.success("new".encodeToByteArray())
+                }.writeTo {
+                    writes++
+                    ByteArrayOutputStream()
+                }
+            }
+            assertEquals(0, reads, group)
+            assertEquals(0, writes, group)
+            assertTrue(result.isFailure)
+            assertEquals("-old", preview.data.decodeToString())
+        }
+    }
+
+    @Test
+    fun completePatchAndRealDiffFileKeepTheirSources() = runTest {
+        val patch = "--- a/Main.kt\n+++ b/Main.kt\n@@ -1 +1 @@\n-old\n+new\n"
+        val generated = FilePreviewItem.gitDiff(GitChange("Main.kt"), GitDiffResponse(diff = patch))
+        val output = ByteArrayOutputStream()
+        generated.complete { error("A generated patch has no file loader") }.writeTo { output }
+        assertEquals(patch, output.toString("UTF-8"))
+
+        val disk = workspace.copy(path = "/repo/patches/Main.kt.diff")
+        val real = FilePreviewItem.fromText(
+            "Main.kt.diff", "---", subtitlePath = "patches/Main.kt.diff", source = disk,
+        )
+        assertEquals(generated.kind, real.kind)
+        output.reset()
+        real.complete { source ->
+            assertEquals(disk, source)
+            Result.success(patch.encodeToByteArray())
+        }.writeTo { output }
+        assertEquals(patch, output.toString("UTF-8"))
     }
 
     @Test

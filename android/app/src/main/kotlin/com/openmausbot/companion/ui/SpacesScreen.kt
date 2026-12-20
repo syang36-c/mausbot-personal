@@ -85,6 +85,7 @@ import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.dictation.SpeechDictation
 import com.openmausbot.companion.ui.spaces.SpacesSnapshot
 import com.openmausbot.companion.ui.spaces.SpacesTabScreen
+import com.openmausbot.companion.ui.spaces.loadFullFile
 import com.openmausbot.companion.ui.spaces.loadWorkspaceFilePreview
 import java.io.ByteArrayOutputStream
 import java.time.Instant
@@ -705,15 +706,8 @@ fun ExternalSessionScreen(
                 previewItem = null
                 scope.launch(Dispatchers.IO) { filePreviews.dismiss(item) }
             },
-            onShare = { filePreviews.share(item, lang) },
-            onOpen = { filePreviews.openWithSystem(item, lang) },
-            onLoadFullBytes = item.subtitlePath?.takeIf { item.truncatedRemote }?.let { relTarget ->
-                {
-                    session.withExternalAgents {
-                        fsRaw(path = relTarget, cwd = agent?.cwd, machine = agent?.machine)
-                    }.getOrNull()?.data
-                }
-            },
+            filePreviews = filePreviews,
+            onLoadFullBytes = session::loadFullFile,
             onOpenComputerLink = { target ->
                 val resolvedPath = if (target.startsWith("/") || target.startsWith("\\") || (target.length > 2 && target[1] == ':')) {
                     target

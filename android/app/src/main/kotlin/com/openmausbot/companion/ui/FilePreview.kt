@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,19 +81,25 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
+import com.openmausbot.companion.core.APIError
 import com.openmausbot.companion.core.DownloadedFile
+import com.openmausbot.companion.core.GitChange
+import com.openmausbot.companion.core.GitDiffResponse
 import com.openmausbot.companion.core.LocalMessageLink
+import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.ui.files.CodeDocumentView
 import com.openmausbot.companion.ui.files.UnifiedDiffView
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -370,22 +377,65 @@ private fun decodeLegacyOrientedBitmap(data: ByteArray, maximumEdge: Int): andro
         .also { if (it !== oriented) oriented.recycle() }
 }
 
+sealed interface PreviewSource {
+    data object Complete : PreviewSource
+    data object PartialGitDiff : PreviewSource
+}
+
+data class WorkspaceFile(val path: String, val cwd: String?, val machine: String?, val connectionId: String) : PreviewSource
+typealias FullFileLoader = suspend (WorkspaceFile) -> Result<ByteArray>
+
 /** A downloaded or in-memory workspace file ready to preview, copy, share, or open. */
 class FilePreviewItem(
     val file: File?,
     val filename: String,
     val contentType: String,
-    val data: ByteArray,
+    data: ByteArray,
     val subtitlePath: String? = null,
     val highlightLine: Int? = null,
     val diffStats: Pair<Int, Int>? = null,
     val forceKind: FilePreviewKind? = null,
-    val truncatedRemote: Boolean = false,
+    source: PreviewSource = PreviewSource.Complete,
     val remoteSizeBytes: Long? = null,
 ) {
+    private class Content(val data: ByteArray, val source: PreviewSource)
+    private var content by mutableStateOf(Content(data, source))
+    val data: ByteArray get() = content.data
+    val source: PreviewSource get() = content.source
     val kind: FilePreviewKind get() = forceKind ?: FilePreviewRules.kind(contentType, filename)
 
+    suspend fun complete(loader: FullFileLoader?): FilePreviewItem {
+        when (val target = source) {
+            PreviewSource.Complete -> return this
+            PreviewSource.PartialGitDiff -> throw IOException("Only part of this Git patch is available.")
+            is WorkspaceFile -> {
+                if (loader == null) throw IOException("Reopen this file in its workspace to download it.")
+                val bytes = loader(target).getOrThrow()
+                content = Content(bytes, PreviewSource.Complete)
+            }
+        }
+        return this
+    }
+
+    fun writeTo(open: () -> OutputStream?) {
+        check(source == PreviewSource.Complete)
+        open()?.use { out ->
+            out.write(data)
+            out.flush()
+        } ?: throw IOException("Output stream unavailable")
+    }
+
     companion object {
+        fun gitDiff(change: GitChange, diff: GitDiffResponse) = fromText(
+            filename = "${Spaces.leafName(change.path)}.diff",
+            content = diff.diff,
+            contentType = "text/x-diff",
+            subtitlePath = change.path,
+            diffStats = diff.additions to diff.deletions,
+            forceKind = FilePreviewKind.DIFF,
+            source = if (diff.truncated) PreviewSource.PartialGitDiff else PreviewSource.Complete,
+        )
+
         fun fromText(
             filename: String,
             content: String,
@@ -394,7 +444,7 @@ class FilePreviewItem(
             highlightLine: Int? = null,
             diffStats: Pair<Int, Int>? = null,
             forceKind: FilePreviewKind? = null,
-            truncatedRemote: Boolean = false,
+            source: PreviewSource = PreviewSource.Complete,
             remoteSizeBytes: Long? = null,
         ): FilePreviewItem = FilePreviewItem(
             file = null,
@@ -405,7 +455,7 @@ class FilePreviewItem(
             highlightLine = highlightLine,
             diffStats = diffStats,
             forceKind = forceKind,
-            truncatedRemote = truncatedRemote,
+            source = source,
             remoteSizeBytes = remoteSizeBytes,
         )
     }
@@ -452,16 +502,13 @@ class FilePreviews(private val context: Context) {
     }
 
     /** Materialize an in-memory workspace preview onto cache disk before sharing or opening externally. */
-    private suspend fun materializeFile(item: FilePreviewItem, overrideBytes: ByteArray? = null): File {
-        if (overrideBytes == null) {
-            item.file?.takeIf { it.exists() }?.let { return it }
-        }
+    private suspend fun materializeFile(item: FilePreviewItem): File {
+        item.file?.takeIf { it.exists() }?.let { return it }
         staleCleanupComplete.await()
-        val bytes = overrideBytes ?: item.data
         val directory = File(root, UUID.randomUUID().toString()).apply { mkdirs() }
         val target = File(directory, sanitizePreviewFilename(item.filename, "file"))
         try {
-            target.writeBytes(bytes)
+            item.writeTo { target.outputStream() }
         } catch (error: Throwable) {
             directory.deleteRecursively()
             throw error
@@ -497,10 +544,9 @@ class FilePreviews(private val context: Context) {
     suspend fun openWithSystem(
         item: FilePreviewItem,
         lang: UiLanguage = UiLanguage.EN,
-        overrideBytes: ByteArray? = null,
     ): String? {
         val uri = try {
-            withContext(Dispatchers.IO) { contentUri(item, overrideBytes) }
+            withContext(Dispatchers.IO) { contentUri(item) }
         } catch (_: IOException) {
             return lang.pick(en = "Couldn't prepare ${item.filename} for opening.", zh = "无法准备打开 ${item.filename}。")
         }
@@ -514,10 +560,9 @@ class FilePreviews(private val context: Context) {
     suspend fun share(
         item: FilePreviewItem,
         lang: UiLanguage = UiLanguage.EN,
-        overrideBytes: ByteArray? = null,
     ): String? {
         val uri = try {
-            withContext(Dispatchers.IO) { contentUri(item, overrideBytes) }
+            withContext(Dispatchers.IO) { contentUri(item) }
         } catch (_: IOException) {
             return lang.pick(en = "Couldn't prepare ${item.filename} for sharing.", zh = "无法准备分享 ${item.filename}。")
         }
@@ -536,8 +581,8 @@ class FilePreviews(private val context: Context) {
         )
     }
 
-    private suspend fun contentUri(item: FilePreviewItem, overrideBytes: ByteArray? = null) =
-        FileProvider.getUriForFile(context, "${context.packageName}.$AUTHORITY_SUFFIX", materializeFile(item, overrideBytes))
+    private suspend fun contentUri(item: FilePreviewItem) =
+        FileProvider.getUriForFile(context, "${context.packageName}.$AUTHORITY_SUFFIX", materializeFile(item))
 
     private fun launchChooser(intent: Intent, title: String, failure: String): String? {
         val chooser = Intent.createChooser(intent, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -570,69 +615,91 @@ class FilePreviews(private val context: Context) {
     }
 }
 
+private enum class PreviewAction { PREPARE, SAVE }
+
 /** One native, full-window home for an image, code/diff file, markdown document, or downloaded file. */
 @Composable
 internal fun FilePreviewSheet(
     item: FilePreviewItem,
     onDismiss: () -> Unit,
-    onShare: (suspend () -> String?)? = null,
-    onOpen: (suspend () -> String?)? = null,
-    onLoadFullBytes: (suspend () -> ByteArray?)? = null,
+    filePreviews: FilePreviews,
+    onLoadFullBytes: FullFileLoader? = null,
     onOpenComputerLink: ((String) -> Unit)? = null,
-) {
-    val cacheKey = item.file?.absolutePath ?: "${item.subtitlePath ?: item.filename}:${item.data.size}"
-    var loadedFullItem by remember(cacheKey) { mutableStateOf<FilePreviewItem?>(null) }
-    val activeItem = loadedFullItem ?: item
-    var actionError by remember(cacheKey) { mutableStateOf<String?>(null) }
-    var savedNotice by remember(cacheKey) { mutableStateOf<String?>(null) }
-    var loadingFull by remember(cacheKey) { mutableStateOf(false) }
-    var saving by remember(cacheKey) { mutableStateOf(false) }
-    var softWrap by remember(cacheKey, activeItem.kind) {
-        mutableStateOf(activeItem.kind == FilePreviewKind.TEXT)
-    }
-    var markdownRaw by remember(cacheKey) { mutableStateOf(false) }
-    var copied by remember(cacheKey) { mutableStateOf(false) }
+) = key(item) {
+    var actionError by remember { mutableStateOf<String?>(null) }
+    var savedNotice by remember { mutableStateOf<String?>(null) }
+    var inProgress by remember { mutableStateOf<PreviewAction?>(null) }
+    var softWrap by remember { mutableStateOf(item.kind == FilePreviewKind.TEXT) }
+    var markdownRaw by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
     val lang = strings.lang
-    val ext = remember(activeItem.filename) { activeItem.filename.substringAfterLast('.', "").lowercase(Locale.ROOT) }
-    val textContent = remember(cacheKey, loadedFullItem, activeItem.kind, lang) {
-        when (activeItem.kind) {
+    val ext = remember(item.filename) { item.filename.substringAfterLast('.', "").lowercase(Locale.ROOT) }
+    val textContent = remember(item.data, lang) {
+        when (item.kind) {
             FilePreviewKind.MARKDOWN, FilePreviewKind.DIFF, FilePreviewKind.CODE, FilePreviewKind.TEXT ->
-                FilePreviewRules.text(activeItem.data, lang)
+                FilePreviewRules.text(item.data, lang)
             FilePreviewKind.IMAGE, FilePreviewKind.OTHER -> null
         }
     }
 
-    val createDocumentLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(activeItem.contentType.ifBlank { "application/octet-stream" }),
-    ) { destUri ->
-        if (destUri == null) return@rememberLauncherForActivityResult
+    val previewNotice = when (item.source) {
+        PreviewSource.Complete -> null
+        PreviewSource.PartialGitDiff -> lang.pick(
+            en = "Only part of this patch is available. View the full diff on your computer.",
+            zh = "这里只能预览部分补丁，请在电脑上查看完整差异。",
+        )
+        is WorkspaceFile -> if (onLoadFullBytes == null) {
+            lang.pick(en = "Partial preview. Reopen the file in its workspace.", zh = "仅显示部分内容，请在工作区重新打开文件。")
+        } else {
+            val size = item.remoteSizeBytes?.let { " (${AttachmentImportRules.formatBytes(it, lang)})" }.orEmpty()
+            lang.pick(en = "Remote preview truncated$size.", zh = "远程文件预览已截断$size。")
+        }
+    }
+    val canLoad = item.source is WorkspaceFile && onLoadFullBytes != null
+    val canExport = inProgress == null && (item.source == PreviewSource.Complete || canLoad)
+
+    fun withCompleteFile(
+        operation: PreviewAction = PreviewAction.PREPARE,
+        action: suspend (FilePreviewItem) -> Unit = {},
+    ) {
+        if (inProgress != null) return
+        inProgress = operation
+        savedNotice = null
+        actionError = null
         scope.launch {
-            saving = true
-            savedNotice = null
-            actionError = null
             try {
-                val bytes = if (activeItem.truncatedRemote && onLoadFullBytes != null) {
-                    onLoadFullBytes() ?: activeItem.data
+                action(item.complete(onLoadFullBytes))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val reason = if (error is APIError) error.message(lang) else error.message.orEmpty()
+                actionError = if (item.source is WorkspaceFile) {
+                    lang.pick(
+                        en = "Couldn't download the full file. $reason",
+                        zh = "完整文件下载失败。$reason",
+                    )
                 } else {
-                    activeItem.data
+                    reason.ifBlank { lang.pick(en = "Couldn't access the file. Try again.", zh = "文件操作失败，请重试。") }
                 }
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(destUri)?.use { out ->
-                        out.write(bytes)
-                        out.flush()
-                    } ?: throw IOException("Output stream unavailable")
-                }
-                savedNotice = lang.pick(en = "Saved ${activeItem.filename}", zh = "已保存 ${activeItem.filename}")
-            } catch (err: Throwable) {
-                actionError = err.message ?: lang.pick(en = "Couldn't save file.", zh = "保存文件失败。")
             } finally {
-                saving = false
+                inProgress = null
             }
+        }
+    }
+
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(item.contentType.ifBlank { "application/octet-stream" }),
+    ) { destUri ->
+        if (destUri != null) withCompleteFile(PreviewAction.SAVE) { complete ->
+            withContext(Dispatchers.IO) {
+                complete.writeTo { context.contentResolver.openOutputStream(destUri) }
+            }
+            savedNotice = lang.pick(en = "Saved ${complete.filename}", zh = "已保存 ${complete.filename}")
         }
     }
 
@@ -739,8 +806,7 @@ internal fun FilePreviewSheet(
                     }
                 }
                 HorizontalDivider()
-                if (activeItem.truncatedRemote) {
-                    val sizeHint = activeItem.remoteSizeBytes?.let { " (${AttachmentImportRules.formatBytes(it, lang)})" }.orEmpty()
+                if (previewNotice != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -750,47 +816,15 @@ internal fun FilePreviewSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = lang.pick(
-                                en = "Remote preview truncated$sizeHint.",
-                                zh = "远程文件预览已截断$sizeHint。",
-                            ),
+                            text = previewNotice,
                             style = MaterialTheme.typography.labelMedium,
                             color = secondaryTint,
                             modifier = Modifier.weight(1f),
                         )
-                        if (onLoadFullBytes != null) {
-                            TextButton(
-                                enabled = !loadingFull,
-                                onClick = {
-                                    scope.launch {
-                                        loadingFull = true
-                                        actionError = null
-                                        try {
-                                            val full = onLoadFullBytes()
-                                            if (full != null) {
-                                                loadedFullItem = FilePreviewItem(
-                                                    file = null,
-                                                    filename = item.filename,
-                                                    contentType = item.contentType,
-                                                    data = full,
-                                                    subtitlePath = item.subtitlePath,
-                                                    highlightLine = item.highlightLine,
-                                                    diffStats = item.diffStats,
-                                                    forceKind = item.forceKind,
-                                                    truncatedRemote = false,
-                                                    remoteSizeBytes = full.size.toLong(),
-                                                )
-                                            } else {
-                                                actionError = lang.pick(en = "Couldn't load full file.", zh = "读取完整文件失败。")
-                                            }
-                                        } finally {
-                                            loadingFull = false
-                                        }
-                                    }
-                                },
-                            ) {
+                        if (canLoad) {
+                            TextButton(enabled = canExport, onClick = { withCompleteFile() }) {
                                 Text(
-                                    if (loadingFull) lang.pick(en = "Loading…", zh = "加载中…")
+                                    if (inProgress != null) lang.pick(en = "Loading…", zh = "加载中…")
                                     else lang.pick(en = "Load full file", zh = "加载完整文件"),
                                 )
                             }
@@ -815,8 +849,8 @@ internal fun FilePreviewSheet(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    when (activeItem.kind) {
-                        FilePreviewKind.IMAGE -> FullScreenImage(activeItem)
+                    when (item.kind) {
+                        FilePreviewKind.IMAGE -> FullScreenImage(item)
                         FilePreviewKind.MARKDOWN -> {
                             val text = textContent.orEmpty()
                             if (markdownRaw) {
@@ -825,7 +859,7 @@ internal fun FilePreviewSheet(
                                     extension = "md",
                                     syntaxHighlight = false,
                                     softWrap = true,
-                                    highlightLine = activeItem.highlightLine,
+                                    highlightLine = item.highlightLine,
                                 )
                             } else {
                                 SelectionContainer(modifier = Modifier.fillMaxSize()) {
@@ -873,19 +907,19 @@ internal fun FilePreviewSheet(
                         )
                         FilePreviewKind.CODE -> CodeDocumentView(
                             text = textContent.orEmpty(),
-                            extension = ext.ifEmpty { activeItem.filename.lowercase(Locale.ROOT) },
+                            extension = ext.ifEmpty { item.filename.lowercase(Locale.ROOT) },
                             syntaxHighlight = true,
                             softWrap = softWrap,
-                            highlightLine = activeItem.highlightLine,
+                            highlightLine = item.highlightLine,
                         )
                         FilePreviewKind.TEXT -> CodeDocumentView(
                             text = textContent.orEmpty(),
                             extension = "txt",
                             syntaxHighlight = false,
                             softWrap = softWrap,
-                            highlightLine = activeItem.highlightLine,
+                            highlightLine = item.highlightLine,
                         )
-                        FilePreviewKind.OTHER -> GenericFilePreview(activeItem, lang)
+                        FilePreviewKind.OTHER -> GenericFilePreview(item, lang)
                     }
                 }
 
@@ -904,8 +938,8 @@ internal fun FilePreviewSheet(
                             TextButton(
                                 onClick = {
                                     scope.launch {
-                                        val clipData = ClipData.newPlainText(activeItem.filename, textContent)
-                                        if (isSensitivePreviewFilename(activeItem.subtitlePath ?: activeItem.filename)) {
+                                        val clipData = ClipData.newPlainText(item.filename, textContent)
+                                        if (isSensitivePreviewFilename(item.subtitlePath ?: item.filename)) {
                                             clipData.description.extras = PersistableBundle().apply {
                                                 val key = if (Build.VERSION.SDK_INT >= 33) {
                                                     ClipDescription.EXTRA_IS_SENSITIVE
@@ -931,33 +965,35 @@ internal fun FilePreviewSheet(
                             }
                         }
                         TextButton(
-                            enabled = !saving,
-                            onClick = { createDocumentLauncher.launch(activeItem.filename) },
+                            enabled = canExport,
+                            onClick = { withCompleteFile { createDocumentLauncher.launch(it.filename) } },
                         ) {
                             Text(
-                                if (saving) lang.pick(en = "Saving…", zh = "保存中…")
+                                if (inProgress == PreviewAction.SAVE) lang.pick(en = "Saving…", zh = "保存中…")
                                 else lang.pick(en = "Save", zh = "保存"),
                             )
                         }
-                        onShare?.let { shareAction ->
-                            TextButton(onClick = { scope.launch { actionError = shareAction() } }) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Share,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(strings.shareLabel)
-                                }
+                        TextButton(
+                            enabled = canExport,
+                            onClick = { withCompleteFile { actionError = filePreviews.share(it, lang) } },
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Share,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(strings.shareLabel)
                             }
                         }
-                        onOpen?.let { openAction ->
-                            TextButton(onClick = { scope.launch { actionError = openAction() } }) {
-                                Text(lang.pick(en = "Open", zh = "打开"))
-                            }
+                        TextButton(
+                            enabled = canExport,
+                            onClick = { withCompleteFile { actionError = filePreviews.openWithSystem(it, lang) } },
+                        ) {
+                            Text(lang.pick(en = "Open", zh = "打开"))
                         }
                     }
                 }

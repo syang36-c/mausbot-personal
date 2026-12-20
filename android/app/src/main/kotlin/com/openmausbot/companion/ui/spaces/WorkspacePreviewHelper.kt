@@ -6,6 +6,8 @@ import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.ui.FilePreviewItem
 import com.openmausbot.companion.ui.FilePreviewKind
 import com.openmausbot.companion.ui.FilePreviewRules
+import com.openmausbot.companion.ui.PreviewSource
+import com.openmausbot.companion.ui.WorkspaceFile
 
 internal val WORKSPACE_COLORS = mapOf(
     "ansi6" to Color(0xFF22A99A),
@@ -30,46 +32,36 @@ internal suspend fun loadWorkspaceFilePreview(
     cwd: String? = null,
     machine: String? = null,
     highlightLine: Int? = null,
-): Result<FilePreviewItem> {
+): Result<FilePreviewItem> = session.withExternalAgents {
     val filename = Spaces.leafName(path).ifBlank { "file" }
-    if (FilePreviewRules.kind("", filename) == FilePreviewKind.IMAGE) {
-        return session.withExternalAgents { fsRaw(path = path, cwd = cwd, machine = machine) }
-            .map { dl ->
-                FilePreviewItem(
-                    file = null,
-                    filename = dl.filename,
-                    contentType = dl.contentType,
-                    data = dl.data,
-                    subtitlePath = path,
-                )
-            }
-    }
-    val fileRes = session.withExternalAgents { fsFile(path = path, cwd = cwd, machine = machine) }
-        .getOrElse { return Result.failure(it) }
-    if (!fileRes.binary) {
-        return Result.success(
-            FilePreviewItem.fromText(
-                filename = filename,
-                content = fileRes.content,
-                contentType = fileRes.mimeType?.takeIf { it.isNotBlank() } ?: "text/plain",
-                subtitlePath = fileRes.relativePath?.takeIf { it.isNotBlank() } ?: fileRes.path.ifBlank { path },
-                highlightLine = highlightLine,
-                truncatedRemote = fileRes.truncated,
-                remoteSizeBytes = fileRes.size,
-            ),
+    val image = FilePreviewRules.kind("", filename) == FilePreviewKind.IMAGE
+    val preview = if (image) null else fsFile(path = path, cwd = cwd, machine = machine)
+    if (preview != null && !preview.binary) {
+        FilePreviewItem.fromText(
+            filename = filename,
+            content = preview.content,
+            contentType = preview.mimeType?.takeIf { it.isNotBlank() } ?: "text/plain",
+            subtitlePath = preview.relativePath?.takeIf { it.isNotBlank() } ?: preview.path.ifBlank { path },
+            highlightLine = highlightLine,
+            source = if (preview.truncated) WorkspaceFile(path, cwd, machine, connection.id) else PreviewSource.Complete,
+            remoteSizeBytes = preview.size,
+        )
+    } else {
+        val dl = fsRaw(path = path, cwd = cwd, machine = machine)
+        val detected = FilePreviewRules.kind(dl.contentType, dl.filename)
+        FilePreviewItem(
+            file = null,
+            filename = dl.filename,
+            contentType = dl.contentType,
+            data = dl.data,
+            subtitlePath = preview?.relativePath ?: path,
+            forceKind = if (image || detected == FilePreviewKind.IMAGE) null else FilePreviewKind.OTHER,
+            remoteSizeBytes = preview?.size,
         )
     }
-    return session.withExternalAgents { fsRaw(path = path, cwd = cwd, machine = machine) }
-        .map { dl ->
-            val detected = FilePreviewRules.kind(dl.contentType, dl.filename)
-            FilePreviewItem(
-                file = null,
-                filename = dl.filename,
-                contentType = dl.contentType,
-                data = dl.data,
-                subtitlePath = fileRes.relativePath ?: path,
-                forceKind = if (detected == FilePreviewKind.IMAGE) null else FilePreviewKind.OTHER,
-                remoteSizeBytes = fileRes.size,
-            )
-        }
+}
+
+internal suspend fun Session.loadFullFile(source: WorkspaceFile): Result<ByteArray> = withExternalAgents {
+    check(connection.id == source.connectionId) { "Reconnect to the original computer and try again." }
+    fsRaw(path = source.path, cwd = source.cwd, machine = source.machine).data
 }
