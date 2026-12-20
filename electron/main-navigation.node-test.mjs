@@ -43,3 +43,15 @@ test("the window's page keeps another origin's page from framing this app or a s
   shown.url = "https://saved.example.test/chat";
   assert.equal(blocked("https://saved.example.test/frame"), false, "a page may frame its own origin");
 });
+
+test("the window that parks the browser panes is never a window of the app to show, raise or reopen", () => {
+  const source = readFileSync(new URL("./main.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const start = source.indexOf("const parkingWindows = ");
+  assert.ok(start > 0, "main keeps the parking windows apart");
+  const end = source.indexOf("\n}\n", source.indexOf("function appWindows()", start)) + 3;
+  const parking = {}, workspace = {};
+  const context = vm.createContext({ BrowserWindow: { getAllWindows: () => [parking, workspace] }, isTalkPanel: () => false, isLocalAppWindow: () => false });
+  vm.runInContext(`${source.slice(start, end)}; this.appWindows = appWindows; this.parkingWindows = parkingWindows;`, context);
+  context.parkingWindows.add(parking);
+  assert.deepEqual(context.appWindows(), [workspace]);
+});
