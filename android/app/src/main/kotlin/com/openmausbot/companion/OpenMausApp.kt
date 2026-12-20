@@ -23,10 +23,12 @@ import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.SseDiagnostics
 import com.openmausbot.companion.core.e2e.E2eTunnel
 import com.openmausbot.companion.discovery.NsdDiscovery
+import com.openmausbot.companion.lifecycle.AlwaysOnAction
 import com.openmausbot.companion.lifecycle.AlwaysOnConnectionService
 import com.openmausbot.companion.lifecycle.AlwaysOnConnectionState
 import com.openmausbot.companion.lifecycle.ServiceProcessAnchor
 import com.openmausbot.companion.lifecycle.SessionLingerController
+import com.openmausbot.companion.lifecycle.alwaysOnAction
 import com.openmausbot.companion.lifecycle.installSessionLinger
 import com.openmausbot.companion.notifications.LocalNotificationPoster
 import com.openmausbot.companion.permissions.CompanionPermissions
@@ -49,6 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -228,12 +231,16 @@ class OpenMausApp : Application() {
         // unpaired phone does not post the "staying connected" notification.
         // A reboot is covered by AlwaysOnBootReceiver the same way.
         appScope.launch {
-            session.connection
-                .map { it != null }
+            // A restore still reading the registry says nothing about the pairing yet.
+            session.restoreState
+                .filter { it !is Session.RestoreState.Pending }
+                .map { it is Session.RestoreState.Ready }
                 .distinctUntilChanged()
                 .collect { paired ->
-                    if (alwaysOn.enabled.value && paired && !AlwaysOnConnectionState.active) {
-                        AlwaysOnConnectionService.start(this@OpenMausApp)
+                    when (alwaysOnAction(alwaysOn.enabled.value, paired, AlwaysOnConnectionState.active)) {
+                        AlwaysOnAction.START -> AlwaysOnConnectionService.start(this@OpenMausApp)
+                        AlwaysOnAction.STOP -> AlwaysOnConnectionService.stop(this@OpenMausApp)
+                        AlwaysOnAction.NONE -> Unit
                     }
                 }
         }
