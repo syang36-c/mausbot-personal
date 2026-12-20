@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +9,7 @@ import type { CalendarEvent, EmailHeader, ReadSession, ThreadMessage } from "../
 import type { RequestAuth } from "../request-auth.ts";
 import type { RoutineRun } from "../routines.ts";
 import { Store, type Message } from "../store.ts";
-import { AWAY_MS, createBrief } from "./brief.ts";
+import { AWAY_MS, BRIEF_FILE, createBrief } from "./brief.ts";
 import { briefCard } from "./brief-cards.ts";
 import { ENGLISH_BRIEF } from "./brief-words.ts";
 
@@ -36,6 +36,7 @@ function setup(options: { hosted?: boolean; needsYou?: NeedsYouItem[]; language?
   const notified: string[] = [];
   const failed: Array<[string, string]> = [];
   const kept: string[] = [];
+  const savedWhenKept: string[] = [];
   const items = new Map<string, { mail: EmailHeader[]; prep: Array<{ key: string; event: CalendarEvent }> }>();
   const runs: RoutineRun[] = [];
   const addresses = new Map<string, string>();
@@ -44,7 +45,7 @@ function setup(options: { hosted?: boolean; needsYou?: NeedsYouItem[]; language?
     store, dataDir: dir, now: () => now, hosted: options.hosted ?? false, watching: () => watching, mainThread: () => store.bot(chief.id)!.threadId, threadBusy: () => busy,
     notify: (_bot, _thread, detail) => notified.push(detail), runs: () => runs, needsYou: () => options.needsYou ?? [], engineName: () => "Claude",
     hostTimeZone: () => "UTC", language: () => options.language, session: () => options.session ?? null, address: () => "me@x.test",
-    addressOf: (key) => addresses.get(key), failRun: (id, why) => failed.push([id, why]), keep: (key) => kept.push(key), items: (key) => items.get(key) ?? null,
+    addressOf: (key) => addresses.get(key), failRun: (id, why) => failed.push([id, why]), keep: (key) => { kept.push(key); savedWhenKept.push(readFileSync(join(dir, BRIEF_FILE), "utf8")); }, items: (key) => items.get(key) ?? null,
     ideas: (botId) => (botId === chief.id && options.ideas ? { ideas: options.ideas, conversations: 3 } : { ideas: [], conversations: 0 }),
   });
   let brief = make();
@@ -59,7 +60,7 @@ function setup(options: { hosted?: boolean; needsYou?: NeedsYouItem[]; language?
       manual: false, threadId: runThread, checkKey: key, deliver: "brief", access: "read-and-draft", createdAt: now };
   };
   return {
-    get brief() { return brief; }, store, chief, notified, failed, kept, items, runs, addresses, rows, card, shown, watchRun, thread,
+    get brief() { return brief; }, store, chief, notified, failed, kept, savedWhenKept, items, runs, addresses, rows, card, shown, watchRun, thread,
     advance: (ms: number) => { now += ms; }, now: () => now, busy: (value: boolean) => { busy = value; }, restart: () => { brief = make(); },
     watch: (on: boolean) => { watching = on; },
   };
@@ -240,6 +241,15 @@ describe("the brief", () => {
     expect(s.shown()).toContain("Filed twelve emails.");
     expect(s.shown()).not.toContain("Skipped because");
     expect(s.shown()).not.toContain("missed");
+  });
+
+  it("saves a watch run's rows before it settles the mail the run was given", async () => {
+    const s = setup();
+    await s.brief.active("desktop", "UTC");
+    s.items.set("chk-1", { mail: [ada], prep: [] });
+    await s.brief.consume(s.watchRun("chk-1", '{"important": [{"id": "m1", "why": "Ada needs the numbers by Friday.", "needsReply": true}], "prep": []}'), "turn-1");
+    expect(s.savedWhenKept).toHaveLength(1);
+    expect(JSON.parse(s.savedWhenKept[0]!).important).toHaveLength(1);
   });
 
   it("a watch run's answer becomes rows and a prep card, and tells the person once", async () => {

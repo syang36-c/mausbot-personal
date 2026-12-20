@@ -513,8 +513,8 @@ export function createBrief(deps: BriefDeps) {
         }
       }
     }
-    deps.keep(key);
     save();
+    deps.keep(key);
     if (result.quiet || !result.important.length) return;
     await render({ create: true, notify: true });
     if (await followUp(deps.session())) await render({ create: false, notify: false });
