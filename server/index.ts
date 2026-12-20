@@ -230,7 +230,7 @@ import { createOneOnOneGoals } from "./host/one-on-one-goals.ts";
 
 import { BUILT_IN_DRIVERS, RUNTIME_DRIVERS } from "./drivers/builtIn.ts"; import { ATTACHED_AGENT_DRIVER_KIND, ATTACHED_AGENT_INSTANCE_ID, ATTACHED_AGENT_MODEL_ID, bindAttachedAgentBridge, parseTargetBinding } from "./drivers/attached-agent.ts"; import { adoptAgentIntoStore, collectAdoptedBindings, createExternalAgentsHost } from "./host/external-agents-host.ts"; import { createExternalAgentWatchManager, createExternalAgentWatchWakeup } from "./host/external-agent-watches.ts"; import { createExternalAgentsRoutes } from "./routes/external-agents.ts";
 import { openCodeProviderKeysAllowed, setOpenCodeProviderKeyPolicy } from "./drivers/acp/opencode-go.ts";
-import { attachmentNamesReady, forgetNotificationReader, liveAppRows, openCardRows, readMessageText, recallMessages, recentMessages, closeMessageSearch, closeMessageDb, chatFollowups, cancelledChatFollowup, settleChatFollowups, threadsReferencing, logNotification, threadsWithCardsSince } from "./message-db.ts"; import { closeThreadRows, startThreadRows } from "./registry-dual.ts";
+import { attachmentNamesReady, forgetNotificationReader, liveAppRows, openCardRows, readMessageText, recallMessages, recentMessages, closeMessageSearch, closeMessageDb, chatFollowups, cancelledChatFollowup, saveChatFollowup, settleChatFollowups, threadsReferencing, logNotification, threadsWithCardsSince } from "./message-db.ts"; import { closeThreadRows, startThreadRows } from "./registry-dual.ts";
 import { briefCrossingLabel, claimRecallCrossings, recallCrossingLabel } from "./recall-disclosure.ts";
 import { parseSince, parseUntil, recentWork, recentWorkPrompt, turnOutcomeLine } from "./recent-work.ts";
 import { createChiefNotices, failedRequester, retriedMessage } from "./host/chief-notices.ts"; import { sessionHolds } from "./routine-recovery.ts"; import { dismissLeftoverPeerCards } from "./host/leftover-peer-cards.ts";
@@ -7177,7 +7177,8 @@ async function acceptDirectSend(
       if (currentAtStart.busy) {
         const personsOwn = personPresent && !app?.fromApp && (trigger.kind === "user" || trigger.kind === "owner"), queuedPrompt = lead + personPrompt(threadId, sender, promptWithReply(promptWithDataContext(text, dataContext), replyTo, userNameFor(threadId))); if (runOwners.arrival(threadId, sender, personPresent && Boolean(sender?.id)) === "queue") { const queued = queueSteeredMessage(currentAtStart.id, threadId, text, { replyToId: replyTo?.id, sendId, dataContext, fromApp: app?.fromApp, pointedRefs: app?.pointed, mentions, prompt: queuedPrompt, sender, trigger, via, callId, first: personPresent && Boolean(sender?.id) }); return { ok: true as const, queued: true as const, threadId, queueId: queued.id, at: queued.queuedAt }; }
         const instance = runningTurnInstance(currentAtStart, threadId);
-        let steered: SteerOutcome = "refused";
+        let steered: SteerOutcome = "refused", reserved = false;
+        const reservation = newId();
         const steerInput = extractTurnImages(text);
         const carriesVideos = steerInput.videos.length > 0, carriesImages = steerInput.images.length > 0 || carriesVideos;
         const steerTarget = handoffs.current(threadId);
@@ -7192,18 +7193,27 @@ async function acceptDirectSend(
         const chose = busyAdmission.action === "queue" ? busyAdmission.chose : undefined;
         if (busyAdmission.action === "steer" && instance?.adapter.steer) {
           const prompt = withAttachmentContents(lead + personPrompt(threadId, sender, promptWithReply(promptWithDataContext(steerInput.text, dataContext), replyTo, userNameFor(threadId))), !supportsWorkspaceFiles(instance.driverKind) || guestDrivenTurns.has(threadId), ATTACHMENTS_DIR, threadLanguage(threadId));
+          // Journaled before the engine holds the words, so a restart mid-steer recovers them for review and a retry of this sendId finds them.
+          if (sendId) {
+            saveChatFollowup({ id: reservation, kind: "bot", ownerId: botId, threadId, payload: { text, replyToId: replyTo?.id, sendId, sender, ...spokenLineFields(via, callId) } });
+            settleChatFollowups([reservation], "dispatching");
+            reserved = true;
+          }
           steered = await (steerInput.images.length > 0 && instance.adapter.capabilities.steerImages
             ? instance.adapter.steer(threadId, prompt, steerInput.images)
             : instance.adapter.steer(threadId, prompt))
             .catch((): SteerOutcome => "indeterminate");
         }
+        const release = () => { if (reserved) settleChatFollowups([reservation], null); };
         // steer() awaits the adapter: re-check ownership before appending, or a late acknowledgement writes into a task the bot no longer owns.
         const current = store.projectBotForTask(botId, threadId);
-        if (!current) throw Object.assign(new Error("no such bot"), { status: 404 });
+        if (!current) { release(); throw Object.assign(new Error("no such bot"), { status: 404 }); }
         if (!store.taskByThread(botId, threadId)) {
+          release();
           throw Object.assign(new Error("the target task no longer exists"), { status: 409 });
         }
         const delivered = steered !== "refused";
+        if (!delivered) release();
         if (delivered) {
           // "indeterminate" — and a "steered" acknowledgement that lands as the turn ends — is recorded too:
           // the words may already be in a turn, and a resend could run them twice.
@@ -7219,6 +7229,7 @@ async function acceptDirectSend(
             sender,
             ...spokenLineFields(via, callId),
           });
+          release();
           store.setTaskAskedAt(botId, threadId, message.at, { reopen: true });
           handoffs.steered(threadId, steerTarget, instance?.instanceId, message.id);
           signInSettle.answerInChat(botId, threadId);
