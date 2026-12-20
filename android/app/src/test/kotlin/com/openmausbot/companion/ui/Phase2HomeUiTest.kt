@@ -23,7 +23,6 @@ import com.openmausbot.companion.core.Frame
 import com.openmausbot.companion.core.InboxOrigin
 import com.openmausbot.companion.core.InboxRow
 import com.openmausbot.companion.core.InboxView
-import com.openmausbot.companion.core.CompanionState
 import com.openmausbot.companion.core.OptionCard
 import com.openmausbot.companion.core.Room
 import com.openmausbot.companion.core.StreamFrame
