@@ -236,18 +236,20 @@ export function createExternalAgentWatchWakeup(deps: {
   const maxRetries = deps.maxRetries ?? 40;
   const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
 
-  const attempt = (event: ExternalAgentWatchSettledEvent, triesLeft: number) => {
+  const later = (event: ExternalAgentWatchSettledEvent, failuresLeft: number) => {
+    const timer = setTimeout(() => { pendingTimers.delete(timer); attempt(event, failuresLeft); }, retryMs);
+    timer.unref?.();
+    pendingTimers.add(timer);
+  };
+
+  const attempt = (event: ExternalAgentWatchSettledEvent, failuresLeft: number) => {
     const { botId, threadId } = event.watch;
     if (!deps.threadExists(botId, threadId)) return;
-    if (deps.threadBusy(botId, threadId)) {
-      if (triesLeft <= 0) return;
-      const timer = setTimeout(() => { pendingTimers.delete(timer); attempt(event, triesLeft - 1); }, retryMs);
-      timer.unref?.();
-      pendingTimers.add(timer);
-      return;
-    }
+    if (deps.threadBusy(botId, threadId)) return later(event, failuresLeft);
     deps.onNotify?.(event);
-    void deps.startTurn(botId, threadId, formatWatchWakeupPrompt(event)).catch(() => {});
+    void deps.startTurn(botId, threadId, formatWatchWakeupPrompt(event)).catch(() => {
+      if (failuresLeft > 0) later(event, failuresLeft - 1);
+    });
   };
 
   return {

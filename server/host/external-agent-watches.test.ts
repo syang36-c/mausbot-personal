@@ -74,6 +74,28 @@ describe("external-agent-watches", () => {
     }
   });
 
+  it("wakes the chat however long it stays busy, and again after a refused start", async () => {
+    vi.useFakeTimers();
+    try {
+      let busy = true;
+      const startTurn = vi.fn().mockRejectedValueOnce(new Error("not now")).mockResolvedValue(undefined);
+      const wakeup = createExternalAgentWatchWakeup({ threadExists: () => true, threadBusy: () => busy, startTurn, retryMs: 1_500, maxRetries: 40 });
+      wakeup.handleSettled({ watch: { id: "w", agentId: "a", botId: "b", threadId: "t", taskText: "x", baselineTurn: 0, baselineStepCount: 0, sawActivity: true, createdAt: 0 }, agent: makeAgent(), outcome: "blocked", terminalTail: "", recentSteps: [] });
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(startTurn).not.toHaveBeenCalled();
+      busy = false;
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(startTurn).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(startTurn).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(startTurn).toHaveBeenCalledTimes(2);
+      wakeup.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lets go of the host's updates once the last watch is cancelled, and takes them again on the next", () => {
     const listeners = new Set<(ev: ExternalAgentUpdatedEvent) => void>();
     const manager = createExternalAgentWatchManager({
