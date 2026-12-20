@@ -1386,6 +1386,7 @@ class Session(
                     val updated = current.reconciling(metadata)
                     persistActiveConnectionLocked(updated)
                     rotation = CandidateRotation(liveRoutes(updated, workingEndpoint))
+                    token?.let { E2eTunnels.forConnection(updated, it, httpClient) }
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation

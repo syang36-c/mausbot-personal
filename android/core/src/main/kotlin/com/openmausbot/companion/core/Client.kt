@@ -50,7 +50,7 @@ import com.openmausbot.companion.core.e2e.E2eTunnel
 
 internal data class ConnectionEndpoint(val baseUrl: HttpUrl, val dns: Dns)
 
-/** One tunnel per pairing and credential, shared by every client the session builds for it. The lock covers map edits only. */
+/** One tunnel per pairing and credential, shared by every client the session builds for it; each lookup hands it the connection's current routes for its next dial. The lock covers map edits only. */
 internal object E2eTunnels {
     private val open = HashMap<String, E2eTunnel>()
 
@@ -59,13 +59,13 @@ internal object E2eTunnels {
         val key = com.openmausbot.companion.core.e2e.fromB64u(pin.key)
             ?: throw IllegalStateException("The pinned computer key is unreadable. Pair again.")
         val routes = connection.e2eRoutes
-        val id = tunnelKey(pin.key, token, routes)
-        return synchronized(this) { open.getOrPut(id) { E2eTunnel(key, token, routes, outer) } }
+        val id = tunnelKey(pin.key, token)
+        return synchronized(this) { open.getOrPut(id) { E2eTunnel(key, token, routes, outer) }.also { it.routes = routes } }
     }
 
     fun closeFor(connection: Connection?, token: String?) {
         val pin = connection?.e2e ?: return
-        val id = token?.let { tunnelKey(pin.key, it, connection.e2eRoutes) }
+        val id = token?.let { tunnelKey(pin.key, it) }
         val closing = synchronized(this) {
             val prefix = "${pin.key}|"
             val keys = open.keys.filter { if (id == null) it.startsWith(prefix) else it == id }
@@ -81,8 +81,8 @@ internal object E2eTunnels {
 
     internal fun openCount(): Int = synchronized(this) { open.size }
 
-    private fun tunnelKey(pinKey: String, token: String, routes: List<HttpUrl>): String =
-        pinKey + "|" + com.openmausbot.companion.core.e2e.b64u(com.openmausbot.companion.core.e2e.credentialHash(token)) + "|" + routes.joinToString()
+    private fun tunnelKey(pinKey: String, token: String): String =
+        pinKey + "|" + com.openmausbot.companion.core.e2e.b64u(com.openmausbot.companion.core.e2e.credentialHash(token))
 }
 
 /** The durable pairing result together with the route that actually redeemed it. */
@@ -1878,6 +1878,14 @@ class CompanionClient(
                 val key = com.openmausbot.companion.core.e2e.fromB64u(pin.key) ?: throw APIError.BadUrl
                 val tunnel = E2eTunnel(key, credential, connection.e2eRoutes, client)
                 try {
+                    // Nothing has reached the computer until the handshake finishes, so a failure here keeps the credential usable.
+                    try {
+                        tunnel.connect()
+                    } catch (error: com.openmausbot.companion.core.e2e.E2eHardStop) {
+                        throw error
+                    } catch (_: IOException) {
+                        throw PairingRouteError(tunnel.routes.map { it.toString() })
+                    }
                     val response = pair(connection, credential, deviceName, pairRequestId, client, tunnel, replacesToken)
                     return PairingOutcome(response, connection)
                 } finally {

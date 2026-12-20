@@ -42,12 +42,13 @@ class E2eHardStop(message: String) : IOException(message)
 class E2eTunnel(
     private val transportKey: ByteArray,
     credential: String,
-    private val routes: List<HttpUrl>,
+    routes: List<HttpUrl>,
     outer: OkHttpClient,
     private val app: String = "android",
 ) {
     private val psk = psk(credentialHash(credential), keyId(transportKey))
     private val outer = outer.newBuilder().pingInterval(0, TimeUnit.SECONDS).build()
+    @Volatile var routes: List<HttpUrl> = routes
     private val connectLock = Any()
     @Volatile private var current: Session? = null
     private var dialing: Dial? = null
@@ -92,6 +93,11 @@ class E2eTunnel(
      */
     fun probe(windowMs: Long): CompletableFuture<Boolean> =
         current?.probe(windowMs) ?: CompletableFuture.completedFuture(true)
+
+    /** Dial and finish the handshake now, so a caller can tell a route that never answered from a request that was lost. */
+    fun connect() {
+        session(0)
+    }
 
     private fun session(timeoutMs: Int): Session {
         hardStop?.let { throw it }
