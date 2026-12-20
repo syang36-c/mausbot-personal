@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -3052,10 +3053,12 @@ class Session(
         val pending = PendingEdit(message.id, text, baseLeafId = _state.value.botForThread(threadId)?.activeLeafId)
         _state.update { it.copy(pendingEdits = it.pendingEdits + (threadId to pending)) }
         try {
-            perform { activeClient ->
-                val fork = activeClient.edit(forBot.id, message.id, text, threadId, pending.requestId)
-                if (fork != null && _connection.value?.id == connectionId) {
-                    _state.update { it.adoptEdit(fork, threadId, expectedPending = pending) }
+            withContext(NonCancellable) {
+                perform { activeClient ->
+                    val fork = activeClient.edit(forBot.id, message.id, text, threadId, pending.requestId)
+                    if (fork != null && _connection.value?.id == connectionId) {
+                        _state.update { it.adoptEdit(fork, threadId, expectedPending = pending) }
+                    }
                 }
             }
         } finally {

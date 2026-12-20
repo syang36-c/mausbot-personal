@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -76,6 +77,27 @@ class SessionP1Test {
         assertEquals(List(8) { "task-a" }, requests.map { body(it)["threadId"] })
         assertEquals("task-b", session.state.value.bot("b1")?.threadId)
         assertNull(session.actionError)
+    }
+
+    @Test
+    fun anEditSurvivesItsRowLeavingTheScreenWhileTheRequestIsInFlight() = runTest {
+        val session = session()
+        val captured = bot("b1", "task-a", "task-a")
+        val message = Message("message-a", Message.Role.USER, Message.Kind.TEXT, 1.0, text = "original")
+        server.enqueue(
+            json("""{"message":{"id":"fork-1","role":"user","kind":"text","at":2,"text":"edited"}}""")
+                .setHeadersDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS),
+        )
+
+        // The source row is replaced by the stand-in the moment the edit publishes, which cancels its scope.
+        val editing = launch(kotlinx.coroutines.Dispatchers.Default) { session.edit(message, captured, "edited") }
+        while (session.state.value.pendingEdits.isEmpty()) kotlinx.coroutines.yield()
+        editing.cancel()
+        editing.join()
+
+        assertEquals(1, server.requestCount)
+        assertTrue(session.state.value.messages["task-a"].orEmpty().any { it.id == "fork-1" })
+        assertTrue(session.state.value.pendingEdits.isEmpty())
     }
 
     @Test
