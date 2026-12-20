@@ -664,6 +664,7 @@ private fun LoadedChat(
         mutableStateOf(SlashCommands.openOnEntry(composer.text))
     }
     val listState = rememberLazyListState()
+    var scrollToBottomTrigger by remember(threadId) { mutableIntStateOf(0) }
 
     // Older history loads automatically near the top (firstVisibleItemIndex <= 3).
     // Single-flight per thread: the loadingOlder flag also suppresses duplicate
@@ -675,6 +676,7 @@ private fun LoadedChat(
         val anchor = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key in rowIds }
         val anchorId = anchor?.key as String?
         val anchorOffset = -(anchor?.offset ?: 0)
+        val jumpsAtStart = scrollToBottomTrigger
         loadingOlder = true
         olderError = null
         scope.launch {
@@ -685,7 +687,8 @@ private fun LoadedChat(
                     olderError = result.exceptionOrNull()?.message ?: lang.pick(en = "Failed to load", zh = "加载失败")
                     return@launch
                 }
-                if (anchorId == null) return@launch
+                // A Jump to latest or a send while the page loaded means the reader has left this spot.
+                if (anchorId == null || scrollToBottomTrigger != jumpsAtStart) return@launch
                 val freshRows = transcriptRows(
                     session.state.value.visibleTranscript(threadId),
                     activityDetail,
@@ -763,7 +766,6 @@ private fun LoadedChat(
     var settled by remember(threadId) { mutableStateOf(false) }
     var autoFollow by remember(threadId) { mutableStateOf(true) }
     var programmaticScroll by remember(threadId) { mutableStateOf(false) }
-    var scrollToBottomTrigger by remember(threadId) { mutableIntStateOf(0) }
 
     LaunchedEffect(threadId, itemCount) {
         if (settled || itemCount == 0) return@LaunchedEffect
