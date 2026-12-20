@@ -15,6 +15,8 @@ export interface LiveGoalRun {
   runId: string;
   cardMessageId: string;
   goal: string;
+  /** What the coordinator is told in place of `goal` (the goal with the message it quotes); the card shows `goal`. */
+  brief?: string;
   coordinatorBotId: string;
   coordinatorName: string;
   turnCount: number;

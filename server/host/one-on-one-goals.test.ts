@@ -22,7 +22,7 @@ const NEXT = `${GROUP_GOAL_CONTROL_OPEN}{"status":"continue","next":"b","instruc
 const refused = (code: string) => Object.assign(new Error("this thread is already working"), { code });
 
 /** A goal in a chat whose startTurn is scripted; the real goal-turns hold the lead, so a reply can be filled in. */
-function goalChat(startTurn: (call: number, lead: GoalLeadTurn, settle: (outcome: HostTurnResult) => void) => Promise<unknown>, canStart: () => boolean = () => true, root?: HandoffView) {
+function goalChat(startTurn: (call: number, lead: GoalLeadTurn, settle: (outcome: HostTurnResult) => void) => Promise<unknown>, canStart: () => boolean = () => true, root?: HandoffView, replyTo?: Message) {
   const run: LiveGoalRun = {
     runId: "r",
     cardMessageId: "card",
@@ -36,6 +36,8 @@ function goalChat(startTurn: (call: number, lead: GoalLeadTurn, settle: (outcome
   };
   const finished: Array<{ status: GoalRunEnd; detail: string }> = [];
   const ends: Array<string | undefined> = [];
+  const appended: Array<Omit<Message, "id" | "at">> = [];
+  const told: string[] = [];
   const turns = createGoalTurns({ retireProviderTurn() {} });
   let lead!: GoalLeadTurn;
   let starts = 0;
@@ -45,7 +47,7 @@ function goalChat(startTurn: (call: number, lead: GoalLeadTurn, settle: (outcome
     store: {
       bot: () => ({ id: "b", name: "Solo" } as BotRecord),
       taskByThread: () => ({} as TaskRecord),
-      appendMessage: () => ({ id: "m1" } as Message),
+      appendMessage: (_threadId, message) => { appended.push(message); return { id: "m1" } as Message; },
       onChange: (listener) => { botChanged = listener as typeof botChanged; return () => {}; },
       titleTaskFromFirstMessage: () => null,
     },
@@ -69,14 +71,15 @@ function goalChat(startTurn: (call: number, lead: GoalLeadTurn, settle: (outcome
     },
     canStart,
     isUnattended: () => false,
-    startTurn: (_botId, _text, opts) => {
+    startTurn: (_botId, text, opts) => {
+      told.push(text);
       if (root) opts.onGoalRoot(root.id);
       return startTurn(++starts, lead, opts.onSettled);
     },
   });
-  goals.start("b", "t", "Fix the build");
+  goals.start("b", "t", "Fix the build", replyTo ? { replyTo } : {});
   // The store's change event for the bot, as the real store fires it when the bot's turn ends.
-  return { run, finished, ends, goals, lead: () => lead, starts: () => starts, botChanged: () => botChanged?.({ type: "bot", botId: "b" }) };
+  return { run, appended, told, finished, ends, goals, lead: () => lead, starts: () => starts, botChanged: () => botChanged?.({ type: "bot", botId: "b" }) };
 }
 
 describe("a one-on-one goal whose turn keeps losing its slot", () => {
@@ -125,6 +128,16 @@ describe("a one-on-one goal whose turn keeps losing its slot", () => {
     expect(chat.starts()).toBe(2);
     expect(chat.run.turnCount).toBe(1);
     expect(chat.finished).toEqual([{ status: "completed", detail: "Done." }]);
+  });
+
+  it("keeps the quoted message on the goal line and tells the coordinator its words", async () => {
+    vi.useFakeTimers();
+    const proposal = { id: "m9", role: "bot", kind: "text", text: "Use a queue.", at: 1 } as Message;
+    const chat = goalChat(async (_call, lead, settle) => { lead.assistantItems.push(DONE); settle({ ok: true, text: "" }); }, () => true, undefined, proposal);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(chat.appended[0]).toMatchObject({ text: "Fix the build", replyToId: "m9", channelMode: "goal" });
+    expect(chat.told[0]).toContain("Use a queue.");
+    expect(chat.run.goal).toBe("Fix the build");
   });
 
   it("retries one lost race and finishes on the done marker", async () => {

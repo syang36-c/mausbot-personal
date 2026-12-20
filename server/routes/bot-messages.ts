@@ -302,12 +302,13 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
         if (guarded || pressed || fromAnApp || pointing || browserPageSent) return json(res, 400, { error: "a goal is a plain typed message" });
         if (!store.taskByThread(bot.id, threadId)) return json(res, 404, userError("serverError.chat.missingConversation"));
         const goalSendId = parseSendId(body.sendId);
-        const receipt = goalSendId && committedSendReceipt(store.messagesFor(threadId), threadId, goalSendId, typed, body.replyToId || undefined, "goal");
+        const goalTarget = resolveReplyTarget(threadId, body.replyToId);
+        const receipt = goalSendId && committedSendReceipt(store.messagesFor(threadId), threadId, goalSendId, typed, goalTarget?.id, "goal");
         if (receipt) return json(res, 202, receipt);
         const goalRefused = directSendRefusal(bot.id, threadId);
         if (goalRefused) return json(res, goalRefused.status, goalRefused.body);
         if (answerNever && waitsOnCard(store.activePath(threadId))) return json(res, 409, CARD_WAITING_BODY);
-        const message = goals.start(bot.id, threadId, typed, { sendId: goalSendId, sender: messageSender(auth) });
+        const message = goals.start(bot.id, threadId, typed, { sendId: goalSendId, sender: messageSender(auth), replyTo: goalTarget });
         return json(res, 202, { ok: true, threadId, message });
       }
       const onBehalfOf = guardedBody?.data?.onBehalfOf;

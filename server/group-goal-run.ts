@@ -323,7 +323,7 @@ export async function runGoalRun<Bot extends GoalRunMember>(deps: GoalRunDeps<Bo
     const note = coordinatorNote;
     coordinatorNote = undefined;
     const coordinatorResult = await stepOnceRetried(deps, coordinator, true, groupGoalCoordinatorInstructions({
-      goal: run.goal,
+      goal: run.brief ?? run.goal,
       members: goalMembers,
       turn: coordinatorTurn,
       maxTurns: run.maxTurns,

@@ -8,6 +8,7 @@ import { failedTurnTool } from "../../shared/failed-turn.ts";
 import type { HandoffView, HostTurnResult } from "../coordinator.ts";
 import { GROUP_GOAL_WAIT_MAX_MS, parseGroupGoalDecision, runGoalRun, type GoalRunEnd, type GoalStepOutcome, type GoalStepResult } from "../group-goal-run.ts";
 import { OUTSIDE, workOrigin, type WorkOrigin } from "../peer-provenance.ts";
+import { promptWithReply, type ReplyTarget } from "../replies.ts";
 import type { BotRecord, Message, Store } from "../store.ts";
 import type { GoalCards, LiveGoalRun } from "./goal-cards.ts";
 import type { GoalTurns } from "./goal-turns.ts";
@@ -38,6 +39,8 @@ export interface OneOnOneGoalStart {
   runId?: string;
   sendId?: string;
   sender?: Message["sender"];
+  /** The message the goal quotes: its link is kept on the line, and its words reach the coordinator. */
+  replyTo?: ReplyTarget;
 }
 
 type LiveGoal = {
@@ -215,6 +218,7 @@ export function createOneOnOneGoals(deps: OneOnOneGoalDeps) {
       kind: "text",
       text,
       channelMode: "goal",
+      ...(options.replyTo ? { replyToId: options.replyTo.id } : {}),
       ...(options.sendId ? { sendId: options.sendId } : {}),
       ...(options.sender ? { sender: options.sender } : {}),
     });
@@ -224,6 +228,7 @@ export function createOneOnOneGoals(deps: OneOnOneGoalDeps) {
       botId,
       cancelled: false,
     };
+    if (options.replyTo) goal.run.brief = promptWithReply(text, options.replyTo);
     live.set(threadId, goal);
     const request = { id: message.id, origin: options.runId ? OUTSIDE : workOrigin(message) };
     void runGoalRun({
