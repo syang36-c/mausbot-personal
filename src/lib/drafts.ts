@@ -623,6 +623,44 @@ export function recoverFailedComposerSend(sent: ComposerSendSnapshot, keepBeside
   return "restored";
 }
 
+const PENDING_SENDS_KEY = "omb-pending-sends";
+
+// This tab's alone: another window's sends are still being retried by that window.
+function getSession(): Store {
+  try {
+    return typeof sessionStorage === "undefined" ? undefined : sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+function writePendingSends(pending: Values): void {
+  try {
+    getSession()?.setItem(PENDING_SENDS_KEY, JSON.stringify(pending));
+  } catch {
+  }
+}
+
+/** A send leaves its message box before the server has answered, and it may be retried for minutes: kept until it is
+ * answered or refused, so a reload during that time does not take the message with it. */
+export function rememberPendingSend(sent: ComposerSendSnapshot): void {
+  writePendingSends({ ...read(getSession(), PENDING_SENDS_KEY), [sent.sendId]: sent });
+}
+
+export function forgetPendingSend(sendId: string): void {
+  const { [sendId]: _answered, ...rest } = read(getSession(), PENDING_SENDS_KEY);
+  writePendingSends(rest);
+}
+
+/** What a reload left unanswered goes back into its message box with its send identity, as a failed send does: sending it
+ * again reaches the server's receipt for it if the first attempt got there. */
+export function recoverPendingSends(): void {
+  const pending = read(getSession(), PENDING_SENDS_KEY);
+  writePendingSends({});
+  for (const sent of Object.values(pending) as ComposerSendSnapshot[]) recoverFailedComposerSend({ ...sent, revision: draftRevision(sent.draftId) });
+}
+recoverPendingSends();
+
 export function forgetUnsentInBox(id: string): void {
   for (const failed of failedComposerSends(id)) if (failed.inBox) forgetFailedComposerSend(id, failed.id);
 }

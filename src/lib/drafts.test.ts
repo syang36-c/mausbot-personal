@@ -15,6 +15,7 @@ import {
   changeDraftAttachmentPending,
   draftRevision,
   failedComposerSends,
+  forgetPendingSend,
   getDraft,
   getDraftAttachments,
   getDraftChannelMode,
@@ -22,6 +23,8 @@ import {
   markDraftEdited,
   prependComposerDraft,
   recoverFailedComposerSend,
+  recoverPendingSends,
+  rememberPendingSend,
   replaceDraftAttachment,
   restoredSendId,
   restoredRequestText,
@@ -56,6 +59,7 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 afterEach(() => {
   Reflect.deleteProperty(globalThis, "localStorage");
+  Reflect.deleteProperty(globalThis, "sessionStorage");
 });
 
 function copyStorage(store: Storage): Storage {
@@ -581,3 +585,25 @@ describe("saving typed drafts", () => {
     expect(JSON.parse(writes[0])).toEqual({ "bot:other-window:thread": "theirs" });
   });
 });
+
+describe("a send still unanswered when the page reloads", () => {
+  const sent = (draftId: string, sendId: string) => ({ draftId, revision: draftRevision(draftId), sendId, threadId: "task", text: "Draft the plan", requestText: "Draft the plan", attachments: [] });
+
+  it("goes back into its message box with the same identity, so the person does not write it again", () => {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: memoryStorage() });
+    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: memoryStorage() });
+    const draftId = "bot:reloaded:task";
+    rememberPendingSend(sent(draftId, "reloaded-send"));
+    rememberPendingSend(sent("bot:answered:task", "answered-send"));
+    forgetPendingSend("answered-send");
+    setDraft(localStorage, draftId, "");
+    recoverPendingSends();
+    expect(getDraft(localStorage, draftId)).toBe("Draft the plan");
+    expect(restoredSendId(draftId)).toBe("reloaded-send");
+    expect(getDraft(localStorage, "bot:answered:task")).toBe("");
+    setDraft(localStorage, "bot:reloaded:task", "");
+    recoverPendingSends();
+    expect(getDraft(localStorage, draftId)).toBe("");
+  });
+});
+

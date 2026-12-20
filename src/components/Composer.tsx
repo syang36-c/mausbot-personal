@@ -28,7 +28,9 @@ import {
   forgetFailedComposerSend,
   markDraftEdited,
   prependComposerDraft,
+  forgetPendingSend,
   recoverFailedComposerSend,
+  rememberPendingSend,
   rememberFailedComposerSend, forgetUnsentInBox,
   takeRestoredSend,
   useComposerDraft,
@@ -585,6 +587,8 @@ export function Composer({
       threadId: sentThread,
       channelMode: effectiveChannelMode, mentions: picks.ids(body), followUp,
     };
+    rememberPendingSend(sentDraft);
+    const settled = () => forgetPendingSend(sentDraft.sendId);
     if (group) {
       const points = effectiveChannelMode === "goal" ? null : takePointedChips(threadId, { files: false });
       if (points) sentDraft.pointed = points.pointed;
@@ -598,7 +602,8 @@ export function Composer({
         threadId,
         mode: effectiveChannelMode, mentions: sentDraft.mentions,
         ...(points ? { pointed: points.pointed } : {}), ...(followUp ? { followUp } : {}),
-        onError: (reason) => { if (restoreDraft(sentDraft, !!points && pointedChipCount(threadId) > 0, reason) === "restored") points?.restore(); },
+        onError: (reason) => { settled(); if (restoreDraft(sentDraft, !!points && pointedChipCount(threadId) > 0, reason) === "restored") points?.restore(); },
+        onSettled: settled,
       });
       roomMessageSent(effectiveChannelMode, busy);
     } else if (bot) {
@@ -608,7 +613,8 @@ export function Composer({
       dispatch({
         type: "send", botId: bot.id, text: body, sendId: sentDraft.sendId, replyToId: sentThread === threadId ? replyTo?.id : undefined, threadId: sentThread, dataContext, mode: effectiveChannelMode, mentions: sentDraft.mentions,
         ...(pointed ? { pointed } : {}), ...(page ? { openPage: page } : {}), ...(followUp ? { followUp } : {}), ...appsField(body, appChoices, bots),
-        onError: (reason) => { if (restoreDraft(sentDraft, points ? !points.fits() : false, reason) === "restored") points?.restore(); },
+        onError: (reason) => { settled(); if (restoreDraft(sentDraft, points ? !points.fits() : false, reason) === "restored") points?.restore(); },
+        onSettled: settled,
       });
       directMessageSent(state.instances, bot.modelSelection?.instanceId, busy && followUp !== "steer");
     }

@@ -640,6 +640,8 @@ export type Action =
       followUp?: import("../../shared/follow-up").FollowUp;
       /** The send failed; `reason` is set when the caller is the one to say why. */
       onError?: (reason?: string) => void;
+      /** The server answered or refused it, or its copy arrived: nothing is left to retry. */
+      onSettled?: () => void;
     }
   | {
       type: "patchGroup";
@@ -672,7 +674,7 @@ export type Action =
       replyToId?: string;
       threadId?: string;
       dataContext?: import("../../shared/data-context").DataContext; pointed?: Array<import("../../shared/file-comment").PointedItem | import("../../shared/browser-pick").BrowserPick | import("../../shared/screen-pick").ScreenPick | import("../../shared/demonstration").DemonstrationPick>; openPage?: import("../lib/open-page").OpenPage; mode?: "chat" | "goal";
-      followUp?: import("../../shared/follow-up").FollowUp; mentions?: string[]; apps?: string[]; /** The send failed; `reason` is set when the caller is the one to say why. */ onError?: (reason?: string) => void;
+      followUp?: import("../../shared/follow-up").FollowUp; mentions?: string[]; apps?: string[]; /** The send failed; `reason` is set when the caller is the one to say why. */ onError?: (reason?: string) => void; /** The server answered or refused it, or its copy arrived: nothing is left to retry. */ onSettled?: () => void;
     }
   | { type: "pendingQueued"; threadId: string; queueId: string; text: string; reason?: SteerQueueReason }
   | { type: "consumePendingQueued"; threadId: string; queueId: string }
@@ -2375,7 +2377,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 rawDispatch({ type: "optimisticMessageRemoved", threadId, sendId });
               }
               failSend(error, action.onError);
-            });
+            })
+            .finally(() => action.onSettled?.());
           break;
         }
         case "editMessage": {
@@ -2639,7 +2642,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 rawDispatch({ type: "optimisticMessageRemoved", threadId, sendId });
               }
               failSend(error, action.onError);
-            });
+            })
+            .finally(() => action.onSettled?.());
           break;
         }
         case "patchGroup":

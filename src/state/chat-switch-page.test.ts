@@ -167,3 +167,22 @@ it("edits a waiting room line in place, and puts the words back in the box when 
   await vi.waitFor(() => expect(refused).toHaveBeenCalled());
   expect(state.pendingQueued["room-thread"]?.[1]?.text).toBe("Then say hello");
 });
+
+it("tells a send's caller when it is settled, answered or refused, and not while it is still being retried", async () => {
+  const settled = vi.fn(), failed = vi.fn();
+  requests.mockImplementation((path) => String(path) === "/api/bots/B/messages" ? Promise.resolve(Response.json({ ok: true, queued: true, queueId: "q", threadId: "B-old" }, { status: 202 })) : new Promise(() => {}));
+  flushSync(() => dispatch({ type: "send", botId: "B", text: "Draft the plan", sendId: "answered", onError: failed, onSettled: settled }));
+  await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+  expect(failed).not.toHaveBeenCalled();
+
+  requests.mockImplementation((path) => String(path) === "/api/bots/B/messages" ? Promise.resolve(Response.json({ error: "no" }, { status: 400 })) : new Promise(() => {}));
+  flushSync(() => dispatch({ type: "send", botId: "B", text: "Draft the plan", sendId: "refused", onError: failed, onSettled: settled }));
+  await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(2));
+  expect(failed).toHaveBeenCalledTimes(1);
+
+  const retried = vi.fn();
+  requests.mockImplementation(() => Promise.reject(new TypeError("offline")));
+  flushSync(() => dispatch({ type: "send", botId: "B", text: "Draft the plan", sendId: "retrying", onSettled: retried }));
+  await vi.waitFor(() => expect(requests.mock.calls.filter(([path]) => path === "/api/bots/B/messages").length).toBeGreaterThanOrEqual(3));
+  expect(retried).not.toHaveBeenCalled();
+});
