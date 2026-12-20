@@ -23,6 +23,8 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, 
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [next, setNext] = useState("");
+  const seen = useRef(new Set<string>());
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -40,9 +42,30 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, 
     });
   });
 
+  // The server caps a page before this panel drops what it does not draw, so older pages are read until enough visible matches are in.
+  // `next` is where the following page starts, or "" once every match is in.
+  const readPages = useEffectEvent(async (trimmed: string, request: number, from: string) => {
+    const kept: SearchHit[] = [];
+    let before = from;
+    for (let page = 0; page < MAX_FIND_PAGES; page++) {
+      const body = await api(`/api/search?q=${encodeURIComponent(trimmed)}&limit=${FIND_PAGE}&threadId=${encodeURIComponent(threadId)}${before}`);
+      if (request !== requestRef.current) return null;
+      const rows: SearchHit[] = Array.isArray(body?.hits) ? body.hits : [];
+      const fresh = rows.filter((hit) => !seen.current.has(hit.messageId));
+      kept.push(...visibleHits(fresh));
+      for (const hit of fresh) seen.current.add(hit.messageId);
+      if (rows.length < FIND_PAGE || fresh.length === 0) return { kept, next: "" };
+      before = `&before=${rows.at(-1)!.at}`;
+      if (kept.length >= FIND_PAGE) break;
+    }
+    return { kept, next: before };
+  });
+
   useEffect(() => {
     const trimmed = query.trim();
     const request = ++requestRef.current;
+    seen.current = new Set();
+    setNext("");
     if (!trimmed) {
       setHits([]);
       setIndex(0);
@@ -51,27 +74,12 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, 
     }
     setLoading(true);
     const timer = window.setTimeout(() => {
-      // The server caps a page before this panel drops what it does not draw, so older pages are read until enough visible matches are in.
-      const read = async () => {
-        const seen = new Set<string>(), kept: SearchHit[] = [];
-        let before = "";
-        for (let page = 0; page < MAX_FIND_PAGES; page++) {
-          const body = await api(`/api/search?q=${encodeURIComponent(trimmed)}&limit=${FIND_PAGE}&threadId=${encodeURIComponent(threadId)}${before}`);
-          if (request !== requestRef.current) return null;
-          const rows: SearchHit[] = Array.isArray(body?.hits) ? body.hits : [];
-          const fresh = rows.filter((hit) => !seen.has(hit.messageId));
-          kept.push(...visibleHits(fresh));
-          for (const hit of fresh) seen.add(hit.messageId);
-          if (rows.length < FIND_PAGE || fresh.length === 0 || kept.length >= FIND_PAGE) break;
-          before = `&before=${rows.at(-1)!.at}`;
-        }
-        return kept.slice(0, FIND_PAGE);
-      };
-      void read()
+      void readPages(trimmed, request, "")
         .then((found) => {
           if (!found) return;
-          setHits(found);
-          setIndex(0);
+          setHits(found.kept);
+          setNext(found.next);
+          land(0, found.kept);
         })
         .catch((error) => {
           if (request !== requestRef.current) return;
@@ -85,10 +93,10 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, 
     return () => { window.clearTimeout(timer); requestRef.current += 1; };
   }, [dispatch, query, threadId]);
 
-  const land = (next: number) => {
-    const hit = hits[next];
+  const land = (at: number, list = hits) => {
+    const hit = list[at];
     if (!hit) return;
-    setIndex(next);
+    setIndex(at);
     const currentState = storeRef.state();
     const panel = currentState.forkPanel;
     const landing = inForkPanel
@@ -104,13 +112,21 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, 
   };
   const move = (delta: number) => {
     if (!hits.length) return;
+    if (delta > 0 && index === hits.length - 1 && next) {
+      const request = requestRef.current;
+      void readPages(query.trim(), request, next).then((found) => {
+        if (!found) return;
+        setNext(found.next);
+        if (found.kept.length) {
+          const all = [...hits, ...found.kept];
+          setHits(all);
+          land(hits.length, all);
+        } else land(0);
+      }).catch((error) => dispatch({ type: "error", message: error instanceof Error ? error.message : t("chat.find.failed") }));
+      return;
+    }
     land((index + delta + hits.length) % hits.length);
   };
-
-  useEffect(() => {
-    if (hits[0]) land(0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hits]);
 
   return (
     <div className="w-full px-5 pb-2">
@@ -140,7 +156,7 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, 
             ? t("chat.find.searching")
             : query.trim()
               ? hits.length
-                ? t("chat.find.position", { index: index + 1, count: hits.length })
+                ? t("chat.find.position", { index: index + 1, count: next ? `${hits.length}+` : hits.length })
                 : t("chat.find.noResults")
               : ""}
         </span>
