@@ -55,4 +55,29 @@ describe("scripts/win-install.sh install log synchronization", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe("=== INSTALL OK");
   });
+
+  it("ends a failed detached install with a result line and refuses a second install while one runs", () => {
+    const lines = readFileSync(SCRIPT, "utf8").split(/\r?\n/);
+    const at = (pattern: RegExp, from = 0) => lines.findIndex((line, index) => index >= from && pattern.test(line));
+    const installBranch = at(/--install/);
+    const taskkill = at(/taskkill\.exe/, installBranch);
+    const trap = at(/^\s*trap .*EXIT/, installBranch);
+    expect(trap, "the detached stage needs an EXIT trap that prints the FAILED marker when it dies without one").toBeGreaterThan(-1);
+    expect(trap).toBeLessThan(taskkill);
+    expect(lines[trap]).toContain("=== INSTALL FAILED");
+    const lock = at(/flock -n/);
+    expect(lock, "one install owns the checkout and the log until its detached stage ends").toBeGreaterThan(-1);
+    expect(lock).toBeGreaterThan(at(/^fi$/, installBranch));
+  });
+
+  it("checks for working bots again after the build, right before the app is stopped", () => {
+    const lines = readFileSync(SCRIPT, "utf8").split(/\r?\n/);
+    const build = lines.findIndex((line) => line.includes("build.cmd"));
+    const launch = lines.findIndex((line) => line.includes("setsid nohup") && line.includes("--install"));
+    const checks = lines.flatMap((line, index) => (/^refuse_if_working$/.test(line) ? [index] : []));
+    expect(checks).toHaveLength(2);
+    expect(checks[0]).toBeLessThan(build);
+    expect(checks[1]).toBeGreaterThan(build);
+    expect(checks[1]).toBeLessThan(launch);
+  });
 });

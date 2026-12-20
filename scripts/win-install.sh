@@ -17,6 +17,8 @@ if [ "${1:-}" = --install ]; then
   # Detached from the caller: killing the app ends any session running in one of its terminals.
   setup=$2
   cd "$B"
+  # Every exit leaves a result line for the caller, which waits for one.
+  trap 'rc=$?; grep -qE "^=== INSTALL (OK|FAILED)" "$LOG" || echo "=== INSTALL FAILED: the installer stopped (exit $rc)"' EXIT
   taskkill.exe /IM OpenMausBot.exe /F /T || true
   cmd.exe /c "$(wslpath -w "$setup")" /S
   if ! cmp -s "$UNPACKED/server/index.js" "$APP/resources/server/index.js"; then
@@ -35,6 +37,10 @@ if [ "${1:-}" = --install ]; then
   echo "=== INSTALL OK"; exit 0
 fi
 
+# One install owns the checkout, the build and the log; the detached stage inherits this lock and holds it to its end.
+exec 9> "$B/install.lock"
+flock -n 9 || { echo "another install is running"; exit 1; }
+
 REPO=$(git rev-parse --show-toplevel)
 SHA=$(git -C "$REPO" rev-parse HEAD)
 [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] || echo "note: uncommitted changes here are not built; $SHA is"
@@ -45,12 +51,16 @@ dirty=$(git -C "$S" status --porcelain | grep -v '^?? release' || true)
 
 # Quitting the app cuts off the owner's phone and every running turn.
 # A bot waiting on the owner's answer runs nothing, and the answer it waits for outlasts a restart.
-working=$(node --experimental-strip-types "$REPO/server/openmausbot.ts" status --json | node -e '
-  let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
-    const busy = JSON.parse(s).bots.filter((bot) => bot.state === "working" || bot.working > 0);
-    console.log(busy.length ? busy.map((bot) => bot.name).join(", ") : "none");
-  });' || true)
-[ "$working" = none ] || { echo "a bot is working (${working:-status unreadable}): wait, or ask"; exit 1; }
+refuse_if_working() {
+  local working
+  working=$(node --experimental-strip-types "$REPO/server/openmausbot.ts" status --json | node -e '
+    let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
+      const busy = JSON.parse(s).bots.filter((bot) => bot.state === "working" || bot.working > 0);
+      console.log(busy.length ? busy.map((bot) => bot.name).join(", ") : "none");
+    });' || true)
+  [ "$working" = none ] || { echo "a bot is working (${working:-status unreadable}): wait, or ask"; exit 1; }
+}
+refuse_if_working
 
 git -C "$S" fetch -q origin
 git -C "$S" checkout -q --detach "$SHA"
@@ -82,6 +92,9 @@ for key in owner repo; do
   want=$(awk -v k="$key:" '$1 == k { print $2; exit }' "$S/electron-builder.yml")
   grep -qx "$key: $want" <(tr -d '\r' < "$UNPACKED/app-update.yml") || { echo "app-update.yml's $key is not $want"; exit 1; }
 done
+
+# The build took minutes; a turn may have started since the first check.
+refuse_if_working
 
 ports > "$B/ports.before"
 healthy || echo "note: the app was not running before this install"
