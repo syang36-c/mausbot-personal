@@ -102,7 +102,6 @@ export function ComposerAttachments({
   const imageBytes = imageBytesLeft(items);
   const callbacks = useRef({ onAdd, onNotice, onPendingChange, allowImages, imageSlots, imageBytes, uploadImage });
   callbacks.current = { onAdd, onNotice, onPendingChange, allowImages, imageSlots, imageBytes, uploadImage };
-  const pendingDrops = useRef(new Set<symbol>());
   // Marks which pane this composer sits in, so a drop is taken only by the composer under it.
   const anchor = useRef<HTMLSpanElement>(null);
 
@@ -136,10 +135,8 @@ export function ComposerAttachments({
         callbacks.current.onNotice(t("attach.dropUnavailable"));
         return;
       }
-      const operation = Symbol("attachment-drop");
       // The draft it was dropped on: the composer may show another thread's by the time the upload ends.
       const dropped = callbacks.current;
-      pendingDrops.current.add(operation);
       dropped.onPendingChange?.(true);
       try {
         const { attachments, problems } = await intakeFiles(files, {
@@ -154,7 +151,7 @@ export function ComposerAttachments({
         const message = attachNoticeText(problems);
         if (message) dropped.onNotice(message);
       } finally {
-        if (pendingDrops.current.delete(operation)) dropped.onPendingChange?.(false);
+        dropped.onPendingChange?.(false);
       }
     };
 
