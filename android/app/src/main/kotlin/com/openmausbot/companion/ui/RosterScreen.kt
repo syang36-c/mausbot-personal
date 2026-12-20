@@ -836,7 +836,7 @@ fun RosterScreen(
         AlertDialog(
             onDismissRequest = { deletingBot = null },
             title = { Text(strings.delete) },
-            text = { Text(lang.pick(en = "Delete \"${bot.name}\"?", zh = "删除“${bot.name}”？")) },
+            text = { Text(RosterLayout.deleteBotBody(bot.name, lang)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -855,7 +855,7 @@ fun RosterScreen(
         AlertDialog(
             onDismissRequest = { deletingRoom = null },
             title = { Text(lang.pick(en = "Delete group chat", zh = "删除群组聊天")) },
-            text = { Text(lang.pick(en = "Delete \"${room.name}\"?", zh = "删除“${room.name}”？")) },
+            text = { Text(RosterLayout.deleteRoomBody(room.name, lang)) },
             confirmButton = {
                 TextButton(
                     onClick = {

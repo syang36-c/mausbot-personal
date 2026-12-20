@@ -407,6 +407,17 @@ object RosterLayout {
         }
     }
 
+    /** What the confirm dialogs for permanent deletion say, matching the desktop's `sidebar.confirm.deleteBody` and `sidebar.room.deleteChannelBody`. */
+    fun deleteBotBody(name: String, lang: UiLanguage): String = lang.pick(
+        en = "This permanently deletes $name, its conversations, files, memory, automations and any desktop it owns, including the files and browser logins on those desktops. Desktops shared by a department stay. This cannot be undone.",
+        zh = "这会永久删除 $name、它的对话、文件、记忆、自动化，以及该机器人拥有的所有桌面，包括这些桌面上的文件和浏览器登录信息。部门共享的桌面会保留。此操作无法撤销。",
+    )
+
+    fun deleteRoomBody(name: String, lang: UiLanguage): String = lang.pick(
+        en = "This permanently deletes the $name group chat, its messages, and every thread in it, and turns off the routines that run there. The bots in it are not deleted. This cannot be undone.",
+        zh = "这会永久删除群组聊天 $name、其中的消息以及里面的所有对话，并停止在那里运行的例行任务。其中的机器人不会被删除。此操作无法撤销。",
+    )
+
     /**
      * A section heading. Uppercased by the invariant rules, which is what Swift's
      * `uppercased()` does — a reader in `tr-TR` must still read BOTS, not BOTS

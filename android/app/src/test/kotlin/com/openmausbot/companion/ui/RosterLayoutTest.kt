@@ -136,6 +136,16 @@ class RosterLayoutTest {
     }
 
     @Test
+    fun `deleting a bot or a group says what is destroyed, not just the name`() {
+        val bot = RosterLayout.deleteBotBody("Research", UiLanguage.EN)
+        assertTrue(bot.contains("Research") && bot.contains("files") && bot.contains("cannot be undone"), bot)
+        val room = RosterLayout.deleteRoomBody("Launch", UiLanguage.EN)
+        assertTrue(room.contains("Launch") && room.contains("every thread") && room.contains("routines"), room)
+        assertTrue(RosterLayout.deleteBotBody("研究", UiLanguage.ZH).contains("无法撤销"))
+        assertTrue(RosterLayout.deleteRoomBody("发布", UiLanguage.ZH).contains("例行任务"))
+    }
+
+    @Test
     fun `section headings uppercase by the invariant rules`() {
         val original = Locale.getDefault()
         try {
