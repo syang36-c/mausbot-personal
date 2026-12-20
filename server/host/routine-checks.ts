@@ -393,7 +393,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
         let mailFailed = false;
         if (readGmail) {
           try {
-            const gmail = await session.emails(since, MAIL_READ_LIMIT);
+            const gmail = await session.emails(since, MAIL_READ_LIMIT, new Set([...(entry.judged ?? []), ...held]));
             succeeded(entry, "gmail");
             used("gmail");
             found.push(...gmail.emails);
@@ -409,8 +409,8 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
             const outlook = await session.outlookEmails!(since, MAIL_READ_LIMIT);
             succeeded(entry, "outlook");
             used("outlook");
-            found.push(...outlook);
-            more = more || outlook.length >= MAIL_READ_LIMIT;
+            found.push(...outlook.emails);
+            more = more || outlook.more;
             mailRead = true;
           } catch (error) {
             trouble.push(failed(entry, "outlook", error));
@@ -425,7 +425,9 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
           const judged = new Set([...(entry.judged ?? []), ...held]);
           const plan = planMail({ now: at, emails, judged });
           const waiting = plan.waiting.length;
-          const advanced = waiting || more || mailFailed || skippedMail ? undefined : at;
+          // Mail an earlier run still holds keeps the cursor back, so a run that fails or is cancelled gives it back to be read again.
+          const heldMail = Object.values(entry.pending ?? {}).some((one) => one.mail.length > 0);
+          const advanced = waiting || more || mailFailed || skippedMail || heldMail ? undefined : at;
           const helpers = brief && deps.inbox?.ready() === true;
           if (helpers) report.helpersSort = true;
           const sorting = helpers && plan.batch.length ? await deps.inbox!.triage(plan.batch, deps.dismissedFrom()) : null;
@@ -438,9 +440,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
             const sorted = plan.batch.filter((email) => !unsorted.includes(email));
             entry.judged = keepNewest([...new Set([...(entry.judged ?? []), ...sorted.map((email) => email.id), ...plan.quiet.map((email) => email.id)])], MAX_JUDGED);
             if (sorted.length) deps.sorted?.(routine.id, sorted.length);
-            // Mail an earlier run still holds keeps the cursor back, so a failed run's mail is read again.
-            const heldMail = Object.values(entry.pending ?? {}).some((one) => one.mail.length > 0);
-            if (advanced !== undefined && !heldMail && !unsorted.length) entry.mailCursor = advanced;
+            if (advanced !== undefined && !unsorted.length) entry.mailCursor = advanced;
           }
           if (helpers && unsorted.length && !aiAllowed) {
             if (!context.hold) unjudged = true;

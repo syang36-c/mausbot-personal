@@ -445,15 +445,15 @@ export interface ConnectedReadDeps {
 /** The reads one check makes, over one connected-apps session. */
 export interface ReadSession {
   events(fromMs: number, toMs: number): Promise<CalendarEvent[]>;
-  /** Inbox mail since `sinceMs`, newest first, at most `limit`; `more` when there was more than that. */
-  emails(sinceMs: number, limit: number): Promise<{ emails: EmailHeader[]; more: boolean }>;
+  /** Inbox mail since `sinceMs`, newest first, at most `limit` of what is not in `skip` (mail already judged); `more` when there was more than that. */
+  emails(sinceMs: number, limit: number, skip?: ReadonlySet<string>): Promise<{ emails: EmailHeader[]; more: boolean }>;
   /** Null only when Gmail says the message is gone. */
   message(messageId: string): Promise<EmailHeader | null>;
   thread(threadId: string): Promise<ThreadMessage[]>;
   /** The connected Gmail account's own address. */
   address(): Promise<string>;
-  /** Outlook's inbox since `sinceMs`, newest first, at most `limit`, without bodies. */
-  outlookEmails?(sinceMs: number, limit: number): Promise<EmailHeader[]>;
+  /** Outlook's inbox since `sinceMs`, newest first, at most `limit`, without bodies; `more` when the page came back full (a shortened one is asked again smaller, so it is full sooner). */
+  outlookEmails?(sinceMs: number, limit: number): Promise<{ emails: EmailHeader[]; more: boolean }>;
   /** Null only when Outlook says the message is gone. */
   outlookMessage?(messageId: string): Promise<EmailHeader | null>;
 }
@@ -462,8 +462,7 @@ export interface ReadSession {
 export interface MailBodySession extends ReadSession {
   /** Null only when Gmail says the message is gone. */
   messageBody(messageId: string): Promise<string | null>;
-  /** Outlook's inbox since `sinceMs`, newest first, at most `limit`, without bodies. */
-  outlookEmails(sinceMs: number, limit: number): Promise<EmailHeader[]>;
+  outlookEmails(sinceMs: number, limit: number): Promise<{ emails: EmailHeader[]; more: boolean }>;
   /** Null only when Outlook says the message is gone. */
   outlookMessage(messageId: string): Promise<EmailHeader | null>;
   outlookBody(messageId: string): Promise<string>;
@@ -597,7 +596,7 @@ export function createConnectedReads(deps: ConnectedReadDeps): Omit<ConnectedRea
         });
         return perCalendar.flat();
       },
-      async emails(sinceMs, limit) {
+      async emails(sinceMs, limit, skip) {
         requireFinite("gmail", sinceMs);
         const found: EmailHeader[] = [];
         let page: string | undefined;
@@ -618,7 +617,7 @@ export function createConnectedReads(deps: ConnectedReadDeps): Omit<ConnectedRea
           page = nextPageOf(data);
           if (!page) break;
         }
-        const newest = [...new Map(found.map((email) => [email.id, email])).values()].sort((a, b) => b.at - a.at);
+        const newest = [...new Map(found.map((email) => [email.id, email])).values()].filter((email) => !skip?.has(email.id)).sort((a, b) => b.at - a.at);
         return { emails: newest.slice(0, limit), more: newest.length > limit || page !== undefined };
       },
       async message(id) {
@@ -650,7 +649,8 @@ export function createConnectedReads(deps: ConnectedReadDeps): Omit<ConnectedRea
             size = Math.max(GMAIL_PAGE_MIN, Math.floor(size / 2));
             continue;
           }
-          return parsed("outlook", () => outlookMessagesFromData(data));
+          const emails = parsed("outlook", () => outlookMessagesFromData(data));
+          return { emails, more: emails.length >= size };
         }
       },
       async outlookMessage(id) {

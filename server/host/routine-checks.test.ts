@@ -37,18 +37,19 @@ function setup(options: { fenced?: boolean; may?: (app: ReadApp) => boolean; con
     session: (_botId, named = {}) => ({
       async address() { await held.get(`address:${named.gmail}`); sessions.push(named); calls.push("address"); if (failing.gmail) throw new SourceError("gmail", failing.gmail, several.has("gmail")); return named.gmail ? `${named.gmail}@x.test` : "me@x.test"; },
       async events() { calls.push("events"); if (failing.googlecalendar) throw new SourceError("googlecalendar", failing.googlecalendar, several.has("googlecalendar")); return events; },
-      async emails(since, limit) {
+      async emails(since, limit, skip) {
         await held.get(`emails:${named.gmail}`);
         calls.push("emails");
         mailAccounts.push(named.gmail);
         if (failing.gmail) throw new SourceError("gmail", failing.gmail, several.has("gmail"));
-        const found = inbox.filter((email) => email.at >= since).sort((a, b) => b.at - a.at);
+        const found = inbox.filter((email) => email.at >= since && !skip?.has(email.id)).sort((a, b) => b.at - a.at);
         return { emails: found.slice(0, limit), more: found.length > limit };
       },
       async outlookEmails(since, limit) {
         calls.push("outlookEmails");
         if (failing.outlook) throw new SourceError("outlook", failing.outlook, several.has("outlook"));
-        return outlookInbox.filter((email) => email.at >= since).sort((a, b) => b.at - a.at).slice(0, limit);
+        const found = outlookInbox.filter((email) => email.at >= since).sort((a, b) => b.at - a.at);
+        return { emails: found.slice(0, limit), more: found.length > limit };
       },
       async message() { return null; },
       async thread() { return []; },
@@ -145,6 +146,33 @@ describe("a routine's checks", () => {
     s.checks.settled(run(first.run!.key, "failed"));
     s.advance(15 * MINUTE);
     const again = await s.checks.check(s.routine(), { manual: false });
+    expect(s.checks.items(again.run!.key)?.mail.map((email) => email.id)).toEqual(["a"]);
+  });
+
+  it("reaches the mail beyond one read's limit once the newest of it is judged", async () => {
+    const s = setup();
+    for (let index = 0; index < 101; index++) s.mail(`m${index}`, 10 + index / 10);
+    const seen = new Set<string>();
+    for (let poll = 0; poll < 12; poll++) {
+      const result = await s.checks.check(s.routine({ checks: ["mail"] }), { manual: false });
+      if (result.run) {
+        for (const email of s.checks.items(result.run.key)!.mail) seen.add(email.id);
+        s.checks.commit(result.run.key);
+      }
+      s.advance(15 * MINUTE);
+    }
+    expect(seen.size).toBe(101);
+  });
+
+  it("keeps the mail a queued run holds readable when that run is cancelled after a later poll", async () => {
+    const s = setup();
+    s.mail("a", 5);
+    const first = await s.checks.check(s.routine({ checks: ["mail"] }), { manual: false });
+    s.advance(15 * MINUTE);
+    await s.checks.check(s.routine({ checks: ["mail"] }), { manual: false, hold: "running" });
+    s.checks.release(first.run!.key);
+    s.advance(15 * MINUTE);
+    const again = await s.checks.check(s.routine({ checks: ["mail"] }), { manual: false });
     expect(s.checks.items(again.run!.key)?.mail.map((email) => email.id)).toEqual(["a"]);
   });
 

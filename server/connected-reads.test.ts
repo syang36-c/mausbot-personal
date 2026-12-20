@@ -106,6 +106,22 @@ describe("a check's reads", () => {
     expect(read.emails.map((email) => email.id)).toEqual(["m4", "m3", "m2"]);
   });
 
+  it("says Outlook mail may wait beyond a page that had to be asked again smaller and came back full", async () => {
+    const value = Array.from({ length: 10 }, (_, index) => ({ id: `o${index}`, conversationId: `c${index}`, receivedDateTime: `2026-10-22T0${index}:00:00Z`, subject: "s", from: { emailAddress: { name: "A", address: "a@x.test" } } }));
+    const { deps } = relay({ OUTLOOK_LIST_MESSAGES: (args) => (Number(args.top) > 10 ? { successful: true, data_preview: { value: ["...too many"] } } : { successful: true, data: { value } }) });
+    const list = await createConnectedReads(deps).session().outlookEmails(0, 20);
+    expect(list.emails).toHaveLength(10);
+    expect(list.more).toBe(true);
+  });
+
+  it("leaves out mail the caller already judged before it counts the limit", async () => {
+    const messages = Array.from({ length: 5 }, (_, index) => ({ messageId: `m${index}`, threadId: `t${index}`, messageTimestamp: `2026-10-22T0${index}:00:00Z`, sender: "x@y.test", subject: "s" }));
+    const { deps } = relay({ GMAIL_FETCH_EMAILS: () => ({ successful: true, data: { messages } }) });
+    const read = await createConnectedReads(deps).session().emails(0, 3, new Set(["m4", "m3"]));
+    expect(read.more).toBe(false);
+    expect(read.emails.map((email) => email.id)).toEqual(["m2", "m1", "m0"]);
+  });
+
   it("reads mail in smaller pages when the connected-apps service sends a page back shortened", async () => {
     const messages = Array.from({ length: 30 }, (_, index) => ({ messageId: `m${index}`, threadId: `t${index}`, messageTimestamp: new Date(Date.UTC(2026, 9, 22, 0, index)).toISOString(), sender: "x@y.test", subject: "s" }));
     // Like the real service: an answer past its size limit comes back as a short preview with no data.
@@ -283,7 +299,8 @@ describe("a check's reads", () => {
     });
     const session = createConnectedReads(deps).session();
     const list = await session.outlookEmails(Date.parse("2026-10-22T00:00:00Z"), 20);
-    expect(list.map((m) => m.id)).toEqual(["o2", "o1"]);
+    expect(list.emails.map((m) => m.id)).toEqual(["o2", "o1"]);
+    expect(list.more).toBe(false);
     expect(frames.filter((one) => one.slug === "OUTLOOK_LIST_MESSAGES").map((one) => Number(one.args!.top))).toEqual([20, 10]);
     expect(await session.outlookMessage("o1")).toMatchObject({ id: "o1", app: "outlook" });
     expect(await session.outlookMessage("gone")).toBeNull();
