@@ -166,8 +166,24 @@ describe("the picture and the page", () => {
     input.mockClear();
     await act(async () => { page.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", shiftKey: true, bubbles: true })); });
     expect(onLeave).toHaveBeenCalledOnce();
-    expect(input).not.toHaveBeenCalled();
+    expect(input).not.toHaveBeenCalledWith(expect.objectContaining({ action: "down" }));
     expect(document.activeElement).not.toBe(page);
+  });
+
+  it("lets go of a key still held when the person leaves the page, so control can be handed back", async () => {
+    const { input, page, show } = await mount();
+    await show(control("you"));
+    page.focus();
+    await act(async () => { page.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", code: "ShiftLeft", shiftKey: true, bubbles: true })); });
+    await act(async () => { page.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", shiftKey: true, bubbles: true })); });
+    expect(input).toHaveBeenCalledWith(expect.objectContaining({ type: "key", action: "up", key: "Shift", code: "ShiftLeft" }));
+    input.mockClear();
+    page.focus();
+    await act(async () => { page.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", bubbles: true })); });
+    await act(async () => { page.dispatchEvent(new KeyboardEvent("keyup", { key: "a", code: "KeyA", bubbles: true })); });
+    input.mockClear();
+    page.blur();
+    expect(input).not.toHaveBeenCalled();
   });
 });
 
