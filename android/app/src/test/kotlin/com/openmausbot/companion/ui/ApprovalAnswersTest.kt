@@ -17,6 +17,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.TestScope
@@ -27,25 +28,41 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 
-/**
- * What the two buttons on an approval card put on the wire.
- *
- * The expectations come from the Swift, not from the Kotlin under them:
- * `ios/App/ChatView.swift` draws the card's own options and answers each with
- * `session.answer(chat:card:choice:)`, and draws the separate "Always allow this
- * tool" which calls `session.alwaysAllow` and *then* answers with
- * `rememberingPermission: false`. `ios/App/Session.swift:473-511` is what those
- * two turn into: a grant only for a permission card with a key answered "Always
- * allow", and a behavior from `OptionCard.responseBehavior`, which
- * `ios/Tests/CompanionCoreTests/DecodingTests.swift:184-225` pins as "Approve",
- * "Yes" and "Always allow" meaning allow and a padded "deny" meaning deny.
- *
- * A real socket rather than a stub, because the claim worth checking is a count:
- * one grant per tap, never two, and never one the user did not ask for.
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ApprovalAnswersTest {
     private lateinit var server: MockWebServer
+
+    @Test
+    fun localizedProposalDecisionsMatchTheWire() = runTest {
+        val session = session()
+        val memory = """"teamMemoryRequest":{"section":"ops","entryId":"fact","kind":"term"}"""
+        val forget = """"teamMemoryRequest":{"section":"ops","entryId":"fact","kind":"term","forget":true,"revision":"v1"}"""
+        val write = """"outsideWrite":{"kind":"memory","action":"append","text":"Fact"}"""
+        val bulletin = """"outsideWrite":{"kind":"room-bulletin","roomId":"room-1","bulletin":"Fact"}"""
+        val proposals = listOf(
+            Triple("propose_team_memory", memory, """["Remember","Skip"]"""),
+            Triple("propose_team_memory", memory, """["记住","跳过"]"""),
+            Triple("propose_team_memory", forget, """["Forget","Keep"]"""),
+            Triple("propose_team_memory", forget, """["忘记","保留"]"""),
+            Triple("outside_write", write, """["Save","Skip"]"""),
+            Triple("outside_write", bulletin, """["保存","跳过"]"""),
+        )
+        proposals.forEachIndexed { index, (tool, proposal, options) ->
+            val card = CompanionJson.decodeFromString<OptionCard>(
+                """{"tool":"$tool","requestId":"req-$index","options":$options,$proposal}""",
+            )
+            assertNull(ApprovalChoices.alwaysAllowChoice(card.copy(allowKey = "key")))
+            assertEquals(listOf(OptionEmphasis.PRIMARY, OptionEmphasis.SECONDARY), card.choices.map(ApprovalChoices::emphasis))
+            for ((option, expected) in card.choices.zip(listOf("allow", "deny"))) {
+                server.enqueue(ok())
+                session.answer(botChat, card, option)
+                val request = server.takeRequest()
+                assertEquals("/api/threads/task-1/respond", request.path)
+                assertEquals(mapOf("requestId" to "req-$index", "behavior" to expected), body(request), option.label)
+            }
+        }
+        assertEquals(2 * proposals.size, server.requestCount)
+    }
 
     @BeforeTest
     fun setUp() {
@@ -64,7 +81,7 @@ class ApprovalAnswersTest {
         val card = permissionCard(listOf("Always allow", "Deny"), allowKey = "Bash:git push")
         repeat(2) { server.enqueue(ok()) }
 
-        ApprovalAnswers.choose(session, botChat, card, "Always allow")
+        session.answer(botChat, card, card.choice("Always allow"))
 
         assertEquals(
             listOf("/api/bots/bot-1/always-allow", "/api/threads/task-1/respond"),
@@ -80,7 +97,7 @@ class ApprovalAnswersTest {
         val card = permissionCard(offered, allowKey = "Bash:git push")
         repeat(offered.size) { server.enqueue(ok()) }
 
-        offered.forEach { ApprovalAnswers.choose(session, botChat, card, it) }
+        offered.forEach { session.answer(botChat, card, card.choice(it)) }
 
         val sent = List(offered.size) { server.takeRequest() }
         assertEquals(List(offered.size) { "/api/threads/task-1/respond" }, sent.map { it.path })
@@ -94,8 +111,8 @@ class ApprovalAnswersTest {
         val card = permissionCard(listOf("Allow", "Deny"), allowKey = "Bash:git push")
         repeat(2) { server.enqueue(ok()) }
 
-        ApprovalAnswers.choose(session, botChat, card, "Deny")
-        ApprovalAnswers.choose(session, botChat, card, " \ndeny\t")
+        session.answer(botChat, card, card.choice("Deny"))
+        session.answer(botChat, card, card.choice(" \ndeny\t"))
 
         val sent = List(2) { body(server.takeRequest()) }
         assertEquals(listOf("deny", "deny"), sent.map { it.getValue("behavior") })
@@ -113,7 +130,7 @@ class ApprovalAnswersTest {
         )
         server.enqueue(ok())
 
-        ApprovalAnswers.choose(session, botChat, card, "main")
+        session.answer(botChat, card, card.choice("main"))
 
         assertEquals(
             mapOf("requestId" to "request-1", "behavior" to "answer", "message" to "main"),
@@ -130,10 +147,10 @@ class ApprovalAnswersTest {
             // would have written the grant a second time.
             val card = permissionCard(listOf("Always allow", "Deny"), allowKey = "Bash:git push")
             val choice = ApprovalChoices.alwaysAllowChoice(card)
-            assertEquals("Always allow", choice)
+            assertEquals("Always allow", choice?.label)
             repeat(2) { server.enqueue(ok()) }
 
-            ApprovalAnswers.grant(session, botChat, card, choice!!)
+            session.answer(botChat, card, choice!!, rememberingPermission = true)
 
             val grant = server.takeRequest()
             val answer = server.takeRequest()
@@ -151,7 +168,7 @@ class ApprovalAnswersTest {
             val card = permissionCard(listOf("Allow", "Deny"), allowKey = "Bash:git push")
             repeat(2) { server.enqueue(ok()) }
 
-            ApprovalAnswers.grant(session, botChat, card, ApprovalChoices.alwaysAllowChoice(card)!!)
+            session.answer(botChat, card, ApprovalChoices.alwaysAllowChoice(card)!!, rememberingPermission = true)
 
             assertEquals(
                 listOf("/api/bots/bot-1/always-allow", "/api/threads/task-1/respond"),
@@ -166,7 +183,7 @@ class ApprovalAnswersTest {
         val card = permissionCard(listOf("Always allow", "Deny"), allowKey = "Bash:git push")
         server.enqueue(ok())
 
-        ApprovalAnswers.choose(session, roomChat, card, "Always allow")
+        session.answer(roomChat, card, card.choice("Always allow"))
 
         val answer = server.takeRequest()
         assertEquals("/api/threads/room-thread/respond", answer.path)

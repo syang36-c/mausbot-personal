@@ -2,6 +2,8 @@ package com.openmausbot.companion.core
 
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -11,6 +13,23 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DecodingTest {
+    @Test
+    fun outboundReviewPreservesAllCallsBeyondSubtitle() {
+        val outbound = """{"tool":"send","app":"Gmail","calls":[
+            {"app":"Gmail","label":"Send","review":{"to":"one@example.org","subject":"First"}},
+            {"app":"Outlook","label":"Forward","review":{"to":"two@example.org","cc":"copy@example.org",
+             "bcc":"hidden@example.org","subject":"Second","attachments":"a.pdf, b.csv"}}
+        ]}"""
+        val message = CompanionJson.decodeFromString<Message>(
+            """{"id":"m","role":"bot","kind":"options","at":1,"card":{"requestId":"req","tool":"send",
+               "subtitle":"Gmail · Send\n\nOutlook · Forward\n${"x".repeat(400)}… [arguments truncated]",
+               "options":["Allow","Deny"],"outboundRequest":$outbound}}""",
+        )
+        val card = assertNotNull(message.card)
+        assertFalse(card.subtitle.contains("hidden@example.org"))
+        assertEquals(CompanionJson.parseToJsonElement(outbound), CompanionJson.encodeToJsonElement(card).jsonObject["outboundRequest"])
+    }
+
     @Test
     fun decodesThePagedFleet() {
         val fleet = decodeFixture<Fleet>("bots-paged")
@@ -200,9 +219,9 @@ class DecodingTest {
         assertEquals("deny", card.responseBehavior("Cancel"))
         assertEquals("deny", card.responseBehavior("Dismiss"))
         assertTrue(OptionCard.isRefusal("\nDeNy\t"))
-        assertTrue(card.shouldRememberPermission(" \nAlways allow\t"))
-        assertFalse(card.shouldRememberPermission("Allow"))
-        assertFalse(card.shouldRememberPermission(" deny "))
+        assertTrue(card.shouldRememberPermission(card.choice(" \nAlways allow\t")))
+        assertFalse(card.shouldRememberPermission(card.choice("Allow")))
+        assertFalse(card.shouldRememberPermission(card.choice(" deny ")))
         assertFalse(card.copy(answered = "Allow").isPending)
         assertFalse(card.copy(dismissed = true).isPending)
     }
@@ -232,7 +251,7 @@ class DecodingTest {
         assertFalse(card.isPermission)
         assertEquals("answer", card.responseBehavior("Anything"))
         assertEquals("answer", OptionCard.responseBehavior("\nDeny\t", isPermission = false))
-        assertFalse(card.shouldRememberPermission("Always allow"))
+        assertFalse(card.shouldRememberPermission(card.choice("Always allow")))
     }
 
     @Test
@@ -243,12 +262,11 @@ class DecodingTest {
             options = listOf("Always allow", "Deny"),
             requestId = "req-1",
         )
-        assertFalse(base.shouldRememberPermission("Always allow"))
-        assertFalse(base.copy(allowKey = "Bash:git").shouldRememberPermission("Always allow"))
-        assertTrue(
-            base.copy(tool = "Bash", allowKey = "Bash:git")
-                .shouldRememberPermission("Always allow"),
-        )
+        val keyed = base.copy(allowKey = "Bash:git")
+        val permission = keyed.copy(tool = "Bash")
+        assertFalse(base.shouldRememberPermission(base.choice("Always allow")))
+        assertFalse(keyed.shouldRememberPermission(keyed.choice("Always allow")))
+        assertTrue(permission.shouldRememberPermission(permission.choice("Always allow")))
     }
 
     @Test

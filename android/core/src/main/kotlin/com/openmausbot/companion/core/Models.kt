@@ -72,6 +72,37 @@ data class SkillRequestCardData(
 }
 
 @Serializable
+data class TeamMemoryRequest(val entryId: String = "", val forget: Boolean = false)
+
+@Serializable
+data class OutsideWrite(val kind: String = "")
+
+@Serializable
+data class OutboundRequest(
+    val tool: String,
+    val app: String? = null,
+    val calls: List<OutboundCall> = emptyList(),
+)
+
+@Serializable
+data class OutboundCall(val app: String? = null, val label: String, val review: OutboundReview? = null)
+
+@Serializable
+data class OutboundReview(
+    val to: String? = null,
+    val cc: String? = null,
+    val bcc: String? = null,
+    val subject: String? = null,
+    val attachments: String? = null,
+)
+
+enum class CardAction(val behavior: String?) {
+    ALLOW("allow"), ALWAYS_ALLOW("allow"), DENY("deny"), ANSWER("answer"), UNAVAILABLE(null),
+}
+
+data class CardChoice(val label: String, val action: CardAction)
+
+@Serializable
 data class OptionCard(
     val title: String = "",
     val subtitle: String = "",
@@ -99,13 +130,16 @@ data class OptionCard(
     val stopped: Boolean? = null,
     val fixedOptions: Boolean? = null,
     val requestType: String? = null,
+    val teamMemoryRequest: TeamMemoryRequest? = null,
+    val outsideWrite: OutsideWrite? = null,
+    val outboundRequest: OutboundRequest? = null,
 ) {
     val isPending: Boolean
         get() = answered == null && dismissed != true && expired != true && stopped != true &&
             (requestId != null || options.isNotEmpty())
     val isPassiveOptions: Boolean
         get() = requestId == null && options.isNotEmpty()
-    val isPermission: Boolean get() = tool != null
+    val isPermission: Boolean get() = requestType == "permission" || (tool != null && requestType != "question")
 
     /**
      * A structured ask draws its own card: the model posed real questions with
@@ -114,20 +148,72 @@ data class OptionCard(
      */
     val questions: List<AskQuestion> get() = questionRequest?.questions.orEmpty()
 
-    fun responseBehavior(choice: String): String = responseBehavior(choice, isPermission)
+    val choices: List<CardChoice> get() = options.map(::choice)
 
-    fun shouldRememberPermission(choice: String): Boolean =
-        isPermission && allowKey != null && choice.trim().equals("Always allow", ignoreCase = true)
-
-    companion object {
-        fun responseBehavior(choice: String, isPermission: Boolean): String = when {
-            !isPermission -> "answer"
-            isRefusal(choice) -> "deny"
-            else -> "allow"
+    val standingGrantKey: String?
+        get() = allowKey?.takeIf {
+            it.isNotBlank() && isPending && !requestId.isNullOrBlank() && isPermission &&
+                skillRequest == null && teamMemoryRequest == null && outsideWrite == null &&
+                choices.any { option -> option.action.behavior == "allow" }
         }
 
-        fun isRefusal(choice: String): Boolean = choice.trim().lowercase() in
-            setOf("deny", "cancel", "dismiss")
+    fun choice(label: String): CardChoice {
+        val action = when {
+            !isPermission -> CardAction.ANSWER
+            requestId.isNullOrBlank() -> CardAction.UNAVAILABLE
+            teamMemoryRequest != null || outsideWrite != null ||
+                tool == "propose_team_memory" || tool == "outside_write" -> proposalAction(label)
+            isRefusal(label) -> CardAction.DENY
+            outboundRequest?.calls?.isEmpty() == true -> CardAction.UNAVAILABLE
+            skillRequest != null && skillRequest.reviewedSha256 == null -> CardAction.UNAVAILABLE
+            skillRequest != null && label in skillActions -> CardAction.ALLOW
+            tool == "mcp_server" && label in listOf("Turn on", "Change", "Remove") -> CardAction.ALLOW
+            tool == "delete_bot" && label == "Delete bot" -> CardAction.ALLOW
+            tool == "set_up_team" && label == "Apply setup" -> CardAction.ALLOW
+            else -> providerAction(label)
+        }
+        val offered = if (action == CardAction.DENY && label !in options) {
+            options.firstOrNull { it.trim().equals(label.trim(), ignoreCase = true) }
+        } else null
+        return CardChoice(offered ?: label, action)
+    }
+
+    private fun proposalAction(label: String): CardAction {
+        val known = when (tool) {
+            "propose_team_memory" -> outsideWrite == null && !teamMemoryRequest?.entryId.isNullOrBlank()
+            "outside_write" -> teamMemoryRequest == null && outsideWrite?.kind in listOf("memory", "room-bulletin")
+            else -> false
+        }
+        // Only these producers guarantee an affirmative followed by a refusal in every locale.
+        if (!known || options.size != 2 || options.any { it.isBlank() } ||
+            options[0].trim().equals(options[1].trim(), ignoreCase = true)
+        ) return CardAction.UNAVAILABLE
+        return when (label) {
+            options[0] -> CardAction.ALLOW
+            options[1] -> CardAction.DENY
+            else -> CardAction.UNAVAILABLE
+        }
+    }
+
+    fun responseBehavior(label: String): String? = choice(label).action.behavior
+
+    fun shouldRememberPermission(option: CardChoice): Boolean =
+        standingGrantKey != null && option.action == CardAction.ALWAYS_ALLOW
+
+    companion object {
+        private val skillActions = setOf("Enable", "Update", "Rename", "Delete", "Apply", "Turn on", "Turn off")
+
+        private fun providerAction(choice: String): CardAction = when (choice.trim().lowercase()) {
+            "allow", "allow once", "approve", "yes", "confirm" -> CardAction.ALLOW
+            "always allow" -> CardAction.ALWAYS_ALLOW
+            "deny", "cancel", "dismiss" -> CardAction.DENY
+            else -> CardAction.UNAVAILABLE
+        }
+
+        fun responseBehavior(choice: String, isPermission: Boolean): String? =
+            if (isPermission) providerAction(choice).behavior else "answer"
+
+        fun isRefusal(choice: String): Boolean = providerAction(choice) == CardAction.DENY
     }
 }
 

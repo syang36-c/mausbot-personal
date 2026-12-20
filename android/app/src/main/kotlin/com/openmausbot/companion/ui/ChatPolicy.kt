@@ -3,6 +3,8 @@ package com.openmausbot.companion.ui
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.AttachedMessageContent
 import com.openmausbot.companion.core.Bot
+import com.openmausbot.companion.core.CardAction
+import com.openmausbot.companion.core.CardChoice
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatSummary
 import com.openmausbot.companion.core.ChatTarget
@@ -19,16 +21,11 @@ import com.openmausbot.companion.core.isUserAuthored
 import com.openmausbot.companion.core.peerAskContent
 import com.openmausbot.companion.core.webhookContent
 import com.openmausbot.companion.storage.AppLanguage
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-
-/**
- * The decisions the chat and roster screens make that are worth testing without
- * a device. Everything here is pure; the composables call in, they do not
- * re-derive. The one deliberate exception is [ApprovalAnswers], which is a pair
- * of session calls rather than a decision, and is here for the same reason: so
- * the pair can be tested rather than trusted.
- */
 
 /**
  * Turning a chat destination into a chat, honestly.
@@ -447,88 +444,85 @@ enum class OptionEmphasis {
     SECONDARY,
 }
 
-/**
- * Which option on an approval card means "go ahead", and when the phone may
- * offer a standing grant.
- *
- * [allowChoice] is deliberately not the literal string "Allow": `options` is
- * whatever the harness sent, and it only falls back to `["Allow", "Deny"]` when
- * the provider event named no choices of its own — a card is free to say "Yes",
- * "Approve", "Allow once". The conventional label wins when it is present.
- * (`CardView` in `ios/App/ChatView.swift`.)
- */
-object ApprovalChoices {
-    const val ALLOW = "Allow"
+internal class InboxApproval(update: ChatUpdate) {
+    private val threadId = update.chat.threadId
+    private val messageId = update.message?.id
+    private val card = update.card
 
-    /**
-     * One definition of "the refusal", shared by the button tint, the choice the
-     * standing grant answers with, and the behavior `Session.answer` puts on the
-     * wire — so a card that pads its labels cannot be tinted as one thing and
-     * answered as another. `OptionCard.isRefusal` is that definition
-     * (`ios/App/UpdatesSheet.swift`'s `CardStyle` and `ios/App/ChatView.swift`
-     * both delegate to it for exactly this reason).
-     */
-    fun isRefusal(option: String): Boolean = OptionCard.isRefusal(option)
+    private sealed interface State {
+        data class Confirming(val choice: CardChoice) : State
+        data class Sending(val choice: CardChoice) : State
+    }
 
-    fun emphasis(option: String): OptionEmphasis =
-        if (isRefusal(option)) OptionEmphasis.SECONDARY else OptionEmphasis.PRIMARY
+    private var state by mutableStateOf<State?>(null)
+    val confirmation get() = (state as? State.Confirming)?.choice
+    val sending get() = state is State.Sending
 
-    fun allowChoice(options: List<String>): String? =
-        options.firstOrNull { it.equals(ALLOW, ignoreCase = true) }
-            ?: options.firstOrNull { !isRefusal(it) }
+    fun select(choice: CardChoice) {
+        if (state == null) state = State.Confirming(choice)
+    }
 
-    /**
-     * What "Always allow this tool" answers with once the grant is written, or
-     * null when the card offered nothing that means "go ahead" — in which case
-     * the button is not shown, as `ios/App/ChatView.swift` does not show it.
-     *
-     * One of the card's own options, never a string invented here, for a
-     * permission card as much as for a question: a permission answer is
-     * classified by `OptionCard.responseBehavior`, under which every offered
-     * option but the refusal already means allow, so a fabricated label would
-     * only be a label the harness never named.
-     */
-    fun alwaysAllowChoice(card: OptionCard): String? =
-        if (!card.isPending || card.allowKey == null) null else allowChoice(card.options)
+    fun dismiss() {
+        if (!sending) state = null
+    }
 
-    /**
-     * "Always allow this tool" needs a key the card itself carried and a bot to
-     * hang it on — the phone never invents a grant, and rooms never show one
-     * (§12).
-     */
-    fun showsAlwaysAllow(card: OptionCard, chat: Chat): Boolean =
-        chat is Chat.BotChat && alwaysAllowChoice(card) != null
+    fun begin(current: CompanionState, choice: CardChoice): Boolean {
+        when (val active = state) {
+            null -> if (choice.action != CardAction.DENY) return false
+            is State.Confirming -> if (active.choice != choice) return false
+            is State.Sending -> return false
+        }
+        val latest = current.pendingApprovals.firstOrNull { it.threadId == threadId }
+        dismiss()
+        if (latest == null || latest.message.id != messageId || latest.message.card != card ||
+            card == null || choice !in card.choices || choice.action == CardAction.UNAVAILABLE
+        ) return false
+        state = State.Sending(choice)
+        return true
+    }
+
+    fun finish(choice: CardChoice) {
+        if (state == State.Sending(choice)) state = null
+    }
 }
 
-/**
- * The two ways a card can be answered, and the reason they are two.
- *
- * A card's own options go through [choose], which lets `Session` decide whether
- * the option is also the standing grant the provider offered: on a permission
- * card carrying a key, "Always allow" is, and nothing else is
- * (`ios/App/Session.swift`).
- *
- * The separate "Always allow this tool" button goes through [grant], which
- * writes the grant itself and then answers with `rememberingPermission = false`.
- * That flag is the whole point: [allowChoice] can legitimately land on the
- * card's own "Always allow", and without it one tap would record the same grant
- * twice (`ios/App/ChatView.swift`).
- */
-object ApprovalAnswers {
-    suspend fun choose(
-        session: Session,
-        chat: Chat,
-        card: OptionCard,
-        choice: String,
-        messageId: String? = null,
-    ) {
-        session.answer(chat, card, choice, messageId = messageId)
+object ApprovalChoices {
+    fun reviewDetails(card: OptionCard, lang: UiLanguage): String {
+        val calls = card.outboundRequest?.calls ?: return card.subtitle
+        if (calls.none { it.review != null }) return card.subtitle
+        val reviews = calls.map { call ->
+            buildList {
+                add(listOfNotNull(call.app, call.label).joinToString(" · "))
+                fun field(name: String, value: String?) {
+                    if (!value.isNullOrBlank()) add("$name · $value")
+                }
+                call.review?.let {
+                    field(lang.pick("To", "收件人"), it.to)
+                    field(lang.pick("Cc", "抄送"), it.cc)
+                    field(lang.pick("Bcc", "密送"), it.bcc)
+                    field(lang.pick("Subject", "主题"), it.subject)
+                    field(lang.pick("Attachments", "附件"), it.attachments)
+                }
+            }.joinToString("\n")
+        }
+        return (reviews + card.subtitle).joinToString("\n\n")
     }
 
-    suspend fun grant(session: Session, chat: Chat.BotChat, card: OptionCard, choice: String) {
-        session.alwaysAllow(chat.bot, card)
-        session.answer(chat, card, choice, rememberingPermission = false)
+    fun isRefusal(option: String): Boolean = OptionCard.isRefusal(option)
+
+    fun emphasis(option: CardChoice): OptionEmphasis =
+        if (option.action == CardAction.DENY) OptionEmphasis.SECONDARY else OptionEmphasis.PRIMARY
+
+    fun alwaysAllowChoice(card: OptionCard): CardChoice? {
+        if (!card.isPending || card.allowKey.isNullOrBlank() || card.requestType == "question") return null
+        if (!card.isPermission) return card.choices.firstOrNull { !isRefusal(it.label) }
+        if (card.standingGrantKey == null) return null
+        val allows = card.choices.filter { it.action.behavior == "allow" }
+        return allows.firstOrNull { it.label.equals("Allow", ignoreCase = true) } ?: allows.firstOrNull()
     }
+
+    fun standingGrant(card: OptionCard, chat: Chat): CardChoice? =
+        if (chat is Chat.BotChat && card.standingGrantKey != null) alwaysAllowChoice(card) else null
 }
 
 /**

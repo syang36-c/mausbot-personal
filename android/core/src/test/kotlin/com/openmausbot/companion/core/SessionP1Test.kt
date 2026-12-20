@@ -129,7 +129,7 @@ class SessionP1Test {
         repeat(choices.size) { server.enqueue(json("{}")) }
 
         choices.forEach { choice ->
-            session.answer(chat, card, choice, rememberingPermission = false)
+            session.answer(chat, card, card.choice(choice), rememberingPermission = false)
         }
 
         val requests = List(5) { server.takeRequest() }
@@ -158,13 +158,38 @@ class SessionP1Test {
         )
         repeat(offered.size) { server.enqueue(json("{}")) }
 
-        session.answer(chat, card, "Ship it")
-        session.answer(chat, card, "Not yet\n")
+        session.answer(chat, card, card.choice("Ship it"))
+        session.answer(chat, card, card.choice("Not yet\n"))
 
         val sent = List(2) { body(server.takeRequest()) }
         assertEquals(listOf("answer", "answer"), sent.map { it.getValue("behavior") })
         assertEquals(listOf("Ship it", "Not yet\n"), sent.map { it.getValue("message") })
         assertTrue(sent.all { it.keys == setOf("requestId", "behavior", "message") })
+    }
+
+    @Test
+    fun onlyOfferedAndReviewedChoicesCanAuthorize() = runTest {
+        val session = session()
+        val chat = Chat.BotChat(bot("b1", "task-1", "task-1"))
+        val card = permissionCard(listOf("Maybe", "Deny"), "key")
+        repeat(8) { server.enqueue(json("{}")) }
+        session.answer(chat, card, card.choice("Maybe"))
+        session.answer(chat, card, card.choice("Always allow"))
+        session.answer(chat, card, CardChoice("Deny", CardAction.ALLOW))
+        val skill = card.copy(
+            tool = "stage_skill", options = listOf("Turn on", "Deny"),
+            skillRequest = SkillRequestCardData(preview = "instructions"),
+        )
+        session.answer(chat, skill, skill.choice("Turn on"))
+        assertEquals(0, server.requestCount)
+
+        val hash = "a".repeat(64)
+        val reviewed = skill.copy(skillRequest = skill.skillRequest!!.copy(sha256 = hash))
+        session.answer(chat, reviewed, reviewed.choice("Turn on"))
+        session.answer(chat, skill, skill.choice("Deny"))
+        assertEquals(2, server.requestCount)
+        assertEquals(mapOf("requestId" to "request-1", "behavior" to "allow", "reviewedSha256" to hash), body(server.takeRequest()))
+        assertEquals(mapOf("requestId" to "request-1", "behavior" to "deny"), body(server.takeRequest()))
     }
 
     @Test
@@ -178,7 +203,7 @@ class SessionP1Test {
         server.enqueue(json("""{"error":"Could not save grant."}""", code = 500))
         server.enqueue(json("{}"))
 
-        session.answer(chat, card, "Always allow")
+        session.answer(chat, card, card.choice("Always allow"))
 
         val grant = server.takeRequest()
         val answer = server.takeRequest()
@@ -200,22 +225,11 @@ class SessionP1Test {
         val room = Chat.RoomChat(room("room-1", "room-thread"))
         repeat(3) { server.enqueue(json("{}")) }
 
-        session.answer(
-            bot,
-            permissionCard(options = listOf("Always allow", "Deny"), allowKey = null),
-            "Always allow",
-        )
-        session.answer(
-            bot,
-            permissionCard(options = listOf("Always allow", "Deny"), allowKey = "Bash:git"),
-            "Always allow",
-            rememberingPermission = false,
-        )
-        session.answer(
-            room,
-            permissionCard(options = listOf("Always allow", "Deny"), allowKey = "Bash:git"),
-            "Always allow",
-        )
+        val card = permissionCard(options = listOf("Always allow", "Deny"), allowKey = "Bash:git")
+        val option = card.choice("Always allow")
+        session.answer(bot, card.copy(allowKey = null), option)
+        session.answer(bot, card, option, rememberingPermission = false)
+        session.answer(room, card, option)
 
         val requests = List(3) { server.takeRequest() }
         assertEquals(

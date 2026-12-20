@@ -122,11 +122,11 @@ import androidx.compose.ui.window.DialogProperties
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.AttachedMessageContent
 import com.openmausbot.companion.core.Bot
+import com.openmausbot.companion.core.CardAction
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.DisplayedMessageAttachment
 import com.openmausbot.companion.core.DownloadedFile
 import com.openmausbot.companion.core.Message
-import com.openmausbot.companion.core.OptionCard
 import com.openmausbot.companion.core.PeerMessageContent
 import com.openmausbot.companion.core.ThreadRef
 import com.openmausbot.companion.core.TranscriptCard
@@ -1768,7 +1768,7 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelecta
     val card = message.card ?: return
     val session = LocalCompanion.current.session
     val scope = rememberCoroutineScope()
-    var answering by remember(message.id) { mutableStateOf(false) }
+    var answering by remember(chat.threadId, message.id, card) { mutableStateOf(false) }
     val skillRequest = card.skillRequest
 
     Column(
@@ -1800,7 +1800,14 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelecta
         // The detail of what is being approved is the thing worth copying,
         // once this card is the selection target.
         SelectableBody(textSelectable) {
-            Text(card.subtitle, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+            Text(
+                ApprovalChoices.reviewDetails(card, LocalAppStrings.current.lang),
+                style = MaterialTheme.typography.bodyMedium,
+                color = secondaryTint,
+                modifier = if (card.outboundRequest != null) {
+                    Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())
+                } else Modifier,
+            )
         }
 
         card.held?.let {
@@ -1882,34 +1889,26 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelecta
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // The buttons are the card's own options, never a string
-                // invented here. Session maps the choice to allow/deny/answer.
-                card.options.forEach { option ->
+                card.choices.forEach { option ->
                     val refusal = ApprovalChoices.emphasis(option) == OptionEmphasis.SECONDARY
                     Button(
                         onClick = {
+                            if (answering) return@Button
                             haptics.play(TactileAction.CHOOSE_APPROVAL)
                             answering = true
                             scope.launch {
-                                ApprovalAnswers.choose(session, chat, card, option, messageId = message.id)
+                                session.answer(chat, card, option, messageId = message.id)
                                 answering = false
                             }
                         },
-                        enabled = !answering && (
-                            skillRequest == null ||
-                                refusal ||
-                                skillRequest.reviewedSha256 != null
-                            ),
-                        // Same `isRefusal` that picks the allow choice picks the
-                        // weight, so the most sensible action on the most
-                        // sensitive screen is not the same shape as the refusal.
+                        enabled = !answering && option.action != CardAction.UNAVAILABLE,
                         colors = if (refusal) {
                             ButtonDefaults.filledTonalButtonColors()
                         } else {
                             ButtonDefaults.buttonColors()
                         },
                     ) {
-                        Text(option)
+                        Text(option.label)
                     }
                 }
             }
@@ -1919,10 +1918,9 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelecta
             // would have. The same goes for the answer: it is one of the options
             // the card offered, never a string invented here. A question card
             // never offers a standing tool grant, even if one rode along.
-            val alwaysAllow = ApprovalChoices.alwaysAllowChoice(card)
-                ?.takeIf { card.requestType != "question" }
-            var confirmingAlwaysAllow by remember(card.requestId) { mutableStateOf(false) }
-            if (alwaysAllow != null && chat is Chat.BotChat) {
+            val alwaysAllow = ApprovalChoices.standingGrant(card, chat)
+            var confirmingAlwaysAllow by remember(chat.threadId, message.id, card) { mutableStateOf(false) }
+            if (alwaysAllow != null) {
                 TextButton(
                     onClick = { confirmingAlwaysAllow = true },
                     enabled = !answering,
@@ -1930,9 +1928,9 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelecta
                     Text(LocalAppStrings.current.lang.pick(en = "Always allow this tool", zh = "始终允许此工具"), style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (confirmingAlwaysAllow && alwaysAllow != null && chat is Chat.BotChat) {
+            if (confirmingAlwaysAllow && alwaysAllow != null) {
                 val cardLang = LocalAppStrings.current.lang
-                val scopeKey = card.allowKey?.takeIf { it.isNotBlank() } ?: card.tool ?: alwaysAllow
+                val scopeKey = card.standingGrantKey
                 AlertDialog(
                     onDismissRequest = { confirmingAlwaysAllow = false },
                     title = {
@@ -1954,11 +1952,12 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelecta
                     confirmButton = {
                         TextButton(
                             onClick = {
+                                if (answering || !confirmingAlwaysAllow) return@TextButton
                                 confirmingAlwaysAllow = false
                                 haptics.play(TactileAction.GRANT_APPROVAL)
                                 answering = true
                                 scope.launch {
-                                    ApprovalAnswers.grant(session, chat, card, alwaysAllow)
+                                    session.answer(chat, card, alwaysAllow, rememberingPermission = true)
                                     answering = false
                                 }
                             },

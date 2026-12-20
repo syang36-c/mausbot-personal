@@ -1881,10 +1881,13 @@ class Session(
     suspend fun answer(
         chat: Chat,
         card: OptionCard,
-        choice: String,
-        rememberingPermission: Boolean = true,
+        option: CardChoice,
+        rememberingPermission: Boolean = card.shouldRememberPermission(option),
         messageId: String? = null,
     ) {
+        val choice = option.label
+        val behavior = option.action.behavior ?: return
+        if (!card.isPending || option !in card.choices) return
         val requestId = card.requestId
         if (requestId == null) {
             val activeClient = client ?: return
@@ -1922,43 +1925,29 @@ class Session(
             send(choice, chat)
             return
         }
-        if (
-            rememberingPermission &&
-            card.shouldRememberPermission(choice) &&
-            chat is Chat.BotChat
-        ) {
+        if (rememberingPermission && behavior == "allow" && chat is Chat.BotChat) {
             alwaysAllow(chat.bot, card)
         }
-        answer(
-            threadId = chat.threadId,
-            requestId = requestId,
-            choice = choice,
-            isPermission = card.isPermission,
-            reviewedSha256 = card.skillRequest?.reviewedSha256,
-        )
-    }
-
-    suspend fun answer(
-        threadId: String,
-        requestId: String,
-        choice: String,
-        isPermission: Boolean,
-        reviewedSha256: String? = null,
-    ) {
         perform {
-            val behavior = OptionCard.responseBehavior(choice, isPermission)
             it.respond(
-                threadId = threadId,
+                threadId = chat.threadId,
                 requestId = requestId,
                 behavior = behavior,
-                message = choice.takeIf { behavior == "answer" },
-                reviewedSha256 = reviewedSha256.takeIf { behavior == "allow" },
+                message = choice.takeIf { option.action == CardAction.ANSWER },
+                reviewedSha256 = card.skillRequest?.reviewedSha256.takeIf { behavior == "allow" },
             )
         }
     }
 
+    suspend fun answer(threadId: String, requestId: String, choice: String, isPermission: Boolean) {
+        val behavior = OptionCard.responseBehavior(choice, isPermission) ?: return
+        perform {
+            it.respond(threadId, requestId, behavior, message = choice.takeIf { behavior == "answer" })
+        }
+    }
+
     suspend fun alwaysAllow(bot: Bot, card: OptionCard) {
-        val key = card.allowKey ?: return
+        val key = card.standingGrantKey ?: return
         perform { it.alwaysAllow(bot.id, key, bot.threadId) }
     }
 

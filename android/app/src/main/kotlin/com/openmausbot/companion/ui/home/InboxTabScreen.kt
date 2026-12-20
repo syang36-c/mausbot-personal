@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.openmausbot.companion.core.CardAction
+import com.openmausbot.companion.core.CardChoice
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.CompanionState
@@ -59,13 +63,13 @@ import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.chat
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.ui.AppColors
-import com.openmausbot.companion.ui.ApprovalAnswers
 import com.openmausbot.companion.ui.ApprovalChoices
 import com.openmausbot.companion.ui.ChatAvatar
 import com.openmausbot.companion.ui.ChatUpdate
 import com.openmausbot.companion.ui.ConnectionStatusBanner
 import com.openmausbot.companion.ui.EmptyState
 import com.openmausbot.companion.ui.HapticCue
+import com.openmausbot.companion.ui.InboxApproval
 import com.openmausbot.companion.ui.LocalAppStrings
 import com.openmausbot.companion.ui.LocalCompanion
 import com.openmausbot.companion.ui.MausPalette
@@ -571,47 +575,38 @@ private fun InboxChatUpdateRow(
     val session = LocalCompanion.current.session
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
-    var answering by remember(update.id) { mutableStateOf(false) }
-    var pendingConfirmOption by remember(update.id) { mutableStateOf<String?>(null) }
     val card = update.card
+    val approval = remember(update.chat.threadId, update.message?.id, card) { InboxApproval(update) }
+
+    fun submit(option: CardChoice) {
+        if (card == null || !approval.begin(session.state.value, option)) return
+        haptics.play(TactileAction.CHOOSE_APPROVAL)
+        scope.launch {
+            try {
+                session.answer(update.chat, card, option, messageId = update.message?.id)
+            } finally {
+                approval.finish(option)
+            }
+        }
+    }
 
     if (card != null) {
-        pendingConfirmOption?.let { option ->
-            val detail = buildString {
-                if (card.title.isNotBlank()) append(card.title.trim())
-                val body = card.subtitle.takeIf { it.isNotBlank() } ?: update.line
-                if (body.isNotBlank()) {
-                    if (isNotEmpty()) append("\n\n")
-                    append(body.trim())
-                }
-            }.ifBlank { option }
+        approval.confirmation?.let { option ->
+            val detail = listOfNotNull(card.title, ApprovalChoices.reviewDetails(card, lang), card.held)
+                .filter { it.isNotBlank() }
+                .joinToString("\n\n")
+                .ifBlank { option.label }
             AlertDialog(
-                onDismissRequest = { pendingConfirmOption = null },
+                onDismissRequest = { approval.dismiss() },
                 title = { Text(lang.pick(en = "Confirm action", zh = "确认执行操作")) },
-                text = { Text(detail) },
+                text = { Text(detail, modifier = Modifier.verticalScroll(rememberScrollState())) },
                 confirmButton = {
-                    Button(
-                        onClick = {
-                            pendingConfirmOption = null
-                            haptics.play(TactileAction.CHOOSE_APPROVAL)
-                            answering = true
-                            scope.launch {
-                                ApprovalAnswers.choose(
-                                    session = session,
-                                    chat = update.chat,
-                                    card = card,
-                                    choice = option,
-                                    messageId = update.message?.id,
-                                )
-                                answering = false
-                            }
-                        },
-                    ) {
-                        Text(option)
+                    Button(onClick = { submit(option) }) {
+                        Text(option.label)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { pendingConfirmOption = null }) {
+                    TextButton(onClick = { approval.dismiss() }) {
                         Text(lang.pick(en = "Cancel", zh = "取消"))
                     }
                 },
@@ -676,35 +671,20 @@ private fun InboxChatUpdateRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(top = 6.dp),
                     ) {
-                        card.options.forEach { option ->
+                        card.choices.forEach { option ->
                             val refusal = ApprovalChoices.emphasis(option) == OptionEmphasis.SECONDARY
                             Button(
                                 onClick = {
-                                    if (refusal) {
-                                        haptics.play(TactileAction.CHOOSE_APPROVAL)
-                                        answering = true
-                                        scope.launch {
-                                            ApprovalAnswers.choose(
-                                                session = session,
-                                                chat = update.chat,
-                                                card = card,
-                                                choice = option,
-                                                messageId = update.message?.id,
-                                            )
-                                            answering = false
-                                        }
-                                    } else {
-                                        pendingConfirmOption = option
-                                    }
+                                    if (refusal) submit(option) else approval.select(option)
                                 },
-                                enabled = !answering,
+                                enabled = !approval.sending && option.action != CardAction.UNAVAILABLE,
                                 colors = if (refusal) {
                                     ButtonDefaults.filledTonalButtonColors()
                                 } else {
                                     ButtonDefaults.buttonColors()
                                 },
                             ) {
-                                Text(option, style = MaterialTheme.typography.bodyMedium)
+                                Text(option.label, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }

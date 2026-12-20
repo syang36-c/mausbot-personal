@@ -23,6 +23,46 @@ import kotlin.test.assertTrue
  */
 class UpdatesTest {
     @Test
+    fun confirmationCannotFollowAReplacementRequest() {
+        val thread = "thread-bot-1"
+        val a = options("m1", pendingCard().copy(requestId = "A"), at = 2.0)
+        val b = options("m2", pendingCard().copy(requestId = "B"), at = 3.0)
+        fun state(vararg messages: Message) =
+            CompanionState(bots = listOf(bot()), messages = mapOf(thread to messages.toList()))
+
+        val initial = state(a).updates.single()
+        val allow = initial.card!!.choice("Allow")
+        val arrived = state(a, b)
+        val settled = state(b.copy(at = 1.0), a.copy(card = a.card!!.copy(answered = "deny")))
+        for (replacement in listOf(
+            arrived, settled, state(a.copy(id = "new-message")), state(a.copy(card = b.card)), state(),
+        )) {
+            val old = InboxApproval(initial)
+            old.select(allow)
+            assertEquals(false, old.begin(replacement, allow))
+            assertEquals(null, old.confirmation)
+        }
+
+        val old = InboxApproval(initial)
+        old.select(allow)
+        assertEquals(false, old.begin(state(a), initial.card.choice("Deny")))
+        assertTrue(old.begin(state(a), allow))
+        val next = arrived.updates.single()
+        assertEquals("B", next.card!!.requestId)
+        val fresh = InboxApproval(next)
+        val again = next.card.choice("Allow")
+        assertEquals(false, fresh.begin(arrived, again))
+        fresh.select(again)
+        assertTrue(fresh.begin(arrived, again))
+        old.finish(allow)
+        assertTrue(fresh.sending)
+        assertEquals(false, fresh.begin(arrived, again))
+        fresh.finish(again)
+        assertEquals(false, fresh.begin(arrived, again))
+        assertTrue(fresh.begin(arrived, next.card.choice("Deny")))
+    }
+
+    @Test
     fun `a bot that is idle and read is not an update`() {
         val state = CompanionState(
             bots = listOf(bot()),

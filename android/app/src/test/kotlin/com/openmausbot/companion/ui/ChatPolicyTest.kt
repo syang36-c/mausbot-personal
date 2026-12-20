@@ -5,6 +5,7 @@ import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatSummary
 import com.openmausbot.companion.core.ChatTarget
+import com.openmausbot.companion.core.CompanionJson
 import com.openmausbot.companion.core.CompanionState
 import com.openmausbot.companion.core.GroupResponder
 import com.openmausbot.companion.core.Message
@@ -15,6 +16,7 @@ import com.openmausbot.companion.core.Room
 import com.openmausbot.companion.core.SecretCardPayload
 import com.openmausbot.companion.core.Sender
 import com.openmausbot.companion.core.chat
+import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.target
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -329,23 +331,93 @@ class SearchPolicyTest {
     )
 }
 
+private fun allowChoice(options: List<String>): String? =
+    ApprovalChoices.alwaysAllowChoice(OptionCard(options = options, requestId = "req", tool = "shell", allowKey = "key"))?.label
+
 class ApprovalChoicesTest {
     @Test
+    fun outboundReviewShowsEveryRecipientAndAttachment() {
+        val card = CompanionJson.decodeFromString<OptionCard>(
+            """{"tool":"send","requestId":"r","options":["Allow","Deny"],
+                "subtitle":"Gmail · Send\n\nOutlook · Forward\nUploads a.pdf, b.csv\n${"x".repeat(400)}… [arguments truncated]",
+                "held":"Gives the bot a link",
+                "outboundRequest":{"tool":"send","app":"Gmail","calls":[
+                  {"app":"Gmail","label":"Send","review":{"to":"one@example.org","subject":"First"}},
+                  {"app":"Outlook","label":"Forward","review":{"to":"two@example.org","cc":"copy@example.org",
+                   "bcc":"hidden@example.org","subject":"Second","attachments":"a.pdf, b.csv"}}
+                ]}}""",
+        )
+        val details = ApprovalChoices.reviewDetails(card, UiLanguage.EN)
+        assertEquals(
+            "Gmail · Send\nTo · one@example.org\nSubject · First\n\n" +
+                "Outlook · Forward\nTo · two@example.org\nCc · copy@example.org\nBcc · hidden@example.org\n" +
+                "Subject · Second\nAttachments · a.pdf, b.csv\n\n" + card.subtitle,
+            details,
+        )
+        assertTrue(ApprovalChoices.reviewDetails(card, UiLanguage.ZH).contains("密送 · hidden@example.org"))
+        val other = CompanionJson.decodeFromString<OptionCard>(
+            """{"tool":"fetch","requestId":"f","options":["Allow","Deny"],"subtitle":"Drive · Get file\nAnyone with the link",
+                "outboundRequest":{"tool":"fetch","app":"Drive","calls":[{"app":"Drive","label":"Get file"}]}}""",
+        )
+        assertEquals(other.subtitle, ApprovalChoices.reviewDetails(other, UiLanguage.EN))
+        assertEquals("allow", other.responseBehavior("Allow"))
+        val missing = card.copy(outboundRequest = card.outboundRequest!!.copy(calls = emptyList()), allowKey = "key")
+        assertNull(missing.responseBehavior("Allow"))
+        assertNull(ApprovalChoices.alwaysAllowChoice(missing))
+        assertEquals("deny", missing.responseBehavior("Deny"))
+    }
+
+    @Test
+    fun unknownPermissionDoesNotGrantAccess() {
+        val unknown = card("shell:ls").copy(options = listOf("Maybe", "Later"))
+        assertNull(ApprovalChoices.alwaysAllowChoice(unknown))
+        assertNull(allowChoice(unknown.options))
+        for (choice in unknown.options) assertTrue(unknown.responseBehavior(choice) != "allow")
+
+        for ((tool, label) in listOf("mcp_server" to "Turn on", "delete_bot" to "Delete bot", "set_up_team" to "Apply setup")) {
+            val scoped = unknown.copy(tool = tool, options = listOf(label, "Cancel"))
+            assertEquals("allow", scoped.responseBehavior(label))
+            assertEquals("deny", scoped.responseBehavior("Cancel"))
+            assertNull(unknown.responseBehavior(label))
+        }
+
+        val unstructured = unknown.copy(options = listOf("Save", "Skip"))
+        assertNull(ApprovalChoices.alwaysAllowChoice(unstructured))
+        assertNull(unstructured.responseBehavior("Save"))
+        val missing = card("key").copy(tool = "outside_write")
+        assertNull(missing.responseBehavior("Allow"))
+        assertNull(ApprovalChoices.alwaysAllowChoice(missing))
+        val unaddressed = card("key").copy(requestId = null)
+        assertNull(ApprovalChoices.alwaysAllowChoice(unaddressed))
+        assertNull(unaddressed.responseBehavior("Allow"))
+        assertNull(unknown.standingGrantKey)
+
+        for (options in listOf("""["Save"]""", """["","Skip"]""", """["Save","Save"]""", """["Save","Skip","More"]""")) {
+            val incomplete = CompanionJson.decodeFromString<OptionCard>(
+                """{"tool":"outside_write","requestId":"w","allowKey":"key","options":$options,
+                    "outsideWrite":{"kind":"memory","action":"append","text":"fact"}}""",
+            )
+            assertNull(ApprovalChoices.alwaysAllowChoice(incomplete))
+            for (choice in incomplete.options) assertTrue(incomplete.responseBehavior(choice) != "allow")
+        }
+    }
+
+    @Test
     fun `the conventional label wins when the card offers it`() {
-        assertEquals("Allow", ApprovalChoices.allowChoice(listOf("Allow", "Deny")))
-        assertEquals("allow", ApprovalChoices.allowChoice(listOf("Deny", "allow")))
+        assertEquals("Allow", allowChoice(listOf("Allow", "Deny")))
+        assertEquals("allow", allowChoice(listOf("Deny", "allow")))
     }
 
     @Test
     fun `otherwise the first option that is not the refusal`() {
-        assertEquals("Approve", ApprovalChoices.allowChoice(listOf("Approve", "Deny")))
-        assertEquals("Yes", ApprovalChoices.allowChoice(listOf("Deny", "Yes", "Maybe")))
+        assertEquals("Approve", allowChoice(listOf("Approve", "Deny")))
+        assertEquals("Yes", allowChoice(listOf("Deny", "Yes", "Maybe")))
     }
 
     @Test
     fun `a card offering only a refusal has no allow choice`() {
-        assertNull(ApprovalChoices.allowChoice(listOf("Deny")))
-        assertNull(ApprovalChoices.allowChoice(emptyList()))
+        assertNull(allowChoice(listOf("Deny")))
+        assertNull(allowChoice(emptyList()))
     }
 
     @Test
@@ -362,32 +434,26 @@ class ApprovalChoicesTest {
 
     @Test
     fun `a padded refusal is not mistaken for the allow choice`() {
-        assertEquals("Approve", ApprovalChoices.allowChoice(listOf(" deny ", "Approve")))
-        assertNull(ApprovalChoices.allowChoice(listOf(" deny ", "\nDENY\n")))
+        assertEquals("Approve", allowChoice(listOf(" deny ", "Approve")))
+        assertNull(allowChoice(listOf(" deny ", "\nDENY\n")))
     }
 
     @Test
     fun `always allow needs a key from the card and a bot to hang it on`() {
         val withKey = card(allowKey = "shell:ls")
         val withoutKey = card(allowKey = null)
-        assertTrue(ApprovalChoices.showsAlwaysAllow(withKey, Chat.BotChat(bot())))
-        assertFalse(ApprovalChoices.showsAlwaysAllow(withoutKey, Chat.BotChat(bot())))
+        assertTrue(ApprovalChoices.standingGrant(withKey, Chat.BotChat(bot())) != null)
+        assertFalse(ApprovalChoices.standingGrant(withoutKey, Chat.BotChat(bot())) != null)
         // A room shows the card but never a standing grant (§12).
-        assertFalse(ApprovalChoices.showsAlwaysAllow(withKey, Chat.RoomChat(room())))
+        assertFalse(ApprovalChoices.standingGrant(withKey, Chat.RoomChat(room())) != null)
     }
 
     @Test
     fun `an answered card offers no standing grant`() {
         val answered = card(allowKey = "shell:ls").copy(answered = "Allow")
-        assertFalse(ApprovalChoices.showsAlwaysAllow(answered, Chat.BotChat(bot())))
+        assertFalse(ApprovalChoices.standingGrant(answered, Chat.BotChat(bot())) != null)
         assertNull(ApprovalChoices.alwaysAllowChoice(answered))
     }
-
-    // The standing grant answers with one of the card's own options — for a
-    // permission card as much as for a question. `ios/App/ChatView.swift` builds
-    // that button's choice from `allowChoice` alone and shows it only when
-    // `allowChoice` exists; nothing is fabricated for a card that offered no way
-    // to say yes.
 
     @Test
     fun `always allow answers with an option the card offered`() {
@@ -403,7 +469,7 @@ class ApprovalChoicesTest {
                 choice,
                 ApprovalChoices.alwaysAllowChoice(
                     card(allowKey = "shell:ls").copy(options = options),
-                ),
+                )?.label,
                 "options $options",
             )
         }
@@ -414,7 +480,7 @@ class ApprovalChoicesTest {
         for (options in listOf(listOf("Deny"), listOf(" deny "), emptyList())) {
             val card = card(allowKey = "shell:ls").copy(options = options)
             assertNull(ApprovalChoices.alwaysAllowChoice(card), "options $options")
-            assertFalse(ApprovalChoices.showsAlwaysAllow(card, Chat.BotChat(bot())), "options $options")
+            assertFalse(ApprovalChoices.standingGrant(card, Chat.BotChat(bot())) != null, "options $options")
         }
     }
 
@@ -428,7 +494,8 @@ class ApprovalChoicesTest {
             tool = null,
             allowKey = "question:1",
         )
-        assertEquals("main", ApprovalChoices.alwaysAllowChoice(question))
+        assertEquals("main", ApprovalChoices.alwaysAllowChoice(question)?.label)
+        assertNull(ApprovalChoices.standingGrant(question, Chat.BotChat(bot())))
         assertNull(ApprovalChoices.alwaysAllowChoice(question.copy(options = listOf("Deny"))))
     }
 
@@ -522,10 +589,12 @@ class SearchHitRoleTest {
 
 /** GAP-05: the refusal is the one option that does not get accent weight. */
 class OptionEmphasisTest {
+    private fun emphasis(label: String) = ApprovalChoices.emphasis(OptionCard(tool = "shell", requestId = "r", options = listOf(label)).choice(label))
+
     @Test
     fun `deny is secondary, case-insensitively and after trimming`() {
         for (deny in listOf("Deny", "deny", "DENY", "DeNy", " deny ", "\nDeNy\t")) {
-            assertEquals(OptionEmphasis.SECONDARY, ApprovalChoices.emphasis(deny), deny)
+            assertEquals(OptionEmphasis.SECONDARY, emphasis(deny), deny)
         }
     }
 
@@ -534,7 +603,7 @@ class OptionEmphasisTest {
         // A padded refusal must not be drawn with accent weight while
         // `OptionCard.responseBehavior` puts it on the wire as a deny.
         for (option in listOf("Deny", " deny ", "\nDENY\n", "Approve", " Approve ")) {
-            val secondary = ApprovalChoices.emphasis(option) == OptionEmphasis.SECONDARY
+            val secondary = emphasis(option) == OptionEmphasis.SECONDARY
             val denied = OptionCard.responseBehavior(option, isPermission = true) == "deny"
             assertEquals(denied, secondary, option)
         }
@@ -543,27 +612,27 @@ class OptionEmphasisTest {
     @Test
     fun `everything else keeps accent weight`() {
         for (option in listOf("Allow", "allow", "Approve", "Yes", "Allow once", "Deny once")) {
-            assertEquals(OptionEmphasis.PRIMARY, ApprovalChoices.emphasis(option), option)
+            assertEquals(OptionEmphasis.PRIMARY, emphasis(option), option)
         }
     }
 
     @Test
     fun `the same isRefusal drives both the choice and the styling`() {
         val options = listOf("Approve", "Deny")
-        val allow = ApprovalChoices.allowChoice(options)
+        val allow = allowChoice(options)
         assertEquals("Approve", allow)
         // The option that means "go ahead" is the one drawn with accent weight.
-        assertEquals(OptionEmphasis.PRIMARY, ApprovalChoices.emphasis(allow!!))
+        assertEquals(OptionEmphasis.PRIMARY, emphasis(allow!!))
         assertEquals(
             OptionEmphasis.SECONDARY,
-            ApprovalChoices.emphasis(options.first { ApprovalChoices.isRefusal(it) }),
+            emphasis(options.first { ApprovalChoices.isRefusal(it) }),
         )
     }
 
     @Test
     fun `a card with no refusal draws every option the same`() {
         for (option in listOf("Yes", "Later")) {
-            assertEquals(OptionEmphasis.PRIMARY, ApprovalChoices.emphasis(option))
+            assertEquals(OptionEmphasis.PRIMARY, emphasis(option))
         }
     }
 }
