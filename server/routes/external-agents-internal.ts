@@ -100,6 +100,11 @@ function statusOf(error: unknown, fallback = 400): number {
   return typeof code === "number" && code >= 400 && code < 600 ? code : fallback;
 }
 
+function accepted<T extends { ok: boolean }>(receipt: T, input: string): T {
+  if (!receipt.ok) throw Object.assign(new Error(`The external agent did not accept the ${input}.`), { status: 409 });
+  return receipt;
+}
+
 export function createExternalAgentsInternalRoutes(deps: ExternalAgentsInternalDeps) {
   return async (ctx: ExternalAgentsInternalContext): Promise<typeof PASS | void> => {
     if (ctx.method !== "POST" || ctx.path !== PATH) return PASS;
@@ -180,16 +185,17 @@ export function createExternalAgentsInternalRoutes(deps: ExternalAgentsInternalD
         }
         if (req.submit === false) {
           const detail = await deps.host.readDetail(req.agent_id);
-          if (detail?.agent.canKeys) {
-            const kRes = await deps.host.sendKeys(req.agent_id, { keys: [req.text] });
-            return void ctx.json(ctx.res, 200, {
-              text: `Typed text into ${req.agent_id} without Enter (status=${kRes.status ?? "ok"}).`,
-            });
+          if (!detail?.agent.canKeys) {
+            return void ctx.json(ctx.res, 409, { error: `${req.agent_id} cannot take typed text without Enter.` });
           }
+          const kRes = accepted(await deps.host.sendKeys(req.agent_id, { keys: [req.text] }), "keystrokes");
+          return void ctx.json(ctx.res, 200, {
+            text: `Typed text into ${req.agent_id} without Enter (status=${kRes.status ?? "ok"}).`,
+          });
         }
         const shouldWatch = req.watch !== false && Boolean(ctx.threadId) && Boolean(deps.watches);
         const before = shouldWatch ? await deps.host.readDetail(req.agent_id).catch(() => null) : null;
-        const sRes = await deps.host.send(req.agent_id, { text: req.text, force: req.force });
+        const sRes = accepted(await deps.host.send(req.agent_id, { text: req.text, force: req.force }), "message");
         let watchSuffix = "";
         if (shouldWatch && ctx.threadId && deps.watches) {
           deps.watches.armWatch({
@@ -217,7 +223,7 @@ export function createExternalAgentsInternalRoutes(deps: ExternalAgentsInternalD
         if (!req.keys || req.keys.length === 0) {
           return void ctx.json(ctx.res, 400, { error: "keys array is required for action=\"keys\"." });
         }
-        const kRes = await deps.host.sendKeys(req.agent_id, { keys: req.keys });
+        const kRes = accepted(await deps.host.sendKeys(req.agent_id, { keys: req.keys }), "keystrokes");
         return void ctx.json(ctx.res, 200, {
           text: `Sent keys [${req.keys.join(", ")}] to ${req.agent_id} (status=${kRes.status ?? "ok"}).`,
         });
@@ -227,7 +233,7 @@ export function createExternalAgentsInternalRoutes(deps: ExternalAgentsInternalD
         if (!req.agent_id) {
           return void ctx.json(ctx.res, 400, { error: "agent_id is required for action=\"interrupt\"." });
         }
-        const iRes = await deps.host.interrupt(req.agent_id);
+        const iRes = accepted(await deps.host.interrupt(req.agent_id), "stop request");
         return void ctx.json(ctx.res, 200, {
           text: `Interrupted ${req.agent_id} (outcome=${iRes.outcome ?? "sent"}).`,
         });

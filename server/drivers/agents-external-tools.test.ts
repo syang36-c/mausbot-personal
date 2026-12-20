@@ -206,4 +206,53 @@ describe("external_agents Chief MCP tool & internal route", () => {
     expect(proxyRes.isError).toBeUndefined();
     expect(proxyRes.text).toContain("[herdr:wsl:t2n]");
   });
+  describe("negative receipts and unsupported draft entry", () => {
+    const standalone = {
+      id: "codex-standalone:wsl:s1", source: "codex-standalone", machine: "wsl", program: "codex", title: "Codex s1",
+      attention: "idle", updatedAt: "2026-11-27T10:00:00Z", canSend: true, canKeys: false, canInterrupt: false,
+    } as const;
+    const setup = (over: Partial<ExternalAgentsRouteHost>) => {
+      const host = {
+        readDetail: vi.fn(async () => ({ agent: standalone })),
+        send: vi.fn(async () => ({ ok: true, status: "queued" })),
+        sendKeys: vi.fn(async () => ({ ok: false, status: "unsupported" })),
+        interrupt: vi.fn(async () => ({ ok: true })),
+        ...over,
+      } as unknown as ExternalAgentsRouteHost;
+      const armWatch = vi.fn();
+      const route = createExternalAgentsInternalRoutes({ host, watches: { armWatch }, bot: () => ({ id: "chief", chiefOfStaff: true } as BotRecord) });
+      const invoke = async (body: unknown) => {
+        let status = 0;
+        let payload: Record<string, unknown> = {};
+        await route({
+          method: "POST", path: "/api/internal/external-agents", res: {} as ServerResponse,
+          json: (_res, code, data) => { status = code; payload = data as Record<string, unknown>; },
+          botId: "chief", threadId: "th", readBody: async () => body, requireActive: () => {},
+        });
+        return { status, payload };
+      };
+      return { host, armWatch, invoke };
+    };
+
+    it("does not send when a draft is requested for a target that cannot type", async () => {
+      const { host, armWatch, invoke } = setup({});
+      const out = await invoke({ action: "send", agent_id: standalone.id, text: "draft", submit: false });
+      expect(out.status).toBe(409);
+      expect(host.send).not.toHaveBeenCalled();
+      expect(armWatch).not.toHaveBeenCalled();
+    });
+
+    it("reports a refused send without arming a watch", async () => {
+      const { armWatch, invoke } = setup({ send: vi.fn(async () => ({ ok: false, status: "codex_send_failed" })) });
+      const out = await invoke({ action: "send", agent_id: standalone.id, text: "go" });
+      expect(out.status).toBe(409);
+      expect(armWatch).not.toHaveBeenCalled();
+    });
+
+    it("reports refused keys and interrupt as errors", async () => {
+      const { invoke } = setup({ interrupt: vi.fn(async () => ({ ok: false, outcome: "unsupported_for_codex_standalone" })) });
+      expect((await invoke({ action: "keys", agent_id: standalone.id, keys: ["Enter"] })).status).toBe(409);
+      expect((await invoke({ action: "interrupt", agent_id: standalone.id })).status).toBe(409);
+    });
+  });
 });
