@@ -495,6 +495,8 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
     return { ...(run ? { run } : {}), ...(sentence ? { trouble: sentence } : {}), ...(wakeAt !== undefined ? { wakeAt } : {}), ...(read.length && !report.unfenced && !unjudged ? { read } : {}) };
   }
 
+  const stale = (run: RoutineRun): boolean => run.deliver === "brief" && run.checkKey !== undefined && !handed.has(run.checkKey);
+
   function settled(run: RoutineRun): void {
     const key = run.checkKey;
     if (!key || !ownerOf(key)) return;
@@ -517,7 +519,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
   }
 
   return {
-    check, release, settled, commit, sleepReads,
+    check, release, settled, stale, commit, sleepReads,
     mayDraft(key, threadId, to) {
       const pending = ownerOf(key)?.[1];
       const target = pending?.replies.find((reply) => reply.threadId === threadId);

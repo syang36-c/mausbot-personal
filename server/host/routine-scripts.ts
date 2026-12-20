@@ -89,6 +89,7 @@ export function withRoutineScripts(base: RoutineChecks | undefined, scripts: Pic
     check: (routine, context) => (routine.script ? scripts.check(routine, context) : base?.check(routine, context) ?? Promise.resolve({})),
     release: (key) => { if (!own(key)) base?.release(key); },
     settled: (run) => { if (!own(run.checkKey)) base?.settled(run); },
+    stale: (run) => !own(run.checkKey) && base?.stale?.(run) === true,
     sleepReads: (routine) => (routine.script ? "connected" : base?.sleepReads?.(routine) ?? "connected"),
   };
 }

@@ -1517,6 +1517,21 @@ describe("RoutineManager", () => {
     expect(h.started.map((turn) => turn.prompt)).toEqual([expect.stringContaining("Triage the new mail")]);
   });
 
+  it("cancels a queued check run whose handed items are gone, instead of spending a turn on it", async () => {
+    const h = harness();
+    const at = new Date(2026, 7, 17, 9, 0).getTime();
+    const checks = { check: async () => ({ run: { prompt: "Triage the new mail", key: "chk-gone" } }), release: vi.fn(), settled: vi.fn(), sleepReads: () => "connected" as const, stale: () => true };
+    const manager = new RoutineManager({ ...h.options, checks });
+    manager.create({ name: "Mail", prompt: "Check mail", botId: "maus-1", checks: ["mail"], access: "read-and-draft", schedule: { type: "interval", everyMinutes: 60, anchorAt: at } });
+    h.setNow(at + 60_000);
+    await manager.tick();
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    await manager.tick();
+    expect(h.started).toEqual([]);
+    expect(manager.listRuns()).toMatchObject([{ status: "cancelled", checkKey: "chk-gone", error: expect.stringContaining("read again") }]);
+    expect(checks.settled).toHaveBeenCalledWith(expect.objectContaining({ checkKey: "chk-gone", status: "cancelled" }));
+  });
+
   it("validates and normalizes interval restrictions", () => {
     const h = harness();
     const anchorAt = new Date(2026, 7, 17, 8, 5).getTime();

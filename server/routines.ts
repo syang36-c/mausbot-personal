@@ -277,6 +277,7 @@ export interface RoutineManagerOptions {
 const WAKE_HORIZON_MS = 60 * 60_000;
 
 export const ROUTINE_RESTARTED = "OpenMausBot restarted while this routine was running";
+const ROUTINE_CHECK_ITEMS_LOST = "OpenMausBot restarted before this run started and no longer holds what it was to look at; it will be read again";
 const MAX_RUNS = 2_000;
 const earliest = (...times: Array<number | null>): number | null => times.reduce<number | null>((first, at) => at === null ? first : first === null ? at : Math.min(first, at), null);
 export class RoutineManager {
@@ -1068,6 +1069,7 @@ export class RoutineManager {
         if (indexed !== this.runs) [indexed, byId] = [this.runs, new Map(this.runs.map((run) => [run.id, run]))];
         const run = byId.get(id);
         if (!run || run.status !== "queued" || (run.retryAt ?? 0) > now) continue;
+        if (run.checkKey && this.options.checks?.stale?.(cloneRun(run))) { void this.cancelRun(run.id, ROUTINE_CHECK_ITEMS_LOST); continue; }
         const triggerSource = run.triggerSource ?? (run.manual ? "manual" : "schedule");
         const definition = triggerSource === "schedule"
           ? this.routines.find((routine) => routine.id === run.routineId)

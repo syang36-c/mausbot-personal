@@ -29,6 +29,8 @@ export interface RoutineChecks {
   release(key: string): void;
   /** A run holding checked items ended. Called again on later changes to that run. */
   settled(run: RoutineRun): void;
+  /** A queued run whose handed items this process no longer holds (a restart forgot them): its answer could not be used, so it is cancelled and its items read again. */
+  stale?(run: RoutineRun): boolean;
   /** What these checks can find after a Cloud home's sleep (routine-due.ts); absent means "connected". */
   sleepReads?(routine: Routine): SleepReads;
 }

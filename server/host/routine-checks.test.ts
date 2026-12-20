@@ -139,6 +139,20 @@ describe("a routine's checks", () => {
     expect((await s.checks.check(s.routine({ checks: ["calendar"] }), { manual: false })).run).toBeUndefined();
   });
 
+  it("tells a watch run whose items a restart forgot, and gives its mail back for the next check", async () => {
+    const s = setup();
+    s.mail("a", 5);
+    const first = await s.checks.check(s.routine(), { manual: false });
+    const queued = run(first.run!.key, "queued", "brief");
+    expect(s.checks.stale(queued)).toBe(false);
+    const restarted = s.make();
+    expect(restarted.stale(queued)).toBe(true);
+    restarted.settled(run(first.run!.key, "cancelled", "brief"));
+    s.advance(15 * MINUTE);
+    const again = await restarted.check(s.routine(), { manual: false });
+    expect(restarted.items(again.run!.key)?.mail.map((email) => email.id)).toEqual(["a"]);
+  });
+
   it("a run that fails gives its items back for the next check", async () => {
     const s = setup();
     s.mail("a", 5);

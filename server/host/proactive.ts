@@ -209,6 +209,7 @@ export function createProactive(deps: ProactiveDeps) {
     check: (routine, context) => (readsNothing(routine) ? Promise.resolve({}) : checks.check(routine, context)),
     sleepReads: (routine) => (readsNothing(routine) ? "nothing" : checks.sleepReads(routine)),
     release: checks.release,
+    stale: checks.stale,
     settled: (run) => {
       checks.settled(run);
       if (run.deliver === "brief" && run.status === "failed") void brief.refresh();
