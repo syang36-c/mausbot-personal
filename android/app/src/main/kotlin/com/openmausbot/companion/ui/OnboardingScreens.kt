@@ -68,7 +68,7 @@ object OnboardingCopy {
     const val UNPAIRED_HOME_BODY =
         "Pair this phone with OpenMausBot to see your chats and respond to your bots."
     const val UNPAIRED_HOME_HINT =
-        "On your computer, open OpenMausBot → Settings → Phone."
+        "On your computer, open OpenMausBot → Settings → Devices → Add a device."
     const val UNPAIRED_HOME_CONNECT = "Connect computer"
 
     const val NOTIFICATIONS_TITLE = "Stay in the loop"
@@ -242,7 +242,7 @@ fun UnpairedHomeScreen(onConnect: () -> Unit, onOpenSettings: () -> Unit) {
             Text(
                 text = lang.pick(
                     en = OnboardingCopy.UNPAIRED_HOME_HINT,
-                    zh = "在电脑上打开 OpenMausBot → 设置 → 手机。",
+                    zh = "在电脑上打开 OpenMausBot → 设置 → 设备 → 添加设备。",
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = secondaryTint,

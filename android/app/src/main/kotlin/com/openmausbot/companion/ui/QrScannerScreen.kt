@@ -103,8 +103,8 @@ fun QrScannerScreen(onCancel: () -> Unit, validate: (String) -> String?) {
             access == CameraAccess.DENIED -> EmptyState(
                 title = lang.pick(en = "Camera access needed", zh = "需要相机权限"),
                 description = lang.pick(
-                    en = "Allow camera access to scan the pairing QR code shown by OpenMausBot, or go back and enter the address and code by hand.",
-                    zh = "请允许使用相机，以扫描 OpenMausBot 显示的配对二维码；也可以返回，手动输入地址和配对码。",
+                    en = "Allow camera access to scan the pairing QR code shown by OpenMausBot, or go back and paste the pairing link (Copy link on your computer) under Other ways to connect.",
+                    zh = "请允许使用相机，以扫描 OpenMausBot 显示的配对二维码；也可以返回，在“其他连接方式”里粘贴电脑上“复制链接”得到的配对链接。",
                 ),
             ) {
                 Button(onClick = environment.openAppSettings) { Text(lang.pick(en = "Open Settings", zh = "打开设置")) }
@@ -282,8 +282,8 @@ internal fun <A> CameraLifecycle.startAnalyzing(
 }
 
 private fun cameraUnavailable(lang: UiLanguage): String = lang.pick(
-    en = "This phone's camera could not be started. Use its Camera app to read the QR code, or enter the address and code by hand.",
-    zh = "无法启动这部手机的相机。请用相机应用扫描二维码，或手动输入地址和配对码。",
+    en = "This phone's camera could not be started. Use its Camera app to read the QR code, or paste the pairing link (Copy link on your computer) under Other ways to connect.",
+    zh = "无法启动这部手机的相机。请用相机应用扫描二维码，或在“其他连接方式”里粘贴电脑上“复制链接”得到的配对链接。",
 )
 
 

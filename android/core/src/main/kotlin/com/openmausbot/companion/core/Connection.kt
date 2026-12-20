@@ -365,8 +365,12 @@ val Connection.e2eRoutes: List<okhttp3.HttpUrl>
         .distinct()
 
 data class PairingInvite(val connection: Connection, val credential: String) {
+    /** The server's placeholder address (server/phone-relay.ts) for an invitation whose only route is MausBot Relay, which this app cannot dial. */
+    val relayOnly: Boolean get() = connection.e2e != null && connection.host == RELAY_ONLY_HOST
+
     companion object {
         private const val MAX_ENDPOINTS = 8
+        private const val RELAY_ONLY_HOST = "relay-only.invalid"
 
         fun parse(url: URI): PairingInvite? {
             if (url.scheme.equals("https", true) || url.scheme.equals("http", true)) {

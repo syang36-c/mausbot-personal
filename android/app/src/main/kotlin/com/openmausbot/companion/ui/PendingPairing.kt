@@ -321,6 +321,7 @@ internal data class PairingConfirmation(
     /** Complete normalized origin, without any path, query or credential. */
     val address: String,
     val usesHttps: Boolean,
+    val encrypted: Boolean = false,
     val step: Step,
 ) {
     sealed interface Step {
@@ -336,7 +337,11 @@ internal data class PairingConfirmation(
 
     val notice: String
         get() = when (step) {
-            is Step.Confirm -> if (usesHttps) PairingCopy.CONFIRM_HTTPS else PairingCopy.CONFIRM_SCAN
+            is Step.Confirm -> when {
+                encrypted -> PairingCopy.CONFIRM_ENCRYPTED
+                usesHttps -> PairingCopy.CONFIRM_HTTPS
+                else -> PairingCopy.CONFIRM_SCAN
+            }
             Step.EnterCode -> PairingCopy.ENTER_CODE
             Step.Rescan -> PairingCopy.RESCAN
         }
@@ -356,6 +361,7 @@ internal data class PairingConfirmation(
                 name = connection.name.ifBlank { address },
                 address = address,
                 usesHttps = connection.activeEndpoint?.isSecure == true,
+                encrypted = connection.e2e != null,
                 step = when {
                     pending.needsRescan(secrets) -> Step.Rescan
                     else -> pending.credential(secrets)?.let(Step::Confirm) ?: Step.EnterCode
@@ -373,6 +379,14 @@ internal object PairingCopy {
     const val CONFIRM_HTTPS: String =
         "Only continue if this is the computer whose QR code you just scanned. " +
             "Confirming establishes an authenticated HTTPS companion connection."
+
+    const val CONFIRM_ENCRYPTED: String =
+        "Only continue if this is the computer whose QR code you just scanned. " +
+            "Confirming sets up an end-to-end encrypted connection that only this phone and that computer can read."
+
+    const val RELAY_ONLY: String =
+        "This QR code only works through MausBot Relay, which this app can't use yet. " +
+            "On your computer, turn on Tailscale or a public address and scan the new code."
 
     /**
      * Mirrors `ios/App/PairingView.swift`, which says of a scanned computer:

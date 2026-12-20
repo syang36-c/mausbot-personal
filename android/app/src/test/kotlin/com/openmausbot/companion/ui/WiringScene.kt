@@ -65,6 +65,7 @@ internal class WiringScene(
     permissions: CompanionPermissions? = null,
     mic: MicPermissionController? = null,
     openAppSettings: () -> Unit = {},
+    requestPermissions: (Array<String>) -> Unit = {},
     language: AppLanguage? = null,
     /** The body of the nth stream (1-based). Hangs by default, like a live SSE. */
     private val events: (Int) -> Flow<StreamFrame> = { flow { awaitCancellation() } },
@@ -126,7 +127,7 @@ internal class WiringScene(
             preferredLanguages = { listOf("en-US") },
         ),
         chatDrafts = ChatDraftHolder(),
-        requestPermissions = {},
+        requestPermissions = requestPermissions,
         openAppSettings = openAppSettings,
         shareTranscript = { _, _ -> null },
         openCloudDesktop = { null },

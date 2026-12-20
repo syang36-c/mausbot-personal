@@ -38,4 +38,12 @@ class E2ePairingInviteTest {
         val plain = "openmausbot://pair?address=192.168.1.20:8810&token=$token"
         assertNull(PairingInvite.parse(plain)!!.connection.e2e)
     }
+
+    @Test
+    fun anInviteWhoseOnlyRouteIsTheRelayPlaceholderIsRelayOnly() {
+        val descriptor = b64u("""{"v":1,"k":"$key"}""".toByteArray())
+        val relayOnly = PairingInvite.parse("openmausbot://pair?address=relay-only.invalid%3A443&token=$token&e2e=$descriptor")!!
+        assertEquals(true, relayOnly.relayOnly)
+        assertEquals(false, PairingInvite.parse(link(descriptor))!!.relayOnly)
+    }
 }

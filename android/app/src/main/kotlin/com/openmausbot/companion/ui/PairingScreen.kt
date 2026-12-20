@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.core.APIError
 import com.openmausbot.companion.core.Connection
+import com.openmausbot.companion.permissions.CompanionPermissions
 import com.openmausbot.companion.core.PairingInvite
 import com.openmausbot.companion.core.PairingRouteError
 import com.openmausbot.companion.core.ServerPairingRetryError
@@ -146,6 +148,15 @@ fun PairingScreen(onCancel: () -> Unit) {
         failure = null
     }
 
+    // Android 17 blocks the Wi-Fi socket of a pairing until local network access is allowed, and the
+    // pairing only becomes the app's connection after it is redeemed, so ask while the form is open.
+    LaunchedEffect(pending?.handle) {
+        val connection = pending?.connection ?: return@LaunchedEffect
+        if (environment.permissions.localNetworkNeeded(connection)) {
+            environment.requestPermissions(arrayOf(CompanionPermissions.PERMISSION_ACCESS_LOCAL_NETWORK))
+        }
+    }
+
     val invite by session.pairingInvite.collectAsState()
     // One key, and it is the invite. `takeInvite` refuses while a redemption
     // holds the slot, and what brings the refused invitation back is not a
@@ -185,14 +196,33 @@ fun PairingScreen(onCancel: () -> Unit) {
         environment.discovery.discover().collect { value = it }
     }
 
+    // System Back goes one step back, like the visible exits: scanner to the form,
+    // confirmation to the list, and nothing at all while a redemption is in flight.
+    BackHandler(enabled = showingScanner) { showingScanner = false }
+    BackHandler(enabled = !showingScanner && pending != null && !pairing) {
+        val current = pending ?: return@BackHandler
+        pending = null
+        code = ""
+        secrets.clear(current.handle)
+        failure = null
+    }
+    BackHandler(enabled = pairing) {}
+
     if (showingScanner) {
         QrScannerScreen(
             onCancel = { showingScanner = false },
             validate = { payload ->
-                if (PairingInvite.parse(payload) == null) {
-                    environment.chatPreferences.language.value.ui.pick(
+                val scanned = PairingInvite.parse(payload)
+                val scanLang = environment.chatPreferences.language.value.ui
+                if (scanned == null) {
+                    scanLang.pick(
                         en = "That isn't an OpenMausBot pairing QR code.",
                         zh = "这不是 OpenMausBot 的配对二维码。",
+                    )
+                } else if (scanned.relayOnly) {
+                    scanLang.pick(
+                        en = PairingCopy.RELAY_ONLY,
+                        zh = "这个二维码只能通过 MausBot Relay 连接，本应用暂不支持。请在电脑上开启 Tailscale 或公网地址后重新扫描。",
                     )
                 } else {
                     // Session decides whether this invite may be accepted at all
@@ -345,7 +375,7 @@ fun PairingScreen(onCancel: () -> Unit) {
                             failure = lang.pick(
                                 en = "That computer did not answer with an address. " +
                                     "Enter the address shown in Phone settings instead.",
-                                zh = "这台电脑没有返回地址。请输入电脑上“设置 → 手机”中显示的地址。",
+                                zh = "这台电脑没有返回地址。请输入电脑上“设置 → 设备”里手机页面显示的地址。",
                             )
                         } else {
                             openPending(connection, fromScan = false)
@@ -373,6 +403,20 @@ fun PairingScreen(onCancel: () -> Unit) {
                     onContinue = {
                         haptics.play(HapticCue.SELECT)
                         failure = null
+                        val pastedLink = manualAddress.trim()
+                        val pasted = PairingInvite.parse(pastedLink)
+                        if (pasted != null) {
+                            if (pasted.relayOnly) {
+                                failure = lang.pick(
+                                    en = PairingCopy.RELAY_ONLY,
+                                    zh = "这个链接只能通过 MausBot Relay 连接，本应用暂不支持。请在电脑上开启 Tailscale 或公网地址后重新复制。",
+                                )
+                            } else {
+                                session.receivePairingURL(pastedLink)
+                                manualAddress = ""
+                            }
+                            return@ManualSection
+                        }
                         val connection = Connection.parse(manualAddress)
                         if (connection == null) {
                             failure = lang.pick(
@@ -454,11 +498,11 @@ internal fun pairingFailureDisposition(
 private fun SetupSection(lang: UiLanguage = UiLanguage.EN, onScan: () -> Unit) {
     SectionCard(title = lang.pick(en = "On your computer", zh = "在电脑上操作")) {
         Text(
-            lang.pick(en = "1.  Open OpenMausBot → Settings → Phone", zh = "1.  打开 OpenMausBot → 设置 → 手机"),
+            lang.pick(en = "1.  Open OpenMausBot → Settings → Devices", zh = "1.  打开 OpenMausBot → 设置 → 设备"),
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            lang.pick(en = "2.  Choose Set up a phone", zh = "2.  选择“设置手机”"),
+            lang.pick(en = "2.  Choose Add a device, then Phone", zh = "2.  选择“添加设备”，再选“手机”"),
             style = MaterialTheme.typography.bodyMedium,
         )
         Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) {
@@ -518,7 +562,7 @@ private fun DiscoverySection(
                             en = "If it never appears, install Tailscale on both and sign in to the " +
                                 "same account — Phone settings will then show a name ending in " +
                                 ".ts.net to enter below.",
-                            zh = "如果一直找不到，请在两台设备上安装 Tailscale 并登录同一个账号，然后在下方输入“设置 → 手机”中显示的以 .ts.net 结尾的地址。",
+                            zh = "如果一直找不到，请在两台设备上安装 Tailscale 并登录同一个账号，然后在下方输入“设置 → 设备”里手机页面显示的以 .ts.net 结尾的地址。",
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = secondaryTint,
@@ -551,7 +595,7 @@ private fun ManualSection(
         OutlinedTextField(
             value = address,
             onValueChange = onAddressChange,
-            placeholder = { Text(lang.pick(en = "https://mac.example or 192.168.1.42:8810", zh = "https://mac.example 或 192.168.1.42:8810")) },
+            placeholder = { Text(lang.pick(en = "Address, or the pairing link you copied", zh = "地址，或复制的配对链接")) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
@@ -568,7 +612,7 @@ private fun ManualSection(
                 en = "Whatever Phone settings on your computer shows — a secure https:// " +
                     "address, an address on this network, or a Tailscale name like " +
                     "macbook.tail1234.ts.net:8810.",
-                zh = "输入电脑上“设置 → 手机”中显示的地址，例如 https:// 地址、本地网络地址，或 macbook.tail1234.ts.net:8810 这样的 Tailscale 名称。",
+                zh = "输入电脑上“设置 → 设备”里手机页面显示的地址，例如 https:// 地址、本地网络地址，或 macbook.tail1234.ts.net:8810 这样的 Tailscale 名称。",
             ),
             style = MaterialTheme.typography.bodyMedium,
             color = secondaryTint,
@@ -600,8 +644,11 @@ private fun CodeSection(
         val localizedNotice = when (lang) {
             UiLanguage.EN -> confirmation.notice
             UiLanguage.ZH -> when (confirmation.step) {
-                is PairingConfirmation.Step.Confirm ->
+                is PairingConfirmation.Step.Confirm -> if (confirmation.encrypted) {
+                    "仅当这是你刚扫描的二维码对应的电脑时才继续。确认后将建立端到端加密连接，只有这部手机和那台电脑能读取内容。"
+                } else {
                     "仅当这是你刚扫描的二维码对应的电脑时才继续。请使用可信的 Wi-Fi 网络或 Tailnet。"
+                }
                 PairingConfirmation.Step.EnterCode ->
                     "请输入电脑或服务器上显示的配对码："
                 PairingConfirmation.Step.Rescan ->

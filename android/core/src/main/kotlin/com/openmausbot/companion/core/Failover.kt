@@ -216,8 +216,8 @@ object ConnectionAdvice {
                 zh = "解析不到“$host”。如果这是 Tailscale 地址，这部手机可能没连上 tailnet。",
             )
             ConnectionFailure.CANNOT_CONNECT_TO_HOST -> lang.pick(
-                en = "Reached your computer, but Phone access isn't answering on port $port — open OpenMausBot → Settings → Phone.",
-                zh = "找到了电脑，但端口 $port 上的手机访问没有响应。请打开电脑上的 OpenMausBot → 设置 → 手机。",
+                en = "Reached your computer, but Phone access isn't answering on port $port — open OpenMausBot → Settings → Devices.",
+                zh = "找到了电脑，但端口 $port 上的手机访问没有响应。请打开电脑上的 OpenMausBot → 设置 → 设备。",
             )
             ConnectionFailure.TIMED_OUT -> lang.pick(
                 en = "No route to your computer at $host — different network, or a firewall.",
