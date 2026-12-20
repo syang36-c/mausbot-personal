@@ -37,6 +37,21 @@ class RoutineRulesTest {
     private val en = Locale.US
 
     @Test
+    fun `editing a daily routine on the phone keeps the date the desktop said it starts on`() {
+        val stored = com.openmausbot.companion.core.CompanionJson.decodeFromString<RoutineSchedule>(
+            """{"type":"daily","time":"09:30","weekdays":[3],"startsAt":1788307200000}""",
+        )
+        val edited = RoutineRules.schedule(
+            RoutineSchedule.Kind.DAILY, onceAtMillis = 0.0, hour = 10, minute = 0, weekdays = setOf(3, 5),
+            startsAt = stored.startsAt,
+        )
+        assertEquals(
+            """{"type":"daily","time":"10:00","weekdays":[3,5],"startsAt":1788307200000}""",
+            com.openmausbot.companion.core.CompanionJson.encodeToString(RoutineSchedule.serializer(), edited),
+        )
+    }
+
+    @Test
     fun `routine copy distinguishes fresh context from the shared results thread`() {
         assertEquals("Routine = scheduled work with one results thread", RoutineRules.HEADER_ROUTINE)
         for (footer in listOf(RoutineRules.SCHEDULE_FOOTER, RoutineRules.INTERVAL_SCHEDULE_FOOTER)) {

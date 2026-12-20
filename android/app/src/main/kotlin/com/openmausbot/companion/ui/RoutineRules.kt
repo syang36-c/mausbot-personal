@@ -432,10 +432,11 @@ object RoutineRules {
         minute: Int,
         weekdays: Set<Int>,
         everyMinutes: Int = DEFAULT_INTERVAL,
+        startsAt: Long? = null,
     ): RoutineSchedule = when (kind) {
         RoutineSchedule.Kind.ONCE -> RoutineSchedule.once(onceAtMillis)
         RoutineSchedule.Kind.DAILY ->
-            RoutineSchedule.daily(timeText(hour, minute), weekdays.sorted())
+            RoutineSchedule.daily(timeText(hour, minute), weekdays.sorted(), startsAt)
         RoutineSchedule.Kind.INTERVAL ->
             RoutineSchedule.interval(everyMinutes, onceAtMillis.toLong())
         RoutineSchedule.Kind.UNKNOWN -> RoutineSchedule(kind)

@@ -1486,6 +1486,8 @@ data class RoutineSchedule(
     val weekdays: List<Int>? = null,
     val everyMinutes: Int? = null,
     val anchorAt: Long? = null,
+    /** A daily repeat runs no earlier than this instant (epoch ms). */
+    val startsAt: Long? = null,
 ) {
     @Serializable(with = RoutineScheduleKindSerializer::class)
     enum class Kind { ONCE, DAILY, INTERVAL, UNKNOWN }
@@ -1493,8 +1495,8 @@ data class RoutineSchedule(
     companion object {
         fun once(atMillis: Double): RoutineSchedule = RoutineSchedule(Kind.ONCE, at = atMillis)
 
-        fun daily(time: String, weekdays: List<Int>): RoutineSchedule =
-            RoutineSchedule(Kind.DAILY, time = time, weekdays = weekdays)
+        fun daily(time: String, weekdays: List<Int>, startsAt: Long? = null): RoutineSchedule =
+            RoutineSchedule(Kind.DAILY, time = time, weekdays = weekdays, startsAt = startsAt)
 
         fun interval(everyMinutes: Int, anchorAtMillis: Long): RoutineSchedule =
             RoutineSchedule(

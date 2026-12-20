@@ -237,6 +237,7 @@ internal fun RoutineEditorSheet(
                                 minute = dailyMinuteOfDay % 60,
                                 weekdays = weekdays,
                                 everyMinutes = intervalMinutes ?: RoutineRules.DEFAULT_INTERVAL,
+                                startsAt = seed?.schedule?.startsAt,
                             )
                             val saved = session.saveRoutine(
                                 RoutineRules.input(
