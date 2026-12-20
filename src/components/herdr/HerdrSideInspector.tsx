@@ -111,7 +111,7 @@ function normalizeGitStatus(raw: unknown): HerdrGitStatusResponse {
     })
     .filter((c): c is HerdrGitChange => c !== null);
   return {
-    isRepo: rec.isRepo !== false, branch: typeof rec.branch === "string" ? rec.branch : undefined,
+    isRepo: rec.isRepo !== false, ...(typeof rec.root === "string" ? { root: rec.root } : {}), branch: typeof rec.branch === "string" ? rec.branch : undefined,
     detached: Boolean(rec.detached), ahead: typeof rec.ahead === "number" ? rec.ahead : undefined,
     behind: typeof rec.behind === "number" ? rec.behind : undefined, changes,
     ...(rec.truncated === true ? { truncated: true } : {}),
@@ -232,6 +232,8 @@ export function HerdrSideInspector({
   onClose, onCreateWorktree, fetchTreeImpl, fetchChangesImpl, className,
 }: HerdrSideInspectorProps) {
   const rootPath = (cwd ?? "").trim();
+  const rootPathRef = useRef(rootPath);
+  rootPathRef.current = rootPath;
   const machineParam = machine ? String(machine) : undefined;
   const headerSubLabel = spaceName?.trim() || "";
 
@@ -275,17 +277,20 @@ export function HerdrSideInspector({
     setCtxMenu({ x: Math.max(8, Math.min(e.clientX, maxW)), y: Math.max(8, Math.min(e.clientY, maxH)), relPath, ...extra });
   };
 
+  // A change's path is relative to its Git root, which may sit above the folder the pane runs in.
+  const actionRoot = mode === "changes" ? gitStatus.root ?? rootPath : rootPath;
+
   const handleRevealInExplorer = async (relPath: string) => {
     setCtxMenu(null);
-    if (!rootPath) return;
+    if (!actionRoot) return;
     await api("/api/external-agents/fs/reveal", {
-      method: "POST", body: JSON.stringify({ machine: machineParam, cwd: rootPath, path: relPath }),
+      method: "POST", body: JSON.stringify({ machine: machineParam, cwd: actionRoot, path: relPath }),
     }).catch((err: unknown) => (mode === "files" ? setTreeError : setGitError)(err instanceof Error ? err.message : t("files.failed")));
   };
 
   const openInDefaultApp = (relPath: string) => {
     setCtxMenu(null);
-    void openFileReferenceInDefaultApp(relPath, { cwd: rootPath, machine: machineParam });
+    void openFileReferenceInDefaultApp(relPath, { cwd: actionRoot, machine: machineParam });
   };
 
   const loadDir = useCallback(async (dirPath: string) => {
@@ -294,6 +299,7 @@ export function HerdrSideInspector({
     const raw = fetchTreeImpl
       ? await fetchTreeImpl({ cwd: rootPath, path: dirPath, machine: machineParam })
       : await api(`/api/external-agents/fs/tree?${query.toString()}`, { background: true });
+    if (rootPathRef.current !== rootPath) return;
     setDirMap((prev) => ({ ...prev, [dirPath]: normalizeFileEntries(raw, dirPath) }));
     setClippedDirs((prev) => {
       const next = new Set(prev);
@@ -323,7 +329,7 @@ export function HerdrSideInspector({
       const raw = fetchChangesImpl
         ? await fetchChangesImpl({ cwd: rootPath, machine: machineParam })
         : await api(`/api/external-agents/git/changes?${query.toString()}`, { background: true });
-      setGitStatus(normalizeGitStatus(raw));
+      if (rootPathRef.current === rootPath) setGitStatus(normalizeGitStatus(raw));
     } catch (err) { setGitError(err instanceof Error ? err.message : t("files.failed")); }
     finally { setLoadingGit(false); }
   }, [rootPath, machineParam, fetchChangesImpl]);
@@ -332,6 +338,7 @@ export function HerdrSideInspector({
     setExpandedDirs(new Set());
     setDirMap({});
     setClippedDirs(new Set());
+    setGitStatus({ isRepo: true, changes: [] });
     setChangesFilter("");
     if (!rootPath) return;
     if (mode === "files") void refreshRootTree();
@@ -623,7 +630,7 @@ export function HerdrSideInspector({
           </button>
           <button
             type="button" role="menuitem"
-            onClick={() => { void copyText((ctxMenu.paths ?? [ctxMenu.relPath]).map((path) => joinWorkspaceAbsolutePath(rootPath, path, machineParam)).join("\n")); setCtxMenu(null); }}
+            onClick={() => { void copyText((ctxMenu.paths ?? [ctxMenu.relPath]).map((path) => joinWorkspaceAbsolutePath(actionRoot, path, machineParam)).join("\n")); setCtxMenu(null); }}
             className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover"
           >
             <Copy size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
