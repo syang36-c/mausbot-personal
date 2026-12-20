@@ -60,6 +60,7 @@ export function createLocalAppsRoutes(deps: LocalAppsRouteDeps): RouteHandler {
   return async ({ req, res, url, path, method, auth, json, readBody }) => {
     if (path === LIST) {
       if (method === "GET") {
+        if (!apps.readable) return json(res, 503, { error: "The saved apps file here can't be read (it may be damaged or from a newer version)." });
         const visible = deps.visibleFor(auth);
         res.setHeader("cache-control", "private, no-store");
         return json(res, 200, { apps: apps.list().filter((record) => sees(auth, record, visible)).map((record) => shown(auth, record)) } satisfies LocalAppsList);

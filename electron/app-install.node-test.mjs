@@ -192,6 +192,19 @@ test("cleanup removes launchers of apps that are gone, and leftover staging fold
   assert.deepEqual((await installer.installedApps()).map((a) => a.id), [L("keep")]);
 });
 
+test("cleanup removes only the launchers of the workspace whose apps it was given", async () => {
+  const { fs, options, dir } = mac();
+  let open = "";
+  const installer = createAppInstaller({ ...options, workspace: () => open });
+  await installer.installApp({ id: L("inA"), name: "In A" });
+  open = "profile-b";
+  await installer.installApp({ id: L("inB"), name: "In B" });
+  assert.deepEqual(await installer.cleanup([]), [L("inB")]);
+  assert.ok(fs.entries.has(`${dir}/In A.app`));
+  open = "";
+  assert.deepEqual(await installer.cleanup([]), [L("inA")]);
+});
+
 test("refusals: unavailable when off, a bad id, and an unreadable list starts again", async () => {
   const off = mac({ enabled: false });
   assert.deepEqual(await off.installer.installApp({ id: L("notes"), name: "N" }), { ok: false, reason: "unavailable" });

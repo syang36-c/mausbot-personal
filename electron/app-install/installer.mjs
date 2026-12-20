@@ -21,10 +21,11 @@ const MANIFEST = "installed.json";
  * folder), `executable` (MausBot's own executable or AppImage), `hostBundleId` (MausBot's macOS bundle id), `enabled`
  * (false in an unpackaged build), and the effects: `fs` (node:fs/promises shape), `run(file, args)` resolving
  * `{ code, stdout }`, `shell` (Electron's: `trashItem`, `writeShortcutLink`, `readShortcutLink`), `resizePng(png, side)`
- * returning a PNG or null, `log(line)`.
+ * returning a PNG or null, `log(line)`. `workspace()`: which workspace is open ("" for this computer's own); a launcher
+ * belongs to the workspace that installed it, and only that workspace's list of saved apps may remove it.
  */
 export function createAppInstaller(options) {
-  const { platform, path, home, userData, fs, run = null, shell = {}, resizePng = null, log = () => {} } = options;
+  const { platform, path, home, userData, fs, run = null, shell = {}, resizePng = null, log = () => {}, workspace = () => "" } = options;
   const enabled = options.enabled !== false && ["darwin", "win32", "linux"].includes(platform) && Boolean(home && userData && path)
     && (platform !== "win32" || (Boolean(options.appData) && typeof shell.writeShortcutLink === "function"))
     && (platform === "darwin" || Boolean(options.executable));
@@ -307,7 +308,7 @@ export function createAppInstaller(options) {
       } else if (before.length) await resolveDesktop();
       const kept = new Set(files.map((f) => nameKey(f.path)));
       for (const file of previous?.files ?? []) if (!kept.has(nameKey(file.path))) await removeOwned(id, file).catch(() => false);
-      manifest.apps[id] = { name: written.name, files, ...(options.executable ? { target: options.executable } : {}) };
+      manifest.apps[id] = { name: written.name, files, workspace: workspace(), ...(options.executable ? { target: options.executable } : {}) };
       await writeManifest(manifest);
       return { ok: true, app: view(id, manifest.apps[id], files.some(isDesktopFile)) };
     }),
@@ -378,7 +379,7 @@ export function createAppInstaller(options) {
       // Only where a Desktop item was made: reading the Desktop folder asks the person for access on macOS.
       if (Object.values(manifest.apps).some((entry) => entry.files?.some(isDesktopFile))) await desktopItems.sweep(await resolveDesktop());
       for (const id of Object.keys(manifest.apps)) {
-        if (keep.has(id)) continue;
+        if (keep.has(id) || (manifest.apps[id].workspace ?? "") !== workspace()) continue;
         await uninstallLocked(manifest, id);
         removed.push(id);
       }

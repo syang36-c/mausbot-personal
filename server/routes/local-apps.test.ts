@@ -103,6 +103,13 @@ describe("local apps", () => {
     expect((await call("GET", "/api/local-apps")).body.apps).toHaveLength(1);
   });
 
+  it("does not answer an unreadable catalog with an empty list, which would read as every app being gone", async () => {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(localAppsFile(DATA_DIR), JSON.stringify({ version: 2, apps: [{ id: "la_from_a_newer_bu" }] }));
+    const { call } = await fixture();
+    expect((await call("GET", "/api/local-apps")).status).toBe(503);
+  });
+
   it("follows the newest version the bot shows in that conversation and keeps the earlier ones", async () => {
     const { page, update, save, call } = await fixture();
     const messageId = page("<p>one</p>");

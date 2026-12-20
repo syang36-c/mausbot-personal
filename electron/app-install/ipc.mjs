@@ -24,7 +24,7 @@ export function installAppInstall({ ipcMain, guard, installer }) {
 }
 
 /** Main's wiring: the real folders, Electron's shell and image tools, and `execFile` for sips, iconutil and xdg-user-dir. */
-export function createDesktopAppInstaller({ app, shell, nativeImage, env, platform, log }) {
+export function createDesktopAppInstaller({ app, shell, nativeImage, env, platform, workspace, log }) {
   const userData = app.getPath("userData");
   const executable = platform === "linux" ? env.APPIMAGE || process.execPath : process.execPath;
   const installer = createAppInstaller({
@@ -38,6 +38,7 @@ export function createDesktopAppInstaller({ app, shell, nativeImage, env, platfo
     executable,
     hostBundleId: hostBundleId(platform),
     enabled: app.isPackaged,
+    workspace,
     fs: fs.promises,
     shell,
     run: (file, args) => new Promise((resolve) => {

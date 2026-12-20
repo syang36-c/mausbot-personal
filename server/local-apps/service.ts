@@ -57,6 +57,8 @@ export function nameOf(text: string): string {
 
 export interface LocalApps {
   list(): readonly LocalAppRecord[];
+  /** False when the catalog file was there but unreadable: `list` is then empty without the apps being gone. */
+  readonly readable: boolean;
   get(id: string): LocalAppRecord | null;
   view(record: LocalAppRecord): LocalApp;
   save(args: { botId: string; threadId: string; messageId: string; owner?: string }): { ok: true; app: LocalAppRecord; created: boolean } | SaveRefusal;
@@ -119,6 +121,7 @@ export function createLocalApps(deps: {
 
   return {
     list: () => store.list(),
+    readable: store.readable,
     get: (id) => {
       const record = store.get(id);
       return record ? followRow(record) : null;
