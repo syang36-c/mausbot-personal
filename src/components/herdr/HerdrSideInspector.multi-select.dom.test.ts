@@ -51,7 +51,7 @@ describe("picking several files in the tree", () => {
     await click("00_research.md");
     await click("02_one_paragraph.md", { shiftKey: true });
     await act(async () => { row("01_one_sentence.md").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-    await act(async () => { menuItem("复制 3 个绝对路径")!.click(); });
+    await act(async () => { menuItem("Copy 3 absolute paths")!.click(); });
     expect(copied).toEqual(["/home/u/novel/00_research.md\n/home/u/novel/01_one_sentence.md\n/home/u/novel/02_one_paragraph.md"]);
   });
 
@@ -59,7 +59,7 @@ describe("picking several files in the tree", () => {
     await click("00_research.md");
     await click("01_one_sentence.md", { shiftKey: true });
     await act(async () => { row("03_characters.md").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-    await act(async () => { menuItem("复制绝对路径")!.click(); });
+    await act(async () => { menuItem("Copy absolute path")!.click(); });
     expect(copied).toEqual(["/home/u/novel/03_characters.md"]);
     expect(picked()).toEqual(["03_characters.md"]);
   });

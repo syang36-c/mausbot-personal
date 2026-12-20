@@ -29,7 +29,7 @@ const change = (name: string) => [...host.querySelectorAll<HTMLButtonElement>("b
 it("copies a change's absolute path under the Git root, not the folder the pane runs in", async () => {
   await show({ cwd: "/repo/pkg", fetchChangesImpl: async () => ({ root: "/repo", changes: [{ group: "workingTree", status: "M", path: "README.md" }] }) });
   await act(async () => { change("README.md").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "复制绝对路径")!.click(); });
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Copy absolute path")!.click(); });
   expect(copied).toEqual(["/repo/README.md"]);
 });
 

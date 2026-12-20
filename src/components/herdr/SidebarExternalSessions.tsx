@@ -93,6 +93,9 @@ export function SidebarExternalSessions({
   const storeSnapshot = useExternalAgentsStore();
   const { refresh } = storeSnapshot;
   const agents = agentsOverride ?? storeSnapshot.agents;
+  // An override stands in for the store's read, so the store's loading and failure say nothing about it.
+  const loading = !agentsOverride && storeSnapshot.loading;
+  const loadFailed = !agentsOverride && storeSnapshot.loadFailed;
   const spaces = storeSnapshot.spaces;
   const providers = providersOverride ?? storeSnapshot.providers;
   const agyProjects = agyProjectsOverride ?? storeSnapshot.agyProjects;
@@ -282,11 +285,11 @@ export function SidebarExternalSessions({
   }> = [
     {
       key: "agyDesktop", title: "Antigravity (AGY)",
-      subtitle: providers.agyDesktop && !storeSnapshot.agyConnected ? "未检测到正在运行的 Antigravity 桌面端" : "桌面端对话与子代理任务",
+      subtitle: providers.agyDesktop && !storeSnapshot.agyConnected ? t("externalAgents.sessions.agyNotRunning") : t("externalAgents.sessions.agySubtitle"),
       program: "agy", source: "agy-desktop",
     },
-    { key: "codexDesktop", title: "Codex Desktop", subtitle: "手动接入本地 Codex 历史会话", program: "codex", source: "codex-standalone" },
-    { key: "claudeDesktop", title: "Claude Code", subtitle: "手动接入本地 Claude 独立会话", program: "claude", source: "claude-standalone" },
+    { key: "codexDesktop", title: "Codex Desktop", subtitle: t("externalAgents.sessions.codexSubtitle"), program: "codex", source: "codex-standalone" },
+    { key: "claudeDesktop", title: "Claude Code", subtitle: t("externalAgents.sessions.claudeSubtitle"), program: "claude", source: "claude-standalone" },
   ];
 
   const headerButton = cn("flex size-7 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-raised hover:text-ink", SIMPLE_ROW_FOCUS);
@@ -318,12 +321,12 @@ export function SidebarExternalSessions({
       );
     }
     const items: (RowMenuItem | "divider")[] = [
-      ...(ownTerminal ? [{ label: "重命名", icon: <Pencil size={13} className="text-ink-secondary" aria-hidden="true" />, onSelect: () => setRenaming({ id: agent.id, draft: agent.title }) }] : []),
+      ...(ownTerminal ? [{ label: t("externalAgents.sessions.rename"), icon: <Pencil size={13} className="text-ink-secondary" aria-hidden="true" />, onSelect: () => setRenaming({ id: agent.id, draft: agent.title }) }] : []),
       ...(bindCwd ? [{
-        label: "绑定为项目机器人", icon: <BotIcon size={13} className="text-ink-secondary" aria-hidden="true" />,
+        label: t("externalAgents.sessions.bindBot"), icon: <BotIcon size={13} className="text-ink-secondary" aria-hidden="true" />,
         onSelect: () => openNewProjectSessionDialog({ kind: "bot", cwd: bindCwd, machine: agent.machine ?? machine, ...(folderName ? { name: folderName } : {}) }),
       }] : []),
-      ...(ownTerminal ? ["divider" as const, { label: "关闭终端", icon: <Trash2 size={13} aria-hidden="true" />, danger: true, onSelect: () => requestClose(agent) }] : []),
+      ...(ownTerminal ? ["divider" as const, { label: t("externalAgents.closeTerminal"), icon: <Trash2 size={13} aria-hidden="true" />, danger: true, onSelect: () => requestClose(agent) }] : []),
     ];
     const hoverButton = "flex size-6 items-center justify-center rounded-md text-ink-tertiary hover:bg-card hover:text-ink";
     return (
@@ -338,7 +341,7 @@ export function SidebarExternalSessions({
           )}
         >
           <AgentBrandIcon program={agent.program} source={agent.source} size={14} className="shrink-0" />
-          {agent.hasSwarm && <Network size={14} aria-label="蜂群" className="shrink-0 text-accent-text" />}
+          {agent.hasSwarm && <Network size={14} aria-label={t("externalAgents.sessions.swarm")} className="shrink-0 text-accent-text" />}
           <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-normal text-ink-secondary group-hover/row:text-ink")}>
             {title}
           </span>
@@ -354,11 +357,11 @@ export function SidebarExternalSessions({
         {items.length > 0 && (
           <div className="absolute end-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 touch:opacity-100">
             {ownTerminal && (
-              <button type="button" onClick={(e) => { e.stopPropagation(); requestClose(agent); }} title="关闭终端" aria-label={`关闭 ${title}`} className={hoverButton}>
+              <button type="button" onClick={(e) => { e.stopPropagation(); requestClose(agent); }} title={t("externalAgents.closeTerminal")} aria-label={t("externalAgents.sessions.closeNamed", { name: title })} className={hoverButton}>
                 <X size={13} aria-hidden="true" />
               </button>
             )}
-            <button type="button" onClick={(e) => openMenuAt(e, items)} title="更多" aria-label={`${title} · 更多`} aria-haspopup="menu" className={hoverButton}>
+            <button type="button" onClick={(e) => openMenuAt(e, items)} title={t("externalAgents.sessions.more")} aria-label={t("externalAgents.sessions.moreNamed", { name: title })} aria-haspopup="menu" className={hoverButton}>
               <MoreVertical size={13} aria-hidden="true" />
             </button>
           </div>
@@ -371,7 +374,7 @@ export function SidebarExternalSessions({
     <div data-sidebar-external-sessions="" className="flex flex-col gap-1.5 pt-0.5">
       {!isSearchMode && (
         <div ref={popoverRef} className="relative flex items-center justify-between gap-1 px-1">
-          <div className={sectionLabel}>项目</div>
+          <div className={sectionLabel}>{t("externalAgents.sessions.projects")}</div>
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
@@ -379,7 +382,7 @@ export function SidebarExternalSessions({
               aria-expanded={providersMenuOpen}
               aria-haspopup="dialog"
               onClick={() => setProvidersMenuOpen((prev) => !prev)}
-              title="接入桌面端的会话"
+              title={t("externalAgents.sessions.connectTitle")}
               className={cn(
                 "inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[12px] font-medium transition-colors motion-reduce:transition-none",
                 SIMPLE_ROW_FOCUS,
@@ -387,21 +390,21 @@ export function SidebarExternalSessions({
               )}
             >
               <Plug size={12} aria-hidden="true" />
-              <span>接入</span>
+              <span>{t("externalAgents.sessions.connect")}</span>
               {connectedCount > 0 && <span className="text-[11px] text-accent-text tabular-nums">{connectedCount}</span>}
             </button>
             {projects.length > 0 && (
               <button
                 type="button"
                 onClick={handleToggleAllFolders}
-                title={anyExpanded ? "折叠全部文件夹" : "展开全部文件夹"}
-                aria-label={anyExpanded ? "折叠全部文件夹" : "展开全部文件夹"}
+                title={anyExpanded ? t("externalAgents.sessions.collapseAll") : t("externalAgents.sessions.expandAll")}
+                aria-label={anyExpanded ? t("externalAgents.sessions.collapseAll") : t("externalAgents.sessions.expandAll")}
                 className={headerButton}
               >
                 {anyExpanded ? <ChevronsDownUp size={13} aria-hidden="true" /> : <ChevronsUpDown size={13} aria-hidden="true" />}
               </button>
             )}
-            <button type="button" onClick={() => void handleAddProject()} title="添加项目" aria-label="添加项目" className={headerButton}>
+            <button type="button" onClick={() => void handleAddProject()} title={t("externalAgents.sessions.addProject")} aria-label={t("externalAgents.sessions.addProject")} className={headerButton}>
               <FolderPlus size={14} aria-hidden="true" />
             </button>
           </div>
@@ -409,12 +412,12 @@ export function SidebarExternalSessions({
           {providersMenuOpen && (
             <div
               role="dialog"
-              aria-label="接入桌面端会话"
+              aria-label={t("externalAgents.sessions.connectAria")}
               data-testid="external-providers-popover"
               className="absolute inset-x-1 top-8.5 z-30 flex flex-col gap-1 rounded-xl border border-edge bg-card p-2 text-ink shadow-lg"
             >
               <div className="px-1.5 pt-0.5 pb-1 text-[12px] font-medium text-ink-secondary">
-                选择要接入侧边栏的桌面端来源
+                {t("externalAgents.sessions.connectPrompt")}
               </div>
               {providerRows.map((row) => {
                 const enabled = providers[row.key];
@@ -436,7 +439,7 @@ export function SidebarExternalSessions({
                     </div>
                     <span className={cn("inline-flex h-5.5 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium", enabled ? "bg-accent/15 text-accent-text" : "bg-inset text-ink-tertiary")}>
                       {enabled && <Check size={11} aria-hidden="true" />}
-                      <span>{enabled ? "已接入" : "点击接入"}</span>
+                      <span>{enabled ? t("externalAgents.sessions.connected") : t("externalAgents.sessions.clickToConnect")}</span>
                     </span>
                   </button>
                 );
@@ -448,25 +451,25 @@ export function SidebarExternalSessions({
 
       <div className="flex flex-col gap-0.5">
         {isSearchMode && (
-          <div className="px-2.5 pt-1 text-[11px] font-medium tracking-wide text-ink-tertiary">项目</div>
+          <div className="px-2.5 pt-1 text-[11px] font-medium tracking-wide text-ink-tertiary">{t("externalAgents.sessions.projects")}</div>
         )}
         {removed && !isSearchMode && (
           <div role="status" className="mx-1 mb-1 flex items-center gap-2 rounded-lg bg-raised/70 px-2.5 py-1.5 text-[12px] text-ink-secondary">
-            <span dir="auto" className="min-w-0 flex-1 truncate">已从列表移除「{removed.name}」</span>
+            <span dir="auto" className="min-w-0 flex-1 truncate">{t("externalAgents.sessions.removedNamed", { name: removed.name })}</span>
             <button
               type="button"
               onClick={() => { removed.undo(); setRemoved(null); }}
               className={cn("shrink-0 rounded-md px-1.5 py-0.5 font-medium text-accent-text hover:bg-card", SIMPLE_ROW_FOCUS)}
             >
-              撤销
+              {t("common.undo")}
             </button>
-            <button type="button" onClick={() => setRemoved(null)} aria-label="关闭" className={cn("shrink-0 rounded-md p-0.5 text-ink-tertiary hover:bg-card hover:text-ink", SIMPLE_ROW_FOCUS)}>
+            <button type="button" onClick={() => setRemoved(null)} aria-label={t("common.close")} className={cn("shrink-0 rounded-md p-0.5 text-ink-tertiary hover:bg-card hover:text-ink", SIMPLE_ROW_FOCUS)}>
               <X size={12} aria-hidden="true" />
             </button>
           </div>
         )}
         {projects.length === 0 && !isSearchMode && (
-          <div className="px-3 py-3 text-[13px] text-ink-tertiary">暂无项目：添加一个文件夹，或在文件夹里开始会话</div>
+          <div className="px-3 py-3 text-[13px] text-ink-tertiary">{t("externalAgents.sessions.noProjects")}</div>
         )}
         {projects.map((group) => {
           const expanded = isFolderExpanded(group.key);
@@ -495,8 +498,8 @@ export function SidebarExternalSessions({
                     e.stopPropagation();
                     void handleStartTerminal(group.cwd, group.machine);
                   }}
-                  title={`在 ${group.folderName} 中新建终端`}
-                  aria-label={`在 ${group.folderName} 中新建终端`}
+                  title={t("externalAgents.sessions.newTerminalIn", { name: group.folderName })}
+                  aria-label={t("externalAgents.sessions.newTerminalIn", { name: group.folderName })}
                   className="absolute end-7.5 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 touch:opacity-100"
                 >
                   <Plus size={13} aria-hidden="true" />
@@ -509,14 +512,14 @@ export function SidebarExternalSessions({
                       onSelect: () => void api("/api/external-agents/fs/reveal", { method: "POST", body: JSON.stringify({ machine: group.machine ?? "wsl", cwd: group.cwd, path: "" }) }).catch(showError),
                     }] : []),
                     ...(group.cwd ? [{
-                      label: "新建项目机器人", icon: <BotIcon size={13} className="text-ink-secondary" aria-hidden="true" />,
+                      label: t("externalAgents.sessions.newProjectBot"), icon: <BotIcon size={13} className="text-ink-secondary" aria-hidden="true" />,
                       onSelect: () => openNewProjectSessionDialog({ kind: "bot", cwd: group.cwd, machine: group.machine, name: group.folderName }),
                     }] : []),
                     "divider",
-                    { label: "从列表移除", icon: <EyeOff size={13} aria-hidden="true" />, danger: true, onSelect: () => setRemoved({ name: group.folderName, undo: hideSessionProject(group.key) }) },
+                    { label: t("externalAgents.sessions.removeFromList"), icon: <EyeOff size={13} aria-hidden="true" />, danger: true, onSelect: () => setRemoved({ name: group.folderName, undo: hideSessionProject(group.key) }) },
                   ])}
-                  title="更多"
-                  aria-label={`${group.folderName} · 更多`}
+                  title={t("externalAgents.sessions.more")}
+                  aria-label={t("externalAgents.sessions.moreNamed", { name: group.folderName })}
                   aria-haspopup="menu"
                   className="absolute end-1 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 touch:opacity-100"
                 >
@@ -527,7 +530,16 @@ export function SidebarExternalSessions({
               {expanded && (
                 <div className="mt-0.5 mb-1 flex flex-col gap-0.5 ps-[22px]">
                   {group.agents.length === 0 && (
-                    <div className="flex h-8 items-center ps-2.5 text-[13px] text-ink-tertiary opacity-60">暂无对话</div>
+                    loading ? (
+                      <div role="status" className="flex h-8 items-center ps-2.5 text-[13px] text-ink-tertiary">{t("externalAgents.sessions.loading")}</div>
+                    ) : loadFailed ? (
+                      <div role="alert" className="flex h-8 items-center gap-2 ps-2.5 text-[13px] text-ink-secondary">
+                        <span className="min-w-0 truncate">{t("externalAgents.sessions.loadFailed")}</span>
+                        <button type="button" onClick={() => void refresh()} className={cn("shrink-0 rounded-md px-1.5 py-0.5 font-medium text-accent-text hover:bg-card", SIMPLE_ROW_FOCUS)}>{t("common.tryAgain")}</button>
+                      </div>
+                    ) : (
+                      <div className="flex h-8 items-center ps-2.5 text-[13px] text-ink-secondary">{t("externalAgents.sessions.noConversations")}</div>
+                    )
                   )}
                   {(showAllIn.has(group.key) ? group.agents : group.agents.slice(0, AGY_ROWS_PER_PROJECT)).map((agent) => renderRow(agent, group.folderName, group.cwd, group.machine))}
                   {group.agents.length > AGY_ROWS_PER_PROJECT && (
@@ -551,7 +563,7 @@ export function SidebarExternalSessions({
         tone="danger"
         title={t("externalAgents.pane.closeBusyTitle")}
         body={t("externalAgents.pane.closeBusyBody", { names: closingBusy ? compactSidebarRowTitle(closingBusy, null) : "" })}
-        confirmLabel="关闭终端"
+        confirmLabel={t("externalAgents.closeTerminal")}
         onCancel={() => setClosingBusy(null)}
         onConfirm={() => { if (closingBusy) void closeTerminal(closingBusy); }}
       />

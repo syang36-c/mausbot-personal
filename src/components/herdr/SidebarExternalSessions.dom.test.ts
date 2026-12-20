@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
 import { getSelectedExternalAgentId, clearWorkspaceSelection } from "@/lib/external-agents-store";
 import { setLocale } from "@/lib/i18n";
+import { addSessionProject } from "@/lib/session-projects";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -95,5 +96,33 @@ describe("renaming a project's terminal", () => {
     });
     await act(async () => { input.form!.requestSubmit(); });
     expect(labelCalls().map(([, init]) => JSON.parse((init as { body: string }).body))).toEqual([{ title: "新名字" }]);
+  });
+});
+
+describe("an empty project folder", () => {
+  const empty = async () => {
+    addSessionProject({ name: "Empty", cwd: "/home/u/project/Empty", machine: "wsl" });
+    await act(async () => {
+      root.render(createElement(SidebarExternalSessions, { density: "comfortable", query: "", mode: "sessions" }));
+    });
+  };
+
+  it("says the list could not be read, with a way to retry, when the read failed", async () => {
+    setLocale("en");
+    fixture.api.mockImplementation(async (path: string) => {
+      if (path === "/api/external-agents") throw new Error("offline");
+      return null;
+    });
+    await empty();
+    await vi.waitFor(() => expect(host.textContent).toContain("Couldn't load conversations."));
+    expect(host.textContent).not.toContain("No conversations");
+    expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Try again")).toBe(true);
+  });
+
+  it("says there are no conversations only once the list was read, and in the chosen language", async () => {
+    setLocale("en");
+    await empty();
+    await vi.waitFor(() => expect(host.textContent).toContain("No conversations"));
+    expect(host.textContent).not.toMatch(/[一-鿿]/);
   });
 });

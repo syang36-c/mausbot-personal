@@ -481,10 +481,12 @@ interface Snapshot {
   agents: ExternalAgentRecord[]; agyProjects: ExternalAgentProject[]; spaces: HerdrSpace[]; machines: ExternalAgentMachineInfo[];
   providers: ExternalDesktopProvidersConfig;
   herdrConnected: boolean; agyConnected: boolean; available: boolean; loading: boolean;
+  /** The last read of the list failed: what is shown may be missing or out of date. */
+  loadFailed: boolean;
 }
 let snapshot: Snapshot = {
   agents: [], agyProjects: [], spaces: [], machines: [], providers: { ...DEFAULT_EXTERNAL_DESKTOP_PROVIDERS },
-  herdrConnected: false, agyConnected: false, available: false, loading: true,
+  herdrConnected: false, agyConnected: false, available: false, loading: true, loadFailed: false,
 };
 
 const subscribers = new Set<() => void>();
@@ -677,15 +679,15 @@ async function fetchSnapshot(): Promise<void> {
       if (res && Array.isArray(res.agents)) {
         const available = res.agents.length > 0 || Boolean(res.herdrConnected) || Boolean(res.agyConnected) || snapshot.spaces.length > 0;
         const filteredAgents = res.agents.filter((a) => !isExternalAgentTombstoned(a.id));
-        snapshot = { ...snapshot, agents: filteredAgents, agyProjects: res.agyProjects ?? [], herdrConnected: Boolean(res.herdrConnected), agyConnected: Boolean(res.agyConnected), available, loading: false };
+        snapshot = { ...snapshot, agents: filteredAgents, agyProjects: res.agyProjects ?? [], herdrConnected: Boolean(res.herdrConnected), agyConnected: Boolean(res.agyConnected), available, loading: false, loadFailed: false };
         notify();
         if (available || sidebarWorkspaceMode === "workspace") void refreshWorkspaceSpaces();
-      } else if (snapshot.loading) {
-        snapshot = { ...snapshot, loading: false };
+      } else {
+        snapshot = { ...snapshot, loading: false, loadFailed: true };
         notify();
       }
     })
-    .catch(() => { if (snapshot.loading) { snapshot = { ...snapshot, loading: false }; notify(); } })
+    .catch(() => { snapshot = { ...snapshot, loading: false, loadFailed: true }; notify(); })
     .finally(() => { inflight = null; });
   return inflight;
 }
@@ -707,7 +709,7 @@ function attachSharedSubscription() {
   unsubEvents = listenExternalAgentEvents((event) => {
     if (event.docsChanged) scheduleWorkspaceSpacesRefresh();
     if (Array.isArray(event.agents)) {
-      snapshot = { ...snapshot, agents: event.agents.filter((a) => !isExternalAgentTombstoned(a.id)), available: true, loading: false };
+      snapshot = { ...snapshot, agents: event.agents.filter((a) => !isExternalAgentTombstoned(a.id)), available: true, loading: false, loadFailed: false };
       notify();
       scheduleWorkspaceSpacesRefresh();
       return;

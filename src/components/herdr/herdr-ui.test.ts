@@ -3,7 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { setLocale } from "@/lib/i18n";
 import { initialState, StoreContext, type AppState, type Bot } from "@/state/store";
 import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
@@ -235,8 +236,8 @@ describe("HerdrSideInspector, HerdrRichPreview, HerdrDocumentViewer, and HerdrWo
       { path: "a.ts", group: "workingTree", status: "U" },
       { path: "a.ts", group: "index", status: "A" },
     ]).map((g) => [g.label, g.changes.map((c) => c.path)])).toEqual([
-      ["暂存的更改", ["a.ts"]],
-      ["更改", ["a.ts", "z.ts"]],
+      ["Staged changes", ["a.ts"]],
+      ["Changes", ["a.ts", "z.ts"]],
     ]);
     type Shape = { name: string; status?: string; children?: Shape[] };
     const shape = (nodes: ReturnType<typeof buildGitChangeTree>): Shape[] => nodes.map((n) =>
@@ -646,6 +647,8 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
   });
 
   it("Consolidates sessions into Left Sidebar (3-tab switcher, AGY-mirrored expanded projects, search expand, top-left Atelier pill, clean AGY tool steps, and terminal context menu)", () => {
+    setLocale("zh");
+    onTestFinished(() => { setLocale("en"); });
     // 1. Terminal right-click opens clamped context menu with captured selection instead of blind paste
     const ctxState = resolveTerminalContextMenuState(1180, 760, "echo hello", { width: 1200, height: 800 });
     expect(ctxState).toEqual({ x: 952, y: 460, selectedText: "echo hello" });
@@ -760,6 +763,8 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
   });
 
   it("Wave 9: supports terminal clipboard image extraction, hides CLI/Running sub-tabs with manual desktop opt-in, relaxes polling, and formats rich toolCalls", () => {
+    setLocale("zh");
+    onTestFinished(() => { setLocale("en"); });
     // 1. Terminal clipboard & drag-drop image helpers
     expect(encodeBytesToBase64(new Uint8Array([137, 80, 78, 71]))).toBe("iVBORw==");
     expect(extractClipboardImageItem([{ types: ["text/plain"] }, { types: ["image/png"] }])?.mimeType).toBe("image/png");
@@ -926,6 +931,8 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
 
 describe("the projects tab", () => {
   it("lists this computer's terminals under their folders with no desktop app connected, and nothing in no folder", () => {
+    setLocale("zh");
+    onTestFinished(() => { setLocale("en"); });
     const agent = (id: string, fields: Partial<ExternalAgentRecord>): ExternalAgentRecord => ({
       id, source: "herdr", machine: "wsl", program: "claude", title: id, attention: "idle",
       updatedAt: "2026-12-07T00:00:00Z", canSend: true, canKeys: true, canInterrupt: true, ...fields,
@@ -952,6 +959,8 @@ describe("the projects tab", () => {
 
 describe("a project conversation's own actions", () => {
   it("lets this computer's terminal be closed from its row, and keeps a desktop app's conversation to its menu", () => {
+    setLocale("zh");
+    onTestFinished(() => { setLocale("en"); });
     const html = renderWithStore(
       createElement(SidebarExternalSessions, {
         density: "comfortable",

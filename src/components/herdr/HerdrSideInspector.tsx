@@ -7,6 +7,7 @@ import { FileIcon } from "@/components/herdr/FileIcon";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
+import type { LocaleKey } from "@/locales";
 import { api } from "@/state/api";
 import { openFileReferenceInDefaultApp } from "./UniversalFilePreview";
 import type { ExternalAgentMachine } from "../../../shared/external-agents";
@@ -87,10 +88,10 @@ export function normalizeFileEntries(raw: unknown, parentPath: string): HerdrFil
     .sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name)));
 }
 
-const GIT_GROUPS: ReadonlyArray<{ group: HerdrGitChangeGroup; label: string }> = [
-  { group: "merge", label: "合并更改" },
-  { group: "index", label: "暂存的更改" },
-  { group: "workingTree", label: "更改" },
+const GIT_GROUPS: ReadonlyArray<{ group: HerdrGitChangeGroup; labelKey: LocaleKey }> = [
+  { group: "merge", labelKey: "externalAgents.inspector.groupMerge" },
+  { group: "index", labelKey: "externalAgents.inspector.groupIndex" },
+  { group: "workingTree", labelKey: "externalAgents.inspector.groupWorkingTree" },
 ];
 const GIT_STATUSES = new Set<string>(["M", "A", "D", "R", "C", "T", "U", "!"]);
 
@@ -121,8 +122,8 @@ function normalizeGitStatus(raw: unknown): HerdrGitStatusResponse {
 /** VS Code's Source Control view: its groups in order, each sorted by path, empty ones left out. */
 export function groupGitChanges(changes: readonly HerdrGitChange[]): Array<{ group: HerdrGitChangeGroup; label: string; changes: HerdrGitChange[] }> {
   return GIT_GROUPS
-    .map(({ group, label }) => ({
-      group, label,
+    .map(({ group, labelKey }) => ({
+      group, label: t(labelKey),
       changes: changes.filter((c) => c.group === group).sort((a, b) => a.path.localeCompare(b.path)),
     }))
     .filter((g) => g.changes.length > 0);
@@ -618,15 +619,15 @@ export function HerdrSideInspector({
                 className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover"
               >
                 <Eye size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-                <span className="flex-1">{ctxMenu.change ? "查看更改" : "预览文件"}</span>
-                <span className="font-mono text-[11px] text-ink-tertiary">单击</span>
+                <span className="flex-1">{ctxMenu.change ? t("externalAgents.inspector.viewChange") : t("externalAgents.inspector.previewFile")}</span>
+                <span className="font-mono text-[11px] text-ink-tertiary">{t("externalAgents.inspector.click")}</span>
               </button>
               <div role="separator" className="my-1 border-t border-hairline/60" />
             </>
           )}
           <button type="button" role="menuitem" onClick={() => { void copyText((ctxMenu.paths ?? [ctxMenu.relPath]).join("\n")); setCtxMenu(null); }} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
             <Copy size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-            <span>{ctxMenu.paths ? `复制 ${ctxMenu.paths.length} 个相对路径` : "复制相对路径"}</span>
+            <span>{ctxMenu.paths ? t("externalAgents.inspector.copyRelativeMany", { count: ctxMenu.paths.length }) : t("externalAgents.inspector.copyRelative")}</span>
           </button>
           <button
             type="button" role="menuitem"
@@ -634,7 +635,7 @@ export function HerdrSideInspector({
             className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover"
           >
             <Copy size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-            <span>{ctxMenu.paths ? `复制 ${ctxMenu.paths.length} 个绝对路径` : "复制绝对路径"}</span>
+            <span>{ctxMenu.paths ? t("externalAgents.inspector.copyAbsoluteMany", { count: ctxMenu.paths.length }) : t("externalAgents.inspector.copyAbsolute")}</span>
           </button>
           {!ctxMenu.paths && canRevealOnHostClient() && (
             <>
@@ -642,13 +643,13 @@ export function HerdrSideInspector({
               {ctxMenu.change?.status !== "D" && (
                 <button type="button" role="menuitem" onClick={() => openInDefaultApp(ctxMenu.relPath)} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
                   <AppWindow size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-                  <span className="flex-1">用默认程序打开</span>
-                  <span className="font-mono text-[11px] text-ink-tertiary">Ctrl+单击</span>
+                  <span className="flex-1">{t("externalAgents.inspector.openDefault")}</span>
+                  <span className="font-mono text-[11px] text-ink-tertiary">{t("externalAgents.inspector.ctrlClick")}</span>
                 </button>
               )}
               <button type="button" role="menuitem" onClick={() => void handleRevealInExplorer(ctxMenu.relPath)} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
                 <FolderOpen size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-                <span>在文件资源管理器中打开</span>
+                <span>{t("externalAgents.inspector.showInExplorer")}</span>
               </button>
             </>
           )}

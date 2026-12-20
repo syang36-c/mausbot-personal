@@ -466,7 +466,6 @@ function LocalFileLink({ filePath, shownPath, shownName, name, source, children,
       {label && (
         <span
           role={save.state === "failed" ? "alert" : "status"}
-          title={save.state === "saved" ? save.savedTo : undefined}
           className={`text-[12px] ${save.state === "saved" ? "text-success" : save.state === "failed" ? "text-danger" : "text-ink-secondary"}`}
         >
           {save.state === "failed" ? saveFailureText(save) : label}

@@ -206,7 +206,7 @@ export function ExternalAgentCenterView({
       if (!effectiveCwd) return;
       const id = `diff:${change.group}:${effectiveMachine}:${effectiveCwd}:${change.path}`;
       const name = change.path.split(/[\\/]/).pop() || change.path;
-      const title = change.group === "index" ? `${name} (索引)` : change.group === "workingTree" ? `${name} (工作树)` : name;
+      const title = change.group === "index" ? t("externalAgents.inspector.diffIndex", { name }) : change.group === "workingTree" ? t("externalAgents.inspector.diffWorkingTree", { name }) : name;
       handleOpenWorkbenchDoc({ id, kind: "diff", path: change.path, title, cwd: effectiveCwd, machine: effectiveMachine,
         status: change.status, group: change.group });
     },
@@ -933,7 +933,7 @@ export function ExternalAgentCenterView({
           {activeAgent.hasSwarm && (
             <button type="button" aria-pressed={swarmOpen} onClick={() => { setInspectorModeState(null); setSwarmOpen((v) => !v); }} className={cn("flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors", swarmOpen ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink")}>
               <Network size={13} aria-hidden="true" />
-              <span className="hidden sm:inline">蜂群</span>
+              <span className="hidden sm:inline">{t("externalAgents.sessions.swarm")}</span>
             </button>
           )}
 
