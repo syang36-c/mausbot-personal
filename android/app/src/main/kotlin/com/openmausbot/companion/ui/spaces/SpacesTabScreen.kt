@@ -90,6 +90,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SpacesTabScreen(
+    showConnectionBanner: Boolean = true,
     query: String = "",
     onOpenSpace: (Destination.SpaceDetail) -> Unit,
     onOpenSession: (String) -> Unit,
@@ -143,7 +144,7 @@ internal fun SpacesTabScreen(
         },
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
     ) {
-        ConnectionStatusBanner(Modifier.align(Alignment.TopCenter).zIndex(1f))
+        if (showConnectionBanner) ConnectionStatusBanner(Modifier.align(Alignment.TopCenter).zIndex(1f))
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),

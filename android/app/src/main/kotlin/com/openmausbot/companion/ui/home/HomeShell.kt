@@ -64,6 +64,7 @@ import com.openmausbot.companion.ui.RosterBar
 import com.openmausbot.companion.ui.AccountButton
 import com.openmausbot.companion.ui.AppColors
 import com.openmausbot.companion.ui.CompanionNavigator
+import com.openmausbot.companion.ui.ConnectionStatusBanner
 import com.openmausbot.companion.ui.Destination
 import com.openmausbot.companion.ui.HomeTab
 import com.openmausbot.companion.ui.InboxTrayIcon
@@ -296,11 +297,13 @@ internal fun HomeShell(
             }
         },
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            ConnectionStatusBanner()
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             saveableHolder.SaveableStateProvider(activeTab) {
                 when (activeTab) {
                     HomeTab.INBOX -> InboxTabScreen(
@@ -322,11 +325,13 @@ internal fun HomeShell(
                         externalSearchOpen = bar.searchOpen,
                     )
                     HomeTab.SPACES -> SpacesTabScreen(
+                        showConnectionBanner = false,
                         query = bar.query,
                         onOpenSpace = navigator::push,
                         onOpenSession = { navigator.push(Destination.ExternalSession(it)) },
                     )
                 }
+            }
             }
         }
     }

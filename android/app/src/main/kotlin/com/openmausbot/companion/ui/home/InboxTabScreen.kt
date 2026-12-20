@@ -42,7 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -67,7 +66,6 @@ import com.openmausbot.companion.ui.AppColors
 import com.openmausbot.companion.ui.ApprovalChoices
 import com.openmausbot.companion.ui.ChatAvatar
 import com.openmausbot.companion.ui.ChatUpdate
-import com.openmausbot.companion.ui.ConnectionStatusBanner
 import com.openmausbot.companion.ui.EmptyState
 import com.openmausbot.companion.ui.HapticCue
 import com.openmausbot.companion.ui.InboxApproval
@@ -147,10 +145,19 @@ internal fun InboxTabScreen(
     LaunchedEffect(inboxView) {
         if (inboxView != null) localInboxView = inboxView
     }
-    LaunchedEffect(refreshNonce) {
-        session.fetchInbox()?.let { fetched ->
-            localInboxView = fetched
-            onInboxViewUpdated(fetched)
+    val live by session.status.collectAsStateWithLifecycle()
+    // Whether the last fetch came back empty-handed, so "loading" is only said while one is really running.
+    var inboxUnavailable by remember { mutableStateOf(false) }
+    LaunchedEffect(refreshNonce, live is com.openmausbot.companion.core.Session.Status.Live) {
+        if (live !is com.openmausbot.companion.core.Session.Status.Live) {
+            inboxUnavailable = true
+            return@LaunchedEffect
+        }
+        val fetched = session.fetchInbox()
+        inboxUnavailable = fetched == null
+        fetched?.let {
+            localInboxView = it
+            onInboxViewUpdated(it)
         }
     }
 
@@ -255,7 +262,6 @@ internal fun InboxTabScreen(
         },
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
     ) {
-        ConnectionStatusBanner(Modifier.align(Alignment.TopCenter).zIndex(1f))
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
@@ -328,7 +334,16 @@ internal fun InboxTabScreen(
             if (segment == InboxSegment.NEEDS_YOU) {
                 if (blockedAgents.isEmpty() && needsYouChats.isEmpty()) {
                     item(key = "empty-needs", contentType = "empty") {
-                        if (effectiveInbox == null && session.connection.value != null) {
+                        if (effectiveInbox == null && inboxUnavailable) {
+                            EmptyState(
+                                title = lang.pick(en = "Can't load the inbox", zh = "无法加载收件箱"),
+                                description = lang.pick(
+                                    en = "It loads again once your computer is reachable.",
+                                    zh = "电脑恢复连接后会自动重新加载。",
+                                ),
+                                modifier = Modifier.padding(top = 48.dp),
+                            )
+                        } else if (effectiveInbox == null && session.connection.value != null) {
                             EmptyState(
                                 title = lang.pick(en = "Loading inbox…", zh = "正在加载收件箱…"),
                                 description = "",
@@ -379,7 +394,16 @@ internal fun InboxTabScreen(
             } else {
                 if (activityChats.isEmpty() && unreadExternalDone.isEmpty()) {
                     item(key = "empty-activity", contentType = "empty") {
-                        if (effectiveInbox == null && session.connection.value != null) {
+                        if (effectiveInbox == null && inboxUnavailable) {
+                            EmptyState(
+                                title = lang.pick(en = "Can't load the inbox", zh = "无法加载动态"),
+                                description = lang.pick(
+                                    en = "It loads again once your computer is reachable.",
+                                    zh = "电脑恢复连接后会自动重新加载。",
+                                ),
+                                modifier = Modifier.padding(top = 48.dp),
+                            )
+                        } else if (effectiveInbox == null && session.connection.value != null) {
                             EmptyState(
                                 title = lang.pick(en = "Loading inbox…", zh = "正在加载动态…"),
                                 description = "",

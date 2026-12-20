@@ -417,7 +417,6 @@ fun RosterScreen(
                 )
             }
 
-            // Embedded in Home the status is the first row, so it never covers the chips beneath it.
             if (!embeddedInHome) {
                 ConnectionStatusBanner(
                     Modifier
@@ -433,9 +432,6 @@ fun RosterScreen(
                     bottom = if (embeddedInHome) 96.dp else BAR_CLEARANCE,
                 ),
             ) {
-                if (embeddedInHome) {
-                    item(key = "connection-status", contentType = "status") { ConnectionStatusBanner() }
-                }
                 if (paused?.all == true) {
                     item(key = "paused-all", contentType = "status") {
                         EveryBotPausedBanner(lang = lang, enabled = !changingPause, onResume = { setEveryBotPaused(false) })
