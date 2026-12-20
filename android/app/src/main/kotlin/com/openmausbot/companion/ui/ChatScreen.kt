@@ -727,8 +727,8 @@ private fun LoadedChat(
     // Opening a chat is what marks it read, exactly as on the desktop — and a
     // message can arrive while it is already on screen, so this keys on the bit
     // rather than running once.
-    LaunchedEffect(threadId, chat.unread) {
-        if (chat.unread) session.markRead(chat)
+    LaunchedEffect(threadId, chat.unread, showRoomFeed) {
+        if (chat.unread && !showRoomFeed) session.markRead(chat)
     }
     // Opening a bot conversation, then the first key in it, lets the computer start its engine before the turn.
     var typedIn by remember(threadId) { mutableStateOf(false) }
@@ -751,10 +751,10 @@ private fun LoadedChat(
     // them the same `.id(Self.liveBubbleId)` for the same reason: they replace
     // one another, they do not stack.
     val liveCount = if (tail == TranscriptTail.NONE) 0 else 1
-    val showDmEmptyHint = isDmRoom && !hasMore && transcript.isEmpty() && liveCount == 0
+    val showDmEmptyHint = isDmRoom && !hasMore && transcript.isEmpty() && liveCount == 0 && pageLoaded
     val showGenericEmptyHint = !isDmRoom && !hasMore && transcript.isEmpty() && liveCount == 0 && state.hasLoadedPage(threadId)
     // Until the first page lands the list would be blank: say it is loading, or offer a retry.
-    val showFirstPageLoad = !isDmRoom && liveCount == 0 && FirstPagePolicy.showsRow(transcript.isEmpty(), pageLoaded, pageFailed)
+    val showFirstPageLoad = liveCount == 0 && FirstPagePolicy.showsRow(transcript.isEmpty(), pageLoaded, pageFailed)
     val itemCount = headerCount + transcript.size + liveCount +
         (if (showDmEmptyHint || showGenericEmptyHint || showFirstPageLoad) 1 else 0) + 1
 
