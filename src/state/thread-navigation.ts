@@ -9,6 +9,7 @@ import { openOwnTeamChat, teamChats } from "./team-chats";
 import { teamThreadToOpen } from "./team-side";
 import { openFeedThread, roomFeedShows, type FeedRoom } from "@/lib/room-feed";
 import { clearWorkspaceSelection } from "@/lib/external-agents-store";
+import { chatShows } from "./read-visible";
 
 interface NotificationThreadOwner extends Partial<FeedRoom> {
   id: string;
@@ -25,11 +26,11 @@ interface NotificationRoutingState {
 }
 
 export function visibleNotificationThread(
-  state: NotificationRoutingState & Pick<AppState, "activeView" | "selectedId" | "forkPanel"> & Partial<Pick<AppState, "config">>,
+  state: NotificationRoutingState & Pick<AppState, "activeView" | "selectedId" | "forkPanel"> & Partial<Pick<AppState, "config" | "newChat">>,
   threadId?: string,
 ): string | null {
   if (threadId && state.forkPanel?.threadId === threadId) return threadId;
-  if (state.activeView !== "chat") return null;
+  if (!chatShows(state, state.selectedId)) return null;
   const room = state.groups.find((candidate) => candidate.id === state.selectedId);
   if (room && roomFeedShows(state.config, room)) return null;
   return state.bots.find((candidate) => candidate.id === state.selectedId)?.threadId ?? room?.threadId ?? null;

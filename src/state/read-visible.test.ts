@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { closeAgentAtelier, openAgentAtelier } from "@/lib/external-agents-store";
+import { visibleNotificationThread } from "./thread-navigation";
 import { holdMarkedUnread, markVisibleBotThreadsRead, markVisibleGroupThreadsRead, shownChatHeldUnread } from "./read-visible";
 import type { Action, AppState, BotAnnouncement, Group } from "./store";
 
@@ -26,6 +28,22 @@ it("marks the main room and its open fork read", () => {
   expect(read).toEqual(["main", "fork"]);
   expect(group.tasks?.map((task) => task.unread)).toEqual([false, false, true]);
   expect(group.unread).toBe(true);
+});
+
+describe("a transcript hidden behind another surface", () => {
+  afterEach(closeAgentAtelier);
+  const announced = { id: "bot", unread: true, tasks: [{ threadId: "main", unread: true, updatedAt: 10 }] } as unknown as BotAnnouncement;
+  const base = { selectedId: "bot", activeView: "chat", forkPanel: null, groups: [], bots: [{ id: "bot", threadId: "main", tasks: [{ threadId: "main" }] }] };
+  it.each([
+    ["a blank new conversation", () => ({ ...base, newChat: { session: 1, botId: "bot", held: [] } })],
+    ["Agent Atelier", () => { openAgentAtelier(); return base; }],
+  ])("is neither read nor suppressed from alerts behind %s", (_where, make) => {
+    const state = make() as unknown as AppState;
+    const read: string[] = [];
+    markVisibleBotThreadsRead(state, announced, true, (_path, threadId) => read.push(threadId));
+    expect(read).toEqual([]);
+    expect(visibleNotificationThread(state as never, "main")).toBeNull();
+  });
 });
 
 describe("a conversation marked unread while it is open", () => {

@@ -3,6 +3,7 @@ import { shownChatIsUnread } from "@/lib/shown-chat-unread";
 import type { Action, AppState, BotAnnouncement, Group } from "./store";
 import { serverFetch } from "@/lib/relay-server";
 import { roomFeedShows } from "@/lib/room-feed";
+import { getAgentAtelierOpen, hasWorkspaceSelection } from "@/lib/external-agents-store";
 
 /** "seen": only on screen, which a conversation the person marked unread with it open holds against; "open": the person
  * opened it again, which ends that mark. */
@@ -115,7 +116,9 @@ export function shownChatHeldUnread(state: AppState): boolean {
 
 /** Whether the thread panel holds one of this owner's threads: it is on screen beside whatever the chat shows. */
 const panelHolds = (state: AppState, kind: "bot" | "group", ownerId: string) => state.forkPanel?.kind === kind && state.forkPanel.ownerId === ownerId;
-const chatShows = (state: AppState, id: string) => id === state.selectedId && state.activeView === "chat";
+/** Whether the selected owner's transcript is on screen: not behind a blank new chat, Agent Atelier or an external agent. */
+export const chatShows = (state: Pick<AppState, "selectedId" | "activeView"> & Partial<Pick<AppState, "newChat">>, id: string) =>
+  id === state.selectedId && state.activeView === "chat" && state.newChat?.botId !== id && !hasWorkspaceSelection() && !getAgentAtelierOpen();
 
 function visibleThreadIds(state: AppState, kind: "bot" | "group", ownerId: string, shown?: string): string[] {
   const panel = state.forkPanel;
