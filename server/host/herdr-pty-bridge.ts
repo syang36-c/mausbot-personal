@@ -7,6 +7,7 @@ import { createConnection } from "node:net";
 import { StringDecoder } from "node:string_decoder";
 import type { WebSocket } from "ws";
 
+import { herdrAddressOfAgentId } from "../../shared/external-agents.ts";
 import type { HerdrPtyClientMessage, HerdrPtyServerMessage } from "../../shared/herdr-workspace-types.ts";
 import {
   discoverHerdrEndpoint,
@@ -104,7 +105,7 @@ export function resolvePtyTerminalAddress(
     const parts = trimmed.split(":");
     if (parts.length >= 3) {
       const machine = parts[1]!;
-      const localId = parts.slice(2).join(":");
+      const localId = herdrAddressOfAgentId(trimmed);
       if (machine === "wsl") {
         return hostKind === "win32-bridge" && !localId.includes("/")
           ? `${wslMachineName}/${localId}`

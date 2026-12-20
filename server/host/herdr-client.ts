@@ -15,6 +15,7 @@ import type {
   ExternalAgentRecord, ExternalAgentResizeResult, ExternalAgentSendResult, ExternalAgentSpawnRequest,
   ExternalAgentSpawnResult, ExternalAgentSubtask, ExternalAgentTemplateInfo,
 } from "../../shared/external-agents.ts";
+import { herdrAddressOfAgentId } from "../../shared/external-agents.ts";
 import {
   createHerdrFramedSizer, discoverHerdrEndpoint, ensureHerdrDaemon, resizeHerdrTerminal, type HerdrEndpoint, type HerdrHostKind,
 } from "./herdr-daemon.ts";
@@ -405,7 +406,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   const agentIdFor = (machine: ExternalAgentMachine, localId: string) => `herdr:${machine}:${localId}`;
   const idFromAddress = (address: string) => {
     const m = machineOfAddress(address);
-    return agentIdFor(m.machine, m.machinePrefix && m.machine !== "wsl" ? `${m.machinePrefix}/${m.localTerminalId}` : m.localTerminalId);
+    return agentIdFor(m.machine, m.machinePrefix && m.machine !== "wsl" ? `${m.machinePrefix}:${m.localTerminalId}` : m.localTerminalId);
   };
 
   function resolveTerminalAddress(idOrTerminal: string): string {
@@ -415,7 +416,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     if (trimmed.startsWith("herdr:")) {
       const parts = trimmed.split(":");
       if (parts.length >= 3) {
-        const localId = parts.slice(2).join(":");
+        const localId = herdrAddressOfAgentId(trimmed);
         return parts[1] === "wsl" && hostKind !== "wsl-local" ? `${wslPrefix}/${localId}` : localId;
       }
     }

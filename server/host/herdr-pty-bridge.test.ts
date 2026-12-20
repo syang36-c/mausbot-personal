@@ -43,6 +43,7 @@ describe("herdr-pty-bridge", () => {
     expect(resolvePtyTerminalAddress("herdr:wsl:t36", "wsl-local")).toBe("t36");
     expect(resolvePtyTerminalAddress("herdr:win32:t1", "win32-bridge")).toBe("t1");
     expect(resolvePtyTerminalAddress("wsl/t3f", "wsl-local")).toBe("t3f");
+    expect(resolvePtyTerminalAddress("herdr:win32:lab:t42", "win32-bridge")).toBe("lab/t42");
   });
 
   it("streams multi-byte UTF-8 output with CREDIT flow control and forwards input/resize/focus/close frames", async () => {

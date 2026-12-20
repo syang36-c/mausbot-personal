@@ -433,6 +433,13 @@ export function externalAgentMachineName(agent: ExternalAgentRecord): string {
   return source === "herdr" && terminalId?.includes("/") ? terminalId.slice(0, terminalId.indexOf("/")) : machine;
 }
 
+/** The terminal address inside a Herdr agent id `herdr:<machine>:<rest>`. An agent id is one URL path segment, so a named remote
+ * machine's `lab/t42` travels as `lab:t42`; the slash form is read back too. */
+export function herdrAddressOfAgentId(id: string): string {
+  const [, machine, ...rest] = id.split(":");
+  return machine !== "wsl" && rest.length > 1 ? `${rest[0]}/${rest.slice(1).join(":")}` : rest.join(":");
+}
+
 export function isLiveExternalAgent(agent: Pick<ExternalAgentRecord, "source" | "attention">): boolean {
   if (agent.source === "herdr") return agent.attention !== "finished";
   return agent.attention === "working" || agent.attention === "blocked";

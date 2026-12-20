@@ -487,6 +487,17 @@ describe("createHerdrClient", () => {
     }
   });
 
+  it("names a terminal on a remote machine by an id with no slash, which still resolves to its address", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "lab/t42", state: "live", status: { state: "working" } }];
+    const client = bridge(fake);
+    await client.start();
+    const detail = await client.getDetail("lab/t42");
+    expect(detail?.agent.id).toBe("herdr:win32:lab:t42");
+    expect(detail?.agent.terminalId).toBe("lab/t42");
+    expect(await client.getDetail("herdr:win32:lab:t42")).toMatchObject({ agent: { id: "herdr:win32:lab:t42" } });
+  });
+
   it("keeps the known task when a screen read times out and distinguishes a failed lookup", async () => {
     const fake = new FakeHerdrCore();
     fake.terminals = [{ address: "t1", state: "live", status: { state: "working" } }];

@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join as winJoin } from "node:path";
 import { posix, win32 } from "node:path";
 
-import { externalAgentMachineName, type ExternalAgentRecord } from "../../shared/external-agents.ts";
+import { externalAgentMachineName, herdrAddressOfAgentId, type ExternalAgentRecord } from "../../shared/external-agents.ts";
 import {
   collectHerdrLeafPanes, herdrSpaceTerminals, pickHerdrSpaceColor,
   type HerdrCreateSpaceRequest, type HerdrCreateWorktreeRequest, type HerdrCreateWorktreeResult,
@@ -85,7 +85,7 @@ const randomHexId = (prefix: string) => `${prefix}${randomBytes(16).toString("he
 const qualifyId = (id: string, m: string) => (!id || m === "win32" || id.startsWith(`${m}/`) ? id : `${m}/${id}`);
 const localId = (id: string, m: string) => (!id || m === "win32" ? id : (id.startsWith(`${m}/`) ? id.slice(m.length + 1) : id));
 const agentIdForTerminal = (m: string, localTerm: string, wslName: string) =>
-  m === "win32" ? `herdr:win32:${localTerm}` : m === wslName ? `herdr:wsl:${localTerm}` : `herdr:win32:${m}/${localTerm}`;
+  m === "win32" ? `herdr:win32:${localTerm}` : m === wslName ? `herdr:wsl:${localTerm}` : `herdr:win32:${m}:${localTerm}`;
 
 function folderKey(machine: string, cwd: string): string {
   if (!cwd) return "";
@@ -169,7 +169,7 @@ function serializePaneTree(node: HerdrPaneNode, machine: string, tabLocalId: str
     const sizeField = weight !== undefined ? { size: { weight } } : {};
     if (cur.kind === "leaf") {
       let term = cur.terminalId ? localId(cur.terminalId, machine) : undefined;
-      if (!term && cur.agentId?.startsWith("herdr:")) term = localId(cur.agentId.split(":").slice(2).join(":"), machine);
+      if (!term && cur.agentId?.startsWith("herdr:")) term = localId(herdrAddressOfAgentId(cur.agentId), machine);
       return { id: localId(cur.id, machine) || randomHexId("p"), type: "block", ...sizeField, content: term ? { terminal: term } : {} };
     }
     return {
