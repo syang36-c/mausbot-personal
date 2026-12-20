@@ -15,6 +15,10 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 const HEAVY_SLOTS: usize = 30;
 const THROTTLE_BURST_S: f64 = 0.25;
+/// What a queued frame costs beyond its payload, so empty frames still reach the high-water and wedge limits.
+const FRAME_OVERHEAD: usize = 64;
+/// Pings and pongs waiting for a socket's writer; a peer that sends more than this while not reading gets no more pongs.
+const CTRL_QUEUE: usize = 16;
 
 /// Sliding window byte counter for heavy-session detection.
 pub struct HeavyMeter {
@@ -59,6 +63,10 @@ impl HeavyMeter {
     }
 }
 
+fn frame_cost(len: usize) -> usize {
+    len + FRAME_OVERHEAD
+}
+
 struct DirQueueState {
     frames: VecDeque<Bytes>,
     queued_bytes: usize,
@@ -91,7 +99,7 @@ impl DirQueue {
         if g.closed {
             return 0;
         }
-        g.queued_bytes += data.len();
+        g.queued_bytes += frame_cost(data.len());
         g.frames.push_back(data);
         let q = g.queued_bytes;
         drop(g);
@@ -263,8 +271,8 @@ pub async fn run_spliced_session(
 
     let p2d = Arc::new(DirQueue::new());
     let d2p = Arc::new(DirQueue::new());
-    let (phone_ctrl_tx, phone_ctrl_rx) = mpsc::unbounded_channel::<WriterOut>();
-    let (data_ctrl_tx, data_ctrl_rx) = mpsc::unbounded_channel::<WriterOut>();
+    let (phone_ctrl_tx, phone_ctrl_rx) = mpsc::channel::<WriterOut>(CTRL_QUEUE);
+    let (data_ctrl_tx, data_ctrl_rx) = mpsc::channel::<WriterOut>(CTRL_QUEUE);
 
     let w_phone = tokio::spawn(run_writer(
         phone_tx,
@@ -310,11 +318,11 @@ pub async fn run_spliced_session(
                     if hb_shared.is_ended() { break; }
                     if !hb_shared.phone_paused.load(Ordering::Relaxed) {
                         hb_shared.phone_alive.store(false, Ordering::Relaxed);
-                        let _ = hb_phone_tx.send(WriterOut::Ping);
+                        let _ = hb_phone_tx.try_send(WriterOut::Ping);
                     }
                     if !hb_shared.data_paused.load(Ordering::Relaxed) {
                         hb_shared.data_alive.store(false, Ordering::Relaxed);
-                        let _ = hb_data_tx.send(WriterOut::Ping);
+                        let _ = hb_data_tx.try_send(WriterOut::Ping);
                     }
                     tokio::select! {
                         _ = hb_shared.end_notify.notified() => break,
@@ -457,7 +465,7 @@ struct ReaderDone {
 async fn run_reader(
     mut rx: WsRx,
     dst: Arc<DirQueue>,
-    self_ctrl: mpsc::UnboundedSender<WriterOut>,
+    self_ctrl: mpsc::Sender<WriterOut>,
     shared: Arc<SessionShared>,
     is_phone: bool,
 ) -> ReaderDone {
@@ -586,7 +594,7 @@ async fn run_reader(
                 } else {
                     shared.data_alive.store(true, Ordering::Relaxed);
                 }
-                let _ = self_ctrl.send(WriterOut::Pong(payload));
+                let _ = self_ctrl.try_send(WriterOut::Pong(payload));
             }
             Some(Ok(Message::Pong(_))) => {
                 if is_phone {
@@ -678,7 +686,7 @@ async fn run_reader(
 async fn run_writer(
     mut tx: WsTx,
     queue: Arc<DirQueue>,
-    mut ctrl_rx: mpsc::UnboundedReceiver<WriterOut>,
+    mut ctrl_rx: mpsc::Receiver<WriterOut>,
     shared: Arc<SessionShared>,
     is_phone: bool,
 ) -> WsTx {
@@ -727,7 +735,7 @@ async fn run_writer(
                     shared.trigger_end(plan);
                     return tx;
                 }
-                total_bytes += len;
+                total_bytes += frame_cost(len);
             }
             if tx.flush().await.is_err() {
                 let plan = if is_phone {
@@ -869,5 +877,19 @@ mod tests {
         let mut old = HeavyMeter::new(window, 50e6, 0.0);
         old.add(1e12, 0.0);
         assert!(!old.add(1.0, (window + window / 30) as f64));
+    }
+
+    #[test]
+    fn empty_frames_count_toward_the_queue_bound() {
+        let q = DirQueue::new();
+        let high_water = 1024 * 1024;
+        let mut queued = 0;
+        for _ in 0..high_water {
+            queued = q.push(Bytes::new());
+            if queued > high_water {
+                return;
+            }
+        }
+        panic!("a million empty frames never crossed the high-water mark: {queued}");
     }
 }
