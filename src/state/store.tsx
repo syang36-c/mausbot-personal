@@ -2190,6 +2190,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           : undefined;
       const botBeforeSend = action.type === "send" ? stateRef.current.bots.find((candidate) => candidate.id === action.botId) : undefined;
       const leafBeforeEdit = action.type === "editMessage" ? stateRef.current.bots.find((candidate) => candidate.id === action.botId)?.activeLeafId ?? null : null;
+      const switchedFrom = action.type === "switchBranch" ? (() => {
+        const bot = stateRef.current.bots.find((candidate) => candidate.id === action.botId);
+        const threadId = action.threadId ?? bot?.threadId;
+        const panel = stateRef.current.forkPanel;
+        return { threadId, leafId: panel?.kind === "bot" && panel.threadId === threadId ? panel.activeLeafId : bot?.threadId === threadId ? bot.activeLeafId : undefined };
+      })() : undefined;
       const executionBotsBeforeAction = (() => {
         if (action.type === "editMessage" || action.type === "answerCard") {
           const bot = stateRef.current.bots.find((candidate) => candidate.id === action.botId);
@@ -2378,7 +2384,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           api(`/api/bots/${action.botId}/active-branch`, {
             method: "POST",
             body: JSON.stringify({ messageId: action.messageId, threadId: action.threadId }),
-          }).catch(showError);
+          }).catch((error) => {
+            // The server kept the version it had: no frame will say so.
+            if (switchedFrom?.threadId && switchedFrom.leafId) {
+              rawDispatch({ type: "threadActive", threadId: switchedFrom.threadId, activeLeafId: switchedFrom.leafId });
+              rawDispatch({ type: "forkPanelActive", threadId: switchedFrom.threadId, activeLeafId: switchedFrom.leafId });
+            }
+            showError(error);
+          });
           break;
         case "decideRequest": {
           const respond = () =>

@@ -142,3 +142,13 @@ it("reaches back to the selected version's leaf when the newest page holds only 
   await vi.waitFor(() => expect(state.bots[0]).toMatchObject({ threadId: "B-other", switchingTo: undefined }));
   expect(visibleMessages(state.bots[0]!).map((message) => message.id)).toEqual(["ask", "a1", "a2"]);
 });
+
+it("puts the chat back on the version the server holds when switching versions is refused", async () => {
+  const text = (id: string, at: number, parentId: string | null): Message => ({ id, at, role: "bot", kind: "text", text: id, parentId });
+  const bot: Bot = { ...profile, messages: [text("ask", 1, null), text("a1", 2, "ask"), text("b1", 3, "ask")], activeLeafId: "a1" };
+  requests.mockImplementation((path) => String(path).endsWith("/active-branch") ? Promise.resolve(Response.json({ error: "busy" }, { status: 409 })) : new Promise(() => {}));
+  flushSync(() => dispatch({ type: "taskSwitched", bot }));
+  flushSync(() => dispatch({ type: "switchBranch", botId: "B", messageId: "b1" }));
+  expect(state.bots[0]!.activeLeafId).toBe("b1");
+  await vi.waitFor(() => expect(state.bots[0]!.activeLeafId).toBe("a1"));
+});
