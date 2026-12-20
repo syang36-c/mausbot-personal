@@ -64,6 +64,16 @@ class RemoteControlClientTest {
     }
 
     @Test
+    fun `interrupt names the turn the person saw so a late Stop reaches nothing newer`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        client.interrupt("b1", "t-1", "turn-a")
+        client.interruptRoom("room-1", "t-9", "turn-b")
+        assertEquals("""{"threadId":"t-1","turnId":"turn-a"}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"threadId":"t-9","turnId":"turn-b"}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
     fun `paused reads every-bot state and setEveryBotPaused posts kind all`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"bots":["b1"],"departments":[],"heldBots":["b1"]}"""))
         server.enqueue(MockResponse().setBody("""{"bots":["b1"],"departments":[],"all":true,"heldBots":["b1","b2"],"stopped":2}"""))

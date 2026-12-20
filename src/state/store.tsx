@@ -58,7 +58,7 @@ import { placeUnreadDivider, threadOpensUnread, threadReadCursor, unreadDividerF
 import type { ComputerStart } from "@/lib/computer-start";
 import { parseComputerHelp } from "@/lib/computer-control";
 import { dismissResponse, skillAnswerResponse, skillDecisionFields, type SkillDecisions } from "@/lib/card-answer";
-import { forgetLiveTurns, noteRuntimeTurn, sendStop } from "@/lib/stop-turn";
+import { forgetLiveTurns, liveTurnOf, noteRuntimeTurn, sendStop } from "@/lib/stop-turn";
 import { readLastConversation, rememberConversation } from "@/lib/last-conversation";
 import { readLastBotSection, rememberBotSection } from "@/lib/last-bot-section";
 import { showNotification } from "@/lib/notify"; import { showCaptureNotification } from "@/lib/kb-capture-notice";
@@ -2833,7 +2833,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         case "interruptGroup":
           api(`/api/groups/${action.groupId}/interrupt`, {
             method: "POST",
-            body: action.threadId ? JSON.stringify({ threadId: action.threadId }) : undefined,
+            body: action.threadId ? JSON.stringify({ threadId: action.threadId, turnId: liveTurnOf(action.threadId) }) : undefined,
           }).catch((error) => {
             showError(error);
             action.onError?.();

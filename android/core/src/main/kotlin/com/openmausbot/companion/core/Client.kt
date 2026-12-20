@@ -1208,13 +1208,13 @@ class CompanionClient(
         ),
     )
 
-    suspend fun interrupt(botId: String, threadId: String? = null) {
-        sendUnit(makeRequest("POST", "/api/bots/${segment(botId)}/interrupt", body = jsonBody("threadId" to threadId)))
+    suspend fun interrupt(botId: String, threadId: String? = null, turnId: String? = null) {
+        sendUnit(makeRequest("POST", "/api/bots/${segment(botId)}/interrupt", body = jsonBody("threadId" to threadId, "turnId" to turnId)))
     }
 
     /** Stops the room's whole turn in [threadId]: every member speaking there and what is queued behind it. */
-    suspend fun interruptRoom(groupId: String, threadId: String) {
-        sendUnit(makeRequest("POST", "/api/groups/${segment(groupId)}/interrupt", body = jsonBody("threadId" to threadId)))
+    suspend fun interruptRoom(groupId: String, threadId: String, turnId: String? = null) {
+        sendUnit(makeRequest("POST", "/api/groups/${segment(groupId)}/interrupt", body = jsonBody("threadId" to threadId, "turnId" to turnId)))
     }
 
     suspend fun toolOutput(threadId: String, messageId: String): String = send<ToolOutputResponse>(

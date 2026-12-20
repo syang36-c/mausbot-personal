@@ -110,6 +110,7 @@ data class RuntimeEvent(
     @Serializable(with = FlexibleTailSerializer::class)
     val tailLines: List<String> = emptyList(),
     val itemType: String? = null,
+    val turnId: String? = null,
 ) {
     /** Backward-compatible single-line view of [tailLines]. */
     val tail: String? get() = tailLines.lastOrNull()

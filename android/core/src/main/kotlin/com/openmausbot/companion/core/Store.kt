@@ -65,6 +65,8 @@ data class CompanionState(
     val streaming: Map<String, String> = emptyMap(),
     val reasoning: Map<String, String> = emptyMap(),
     val threadStatuses: Map<String, ThreadRuntimeStatus> = emptyMap(),
+    /** Each thread's turn that started and has not ended, so a Stop can name it. */
+    val liveTurns: Map<String, String> = emptyMap(),
     val activeLeafIds: Map<String, String?> = emptyMap(),
     val screens: Map<String, ScreenFrame> = emptyMap(),
     /**
@@ -266,6 +268,7 @@ data class CompanionState(
             streaming = emptyMap(),
             reasoning = emptyMap(),
             threadStatuses = emptyMap(),
+            liveTurns = emptyMap(),
             sections = fleet.sections,
             departmentMeta = fleet.departmentMeta,
         )
@@ -276,7 +279,7 @@ data class CompanionState(
     fun hydrateBesideStream(fleet: Fleet): CompanionState =
         messages.entries.fold(hydrate(fleet)) { state, (threadId, kept) ->
             if (threadId in state.messages && kept.isNotEmpty()) state.mergeRows(ThreadPage(kept), threadId) else state
-        }.copy(streaming = streaming, reasoning = reasoning, threadStatuses = threadStatuses)
+        }.copy(streaming = streaming, reasoning = reasoning, threadStatuses = threadStatuses, liveTurns = liveTurns)
 
     fun prepend(page: ThreadPage, threadId: String): CompanionState =
         prependPages(listOf(page), threadId)
@@ -630,7 +633,10 @@ data class CompanionState(
 
     private fun applyRuntime(event: RuntimeEvent): CompanionState {
         return when (event.type) {
-            "turn.started" -> copy(threadStatuses = threadStatuses - event.threadId)
+            "turn.started" -> copy(
+                threadStatuses = threadStatuses - event.threadId,
+                liveTurns = event.turnId?.let { liveTurns + (event.threadId to it) } ?: liveTurns,
+            )
             "turn.progress" -> copy(
                 threadStatuses = threadStatuses + (
                     event.threadId to ThreadRuntimeStatus(
@@ -683,7 +689,9 @@ data class CompanionState(
             }
             "item.completed", "request.opened" -> copy(threadStatuses = threadStatuses - event.threadId)
             "turn.completed", "turn.failed", "turn.aborted", "cap.exhausted", "session.exited" ->
-                clearStream(event.threadId)
+                clearStream(event.threadId).let {
+                    if (event.turnId == null || liveTurns[event.threadId] == event.turnId) it.copy(liveTurns = liveTurns - event.threadId) else it
+                }
             else -> this
         }
     }

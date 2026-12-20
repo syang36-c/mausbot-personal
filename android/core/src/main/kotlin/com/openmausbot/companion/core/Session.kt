@@ -2040,11 +2040,11 @@ class Session(
     }
 
     suspend fun interrupt(bot: Bot) {
-        perform { it.interrupt(bot.id, bot.threadId) }
+        perform { it.interrupt(bot.id, bot.threadId, _state.value.liveTurns[bot.threadId]) }
     }
 
     suspend fun interruptRoom(room: Room) {
-        perform { it.interruptRoom(room.id, room.threadId) }
+        perform { it.interruptRoom(room.id, room.threadId, _state.value.liveTurns[room.threadId]) }
     }
 
     suspend fun cloudDesktop(forBot: Bot): URI {

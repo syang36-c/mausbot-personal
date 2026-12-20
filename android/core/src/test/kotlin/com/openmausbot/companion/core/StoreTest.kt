@@ -567,6 +567,17 @@ class StreamingTest {
     }
 
     @Test
+    fun liveTurnIsTheTurnStartedAndNotYetEnded() {
+        val started = CompanionState().apply(Frame.Runtime(RuntimeEvent("turn.started", "t1", turnId = "a")))
+        assertEquals("a", started.liveTurns["t1"])
+        val other = started.apply(Frame.Runtime(RuntimeEvent("turn.completed", "t1", turnId = "b")))
+        assertEquals("a", other.liveTurns["t1"], "another turn's end leaves the live one")
+        val next = other.apply(Frame.Runtime(RuntimeEvent("turn.started", "t1", turnId = "b")))
+        assertEquals("b", next.liveTurns["t1"])
+        assertNull(next.apply(Frame.Runtime(RuntimeEvent("turn.completed", "t1", turnId = "b"))).liveTurns["t1"])
+    }
+
+    @Test
     fun threadsStreamIndependently() {
         val state = CompanionState()
             .apply(delta("for one", "t1"))

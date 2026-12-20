@@ -69,6 +69,9 @@ it("stops a room's turn once per stopId: a resent Stop leaves the turn that star
     const second = (await stream.until((frame) => frame.kind === "runtime" && frame.event?.type === "turn.started"
       && frame.event.threadId === threadId && frame.event.turnId !== first)).event.turnId;
 
+    // A Stop that named the first turn crosses the relay after the second began: it reaches nothing.
+    expect(await api("POST", `/api/groups/${group.id}/interrupt`, { threadId, turnId: first })).toEqual({ ok: true, outcome: "already-stopped" });
+
     // The phone's connection died before it read the answer, so it sends the same Stop again.
     expect(await api("POST", `/api/groups/${group.id}/interrupt`, { threadId, stopId })).toEqual({ ok: true });
     writeFileSync(gate, "go");

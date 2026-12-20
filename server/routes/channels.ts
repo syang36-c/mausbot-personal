@@ -31,6 +31,7 @@ import { clientGroupPatchViolation, requestSource, type RequestAuth } from "../r
 import type { RoomContextTracker } from "../room-context.ts";
 import { parseConversationTurnTimeout } from "../room-turn-timeout.ts";
 import type { RoutineManager } from "../routines.ts";
+import { stopReachesLiveTurn } from "../person-stops.ts";
 import { acceptedSendMatch, parseSendId, parseStopId, sendFingerprint, StopReceipts, taskCreationKey, type SendSequencer } from "../send-idempotency.ts";
 import type { SkillReview } from "../skill-review.ts";
 import { assertWithinBudget } from "../spend.ts";
@@ -52,6 +53,7 @@ import { readDepartmentMeta, writeEveryoneRemoved } from "../section-context.ts"
 export type MessagePage = { messages: Array<Message | Record<string, unknown>>; hasMore?: boolean; activeLeafId: string | null };
 
 export interface ChannelRouteDeps {
+  liveTurn(threadId: string): string | undefined;
   /** Whoever asked owns the run, where several people write. */
   runOwners?: RouteRunOwners;
   runActor?(auth: RequestAuth): Actor;
@@ -787,6 +789,8 @@ export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
       }
       const stopId = parseStopId(body.stopId);
       if (stopId === null) return json(res, 400, { error: "stopId must be a client-generated id" });
+      const turnId = typeof body.turnId === "string" ? body.turnId : undefined;
+      if (body.turnId !== undefined && (!turnId || turnId.length > 200)) return json(res, 400, { error: "turnId must name a turn" });
       const answer = await roomStops.run(stopId && `${group.id}:${stopId}`, async (): Promise<StopAnswer> => {
         if (body.threadId !== undefined) {
           const ownsThread = group.dm
@@ -795,6 +799,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
           if (!ownsThread) {
             return { status: 409, body: { error: "the channel switched tasks before it could be interrupted" } };
           }
+          if (!stopReachesLiveTurn(turnId, deps.liveTurn(body.threadId))) return { status: 200, body: { ok: true, outcome: "already-stopped" } };
         }
         const activeOperations = [...(groupTurnOperations.get(group.id) ?? [])]
           .filter((operation) => !operation.cancelled);

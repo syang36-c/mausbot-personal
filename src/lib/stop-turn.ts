@@ -46,6 +46,10 @@ export function turnStartCount(threadId: string): number {
 }
 
 /** The turn this client saw start in a thread and not yet end; undefined when it has seen none. */
+export function liveTurnOf(threadId: string): string | undefined {
+  return liveTurns.get(threadId);
+}
+
 export function useLiveTurn(threadId: string): string | undefined {
   return useSyncExternalStore(subscribe, () => liveTurns.get(threadId), () => undefined);
 }
@@ -68,7 +72,7 @@ export function sendStop(api: Api, action: StopAction, showError: (error: unknow
   if (last !== undefined && now - last < STOP_REPEAT_MS) return;
   lastStops.set(key, now);
   if (action.threadId) stopLiveReply(action.threadId);
-  const turnId = action.threadId ? liveTurns.get(action.threadId) : undefined;
+  const turnId = action.threadId ? liveTurnOf(action.threadId) : undefined;
   api(`/api/bots/${action.botId}/interrupt`, {
     method: "POST",
     body: action.threadId ? JSON.stringify({ threadId: action.threadId, ...(turnId ? { turnId } : {}) }) : undefined,
