@@ -51,7 +51,11 @@ export async function api<T = any>(path: string, init?: ApiInit): Promise<T> {
   }).finally(() => { if (writes) forgetSharedSession(); });
   if (res.status === 401 || res.status === 403) forgetSharedSession();
   if (asleepAnswer(res)) markCloudAsleep();
-  const body = await res.json().catch(() => ({}));
+  // An empty or non-JSON body is `{}`; a success whose body could not be read to the end is no answer at all.
+  const body = await res.json().catch((error) => {
+    if (res.ok && error?.name !== "SyntaxError") throw error;
+    return {};
+  });
   if (!res.ok) {
     const error = body?.error;
     const message = typeof error === "string" ? error : typeof error?.message === "string" ? error.message : `${res.status} ${res.statusText}`;

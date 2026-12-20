@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { HELD_AFTER_LEAVING, HELD_FOR_PLACE, trimmedHeld } from "./message-history";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { HELD_AFTER_LEAVING, HELD_FOR_PLACE, loadOlderPage, trimmedHeld } from "./message-history";
 import { initialState, reducer, type Bot, type Group, type Message } from "./store";
 
 const message = (index: number) => ({ id: `m${index}`, at: index, role: "user", kind: "text", text: `m${index}` }) as never as Message;
@@ -53,5 +53,19 @@ describe("letting go of paged rows when a conversation is left", () => {
     const fresh = reducer(left, { type: "olderMessages", threadId: "thread-1", generation: 0, before: "m2800", messages: thread(2_800).slice(-200), hasMore: true });
     expect(ids(fresh.bots[0]!)[0]).toBe("m2600");
     expect(fresh.bots[0]!.messages).toHaveLength(400);
+  });
+});
+
+describe("an older page whose answer was cut off after its headers", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is not taken for the start of the conversation", async () => {
+    const cut = new ReadableStream({ start: (controller) => controller.error(new TypeError("terminated")) });
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(cut, { headers: { "content-type": "application/json" } })));
+    const dispatch = vi.fn(), showError = vi.fn();
+    loadOlderPage({ type: "loadOlderMessages", threadId: "thread-1" }, { ...initialState, bots: [bot()] }, new Set(), dispatch, showError);
+    await vi.waitFor(() => expect(dispatch).toHaveBeenCalled());
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "olderMessages", messages: [], hasMore: true }));
+    expect(showError).toHaveBeenCalled();
   });
 });
