@@ -19,6 +19,7 @@ import { attentionJump, attentionOwnerName, AttentionThreadRows, crossBotAttenti
 import { formatUpdatedAt, orderedThreadList, threadByline, threadRecency, threadUpdatedLabel, useRelativeNow } from "./SidebarThreadRow";
 import { Select } from "./Select";
 import { threadRowCloser } from "@/lib/room-thread-close";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 export const TASK_PICKER_DISMISS_MS = 500;
 
@@ -92,11 +93,13 @@ function ConversationTaskPicker({
   attention,
   onAttentionJump,
   workingElsewhere = 0,
+  confirmDeletes = false,
 }: {
   threadId: string;
   tasks: PickerTask[];
   busy: boolean;
   workingElsewhere?: number;
+  confirmDeletes?: boolean;
   bot?: Bot;
   onNew: () => void;
   onSwitch: (threadId: string) => void;
@@ -116,6 +119,7 @@ function ConversationTaskPicker({
   const dismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishingRename = useRef(false);
   const now = useRelativeNow();
+  const [deleting, setDeleting] = useState<PickerTask | null>(null);
 
   const current = tasks.find((t) => t.threadId === threadId);
 
@@ -394,8 +398,8 @@ function ConversationTaskPicker({
                   </label>}
                   <button
                     type="button"
-                    onClick={() => onDelete(task.threadId)}
-                    disabled={Boolean(task.busy) || busy && active}
+                    onClick={() => confirmDeletes ? setDeleting(task) : onDelete(task.threadId)}
+                    disabled={Boolean(task.busy) || busy && active || confirmDeletes && tasks.length <= 1}
                     aria-label={t("task.deleteAria")}
                     title={t("task.deleteTitle")}
                     className="rounded-md p-1 text-ink-secondary opacity-0 hover:bg-menu-hover hover:text-danger focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-20 touch:opacity-70 touch:disabled:opacity-20"
@@ -421,6 +425,7 @@ function ConversationTaskPicker({
           </button>}
         </div>
       )}
+      {confirmDeletes && <ConfirmDialog open={Boolean(deleting)} title={t("task.deleteConfirm")} body={t("task.deleteBody", { title: deleting?.title ?? "" })} confirmLabel={t("task.deleteAria")} onCancel={() => setDeleting(null)} onConfirm={() => { const current = deleting && tasks.find((task) => task.threadId === deleting.threadId); if (current && !current.busy && tasks.length > 1) onDelete(current.threadId); setDeleting(null); }} />}
     </div>
   );
 }
@@ -495,6 +500,7 @@ export function GroupTaskPicker({ group }: { group: Group }) {
       onSwitch={(threadId) => dispatch({ type: "switchGroupTask", groupId: group.id, threadId })}
       onRename={(threadId, title) => dispatch({ type: "renameGroupTask", groupId: group.id, threadId, title })}
       onDelete={(threadId) => dispatch({ type: "deleteGroupTask", groupId: group.id, threadId })}
+      confirmDeletes
       onPin={(threadId, pinned) => dispatch({ type: "pinGroupTask", groupId: group.id, threadId, pinned })}
     />
   );

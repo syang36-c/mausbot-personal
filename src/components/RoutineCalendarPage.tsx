@@ -1029,6 +1029,7 @@ export function QuickComposer({
     setBotIds(ids);
   };
   const [working, setWorking] = useState(false);
+  const saving = useRef(false);
   const [error, setError] = useState("");
   const dialogRef = useRef<HTMLDivElement>(null);
   const [dialogPosition, setDialogPosition] = useState<{ left: number; top: number } | null>(null);
@@ -1059,6 +1060,8 @@ export function QuickComposer({
   }, [kind, seed.anchor]);
 
   const save = async () => {
+    if (saving.current) return;
+    saving.current = true;
     setWorking(true);
     setError("");
     try {
@@ -1095,6 +1098,7 @@ export function QuickComposer({
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      saving.current = false;
       setWorking(false);
     }
   };

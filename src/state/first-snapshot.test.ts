@@ -131,7 +131,7 @@ describe("a store opened with a started snapshot", () => {
     }
   });
 
-  it("keeps a snapshot whose answer began in time but finishes after the deadline, and reads it once", async () => {
+  it("drops a snapshot whose body stalls past the deadline and opens live without a cursor", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
       requests.push(path);
@@ -159,7 +159,7 @@ describe("a store opened with a started snapshot", () => {
       flushSync(() => root.render(createElement(StoreProvider, null)));
       await vi.advanceTimersByTimeAsync(FIRST_SNAPSHOT_DEADLINE_MS + 1);
       expect(FixtureEventSource.opened).toHaveLength(1);
-      expect(new URL(FixtureEventSource.opened[0]!.url, "http://page").searchParams.get("since")).toBe("run:7");
+      expect(new URL(FixtureEventSource.opened[0]!.url, "http://page").searchParams.has("since")).toBe(false);
       expect(snapshotReads()).toBe(1);
     } finally {
       root.unmount();

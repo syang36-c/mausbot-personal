@@ -31,7 +31,6 @@ export function startFirstSnapshot(): void {
   const deadline = setTimeout(() => late.abort(), FIRST_SNAPSHOT_DEADLINE_MS);
   const body = serverFetch(path, { headers: { "content-type": "application/json" }, signal: late.signal })
     .then(async (res) => {
-      clearTimeout(deadline);
       if (!res.ok) return null;
       const parsed: unknown = await res.json();
       return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Body : null;
