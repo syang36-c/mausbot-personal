@@ -7146,17 +7146,15 @@ async function acceptDirectSend(
         const receipt = committedSendReceipt(store.messagesFor(threadId), threadId, sendId, text, replyTo?.id);
         if (receipt) return receipt;
       }
+      const queued = sendId ? queuedSteeredMessage(botId, threadId, sendId) : null;
+      if (queued) {
+        if (queued.text !== text || queued.replyToId !== replyTo?.id) {
+          throw Object.assign(new Error("sendId already belongs to another message"), { status: 409 });
+        }
+        return { ok: true as const, queued: true as const, queueId: queued.id, threadId, at: queued.queuedAt, reason: queued.reason, why: waitWords.queued(threadId, queued.reason), ...(queued.blockedBy === "images" ? { blockedBy: "images" as const } : {}) };
+      }
       const refused = directSendRefusal(botId, threadId);
       if (refused) throw refused;
-      if (sendId) {
-        const queued = queuedSteeredMessage(botId, threadId, sendId);
-        if (queued) {
-          if (queued.text !== text || queued.replyToId !== replyTo?.id) {
-            throw Object.assign(new Error("sendId already belongs to another message"), { status: 409 });
-          }
-          return { ok: true as const, queued: true as const, queueId: queued.id, threadId, at: queued.queuedAt, reason: queued.reason, why: waitWords.queued(threadId, queued.reason), ...(queued.blockedBy === "images" ? { blockedBy: "images" as const } : {}) };
-        }
-      }
 
       // Provider discovery yields, probes afresh for an engine installed or signed in since, and reads the engines this turn may choose between at start before it may give way; the transcript reservation after these checks must stay synchronous.
       const ownModel = store.taskByThread(botId, threadId)?.modelSelection, imageModel = store.bot(botId)?.imageModelSelection?.instanceId, ownModelRead = (ownModel || imageModel) && registry.engineRead(ownModel?.instanceId, store.bot(botId)?.modelSelection.instanceId, imageModel);

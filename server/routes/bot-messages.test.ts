@@ -468,6 +468,19 @@ describe("running a request again where several people write", () => {
   });
 });
 
+describe("a retried send whose line is still queued, after a cap is reached", () => {
+  it("answers with the queued line and refuses only a new send", async () => {
+    let refusal: { status: number; body: Record<string, unknown> } | null = null;
+    const { threadId, state, post } = await fixture({ directSendRefusal: () => refusal });
+    state.busy = true;
+    const first = await post({ threadId, sendId: SEND, text: "later" });
+    expect(first.body).toMatchObject({ queued: true });
+    refusal = { status: 409, body: { error: "limit reached", code: "spend_cap" } };
+    expect(await post({ threadId, sendId: SEND, text: "later" })).toMatchObject({ status: 202, body: { queued: true, queueId: first.body.queueId } });
+    expect(await post({ threadId, sendId: OTHER_SEND, text: "new" })).toMatchObject({ status: 409, body: { code: "spend_cap" } });
+  });
+});
+
 describe("POST /api/bots/:id/messages and who typed it", () => {
   const words = "Look at this and /standup it";
 
