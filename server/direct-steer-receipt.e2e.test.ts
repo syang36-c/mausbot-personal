@@ -1,7 +1,7 @@
 // A follow-up sent into a running codex turn is journaled as dispatching before the engine receives it, so a desktop
 // that dies while the engine holds the words leaves a durable record for a retry of the same sendId to find.
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";

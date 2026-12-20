@@ -151,7 +151,6 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
     const listeners = new Set<RuntimeEventListener>();
     const activeTurns = new Map<string, ActiveTurnState>();
     const knownSessions = new Set<string>();
-    /** Turns still reading their target; a Stop in that window has no active turn to settle, so it is flagged here. */
     const starting = new Map<string, { stopped: boolean }>();
     const pollMs = input.config.pollMs ?? 1_200;
     const turnTimeoutMs = input.config.turnTimeoutMs ?? 30 * 60_000;
@@ -537,7 +536,6 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
           if (!state) return;
           const bridge = getBridge();
           const stopped = await bridge?.interrupt(state.agentId).catch(() => null);
-          // An unconfirmed Stop leaves the turn as it is: the terminal may still be running.
           if (!stopped?.ok) {
             emit(threadId, state.turnId, { type: "runtime.error", message: "Could not reach the external agent to stop it. It may still be running." });
             return;
@@ -553,7 +551,6 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
           const bridge = getBridge();
           if (!state || state.openRequestId !== requestId || !bridge) return "unavailable";
           state.openRequestId = null;
-          // The card stays actionable until the terminal confirms what it was told.
           const unavailable = (): RequestOutcome => { if (!state.settled) state.openRequestId = requestId; return "unavailable"; };
           const failed = { ok: false };
           const detail = await bridge.readDetail(state.agentId).catch(() => null);

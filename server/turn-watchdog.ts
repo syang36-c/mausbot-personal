@@ -14,7 +14,6 @@ export interface WatchedTurn {
   startedAt: number;
   lastEventAt: number;
   waitingOnHuman: boolean;
-  /** The open requests the engine cannot go on without; a turn is parked on the person while any is open. */
   blocking: Set<string>;
   waitingOnComputer: boolean;
   runningTools: Map<string, RunningTool>;
@@ -178,7 +177,6 @@ export class TurnWatchdog {
     else if (event.type === "request.resolved" && !event.advisory) { turn.blocking.delete(event.requestId ?? ""); turn.waitingOnHuman = turn.blocking.size > 0; }
     if ((event.type !== "item.started" && event.type !== "item.completed" && event.type !== "item.updated") || event.itemType !== "tool" || !event.itemId) return;
     if (event.type === "item.updated") {
-      // An engine may name the command after the tool started: the clock keeps the start.
       const running = turn.runningTools.get(event.itemId);
       if (running && event.summary) running.command = event.summary;
     } else if (event.type === "item.completed") turn.runningTools.delete(event.itemId);

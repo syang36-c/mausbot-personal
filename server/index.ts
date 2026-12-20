@@ -6110,7 +6110,6 @@ function engineSteersImages(instance: ReturnType<typeof registry.get> | undefine
   return engineAcceptsImageSteer(instance);
 }
 
-/** What a steer carries to an engine that cannot open files itself: the readable contents of the files it names. */
 function steerWithAttachments(text: string, instance: { driverKind: string }, threadId: string): string {
   return withAttachmentContents(text, !supportsWorkspaceFiles(instance.driverKind) || guestDrivenTurns.has(threadId), ATTACHMENTS_DIR, threadLanguage(threadId));
 }
@@ -7197,7 +7196,6 @@ async function acceptDirectSend(
         if (busyAdmission.action === "steer" && instance?.adapter.steer) {
           const prompt = steerWithAttachments(lead + personPrompt(threadId, sender, promptWithReply(promptWithDataContext(steerInput.text, dataContext), replyTo, userNameFor(threadId))), instance, threadId);
           steeredPrompt = prompt;
-          // Journaled before the engine holds the words, so a restart mid-steer recovers them for review and a retry of this sendId finds them.
           if (sendId) {
             saveChatFollowup({ id: reservation, kind: "bot", ownerId: botId, threadId, payload: { text, replyToId: replyTo?.id, sendId, sender, ...spokenLineFields(via, callId) } });
             settleChatFollowups([reservation], "dispatching");
@@ -12102,7 +12100,7 @@ ROUTES.push(createChannelRoutes({
   messagePage,
   resolveReplyTarget,
   runningTurnInstance,
-  startGroupTurn, engineSteersImages,
+  startGroupTurn, engineSteersImages, steerWithAttachments,
   applyRoomHoldsFromMessage,
   cancelGroupTurnOperations,
   drainQueuedChannelSends,

@@ -363,7 +363,6 @@ type ClaudeUserMessage = {
   message: { role: "user"; content: string | ClaudeUserContent[] };
 };
 
-/** A launch that is replaced before the CLI took in its steers carries those words into the relaunch. */
 function withPendingSteers(turn: SendTurnInput, steers: ReadonlyMap<string, { text: string; images?: readonly ClaudeImage[] }>): SendTurnInput {
   if (!steers.size) return turn;
   const added = [...steers.values()], join = (text: string) => [text, ...added.map((steer) => steer.text)].join("\n\n");

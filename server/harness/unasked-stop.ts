@@ -34,7 +34,6 @@ export function withUnaskedStops(instance: ProviderInstance): ProviderInstance {
   (instance as { adapter: ProviderInstance["adapter"] }).adapter = {
     ...adapter,
     onEvent: (listener) => adapter.onEvent((item) => {
-      // A turn an engine reports as cancelled, with no Stop asked of it, did not finish: it ends as the failure it is.
       const unasked = item.type === "turn.completed" && item.ok && item.stopReason === "cancelled" && !asked.has(item.threadId);
       const out = shown(item);
       if (!unasked) return listener(out);
