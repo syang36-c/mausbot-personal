@@ -104,6 +104,31 @@ describe("the person's message goes first", () => {
     expect(h.requeued).toEqual([]);
   });
 
+  it("queues a steered message again when the engine, which reads only between rounds, still holds it unread after the first tool", async () => {
+    const h = harness();
+    let held = true;
+    h.turnStarted();
+    h.toolStarted("first");
+    await h.advance(10_000);
+    h.first.wait(T, { ...h.steered(), unread: () => held });
+    await h.advance(5_000);
+    h.toolDone("first");
+    h.toolStarted("second", "npm test");
+    await h.advance(PERSON_FIRST_MS);
+    expect(h.stops).toHaveLength(1);
+    expect(h.requeued).toHaveLength(1);
+
+    const read = harness();
+    read.turnStarted();
+    read.toolStarted("first");
+    read.first.wait(T, { ...read.steered(), unread: () => held });
+    read.toolDone("first");
+    held = false;
+    read.toolStarted("second", "npm test");
+    await read.advance(PERSON_FIRST_MS);
+    expect(read.requeued, "read in the next round before the second call ran long").toEqual([]);
+  });
+
   it("stops the call when it reaches its minute with the message still unread", async () => {
     const h = harness();
     h.turnStarted();

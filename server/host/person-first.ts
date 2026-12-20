@@ -19,6 +19,9 @@ export interface PersonWait {
    * (what was stopped, for the model; on the newest one only) after the person's words. Absent when it already waits in
    * the queue. */
   requeue?(note?: string): void;
+  /** For an engine that reads a steered message only at its next model round, not at a tool result: whether it still holds
+   * the words unread. Absent for an engine that reads them with the next tool result. */
+  unread?(): boolean;
   /** Whether it still waits in the queue; a message the person cancelled, took back or sent on by hand no longer holds the turn. */
   queued?(): boolean;
 }
@@ -100,7 +103,7 @@ export function createPersonFirst(deps: PersonFirstDeps) {
   const act = (threadId: string, watch: Watch, tool: RunningTool) => {
     watch.acted = true;
     const ran = now() - tool.at;
-    const waits = watch.waits.splice(0);
+    const waits = watch.waits.splice(0).map((wait): PersonWait => (wait.requeue && wait.unread?.() === false ? {} : wait));
     const noted = waits.findLast((wait) => wait.requeue);
     for (const wait of waits) wait.requeue?.(wait === noted ? stoppedNote(tool.label, ran) : undefined);
     void Promise.resolve().then(() => deps.stop(threadId, stoppedLine(ran, conversationLanguage(threadId)))).catch(() => {});
@@ -167,7 +170,7 @@ export function createPersonFirst(deps: PersonFirstDeps) {
           watch.read = true;
           // The engine's next step reads a steered message with this result, so queueing it again would run it twice:
           // a long call after this one may still be stopped for the person, but nothing is put back in the queue.
-          watch.waits = watch.waits.map((wait): PersonWait => (wait.requeue ? {} : wait));
+          watch.waits = watch.waits.map((wait): PersonWait => (wait.requeue && !wait.unread?.() ? {} : wait));
           check(threadId);
           return;
         }

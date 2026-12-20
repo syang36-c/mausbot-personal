@@ -961,6 +961,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
         running.asides.push(text);
         return "steered";
       },
+      steerUnread: (threadId, text) => active.get(threadId)?.asides.includes(text) ?? false,
       hasSession: (threadId) => active.has(threadId),
       stopAll: async () => {
         const turns = [...active.values()];

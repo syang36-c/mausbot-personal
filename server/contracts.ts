@@ -349,6 +349,8 @@ export interface ProviderAdapter {
    * - "indeterminate": maybe delivered; the caller must NOT re-queue, or it could run twice.
    * A driver that cannot read an attached image refuses the whole steer. */
   steer?(threadId: ThreadId, text: string, images?: readonly TurnImageInput[]): Promise<SteerOutcome>;
+  /** For a driver that reads steered text only at its next model round: whether `text` is still waiting for it. */
+  steerUnread?(threadId: ThreadId, text: string): boolean;
   hasSession(threadId: ThreadId): boolean;
   /** The local process running this thread's engine, while there is one: a long tool call's own processes are under it. */
   enginePid?(threadId: ThreadId): number | undefined;
