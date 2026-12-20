@@ -2,6 +2,7 @@ package com.openmausbot.companion.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -331,6 +332,14 @@ class SessionRosterSnapshotTest {
 
     private fun MockWebServer.before() = requireNotNull(takeRequest(5, java.util.concurrent.TimeUnit.SECONDS))
         .requestUrl!!.queryParameter("before")
+
+    @Test
+    fun anOpeningPageThatFailsRaisesNoDialog() = withHistory { session, server, _ ->
+        server.enqueue(MockResponse().setResponseCode(503))
+        session.loadThreadIfNeeded("t1")
+        assertNull(session.actionErrorFlow.value)
+        assertFalse(session.state.value.hasLoadedPage("t1"))
+    }
 
     @Test
     fun olderPagesAdvanceAcrossHiddenBranch() = withHistory { session, server, _ ->

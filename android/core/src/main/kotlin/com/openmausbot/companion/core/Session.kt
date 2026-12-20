@@ -2099,9 +2099,10 @@ class Session(
         if (openThreadId == threadId) openThreadId = null
     }
 
+    /** Opening a chat loads on its own; a failure is the screen's retry state, not a dialog over a chat the phone can still show. */
     suspend fun loadThreadIfNeeded(threadId: String) {
         openThreadId = threadId
-        if (!_state.value.hasLoadedPage(threadId)) loadThread(threadId)
+        if (!_state.value.hasLoadedPage(threadId)) loadThreadPage(threadId)
     }
 
     private suspend fun switchRoomThread(activeClient: CompanionClient, roomId: String, threadId: String): Room {
