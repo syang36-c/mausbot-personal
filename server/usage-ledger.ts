@@ -273,14 +273,31 @@ export function readLatestUsage(dataDir: string, now: Date, matches: (row: Usage
   }
 }
 
-export function parseUsageRange(from: string | null | undefined, to: string | null | undefined, now = new Date()): { from: Date; to: Date } | null {
+/** The instant a day begins in `timeZone`, given that day's midnight read as UTC: the zone's offset is found twice, so a
+ * day whose offset differs from the guess's (daylight saving) still lands on its own midnight. */
+function midnightIn(utcMidnight: number, timeZone: string): number {
+  const format = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  const wallAsUtc = (at: number) => {
+    const parts: Record<string, string> = {};
+    for (const part of format.formatToParts(at)) parts[part.type] = part.value;
+    return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour) % 24, Number(parts.minute), Number(parts.second));
+  };
+  let guess = utcMidnight;
+  for (let pass = 0; pass < 2; pass++) guess = utcMidnight - (wallAsUtc(guess) - guess);
+  return guess;
+}
+
+/** `from` and `to` are calendar days (inclusive) in `timeZone`, UTC unless the caller names the viewer's. */
+export function parseUsageRange(from: string | null | undefined, to: string | null | undefined, now = new Date(), timeZone = "UTC"): { from: Date; to: Date } | null {
   const day = /^(\d{4})-(\d{2})-(\d{2})$/;
   const parse = (value: string, endOfDay: boolean): Date | null => {
     const match = day.exec(value);
     if (!match) return null;
-    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), endOfDay ? 23 : 0, endOfDay ? 59 : 0, endOfDay ? 59 : 0, endOfDay ? 999 : 0));
+    const midnight = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
     // Reject 2026-02-31 style rollovers.
-    return date.getUTCMonth() === Number(match[2]) - 1 && date.getUTCDate() === Number(match[3]) ? date : null;
+    if (midnight.getUTCMonth() !== Number(match[2]) - 1 || midnight.getUTCDate() !== Number(match[3])) return null;
+    const next = midnight.getTime() + DAY_MS;
+    return new Date(endOfDay ? midnightIn(next, timeZone) - 1 : midnightIn(midnight.getTime(), timeZone));
   };
   const start = from ? parse(from, false) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const end = to ? parse(to, true) : now;

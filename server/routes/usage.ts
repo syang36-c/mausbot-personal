@@ -71,8 +71,13 @@ export function notBilledShare(rows: readonly UsageRow[], onPlan: (instanceId: s
 export function createUsageRoutes(deps: UsageRouteDeps): RouteHandler {
   const traces = createTraceService({ dataDir: deps.dataDir, recorder: deps.recorder, messages: deps.messages, liveBot: deps.liveBot, heldValues: () => deps.heldValues() });
   return async ({ res, url, path, method, auth, json }) => {
+    // The viewer's day boundaries, so the traces, the summary, the CSV and the insights chart mean the same "today".
+    const zone = () => validTimeZone(url.searchParams.get("tz") ?? "UTC");
+    const BAD_ZONE = { error: "tz must be an IANA time zone" };
     if (method === "GET" && path === "/api/usage/traces") {
-      const range = parseUsageRange(url.searchParams.get("from"), url.searchParams.get("to"));
+      const timeZone = zone();
+      if (!timeZone) return json(res, 400, BAD_ZONE);
+      const range = parseUsageRange(url.searchParams.get("from"), url.searchParams.get("to"), new Date(), timeZone);
       if (!range) return json(res, 400, { error: "from and to must be YYYY-MM-DD, from no later than to, at most a year apart" });
       const offset = whole(url.searchParams.get("offset"), 0, 10_000_000);
       const limit = whole(url.searchParams.get("limit"), 50, PAGE_MAX);
@@ -97,24 +102,26 @@ export function createUsageRoutes(deps: UsageRouteDeps): RouteHandler {
       const to = url.searchParams.get("to");
       const range = parseUsageRange(from, to);
       if (!range || !from || !to) return json(res, 400, { error: "from and to must be YYYY-MM-DD, from no later than to, at most a year apart" });
-      const timeZone = validTimeZone(url.searchParams.get("tz") ?? "UTC");
-      if (!timeZone) return json(res, 400, { error: "tz must be an IANA time zone" });
+      const timeZone = zone();
+      if (!timeZone) return json(res, 400, BAD_ZONE);
       await flushUsageLedger(deps.dataDir);
       const rows = readUsage(deps.dataDir, insightReadRange(from, to)).map(deps.rowFor(auth));
       res.setHeader("cache-control", "no-store");
       return json(res, 200, summarizeInsights(rows, { from, to }, timeZone, deps.onPlan));
     }
     if (!(method === "GET" && (path === "/api/usage" || path === "/api/usage.csv"))) return PASS;
-    const range = parseUsageRange(url.searchParams.get("from"), url.searchParams.get("to"));
+    const timeZone = zone();
+    if (!timeZone) return json(res, 400, BAD_ZONE);
+    const range = parseUsageRange(url.searchParams.get("from"), url.searchParams.get("to"), new Date(), timeZone);
     if (!range) return json(res, 400, { error: "from and to must be YYYY-MM-DD, from no later than to, at most a year apart" });
     await flushUsageLedger(deps.dataDir);
     const rows = readUsage(deps.dataDir, range).map(deps.rowFor(auth));
     const prices = deps.prices();
     if (path === "/api/usage.csv") {
-      const stamp = (date: Date) => date.toISOString().slice(0, 10);
+      const stamp = (date: Date, given: string | null) => given ?? date.toISOString().slice(0, 10);
       res.writeHead(200, {
         "content-type": "text/csv; charset=utf-8",
-        "content-disposition": `attachment; filename="usage-${stamp(range.from)}-${stamp(range.to)}.csv"`,
+        "content-disposition": `attachment; filename="usage-${stamp(range.from, url.searchParams.get("from"))}-${stamp(range.to, url.searchParams.get("to"))}.csv"`,
         "cache-control": "no-store",
       });
       res.end(usageCsv(rows, prices));

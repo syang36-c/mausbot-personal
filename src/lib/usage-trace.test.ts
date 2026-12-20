@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TraceDetail, TraceTurn } from "../../shared/usage-trace";
 import { setLocale } from "@/lib/i18n";
 import { toolStepLabel } from "@/lib/tool-step-label";
-import { formatCost, formatDuration, formatTick, groupLabel, timeAxis, toolLabel, traceBadges, traceRows, usagePeriodRange } from "./usage-trace";
+import { formatCost, formatDuration, formatTick, groupLabel, timeAxis, toolLabel, traceBadges, traceRows, usageExportHref, usagePeriodRange } from "./usage-trace";
 
 vi.mock("@/state/store", async (original) => {
   const actual = await original<typeof import("@/state/store")>();
@@ -131,5 +131,11 @@ describe("trace helpers", () => {
     expect(html).toMatch(/text-danger[^>]*>Search the web/);
     expect(html).toContain("trace-bar-error");
     expect(html.match(/role="treeitem"/g)).toHaveLength(7);
+  });
+});
+
+describe("the usage export", () => {
+  it("names the viewer's time zone, so its days are the ones the period was chosen in", () => {
+    expect(usageExportHref({ from: "2026-08-01", to: "2026-08-01" })).toBe(`/api/usage.csv?from=2026-08-01&to=2026-08-01&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
   });
 });

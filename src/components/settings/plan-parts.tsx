@@ -7,7 +7,7 @@ import { CloudCancelSheet, endedLine, type CloudRenewalActions } from "../CloudC
 import { MeterBar, UpgradeButton, type UpgradeUi } from "../CloudUsageMeter";
 import { ProCompareRow } from "../ProIntroduction";
 import { SettingRow, SettingsGroup, SettingsRows } from "../SettingsPrimitives";
-import { fetchTraces, formatCost, usagePeriodRange } from "@/lib/usage-trace";
+import { fetchTraces, formatCost, localPeriodRange } from "@/lib/usage-trace";
 
 const day = (value: number) => new Intl.DateTimeFormat(activeLocale(), { month: "short", day: "numeric" }).format(new Date(value));
 
@@ -115,7 +115,7 @@ export function SpentRow({ place }: { place: string }) {
   const [cost, setCost] = useState<number | null | undefined>(undefined);
   useEffect(() => {
     let alive = true;
-    void fetchTraces(usagePeriodRange("week")).then((list) => { if (alive) setCost(list.totals.costUsd); }).catch(() => { if (alive) setCost(undefined); });
+    void fetchTraces(localPeriodRange("week")).then((list) => { if (alive) setCost(list.totals.costUsd); }).catch(() => { if (alive) setCost(undefined); });
     return () => { alive = false; };
   }, []);
   return <div data-plan-spent="" className="contents">

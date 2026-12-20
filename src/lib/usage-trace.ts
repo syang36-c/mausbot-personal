@@ -36,12 +36,25 @@ export function formatCost(usd: number | null | undefined): string {
   return usd > 0 && usd < 0.001 ? `<${usdText(0.001, 3)}` : formatUsd(usd);
 }
 
+/** The viewer's zone: their "Today" starts and ends in it, so every usage request names it. */
+export function viewerTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
+/** The query that names a period's days and the zone they are the viewer's days in. */
+export const usagePeriodQuery = (range: { from: string; to: string }) =>
+  `from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}&tz=${encodeURIComponent(viewerTimeZone())}`;
+
 export function usageExportHref(range: { from: string; to: string }): string {
-  return `/api/usage.csv?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`;
+  return `/api/usage.csv?${usagePeriodQuery(range)}`;
 }
 
 export function fetchTraces(range: { from: string; to: string }, offset = 0): Promise<TraceList> {
-  return api(`/api/usage/traces?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}&offset=${offset}&limit=50`);
+  return api(`/api/usage/traces?${usagePeriodQuery(range)}&offset=${offset}&limit=50`);
 }
 
 export function fetchTrace(id: string, at?: number): Promise<TraceDetail> {

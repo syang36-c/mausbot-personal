@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn";
 import { activeLocale, documentLanguage, t } from "@/lib/i18n";
 import { modelColor, modelFamily } from "@/lib/model-color";
 import { formatTokens, usdText } from "@/lib/usage";
-import { formatCost, formatDuration } from "@/lib/usage-trace";
+import { formatCost, formatDuration, usagePeriodQuery } from "@/lib/usage-trace";
 import { api, type Bot, type InstanceInfo } from "@/state/store";
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import type { LocaleKey } from "@/locales";
@@ -32,21 +32,12 @@ const TYPE_COLORS = { input: ink(62), cached: ink(30), output: ink(100) } as con
 const CATEGORICAL = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
 const OTHER_COLOR = "#76828F";
 
-function viewerTimeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-}
-
 function useUsageInsights(range: { from: string; to: string }, version: number): { data: UsageInsights | null; error: string | null; loading: boolean } {
   const key = `${range.from}|${range.to}`;
   const [state, setState] = useState<{ data: UsageInsights | null; error: string | null; key: string | null }>({ data: null, error: null, key: null });
   useEffect(() => {
     let current = true;
-    const query = `from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}&tz=${encodeURIComponent(viewerTimeZone())}`;
-    void api(`/api/usage/insights?${query}`)
+    void api(`/api/usage/insights?${usagePeriodQuery(range)}`)
       .then((data: UsageInsights) => { if (current) setState({ data, error: null, key }); })
       .catch((cause) => { if (current) setState((prev) => ({ data: prev.key === key ? prev.data : null, error: cause instanceof Error ? cause.message : String(cause), key })); });
     return () => { current = false; };

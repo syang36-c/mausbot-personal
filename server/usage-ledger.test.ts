@@ -295,6 +295,15 @@ describe("usage ranges", () => {
     expect(range.to.toISOString()).toBe("2026-08-31T23:59:59.999Z");
   });
 
+  it("reads day bounds as midnight to midnight in the viewer's time zone, daylight saving included", () => {
+    const la = parseUsageRange("2026-08-01", "2026-08-01", now, "America/Los_Angeles")!;
+    expect([la.from.toISOString(), la.to.toISOString()]).toEqual(["2026-08-01T07:00:00.000Z", "2026-08-02T06:59:59.999Z"]);
+    const winter = parseUsageRange("2026-11-01", "2026-11-02", now, "America/Los_Angeles")!;
+    expect([winter.from.toISOString(), winter.to.toISOString()]).toEqual(["2026-11-01T07:00:00.000Z", "2026-11-03T07:59:59.999Z"]);
+    const ahead = parseUsageRange("2026-08-01", "2026-08-01", now, "Asia/Kolkata")!;
+    expect([ahead.from.toISOString(), ahead.to.toISOString()]).toEqual(["2026-07-31T18:30:00.000Z", "2026-08-01T18:29:59.999Z"]);
+  });
+
   it("rejects malformed, impossible, reversed, or year-long ranges", () => {
     expect(parseUsageRange("2026-8-1", undefined, now)).toBeNull();
     expect(parseUsageRange("2026-02-31", undefined, now)).toBeNull();
