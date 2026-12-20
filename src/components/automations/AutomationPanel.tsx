@@ -20,8 +20,10 @@ const BUTTON = "flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 te
 const loopbackOnly = (baseUrl = "") => /^https?:\/\/(?:localhost|127(?:\.\d+){3}|\[::1\])(?::\d+)?(?:\/|$)/i.test(baseUrl);
 
 /** One automation, simply: its sentence, its status, the last five runs plus any failure not yet seen, and what can be done to it. */
-export function AutomationPanel({ automation, sentence, onClose, onEdit, onDeleted, actions: listActions }: {
+export function AutomationPanel({ automation, runId, sentence, onClose, onEdit, onDeleted, actions: listActions }: {
   automation: Automation;
+  /** A run the person picked elsewhere (a calendar receipt): shown even when older than the recent ones. */
+  runId?: string;
   sentence: string;
   onClose: () => void;
   onEdit: () => void;
@@ -32,7 +34,7 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
   useMinuteTick();
   const state = useStoreSelector((s) => ({ bots: s.bots, config: s.config, webhookAttempts: s.webhookAttempts, webhookIngress: s.webhookIngress, webhooks: s.webhooks }), sameFields), dispatch = useStoreDispatch();
   const [unseenRunIds] = useState(() => new Set(automation.runs.filter((run) => isRoutineProblemRun(run) && !run.seenAt).map((run) => run.id)));
-  const visibleRuns = automation.runs.filter((run, index) => index < RECENT || unseenRunIds.has(run.id) || (isRoutineProblemRun(run) && !run.seenAt));
+  const visibleRuns = automation.runs.filter((run, index) => index < RECENT || run.id === runId || unseenRunIds.has(run.id) || (isRoutineProblemRun(run) && !run.seenAt));
   useEffect(() => {
     for (const run of automation.runs) if (isRoutineProblemRun(run) && !run.seenAt) dispatch({ type: "markRoutineRunSeen", runId: run.id });
   }, [automation.runs, dispatch]);

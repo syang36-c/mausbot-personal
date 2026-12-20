@@ -15,6 +15,7 @@ import type { RoutineRun } from "@/lib/routines";
 import { api, openBotThread, type Bot } from "@/state/store";
 import { useBotsApartFromTurns, useGroupsApartFromTurns } from "@/state/apart-from-turns";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { useAutomationActions } from "./actions";
 import { useRoutineRunsFrom } from "@/state/older-routine-runs";
 import { schedulableBots, useTeamPeople } from "@/state/team-people";
 import { CalendarGrid, EventDetails, EventEditor, QuickComposer, type CalendarEventItem, type EventKind, type EventSeed } from "../RoutineCalendarPage";
@@ -28,10 +29,10 @@ export function AutomationsCalendar({ botFilter, department = "all", selectedAut
   botFilter: string;
   department?: string;
   selectedAutomationId?: string | null;
-  onOpenAutomation: (id: string) => void;
+  onOpenAutomation: (id: string, runId?: string) => void;
   onOpenRoom: (id: string) => void;
 }) {
-  const routines = useStoreSelector((state) => state.routines), routineRuns = useStoreSelector((state) => state.routineRuns);
+  const routines = useStoreSelector((state) => state.routines), heldRuns = useStoreSelector((state) => state.routineRuns);
   const bots = useBotsApartFromTurns(), groups = useGroupsApartFromTurns(), dispatch = useStoreDispatch();
   const routinesOnly = window.ogb?.remoteClient?.active === true;
   const [days, setDays] = useState<1 | 7>(() => (window.innerWidth < 640 ? 1 : 7));
@@ -41,7 +42,7 @@ export function AutomationsCalendar({ botFilter, department = "all", selectedAut
   const [pendingFailed, setPendingFailed] = useState(false);
   const [pendingRead, setPendingRead] = useState(0);
   const rereadPending = useCallback(() => setPendingRead((count) => count + 1), []);
-  const showThreads = useShowThreads();
+  const showThreads = useShowThreads(), actions = useAutomationActions();
   const working = useStoreSelector((state) => state.bots.flatMap((bot) => (bot.tasks ?? []).filter((task) => task.busy || task.activity === "working").map((task) => task.threadId)).join());
   const [quick, setQuick] = useState<EventSeed | null>(null);
   const [editor, setEditor] = useState<EventSeed | null>(null);
@@ -53,7 +54,8 @@ export function AutomationsCalendar({ botFilter, department = "all", selectedAut
   const routineBots = schedulableBots(liveBots.filter((bot) => !bot.hidden), useTeamPeople(), editor?.botIds[0]);
   const rangeStart = days === 7 ? startOfWeek(anchor) : startOfDay(anchor);
   const rangeEnd = addDays(rangeStart, days);
-  useRoutineRunsFrom(rangeStart);
+  const olderRuns = useRoutineRunsFrom(rangeStart, rangeEnd);
+  const routineRuns = useMemo(() => olderRuns.length ? [...heldRuns, ...olderRuns.filter((run) => !heldRuns.some((held) => held.id === run.id))] : heldRuns, [heldRuns, olderRuns]);
   const markers = resetMarkers(useEngineLimits(), rangeStart, rangeEnd);
 
   const loadCalls = useCallback(async () => {
@@ -121,10 +123,12 @@ export function AutomationsCalendar({ botFilter, department = "all", selectedAut
   const openItem = (item: CalendarEventItem) => {
     if (item.kind === "call") { setSelected(item); return; }
     setSelected(null);
+    // A receipt whose automation was deleted has no panel to open: its conversation is what is left to inspect.
+    if (item.run && !item.routine) { actions.openRun(item.run); return; }
     const id = item.routine?.id ?? item.run?.routineId;
-    if (id) onOpenAutomation(id);
+    if (id) onOpenAutomation(id, item.run?.id);
   };
-  const openRun = (run: RoutineRun) => onOpenAutomation(run.routineId);
+  const openRun = (run: RoutineRun) => onOpenAutomation(run.routineId, run.id);
   const selectedId = liveSelected?.id ?? items.find((item) => item.kind === "routine" && (item.routine?.id ?? item.run?.routineId) === selectedAutomationId)?.id;
   const upsertCall = (call: CalendarCall) => setCalls((current) => current.some((candidate) => candidate.id === call.id) ? current.map((candidate) => candidate.id === call.id ? call : candidate) : [call, ...current]);
   const moveEvent = async (dragged: { kind: EventKind; id: string; at: number }, nextAt: number) => {

@@ -140,6 +140,16 @@ describe("the automation panel", () => {
     expect(fixture.dispatch).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the run a calendar receipt was opened for even when it is older than the recent runs", () => {
+    const runs = Array.from({ length: 8 }, (_, index) => ({ id: `run-${index}`, routineId: webhook.id, botId: botA.id, status: "completed", createdAt: now - index * 1_000, scheduledFor: now - index * 1_000, output: `Output ${index}` }));
+    const [automation] = automationsFrom({ routines: [], webhooks: [webhook] as never, runs: runs as never });
+    const props = { automation: automation!, sentence: "s", onClose: vi.fn(), onEdit: vi.fn(), onDeleted: vi.fn() };
+    expect(mount(createElement(AutomationPanel, props)).querySelectorAll("section ul li")).toHaveLength(5);
+    const container = mount(createElement(AutomationPanel, { ...props, runId: "run-7" }));
+    expect(container.querySelectorAll("section ul li")).toHaveLength(6);
+    expect(container.querySelector("section ul li:last-child")!.textContent).toContain("Output 7");
+  });
+
   it("shows the sentence, the status, an address to paste with Copy address, the recent runs and the four actions, in plain words", () => {
     fixture.state.routineRuns = [{ id: "run-1", routineId: "hook-1", botId: "bot-a", status: "completed", scheduledFor: now - 60_000, startedAt: now - 60_000, createdAt: now - 60_000, output: "Drafted a follow-up for Ada.", threadId: "exec-1" }];
     const [automation] = automationsFrom({ routines: [], webhooks: [webhook] as never, runs: fixture.state.routineRuns as never });

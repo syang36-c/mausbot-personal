@@ -45,7 +45,8 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
   const backButtonRef = useRef<HTMLButtonElement>(null);
   const focus = state.routinesFocus;
   const view = focus?.view === "calendar" ? "calendar" : "list";
-  const [openId, setOpenId] = useState<string | null>(focus?.routineId ?? null);
+  const [openId, setOpenId] = useState<string | null>(focus?.routineId ?? null), [openRunId, setOpenRunId] = useState<string>();
+  const openAutomation = (id: string | null, runId?: string) => { setOpenId(id); setOpenRunId(runId); };
   const [botFilter, setBotFilter] = useState(focus?.botId ?? "all");
   const [department, setDepartment] = useState("all");
   const [search, setSearch] = useState("");
@@ -62,7 +63,7 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
   useEffect(() => {
     setBotFilter(focus?.botId ?? "all");
     // "Open" from a chat card or a notice names the automation: open its panel.
-    if (focus?.routineId) setOpenId(focus.routineId);
+    if (focus?.routineId) { setOpenId(focus.routineId); setOpenRunId(undefined); }
   }, [focus]);
   useEffect(() => { backButtonRef.current?.focus({ preventScroll: true }); }, []);
 
@@ -131,7 +132,7 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
       </ToolPageHeader>
 
       <div className="relative flex min-h-0 flex-1">
-        {view === "calendar" ? <AutomationsCalendar botFilter={botFilter} department={activeDepartment} selectedAutomationId={openId} onOpenAutomation={setOpenId} onOpenRoom={onOpenRoom} /> : (
+        {view === "calendar" ? <AutomationsCalendar botFilter={botFilter} department={activeDepartment} selectedAutomationId={openId} onOpenAutomation={openAutomation} onOpenRoom={onOpenRoom} /> : (
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-3xl p-4 sm:p-6">
               <LimitWarnings routines={state.routines.filter((routine) => shownSchedules.has(routine.id))} />
@@ -175,7 +176,7 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
                         <StatusMark status={status} className="mt-[5px]" />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <button type="button" onClick={() => setOpenId(automation.id)} className="block text-left text-[15px] font-medium leading-snug text-ink after:absolute after:inset-0 hover:text-accent-text">{name || sentenceOf(automation)}</button>
+                            <button type="button" onClick={() => openAutomation(automation.id)} className="block text-left text-[15px] font-medium leading-snug text-ink after:absolute after:inset-0 hover:text-accent-text">{name || sentenceOf(automation)}</button>
                             {dept && <span data-automation-department={dept} className="ui-chip border border-hairline text-ink-secondary">{dept}</span>}
                             <span data-automation-chip="" className={cn("ui-chip ml-auto shrink-0", status.state === "needs-you" ? "bg-warning/15 text-warning" : status.unfinished ? "bg-danger/10 text-danger" : "bg-ink/[0.06] text-ink-secondary")}>{statusWord(status)}</span>
                           </div>
@@ -183,7 +184,7 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
                           {status.state === "needs-you"
                             ? <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px] text-warning">{status.reason}<FixButton automation={automation} status={status} actions={actions} onEdit={() => setEditing({ kind: automation.kind, id: automation.id })} className="relative z-10" /></div>
                             : <div className="mt-0.5 text-[12px] text-ink-tertiary">{capital(statusLine(automation, undefined, false))}</div>}
-                          {problemLine && <button type="button" data-automation-problem="" onClick={() => setOpenId(automation.id)} className="mt-1 flex items-baseline gap-2 text-left text-[13px] text-ink-secondary hover:text-ink">
+                          {problemLine && <button type="button" data-automation-problem="" onClick={() => openAutomation(automation.id)} className="mt-1 flex items-baseline gap-2 text-left text-[13px] text-ink-secondary hover:text-ink">
                             {!status.unfinished && <span aria-hidden="true" className="size-2 shrink-0 self-center rounded-full bg-danger" />}
                             <span>{problemLine.when} {problemLine.mark} {problemLine.text}</span>
                           </button>}
@@ -207,7 +208,7 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
         )}
         {open && (
           <div className="absolute inset-y-0 right-0 z-30 flex shadow-2xl lg:static lg:shadow-none">
-            <AutomationPanel key={open.id} automation={open} sentence={sentenceOf(open)} actions={actions} onClose={() => setOpenId(null)} onDeleted={() => setOpenId(null)} onEdit={() => setEditing({ kind: open.kind, id: open.id })} />
+            <AutomationPanel key={open.id} automation={open} runId={openRunId} sentence={sentenceOf(open)} actions={actions} onClose={() => openAutomation(null)} onDeleted={() => openAutomation(null)} onEdit={() => setEditing({ kind: open.kind, id: open.id })} />
           </div>
         )}
       </div>
@@ -217,9 +218,9 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
       )}
       {editing?.kind === "schedule" && (editRoutine || !editing.id) && <RoutineEditor routine={editRoutine} bots={schedulableBots(editorBots, team, editRoutine?.botId)} initialBotId={editing.botId} initialDescription={editing.description} plain onClose={() => setEditing(null)} />}
       {editing?.kind === "webhook" && (editWebhook || !editing.id) && (
-        <WebhookEditor webhook={editWebhook} bots={editorBots} initialBotId={editing.botId} initialDescription={editing.description} onClose={() => setEditing(null)} onCredential={(credential, id) => { saveWebhookCredential(webhookCredentialStore(), id, credential); setOpenId(id); }} />
+        <WebhookEditor webhook={editWebhook} bots={editorBots} initialBotId={editing.botId} initialDescription={editing.description} onClose={() => setEditing(null)} onCredential={(credential, id) => { saveWebhookCredential(webhookCredentialStore(), id, credential); openAutomation(id); }} />
       )}
-      {editing?.kind === "app" && (editApp || !editing.id) && <AppEventEditor trigger={editApp} bots={editorBots} initialBotId={editing.botId} initialDescription={editing.description} onClose={() => setEditing(null)} onSaved={(trigger) => setOpenId(trigger.id)} />}
+      {editing?.kind === "app" && (editApp || !editing.id) && <AppEventEditor trigger={editApp} bots={editorBots} initialBotId={editing.botId} initialDescription={editing.description} onClose={() => setEditing(null)} onSaved={(trigger) => openAutomation(trigger.id)} />}
       <UndoToast toast={setAll.toast} onDone={setAll.hideToast} />
     </ToolPage>
   );
