@@ -36,7 +36,17 @@ export function pageMessage(message: Message): Message | Record<string, unknown>
 
 export function messagePages(store: Pick<Store, "messagesFor" | "messagesTail" | "messagesBefore" | "activeLeaf">) {
   function reachBack(threadId: string, page: ReturnType<Store["messagesTail"]>, through?: string) {
-    if (!through) return { ...page, messages: page.messages.map(pageMessage) };
+    if (!through) {
+      const rows = page.messages.map(pageMessage);
+      let bytes = 2;
+      let start = rows.length;
+      while (start > 0) {
+        bytes += Buffer.byteLength(JSON.stringify(rows[start - 1])) + 1;
+        if (start < rows.length && bytes > JUMP_MAX_BYTES) break;
+        start--;
+      }
+      return start === 0 ? { ...page, messages: rows } : { ...page, messages: rows.slice(start), hasMore: true };
+    }
     const messages: ReturnType<typeof pageMessage>[] = [];
     let bytes = 2;
     let found = false;
