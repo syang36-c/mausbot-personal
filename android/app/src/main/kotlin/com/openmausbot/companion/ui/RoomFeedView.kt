@@ -50,6 +50,8 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -320,7 +322,7 @@ internal fun RoomFeedView(
     }
 }
 
-private data class RoomFeedItem(
+internal data class RoomFeedItem(
     val threadId: String,
     val task: BotTask?,
     val summary: RoomThreadSummary?,
@@ -328,7 +330,7 @@ private data class RoomFeedItem(
 )
 
 @Composable
-private fun RoomFeedThreadCard(
+internal fun RoomFeedThreadCard(
     item: RoomFeedItem,
     botsById: Map<String, Bot>,
     lang: UiLanguage,
@@ -363,6 +365,12 @@ private fun RoomFeedThreadCard(
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .border(Dp.Hairline, AppColors.hairline, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
+            .semantics {
+                when {
+                    isWaiting -> stateDescription = lang.pick(en = "Waiting on you", zh = "等你回复")
+                    isUnread -> stateDescription = lang.pick(en = "Unread", zh = "未读")
+                }
+            }
             .padding(horizontal = 12.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Top,
