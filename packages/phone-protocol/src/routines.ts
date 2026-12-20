@@ -14,7 +14,8 @@ export type RoutineSchedule =
   | RoutineCronSchedule
   | LimitResetSchedule
   | { type: "once"; at: number }
-  | { type: "daily"; time: string; weekdays: number[] }
+  /** `startsAt`: no run before this instant. */
+  | { type: "daily"; time: string; weekdays: number[]; startsAt?: number }
   | {
     type: "interval";
     everyMinutes: number;

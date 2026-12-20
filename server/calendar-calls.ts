@@ -10,7 +10,7 @@ import { nextOccurrence } from "./routines.ts";
 
 export type CalendarCallSchedule =
   | { type: "once"; at: number }
-  | { type: "daily"; time: string; weekdays: number[] };
+  | { type: "daily"; time: string; weekdays: number[]; startsAt?: number };
 
 export type CalendarCallAttachmentKind = "file" | "image";
 
@@ -69,6 +69,7 @@ const scheduleSchema = z.discriminatedUnion("type", [
     type: z.literal("daily"),
     time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+    startsAt: z.number().finite().nonnegative().optional(),
   }),
 ]);
 const attachmentSchema = z.object({
@@ -99,7 +100,7 @@ const fileSchema = z.object({
 function cloneSchedule(schedule: CalendarCallSchedule): CalendarCallSchedule {
   return schedule.type === "once"
     ? { type: "once", at: schedule.at }
-    : { type: "daily", time: schedule.time, weekdays: [...schedule.weekdays] };
+    : { type: "daily", time: schedule.time, weekdays: [...schedule.weekdays], ...(schedule.startsAt === undefined ? {} : { startsAt: schedule.startsAt }) };
 }
 
 function sameRoster(left: readonly string[], right: readonly string[]): boolean {
@@ -123,7 +124,7 @@ function cleanSchedule(value: CalendarCallSchedule): CalendarCallSchedule {
   if (parsed.data.type === "once") return { type: "once", at: parsed.data.at };
   const weekdays = [...new Set(parsed.data.weekdays)].sort((a, b) => a - b);
   if (!weekdays.length) throw new Error("Choose at least one day");
-  return { type: "daily", time: parsed.data.time, weekdays };
+  return { type: "daily", time: parsed.data.time, weekdays, ...(parsed.data.startsAt === undefined ? {} : { startsAt: parsed.data.startsAt }) };
 }
 
 function cleanAttachments(value: CalendarCallAttachment[] | undefined): CalendarCallAttachment[] {

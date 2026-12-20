@@ -17,7 +17,7 @@ export function asSchedule(schedule: RoutineRequestSchedule, now: number): Routi
       ...(schedule.endsAt === undefined ? {} : { endsAt: schedule.endsAt }),
     };
   }
-  return { type: "daily", time: schedule.time, weekdays: [...schedule.weekdays] };
+  return { type: "daily", time: schedule.time, weekdays: [...schedule.weekdays], ...(schedule.startsAt === undefined ? {} : { startsAt: schedule.startsAt }) };
 }
 
 export function restorePatch(before: RoutineRequestSnapshot, now: number): Partial<RoutineInput> {

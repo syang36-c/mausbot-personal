@@ -136,6 +136,18 @@ describe("CalendarCallManager", () => {
     error.mockRestore();
   });
 
+  it("starts a recurring call on its start date, also after a restart", () => {
+    const file = tempFile();
+    const monday = new Date(2026, 7, 17, 10).getTime();
+    const created = manager(file, monday).create(input({
+      schedule: { type: "daily", time: "09:00", weekdays: [3], startsAt: new Date(2026, 8, 2).getTime() }, durationMinutes: 45,
+    }));
+    const first = new Date(2026, 8, 2, 9).getTime();
+    expect(created.nextRunAt).toBe(first);
+    expect(manager(file, monday).get(created.id)?.nextRunAt).toBe(first);
+    expect(manager(file, monday).get(created.id)?.schedule).toMatchObject({ startsAt: new Date(2026, 8, 2).getTime() });
+  });
+
   it.each([
     { name: "daily", weekdays: [0, 1, 2, 3, 4, 5, 6], resumedDay: 2, nextDay: 3 },
     { name: "selected weekdays", weekdays: [1, 3, 5], resumedDay: 7, nextDay: 9 },

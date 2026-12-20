@@ -22,7 +22,8 @@ export type RoutineIntervalScheduleInput = Omit<RoutineIntervalSchedule, "weekda
 
 export type RoutineSchedule =
   | { type: "once"; at: number }
-  | { type: "daily"; time: string; weekdays: number[] }
+  /** `startsAt`: no run before this instant, for a repeat that begins on a date the person chose. */
+  | { type: "daily"; time: string; weekdays: number[]; startsAt?: number }
   | RoutineCronSchedule
   | RoutineIntervalSchedule
   | LimitResetSchedule;
@@ -53,7 +54,7 @@ export function cloneSchedule(schedule: RoutineSchedule): RoutineSchedule {
       ...(schedule.endsAt === undefined ? {} : { endsAt: schedule.endsAt }),
     };
   }
-  return { type: "daily", time: schedule.time, weekdays: [...schedule.weekdays] };
+  return { type: "daily", time: schedule.time, weekdays: [...schedule.weekdays], ...(schedule.startsAt === undefined ? {} : { startsAt: schedule.startsAt }) };
 }
 
 function cleanIntervalWeekdays(value: unknown): number[] | undefined {
@@ -127,7 +128,9 @@ function parseSchedule(schedule: RoutineScheduleInput, after: number): RoutineSc
   if (schedule?.type === "daily") {
     const time = String(schedule.time ?? "");
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error("Time must use HH:MM");
-    return { type: "daily", time, weekdays: cleanDays(schedule.weekdays) };
+    const startsAt = schedule.startsAt;
+    if (startsAt !== undefined && !(Number.isSafeInteger(startsAt) && startsAt >= 0 && startsAt <= MAX_DATE_MS)) throw new Error("Choose a valid start date");
+    return { type: "daily", time, weekdays: cleanDays(schedule.weekdays), ...(startsAt === undefined ? {} : { startsAt }) };
   }
   if (schedule?.type === "interval") {
     const { everyMinutes, anchorAt } = schedule;
@@ -189,6 +192,7 @@ export function nextOccurrence(schedule: RoutineSchedule, after: number): number
   }
   const [hour, minute] = schedule.time.split(":").map(Number);
   const weekdays = new Set(cleanDays(schedule.weekdays));
+  after = Math.max(after, (schedule.startsAt ?? 0) - 1);
   for (let offset = 0; offset <= 8; offset++) {
     const d = new Date(after);
     d.setDate(d.getDate() + offset);

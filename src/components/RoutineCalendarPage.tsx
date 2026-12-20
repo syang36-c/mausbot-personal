@@ -146,7 +146,7 @@ function recurrenceFor(schedule: RoutineSchedule | CalendarCall["schedule"], at:
   return "custom";
 }
 
-function makeCalendarSchedule(choice: CalendarRecurrenceChoice, at: number, weekdays: number[]): CalendarCall["schedule"] {
+function makeCalendarSchedule(choice: CalendarRecurrenceChoice, at: number, weekdays: number[], startsAt?: number): CalendarCall["schedule"] {
   if (choice === "none") return { type: "once", at };
   const selected = choice === "daily"
     ? ALL_DAYS
@@ -155,7 +155,7 @@ function makeCalendarSchedule(choice: CalendarRecurrenceChoice, at: number, week
       : choice === "weekly"
         ? [new Date(at).getDay()]
         : weekdays;
-  return { type: "daily", time: toLocalTimeInput(at), weekdays: [...selected].sort() };
+  return { type: "daily", time: toLocalTimeInput(at), weekdays: [...selected].sort(), ...(startsAt === undefined ? {} : { startsAt }) };
 }
 
 function makeRoutineSchedule(
@@ -163,6 +163,7 @@ function makeRoutineSchedule(
   at: number,
   weekdays: number[],
   everyMinutes: number,
+  startsAt: number | undefined,
   interval: {
     anchorAt: number;
     weekdays: number[] | null;
@@ -171,7 +172,7 @@ function makeRoutineSchedule(
   },
 ): RoutineScheduleInput {
   if (choice === "interval") return { type: "interval", everyMinutes, ...interval };
-  return makeCalendarSchedule(choice, at, weekdays);
+  return makeCalendarSchedule(choice, at, weekdays, startsAt);
 }
 
 function AttachmentChips({
@@ -354,6 +355,12 @@ export function EventEditor({
   const cloudHome = state.config?.cloudHome === true;
   const at = fromLocalDateAndTime(date, startTime, existingRoutine || existingCall ? initialAt : undefined);
   const endAt = at + durationMinutes * 60_000;
+  /** A repeat begins on the chosen day when that is after today; an unchanged date on a saved repeat keeps the start it has. */
+  const repeatStartsAt = (savedAt: number) => {
+    const saved = (existingRoutine ?? existingCall)?.schedule;
+    if (saved && date === toLocalDateInput(initialAt)) return saved.type === "daily" ? saved.startsAt : undefined;
+    return startOfDay(at) > savedAt ? startOfDay(at) : undefined;
+  };
   const selectedBots = botIds.flatMap((id) => bots.find((bot) => bot.id === id) ?? []);
   const dialogRef = useRef<HTMLDivElement>(null);
   const intervalInvalid = recurrence === "interval"
@@ -464,7 +471,7 @@ export function EventEditor({
           throw new Error(t("routines.interval.endAfterFirstRun"));
         }
         const limitEngine = limitReset.engine || bots.find((bot) => bot.id === (lockedBotId ?? botIds[0]))?.modelSelection?.instanceId || "";
-        const nextSchedule = recurrence === "limit_reset" ? { type: "limit_reset" as const, engine: limitEngine, repeat: limitReset.repeat } : isCronChoice(recurrence) ? cron?.schedule : makeRoutineSchedule(recurrence, at, weekdays, intervalMinutes, {
+        const nextSchedule = recurrence === "limit_reset" ? { type: "limit_reset" as const, engine: limitEngine, repeat: limitReset.repeat } : isCronChoice(recurrence) ? cron?.schedule : makeRoutineSchedule(recurrence, at, weekdays, intervalMinutes, repeatStartsAt(savedAt), {
           anchorAt: intervalAnchorAt,
           weekdays: selectedIntervalWeekdays ? [...selectedIntervalWeekdays].sort() : null,
           window: selectedIntervalWindow ?? null,
@@ -497,7 +504,7 @@ export function EventEditor({
         dispatch({ type: "routinePatched", routine: response.routine }); onSavedRoutine?.(response.routine);
       } else {
         if (recurrence === "interval" || recurrence === "limit_reset" || isCronChoice(recurrence)) throw new Error(t("routines.error.callSchedule"));
-        const nextSchedule = makeCalendarSchedule(recurrence, at, weekdays);
+        const nextSchedule = makeCalendarSchedule(recurrence, at, weekdays, repeatStartsAt(Date.now()));
         const input: CalendarCallInput = {
           name,
           description,

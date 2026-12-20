@@ -88,6 +88,7 @@ export const storedScheduleSchema = z.discriminatedUnion("type", [
     type: z.literal("daily"),
     time: z.string().regex(TIME),
     weekdays: storedWeekdaysSchema,
+    startsAt: z.number().int().nonnegative().max(MAX_DATE_MS).optional(),
   }).strict(),
   z.object({
     type: z.literal("interval"),
@@ -106,6 +107,7 @@ export const storedScheduleChangesSchema = z.discriminatedUnion("type", [
     type: z.literal("daily"),
     time: z.string().regex(TIME),
     weekdays: storedWeekdaysSchema,
+    startsAt: z.number().int().nonnegative().max(MAX_DATE_MS).optional(),
   }).strict(),
   z.object({
     type: z.literal("interval"),

@@ -1,7 +1,7 @@
 /** Joining the room never starts audio automatically. */
 export type CalendarCallSchedule =
   | { type: "once"; at: number }
-  | { type: "daily"; time: string; weekdays: number[] };
+  | { type: "daily"; time: string; weekdays: number[]; startsAt?: number };
 
 export type CalendarCallAttachmentKind = "file" | "image";
 

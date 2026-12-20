@@ -1260,6 +1260,15 @@ describe("nextOccurrence", () => {
     expect([d.getHours(), d.getMinutes()]).toEqual([9, 30]);
   });
 
+  it("holds a recurring schedule until the date it starts on", () => {
+    const monday = new Date(2026, 7, 17, 10, 0, 0).getTime();
+    const startsAt = new Date(2026, 8, 2).getTime();
+    expect(nextOccurrence({ type: "daily", time: "09:30", weekdays: [3], startsAt }, monday)).toBe(new Date(2026, 8, 2, 9, 30).getTime());
+    expect(nextOccurrence({ type: "daily", time: "09:30", weekdays: [3], startsAt }, startsAt + 12 * 3_600_000)).toBe(new Date(2026, 8, 9, 9, 30).getTime());
+    const h = harness(monday);
+    expect(h.manager.create({ name: "Brief", botId: "maus-1", prompt: "Summarize", schedule: { type: "daily", time: "09:30", weekdays: [3], startsAt } }).nextRunAt).toBe(new Date(2026, 8, 2, 9, 30).getTime());
+  });
+
   it("returns a one-off only while it is still in the future", () => {
     expect(nextOccurrence({ type: "once", at: 200 }, 100)).toBe(200);
     expect(nextOccurrence({ type: "once", at: 100 }, 100)).toBeNull();

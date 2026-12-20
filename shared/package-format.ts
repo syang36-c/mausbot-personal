@@ -122,6 +122,7 @@ export const packageRoutineScheduleSchema = z.discriminatedUnion("type", [
     type: z.literal("daily"),
     time: requiredText(5).regex(CLOCK_TIME, { message: "must use HH:MM" }),
     weekdays: z.preprocess(readWeekdays, z.array(z.number().int().min(0).max(6)).min(1).max(7)),
+    startsAt: z.number().int().nonnegative().max(MAX_DATE_MS).optional(),
   }),
   z.object({
     type: z.literal("interval"),

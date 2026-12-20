@@ -545,6 +545,19 @@ describe("routine editor", () => {
     expect(JSON.parse(init.body)).toMatchObject({ schedule: { type: "limit_reset" }, sameConversation: false });
   });
 
+  it("starts a weekly repeat on the date chosen, not on the next matching weekday", () => {
+    fixture.advanced = true;
+    const start = new Date(Date.now() + 21 * 86_400_000);
+    const props = { seed: { kind: "routine" as const, at: Date.now() + 3_600_000, durationMinutes: 30, botIds: [bot.id], routine }, bots: [bot], onClose: vi.fn(), onSavedCall: vi.fn() };
+    const tree = () => capture(() => EventEditor(props));
+    const change = (find: (node: Node) => boolean, value: string) => (tree().find(find)!.props.onChange as (event: unknown) => void)({ target: { value } });
+    change((node) => node.props["aria-label"] === "Repeat", "weekly");
+    change((node) => node.props.type === "date", `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}-${String(start.getDate()).padStart(2, "0")}`);
+    click(buttons(tree()).get("Save"));
+    const [, init] = fixture.api.mock.calls.at(-1) as unknown as [string, { body: string }];
+    expect(JSON.parse(init.body).schedule).toMatchObject({ type: "daily", startsAt: new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime() });
+  });
+
   it("offers the lent computer only where this server can lend one, and never with one conversation per routine", () => {
     expect(editor(routine)).not.toContain("May use my lent computer");
     fixture.state = { ...fixture.state!, config: { box: { configured: false }, routineLending: true } as AppState["config"] };

@@ -75,7 +75,7 @@ const schedule = z.discriminatedUnion("type", [
   storedCronScheduleSchema,
   z.object({ type: z.literal("limit_reset"), ...storedLimitResetDefinition, at: storedLimitResetAtSchema }).strict(),
   z.object({ type: z.literal("once"), at: z.number().finite().min(-MAX_DATE_MS).max(MAX_DATE_MS) }),
-  z.object({ type: z.literal("daily"), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7) }),
+  z.object({ type: z.literal("daily"), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7), startsAt: z.number().finite().min(0).max(MAX_DATE_MS).optional() }),
   z.object({
     type: z.literal("interval"),
     everyMinutes: z.number().int().min(5).max(1_440),

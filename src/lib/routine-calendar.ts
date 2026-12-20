@@ -179,6 +179,7 @@ export function scheduleAt(schedule: RoutineSchedule, occurrenceAt: number, next
     type: "daily",
     time: toLocalTimeInput(nextAt),
     weekdays: schedule.weekdays.map((weekday) => ((weekday + dayDelta) % 7 + 7) % 7).sort(),
+    ...(schedule.startsAt === undefined ? {} : { startsAt: startOfDay(addDays(schedule.startsAt, dayDelta)) }),
   };
 }
 
@@ -273,7 +274,7 @@ export function projectedRoutineItems(
     for (let day = startOfDay(from); day < to; day = addDays(day, 1)) {
       if (!routine.schedule.weekdays.includes(new Date(day).getDay())) continue;
       const at = atLocalTime(day, routine.schedule.time);
-      if (at >= from && at < to && at >= routine.createdAt && !hasReceipt(routine.id, at)) {
+      if (at >= from && at < to && at >= routine.createdAt && at >= (routine.schedule.startsAt ?? 0) && !hasReceipt(routine.id, at)) {
         items.push({
           id: `next-${routine.id}-${at}`,
           at,
@@ -317,7 +318,7 @@ export function projectCalls(calls: CalendarCall[], from: number, to: number): C
     for (let day = startOfDay(from); day < to; day = addDays(day, 1)) {
       if (!call.schedule.weekdays.includes(new Date(day).getDay())) continue;
       const at = atLocalTime(day, call.schedule.time);
-      if (at >= from && at < to && at >= call.createdAt) {
+      if (at >= from && at < to && at >= call.createdAt && at >= (call.schedule.startsAt ?? 0)) {
         items.push({ id: `call-${call.id}-${at}`, at, durationMinutes: call.durationMinutes, call });
       }
     }

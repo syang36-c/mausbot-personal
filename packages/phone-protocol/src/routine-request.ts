@@ -19,7 +19,7 @@ export type RoutineRequestSchedule =
   | { type: "once"; at: number }
   /** The time is the engine's, derived when the routine is saved. */
   | { type: "limit_reset"; engine: string; repeat: LimitResetRepeat }
-  | { type: "daily"; time: string; weekdays: number[] }
+  | { type: "daily"; time: string; weekdays: number[]; startsAt?: number }
   | RoutineCronSchedule
   | {
     type: "interval";
