@@ -2712,7 +2712,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               if (!r?.bot) { if (action.type === "switchTask") rawDispatch({ type: "switchTaskFailed", botId: action.botId, threadId: action.threadId }); return; }
               const selectsAfterCreation = action.type === "newTask" && action.cwd !== undefined;
               if (selectsAfterCreation && selectionRevision.current !== selectedAtStart) return;
-              const bot = action.type === "switchTask" && action.through ? await messagesThrough(r.bot, action.through, action.signal) : r.bot;
+              // A page of the other version would be read as the whole branch: reach back to the selected leaf.
+              const leafOutside = r.bot.hasMore && r.bot.activeLeafId && !r.bot.messages?.some((message) => message.id === r.bot.activeLeafId) ? r.bot.activeLeafId : undefined;
+              const through = action.type === "switchTask" ? action.through ?? leafOutside : undefined;
+              const bot = through ? await messagesThrough(r.bot, through, action.signal) : r.bot;
               if (navigation.get(action.botId) !== revision) return;
               dispatch({ type: "taskSwitched", bot, taskAtStart });
               if (selectsAfterCreation) rawDispatch({ type: "select", id: action.botId });
