@@ -31,14 +31,13 @@ export async function landOnSearchHit(
   hit: SearchHit,
   state: Pick<AppState, "bots" | "groups" | "transcriptGeneration" | "config">,
   dispatch: React.Dispatch<Action>,
-  threadsShown: boolean,
 ): Promise<void> {
   clearWorkspaceSelection();
   searches.get(dispatch)?.abort();
   const controller = new AbortController();
   searches.set(dispatch, controller);
   try {
-    await openHit(hit, state, dispatch, threadsShown, controller.signal);
+    await openHit(hit, state, dispatch, controller.signal);
   } catch (error) {
     if (!controller.signal.aborted) throw error;
   }
@@ -46,24 +45,20 @@ export async function landOnSearchHit(
 
 async function openHit(
   hit: SearchHit, state: Pick<AppState, "bots" | "groups" | "transcriptGeneration" | "config">, dispatch: React.Dispatch<Action>,
-  threadsShown: boolean, signal: AbortSignal,
+  signal: AbortSignal,
 ) {
   const ownerId = hit.botId ?? hit.groupId;
   const bot = hit.botId ? state.bots.find((candidate) => candidate.id === hit.botId) : undefined;
   const group = hit.groupId ? state.groups.find((candidate) => candidate.id === hit.groupId) : undefined;
   if (!ownerId || (!bot && !group)) throw new Error(t("chat.conversationGone"));
 
-  const switchAlone = bot && bot.threadId !== hit.threadId && !threadsShown ? bot : undefined;
+  const switchAlone = bot && bot.threadId !== hit.threadId ? bot : undefined;
   const throughHit = `messages=${MESSAGE_PAGE_SIZE}&through=${encodeURIComponent(hit.messageId)}`;
   if (!switchAlone) dispatch({ type: "select", id: ownerId });
   const branch = bot && !hit.onActivePath ? await api<{ activeLeafId: string }>(`/api/bots/${bot.id}/active-branch`, {
     method: "POST", signal, body: JSON.stringify({ messageId: hit.messageId, threadId: hit.threadId }),
   }) : undefined;
   signal.throwIfAborted();
-  if (bot && bot.threadId !== hit.threadId && !switchAlone) {
-    const result = await api(`/api/bots/${bot.id}/tasks/${hit.threadId}?${throughHit}`, { method: "POST", signal });
-    if (result?.bot) dispatch({ type: "taskSwitched", bot: await messagesThrough(result.bot, hit.messageId, signal) });
-  }
   // A feed room's thread opens beside the feed rather than becoming the room's current thread, which is everyone's.
   const inFeed = group !== undefined && roomFeedShows(state.config, group);
   if (inFeed) dispatch(openFeedThread(group.id, hit.threadId));

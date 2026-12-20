@@ -5,7 +5,6 @@ import { landOnSearchHit } from "@/lib/focus-message";
 import { t } from "@/lib/i18n";
 import { imeComposing } from "@/lib/send-key";
 import type { SearchHit } from "@/lib/search-hit";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { api, type Message } from "@/state/store";
 import { quietRow } from "./chat-bubble";
 import { roomActivityVisible } from "@/lib/room-activity";
@@ -16,7 +15,6 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, 
 }) {
   const storeRef = useStoreRef();
   const dispatch = storeRef.dispatch;
-  const showThreads = useShowThreads();
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef(0);
   const [query, setQuery] = useState("");
@@ -80,7 +78,7 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, 
         dispatch({ type: "focusMessage", threadId: hit.threadId, messageId: hit.messageId,
           matchText: hit.snippet.slice(hit.matchStart, hit.matchStart + hit.matchLength) });
       })()
-      : landOnSearchHit(hit, currentState, dispatch, showThreads);
+      : landOnSearchHit(hit, currentState, dispatch);
     void landing.catch((error) =>
       dispatch({ type: "error", message: error instanceof Error ? error.message : t("chat.find.unavailable") }),
     );

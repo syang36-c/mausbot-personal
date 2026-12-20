@@ -8,7 +8,6 @@ import { cn } from "@/lib/cn";
 import type { SearchHit } from "@/lib/search-hit";
 import { landOnSearchHit } from "@/lib/focus-message";
 import { readAheadIntent } from "@/state/use-thread-prefetch";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { t } from "@/lib/i18n";
 
 const DEBOUNCE_MS = 250;
@@ -16,7 +15,6 @@ const DEBOUNCE_MS = 250;
 export function SearchResults({ query, onLanded }: { query: string; onLanded: () => void }) {
   const bots = useStoreSelector((state) => state.bots);
   const store = useStoreRef();
-  const showThreads = useShowThreads();
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const q = query.trim();
@@ -41,7 +39,7 @@ export function SearchResults({ query, onLanded }: { query: string; onLanded: ()
 
   const land = async (hit: SearchHit) => {
     try {
-      await landOnSearchHit(hit, store.state(), store.dispatch, showThreads);
+      await landOnSearchHit(hit, store.state(), store.dispatch);
       onLanded();
     } catch (e) {
       store.dispatch({ type: "error", message: e instanceof Error ? e.message : String(e) });
@@ -63,7 +61,7 @@ export function SearchResults({ query, onLanded }: { query: string; onLanded: ()
         return (
           <button
             key={`${hit.threadId}:${hit.messageId}`}
-            onClick={() => void land(hit)} {...(hit.botId && !showThreads ? readAheadIntent(hit.botId, hit.threadId) : {})}
+            onClick={() => void land(hit)} {...(hit.botId ? readAheadIntent(hit.botId, hit.threadId) : {})}
             className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-raised/60"
           >
             {bot ? (

@@ -355,13 +355,33 @@ describe("opening a bot with threads hidden", () => {
     await landOnSearchHit({
       botId: "scout", name: "Scout", threadId: "finished", messageId: "hit", role: "bot", kind: "text", at: 3,
       snippet: "the side job is done", matchStart: 4, matchLength: 8, onActivePath: true,
-    }, state, dispatch, false);
+    }, state, dispatch);
     await settle();
     expect(sent().filter((request) => request.startsWith("/api/bots/scout/tasks/"))).toEqual(["/api/bots/scout/tasks/finished?messages=80&through=hit {}"]);
     expect(visibleMessages(scoutNow()).map((row) => row.id)).toEqual(["hit", "tail"]);
     expect(reads()).toEqual(["finished"]);
     expect(unread("left-behind")).toBe(true);
     expect(state.focusMessage).toMatchObject({ threadId: "finished", messageId: "hit" });
+  });
+});
+
+describe("a search jump overtaken by a blank chat", () => {
+  it("leaves the blank chat and its composer alone when the slow switch answers", async () => {
+    await threadsShown(true);
+    const answer = Promise.withResolvers<void>();
+    pauseSwitch = async (response) => { await answer.promise; return response; };
+    const landing = landOnSearchHit({
+      botId: "scout", name: "Scout", threadId: "finished", messageId: "hit", role: "bot", kind: "text", at: 3,
+      snippet: "the side job is done", matchStart: 4, matchLength: 8, onActivePath: true,
+    }, state, dispatch);
+    await settle();
+    flushSync(() => dispatch({ type: "newTask", botId: "scout" }));
+    expect(state.newChat?.botId).toBe("scout");
+    answer.resolve();
+    await landing;
+    await settle();
+    expect(state.newChat?.botId).toBe("scout");
+    expect(scoutNow().threadId).not.toBe("finished");
   });
 });
 

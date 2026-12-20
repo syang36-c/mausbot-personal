@@ -10,6 +10,7 @@ vi.mock("@/state/api", async (original) => ({
 }));
 
 const { landOnSearchHit, loadThroughMessage } = await import("./focus-message");
+const { messagesThrough } = await import("@/state/message-history");
 
 const message = (n: number): Message => ({ id: `m${n}`, role: "bot", kind: "text", text: `message ${n}`, at: n });
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, index) => message(from + index));
@@ -41,21 +42,20 @@ describe("landing on a search hit older than the loaded page", () => {
     local[1]!.parentId = remote.id;
     const rows = [...local, remote];
     const snapshot = { ...bot, threadId: "side", messages: rows.slice(-size), activeLeafId: "m410" };
-    fixture.api.mockResolvedValueOnce({ bot: snapshot }).mockImplementation(async (path: string) => {
+    fixture.api.mockImplementation(async (path: string) => {
       const before = new URL(path, "http://x").searchParams.get("before");
       const end = rows.findIndex((row) => row.id === before);
       return { messages: rows.slice(Math.max(0, end - 200), end), hasMore: end > 200 };
     });
-    await landOnSearchHit({ ...hit, botId: "scout", threadId: "side", messageId: remote.id }, state, dispatch, true);
-    const switched = actions.find((action) => action.type === "taskSwitched")!;
-    expect(visibleMessages(switched.bot).map((row) => row.id)).toEqual(["m0", "remote", ...local.slice(1).map((row) => row.id)]);
+    const switched = await messagesThrough(snapshot, remote.id);
+    expect(visibleMessages(switched).map((row) => row.id)).toEqual(["m0", "remote", ...local.slice(1).map((row) => row.id)]);
   });
 
   it("does not focus an unreachable hit after the last page", async () => {
     const current = { ...bot, activeLeafId: "m599" };
     fixture.api.mockResolvedValueOnce({ messages: range(0, 400), hasMore: false });
     await expect(landOnSearchHit({ ...hit, botId: "scout", threadId: "t", messageId: "m450" },
-      { ...state, bots: [current] }, dispatch, true)).rejects.toThrow();
+      { ...state, bots: [current] }, dispatch)).rejects.toThrow();
     expect(actions.map((action) => action.type)).toEqual(["select"]);
   });
 
@@ -63,14 +63,14 @@ describe("landing on a search hit older than the loaded page", () => {
     const current = { ...bot, activeLeafId: "m599" };
     fixture.api.mockResolvedValueOnce({ activeLeafId: "m450" });
     await landOnSearchHit({ ...hit, botId: "scout", threadId: "t", messageId: "m450", onActivePath: false },
-      { ...state, bots: [current] }, dispatch, true);
+      { ...state, bots: [current] }, dispatch);
     expect(fixture.api.mock.calls.map(([path]) => path)).toEqual(["/api/bots/scout/active-branch"]);
     expect(actions.at(-2)).toMatchObject({ type: "threadActive", activeLeafId: "m450" });
   });
 
   it("continues from the oldest returned id until the hit is loaded", async () => {
     fixture.api.mockResolvedValueOnce({ messages: range(200, 400), hasMore: true });
-    await landOnSearchHit({ ...hit, botId: "scout", threadId: "t" }, state, dispatch, true);
+    await landOnSearchHit({ ...hit, botId: "scout", threadId: "t" }, state, dispatch);
     expect(fixture.api.mock.calls[1]?.[0]).toContain("before=m200&through=m50");
     expect(actions[1]).toMatchObject({ type: "olderMessages", before: "m400", messages: range(0, 400), hasMore: false });
     expect(actions.at(-1)?.type).toBe("focusMessage");
@@ -87,23 +87,16 @@ describe("landing on a search hit older than the loaded page", () => {
   it("abandons the previous jump when another search hit is chosen", async () => {
     const waiting = Promise.withResolvers<ReturnType<typeof reachBack>>();
     fixture.api.mockReturnValueOnce(waiting.promise);
-    const first = landOnSearchHit({ ...hit, botId: "scout", threadId: "t" }, state, dispatch, true);
-    await landOnSearchHit({ ...hit, botId: "scout", threadId: "t", messageId: "m500" }, state, dispatch, true);
+    const first = landOnSearchHit({ ...hit, botId: "scout", threadId: "t" }, state, dispatch);
+    await landOnSearchHit({ ...hit, botId: "scout", threadId: "t", messageId: "m500" }, state, dispatch);
     waiting.resolve({ messages: range(200, 400), hasMore: true });
     await first;
     expect(fixture.api).toHaveBeenCalledOnce();
     expect(actions.filter((action) => action.type === "focusMessage").map((action) => action.messageId)).toEqual(["m500"]);
   });
 
-  it("continues a switched conversation before installing the snapshot", async () => {
-    fixture.api.mockResolvedValueOnce({ bot: { ...bot, threadId: "side" } });
-    await landOnSearchHit({ ...hit, botId: "scout", threadId: "side" }, state, dispatch, true);
-    expect(fixture.api.mock.calls[1]?.[0]).toContain("/side/messages?limit=200&before=m400");
-    expect(actions[1]).toMatchObject({ type: "taskSwitched", bot: { messages: range(0, 600), hasMore: false } });
-  });
-
   it("asks once for everything back through the hit in the open bot thread, then focuses it", async () => {
-    await landOnSearchHit({ ...hit, botId: "scout", threadId: "t" }, state, dispatch, true);
+    await landOnSearchHit({ ...hit, botId: "scout", threadId: "t" }, state, dispatch);
     expect(fixture.api.mock.calls.map(([path]) => path)).toEqual([
       "/api/threads/t/messages?limit=200&before=m400&through=m50",
     ]);
@@ -112,36 +105,34 @@ describe("landing on a search hit older than the loaded page", () => {
   });
 
   it("does the same in the room's open thread", async () => {
-    await landOnSearchHit({ ...hit, groupId: "room", threadId: "rt" }, state, dispatch, true);
+    await landOnSearchHit({ ...hit, groupId: "room", threadId: "rt" }, state, dispatch);
     expect(actions[1]).toMatchObject({ type: "olderMessages", threadId: "rt", generation: 5, hasMore: false });
     expect(actions[2]).toMatchObject({ type: "focusMessage", threadId: "rt", messageId: "m50" });
   });
 
   it("opens a feed room's thread beside the feed instead of switching the room, then focuses the hit", async () => {
     const feedState = { ...state, config: { features: { roomFeed: true } } } as unknown as AppState;
-    await landOnSearchHit({ ...hit, groupId: "room", threadId: "other-thread" }, feedState, dispatch, true);
+    await landOnSearchHit({ ...hit, groupId: "room", threadId: "other-thread" }, feedState, dispatch);
     expect(fixture.api).not.toHaveBeenCalled();
     expect(actions.map((action) => action.type)).toEqual(["select", "openForkPanel", "focusMessage"]);
     expect(actions[1]).toMatchObject({ kind: "group", ownerId: "room", threadId: "other-thread" });
   });
 
   it("stops at the page that holds the hit", async () => {
-    await landOnSearchHit({ ...hit, botId: "scout", threadId: "t", messageId: "m300" }, state, dispatch, true);
+    await landOnSearchHit({ ...hit, botId: "scout", threadId: "t", messageId: "m300" }, state, dispatch);
     expect(fixture.api).toHaveBeenCalledOnce();
     expect(actions[1]).toEqual({ type: "olderMessages", threadId: "t", generation: 3, before: "m400", messages: range(200, 400), hasMore: true });
   });
 
-  it("opens a hit in another of the bot's threads with a page that reaches back through it, never the whole history", async () => {
-    fixture.api.mockResolvedValue({});
-    await landOnSearchHit({ ...hit, botId: "scout", threadId: "side" }, state, dispatch, true);
-    expect(fixture.api.mock.calls[0]![0]).toBe("/api/bots/scout/tasks/side?messages=200&through=m50");
-    actions = [];
-    await landOnSearchHit({ ...hit, botId: "scout", threadId: "side" }, state, dispatch, false);
+  it("hands a hit in another of the bot's threads to the store's switch, reaching back through it", async () => {
+    await landOnSearchHit({ ...hit, botId: "scout", threadId: "side" }, state, dispatch);
+    expect(fixture.api).not.toHaveBeenCalled();
     expect(actions[0]).toMatchObject({ type: "switchTask", botId: "scout", threadId: "side", through: "m50", signal: expect.any(AbortSignal) });
+    expect(actions.map((action) => action.type)).toEqual(["switchTask", "focusMessage"]);
   });
 
   it("asks for nothing when the hit is already loaded", async () => {
-    await landOnSearchHit({ ...hit, botId: "scout", threadId: "t", messageId: "m450" }, state, dispatch, true);
+    await landOnSearchHit({ ...hit, botId: "scout", threadId: "t", messageId: "m450" }, state, dispatch);
     expect(fixture.api).not.toHaveBeenCalled();
     expect(actions.map((action) => action.type)).toEqual(["select", "focusMessage"]);
   });
