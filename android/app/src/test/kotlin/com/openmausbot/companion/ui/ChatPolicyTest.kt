@@ -580,6 +580,13 @@ class SearchHitRoleTest {
     }
 
     @Test
+    fun `a hit on another version says opening it switches to that version`() {
+        assertEquals(null, SearchHitRole.otherVersionNote(onActivePath = true, lang = UiLanguage.EN))
+        assertEquals("other version", SearchHitRole.otherVersionNote(onActivePath = false, lang = UiLanguage.EN))
+        assertEquals("其他版本", SearchHitRole.otherVersionNote(onActivePath = false, lang = UiLanguage.ZH))
+    }
+
+    @Test
     fun `an unknown role is attributed to the bot, never to you`() {
         // Message.Role decodes anything unrecognised as BOT (§8), and the row
         // must not claim you said something you did not.

@@ -1644,6 +1644,9 @@ private fun SearchHitRow(hit: SearchHit, now: Long, onClick: () -> Unit) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            SearchHitRole.otherVersionNote(hit.onActivePath, lang)?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = secondaryTint)
+            }
         }
     }
 }

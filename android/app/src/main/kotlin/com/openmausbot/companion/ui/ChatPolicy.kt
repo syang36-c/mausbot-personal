@@ -559,6 +559,10 @@ object SearchHitRole {
         } else {
             lang.pick(en = "Message from $name", zh = "来自 $name 的消息")
         }
+
+    /** Opening a hit off the saved branch makes that branch the one the bot continues from, as on the desktop (`search.otherVersion`). */
+    fun otherVersionNote(onActivePath: Boolean, lang: UiLanguage): String? =
+        if (onActivePath) null else lang.pick(en = "other version", zh = "其他版本")
 }
 
 /**
