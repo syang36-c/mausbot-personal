@@ -13,12 +13,17 @@ type Hydrate = Extract<Action, { type: "hydrate" }>;
 export type ChatSnapshot = { bots: Bot[]; groups?: Group[]; sections?: string[]; departmentMeta?: DepartmentMetaSnapshot; computerControl?: Hydrate["computerControl"]; botQueuedMessages?: Hydrate["botQueuedMessages"] };
 type Read = <T>(path: string) => Promise<T>;
 
+/** A snapshot or page read that has not finished, body included, by now is dropped: the live stream's pings keep the
+ * connection looking healthy while a stalled read would hold hydration, and every retry that joins it, forever. */
+export const SNAPSHOT_READ_TIMEOUT_MS = 60_000;
+const readWithin: Read = (path) => api(path, { timeoutMs: SNAPSHOT_READ_TIMEOUT_MS });
+
 /**
  * Every bot and room, with one page of the conversations that may open and a tail of the others. The conversation the
  * snapshot will open on (or the one open by the time it lands) gets its whole page before it is applied; when that page
  * cannot be read, the tail is applied and paged back once the snapshot lands.
  */
-export async function readChatSnapshot(current: () => Pick<AppState, "selectedId">, resumeId: string | undefined, read: Read = api): Promise<ChatSnapshot> {
+export async function readChatSnapshot(current: () => Pick<AppState, "selectedId">, resumeId: string | undefined, read: Read = readWithin): Promise<ChatSnapshot> {
   const path = chatSnapshotPath([current().selectedId, resumeId]);
   const started = await takeFirstSnapshot(path);
   const snapshot = snapshotArrays(started ? started as ChatSnapshot : await read<ChatSnapshot>(path), "bots");

@@ -131,3 +131,30 @@ describe("the store with a tailed snapshot", () => {
     expect(requests.filter((path) => path.startsWith("/api/threads/b-t/messages"))).toHaveLength(1);
   });
 });
+
+describe("a snapshot whose body stalls", () => {
+  it("is given up on, so hydration fails and retries instead of waiting for it forever", async () => {
+    vi.useFakeTimers();
+    // The platform's own timeout timer is not the fake clock's.
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const clock = new AbortController();
+      setTimeout(() => clock.abort(new DOMException("timed out", "TimeoutError")), ms);
+      return clock.signal;
+    });
+    vi.stubGlobal("fetch", (_path: string, init?: RequestInit) => {
+      const body = new ReadableStream({
+        start(controller) { init?.signal?.addEventListener("abort", () => controller.error(init.signal!.reason)); },
+      });
+      return Promise.resolve(new Response(body, { headers: { "content-type": "application/json" } }));
+    });
+    try {
+      const outcome = readChatSnapshot(() => ({ selectedId: "" }), undefined).then(() => "read", () => "failed");
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(await outcome).toBe("failed");
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+});
