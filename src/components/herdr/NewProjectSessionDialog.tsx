@@ -98,10 +98,8 @@ export function NewProjectSessionDialog({
   const [inheritContext, setInheritContext] = useState<boolean>(true);
   const [initialTask, setInitialTask] = useState<string>("");
 
-  const [projectCtx, setProjectCtx] = useState<HerdrProjectContextResponse | null>(null);
-  const [loadingCtx, setLoadingCtx] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useModalDialog(dialogRef, () => {
     if (!submitting) onClose();
@@ -123,32 +121,32 @@ export function NewProjectSessionDialog({
     }
   }, [activeProject.name, botNameTouched, bots]);
 
+  const target = useMemo(() => ({
+    cwd: activeProject.cwd.trim(), machine: activeProject.machine,
+  }), [activeProject.cwd, activeProject.machine]);
+  const [inspection, setInspection] = useState<{ target: typeof target; result: HerdrProjectContextResponse | Error } | null>(null);
+  const result = inspection?.target === target ? inspection.result : null;
+  const projectCtx = result instanceof Error ? null : result;
+  const loadingCtx = Boolean(target.cwd && !result);
+  const error = launchKind === "bot" && result instanceof Error ? result.message : submitError;
+
   useEffect(() => {
-    const cwd = activeProject.cwd.trim();
-    if (!cwd || cwd === "~") {
-      setProjectCtx(null);
-      return;
-    }
+    if (!target.cwd) return;
     let cancelled = false;
-    setLoadingCtx(true);
-    const q = new URLSearchParams({ cwd, machine: activeProject.machine });
     void api<HerdrProjectContextResponse>(
-      `/api/external-agents/project-context?${q.toString()}`,
+      `/api/external-agents/project-context?${new URLSearchParams(target)}`,
       { background: true },
     )
-      .then((res) => {
-        if (!cancelled && res) setProjectCtx(res);
+      .then((context) => {
+        if (!cancelled) setInspection({ target, result: context });
       })
-      .catch(() => {
-        if (!cancelled) setProjectCtx(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingCtx(false);
+      .catch((err) => {
+        if (!cancelled) setInspection({ target, result: err instanceof Error ? err : new Error(String(err)) });
       });
     return () => {
       cancelled = true;
     };
-  }, [activeProject.cwd, activeProject.machine]);
+  }, [target]);
 
   const handlePickFolder = async () => {
     const picked = await pickProjectFolder(customMachine, customCwd);
@@ -161,32 +159,31 @@ export function NewProjectSessionDialog({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting) return;
-    const cwd = activeProject.cwd.trim();
-    if (!cwd && launchKind === "bot") {
-      setError(t("externalAgents.projectDialog.cwdRequired"));
-      return;
-    }
-
-    setSubmitting(true);
-    setError(null);
+    const { cwd, machine } = target;
+    setSubmitError(null);
     try {
       if (launchKind === "bot") {
+        if (!projectCtx) {
+          if (!cwd) setSubmitError(t("externalAgents.projectDialog.cwdRequired"));
+          return;
+        }
+        setSubmitting(true);
         const defaultsAns = await api<BotDefaultsAnswer>("/api/bot-defaults");
         const template = startingTemplate(defaultsAns, true);
         const finalName = freeName((botName.trim() || activeProject.name || "Project Bot"), bots);
         template.profile.name = finalName;
         template.profile.computer = "local";
-        template.profile.cwd = projectCtx?.winPath || cwd;
+        template.profile.cwd = projectCtx.winPath || projectCtx.cwd;
         template.profile.title = activeProject.name;
         if (template.profile.approvalMode === "auto") {
           template.profile.approvalMode = "ask";
         }
-        if (inheritContext && projectCtx?.instructionText) {
+        if (inheritContext && projectCtx.instructionText) {
           const existingMem = template.memory["MEMORY.md"]?.trim() || "";
-          const header = `# Project Workspace: ${activeProject.name}\n- Directory: \`${projectCtx.winPath || cwd}\` (${activeProject.machine})\n\n${projectCtx.instructionText}`;
+          const header = `# Project Workspace: ${activeProject.name}\n- Directory: \`${template.profile.cwd}\` (${machine})\n\n${projectCtx.instructionText}`;
           template.memory["MEMORY.md"] = existingMem ? `${existingMem}\n\n${header}` : header;
         }
-        if (inheritSkills && projectCtx?.skills.length) {
+        if (inheritSkills && projectCtx.skills.length) {
           const existingNames = new Set(template.skills.map((s) => s.name.toLowerCase()));
           for (const sk of projectCtx.skills) {
             if (existingNames.has(sk.name.toLowerCase())) continue;
@@ -218,17 +215,18 @@ export function NewProjectSessionDialog({
       }
 
       // Antigravity, Codex, Claude Code or a shell: a terminal in the project's folder, in no space
+      setSubmitting(true);
       const spawned = (await api("/api/external-agents/spawn", {
         method: "POST",
         body: JSON.stringify({
-          machine: activeProject.machine === "win32" ? "win32" : "wsl",
+          machine: machine === "win32" ? "win32" : "wsl",
           program: launchKind,
           ...(cwd ? { cwd } : {}),
           ...(initialTask.trim() ? { task: initialTask.trim() } : {}),
           keep: true,
         }),
       })) as ExternalAgentSpawnResult;
-      if (selectedProjectKey === "__custom__" && cwd) addSessionProject({ name: activeProject.name, cwd, machine: activeProject.machine });
+      if (selectedProjectKey === "__custom__" && cwd) addSessionProject({ name: activeProject.name, cwd, machine });
       await refresh();
       dispatch({ type: "showChat" });
       setSidebarWorkspaceMode("sessions");
@@ -236,7 +234,7 @@ export function NewProjectSessionDialog({
       onClose();
       onOpened?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setSubmitError(err instanceof Error ? err.message : String(err));
       setSubmitting(false);
     }
   };
@@ -493,7 +491,7 @@ export function NewProjectSessionDialog({
           </button>
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || (launchKind === "bot" && !projectCtx)}
             className="inline-flex h-8 items-center justify-center rounded-lg bg-ink px-3.5 text-[13px] font-medium text-app transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {submitting

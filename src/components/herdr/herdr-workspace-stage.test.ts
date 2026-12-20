@@ -1,4 +1,11 @@
-import { describe, expect, it, beforeEach, vi } from "vitest";
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, beforeEach, onTestFinished, vi } from "vitest";
+import * as requests from "@/state/api";
+import * as projects from "@/lib/session-projects";
+import { EMPTY_BOT_DEFAULTS } from "@/lib/bot-creation-draft";
+import { NewProjectSessionDialog } from "./NewProjectSessionDialog";
 import { findSpawnTargetSpace } from "./SpawnExternalAgentDialog";
 import {
   agentRevealed,
@@ -44,10 +51,16 @@ import {
   restoreHerdrAgentPane,
   splitHerdrPane,
   updateHerdrSplitRatio,
+  type HerdrProjectContextResponse,
   type HerdrLeafPane,
   type HerdrSpace,
   type HerdrTab,
 } from "../../../shared/herdr-workspace-types";
+
+vi.mock("@/state/store-select", () => ({
+  useStoreDispatch: () => vi.fn(),
+  useStoreSelector: () => [],
+}));
 
 function makeAgent(overrides: Partial<ExternalAgentRecord> & Pick<ExternalAgentRecord, "id" | "source">): ExternalAgentRecord {
   return {
@@ -87,6 +100,78 @@ describe("Workspace mode and project dialog store", () => {
     openNewProjectSessionDialog({ kind: "bot", cwd: "/home/yangshuo/project/StoraGent", machine: "wsl" });
     closeNewProjectSessionDialog();
     expect(resolveHerdrSpaceHexColor(pickHerdrSpaceColor("StoraGent"))).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  async function renderDialog() {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const root = createRoot(document.createElement("div"));
+    onTestFinished(() => {
+      act(() => root.unmount());
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+    await act(async () => root.render(createElement(NewProjectSessionDialog, { initialCwd: "/a", onClose: vi.fn() })));
+    const form = document.querySelector("form")!;
+    return { form, submit: form.querySelector<HTMLButtonElement>('button[type="submit"]')! };
+  }
+
+  it.each([
+    { machine: "wsl", cwd: "/b" },
+    { machine: "win32", cwd: "/a" },
+  ])("waits for the selected project before creating a bot on $machine in $cwd", async ({ machine, cwd }) => {
+    const a = { name: "A", machine: "wsl", cwd: "/a" };
+    const b = { name: "B", machine, cwd };
+    const context = (project: typeof a): HerdrProjectContextResponse => ({
+      ...project, winPath: `D:\\${project.name}`, contextFiles: ["AGENTS.md"], hasMcpJson: false,
+      instructionText: `instructions-${project.name}`,
+      skills: [{ name: `skill-${project.name}`, description: "", text: `content-${project.name}` }],
+    });
+    const pending = Promise.withResolvers<HerdrProjectContextResponse>();
+    const writes: [string, unknown][] = [];
+    vi.spyOn(projects, "useSavedSessionProjects").mockReturnValue({ added: [a, b], hidden: [] });
+    vi.spyOn(requests, "api").mockImplementation(async (path, init) => {
+      if (path.startsWith("/api/external-agents/project-context?")) {
+        const params = new URL(path, location.href).searchParams;
+        if (params.get("machine") === a.machine && params.get("cwd") === a.cwd) return context(a);
+        if (params.get("machine") === machine && params.get("cwd") === cwd) return pending.promise;
+        throw new Error(`Unexpected project: ${path}`);
+      }
+      if (path === "/api/bot-defaults") return { defaults: EMPTY_BOT_DEFAULTS };
+      if (init?.body) writes.push([path, JSON.parse(String(init.body))]);
+      return { bot: { id: "created", threadId: "thread" } };
+    });
+    const { form, submit } = await renderDialog();
+    const select = form.querySelector("select")!;
+    expect(form.textContent).toContain("skill-A");
+    await act(async () => {
+      select.value = projects.sessionProjectKey(machine, cwd);
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => form.requestSubmit());
+    expect(writes).toEqual([]);
+    expect(submit.disabled).toBe(true);
+    expect(form.textContent).not.toContain("skill-A");
+
+    await act(async () => pending.resolve(context(b)));
+    expect(submit.disabled).toBe(false);
+    await act(async () => submit.click());
+    expect(writes).toEqual([
+      ["/api/bots", expect.objectContaining({ name: "B" })],
+      ["/api/bots/created", expect.objectContaining({ cwd: context(b).winPath })],
+      ["/api/bots/created/memory/file", { path: "MEMORY.md", text: `# Project Workspace: B\n- Directory: \`${context(b).winPath}\` (${machine})\n\ninstructions-B` }],
+      ["/api/bots/created/skill-template", expect.objectContaining({ name: "skill-B", text: "content-B" })],
+    ]);
+  });
+
+  it("blocks bot creation after context lookup fails but still allows a shell", async () => {
+    const api = vi.spyOn(requests, "api").mockRejectedValue(new Error("Cannot inspect project"));
+    const { form, submit } = await renderDialog();
+    await act(async () => form.requestSubmit());
+    expect(api).not.toHaveBeenCalledWith("/api/bot-defaults");
+    expect(form.querySelector('[role="alert"]')?.textContent).toContain("Cannot inspect project");
+    expect(submit.disabled).toBe(true);
+    await act(async () => [...form.querySelectorAll("button")].find(button => button.textContent === "Shell")!.click());
+    expect(submit.disabled).toBe(false);
   });
 });
 
