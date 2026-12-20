@@ -55,12 +55,22 @@ describe("the automation actions with app events added", () => {
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })));
     fixture.state = { bots: [], groups: [{ id: "room", threadId: "main", tasks: [{ threadId: "scheduled" }] }], config: { features: { roomFeed } } };
     flushSync(() => root!.render(createElement(Probe)));
-    actions.openRun(schedule, { target: "room-message", groupId: "room", threadId: "scheduled" } as RoutineRun);
+    actions.openRun({ target: "room-message", groupId: "room", threadId: "scheduled" } as RoutineRun);
     expect(fixture.dispatch.mock.calls.map(([action]) => action)).toEqual(roomFeed ? [
       { type: "select", id: "room" }, { type: "openForkPanel", kind: "group", ownerId: "room", threadId: "scheduled" },
     ] : [
       { type: "switchGroupTask", groupId: "room", threadId: "scheduled" }, { type: "select", id: "room" },
     ]);
+  });
+
+  it("opens a room goal's run in its room and a secondary bot's run in that bot, not the routine owner's bot", () => {
+    fixture.state = { bots: [{ id: "owner", threadId: "owner-main" }, { id: "second", threadId: "second-main" }], groups: [{ id: "room", threadId: "main", tasks: [{ threadId: "goal" }] }], config: { features: { roomFeed: false } } };
+    flushSync(() => root!.render(createElement(Probe)));
+    actions.openRun({ target: "room-goal", botId: "owner", groupId: "room", threadId: "goal" } as RoutineRun);
+    expect(fixture.dispatch.mock.calls.map(([action]) => action)).toEqual([{ type: "switchGroupTask", groupId: "room", threadId: "goal" }, { type: "select", id: "room" }]);
+    fixture.dispatch.mockReset();
+    actions.openRun({ target: "bot", botId: "second", threadId: "lane" } as RoutineRun);
+    expect(fixture.dispatch.mock.calls.map(([action]) => action)).toEqual([{ type: "switchTask", botId: "second", threadId: "lane" }]);
   });
 
   it("lets an app's action replace a schedule switch's refusal, and its own refusal is not shown beside the schedule", async () => {

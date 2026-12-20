@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, Plus, Search, Zap } from "lucide-react";
 
-import { automationsFrom, automationSentence, automationStatus, capital, orderAutomations, runLine, statusLine, statusWord, type Automation } from "@/lib/automations";
+import { automationsFrom, automationSentence, automationStatus, isDone, capital, orderAutomations, runLine, statusLine, statusWord, type Automation } from "@/lib/automations";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { isRoutineProblemRun } from "@/lib/routines";
@@ -232,7 +232,7 @@ function usePauseAll(listed: readonly Automation[], everyAutomation: readonly Au
   const [toast, showToast] = useUndoToast();
   const latest = useRef({ everyAutomation, actions });
   latest.current = { everyAutomation, actions };
-  const switchable = listed.filter((automation) => automationStatus(automation).state !== "done");
+  const switchable = listed.filter((automation) => !isDone(automation));
   const toResume = switchable.filter((automation) => !automation.enabled && automation.pausedByAll);
   const toPause = switchable.filter((automation) => automation.enabled);
   const offer = switchable.length < 2 ? null : toResume.length ? "resume" : toPause.length ? "pause" : null;

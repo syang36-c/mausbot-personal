@@ -149,6 +149,11 @@ describe("status: Working, Paused, Needs you", () => {
     expect(orderAutomations([once(at(-1, 9)), automation([], { id: "p", enabled: false })]).map((item) => item.id)).toEqual(["p", `once-${at(-1, 9)}`]);
   });
 
+  it("still needs you while a one-time automation's run waits for an answer after its trigger was used up", () => {
+    const waiting = automation([run("waiting", at(0, 9), { attention: "Approve the reply?" })], { enabled: false, schedule: { type: "once", at: at(0, 9) }, nextRunAt: null });
+    expect(automationStatus(waiting, NOW)).toMatchObject({ state: "needs-you", fix: "answer" });
+  });
+
   it("needs you when signed out, out of credit, out of time, waiting on an answer, or failing again and again", () => {
     expect(automationStatus(automation([run("failed", at(0, 9), { error: "Claude is signed out. Run claude auth login." })]))).toMatchObject({ state: "needs-you", fix: "sign-in", reason: "It's signed out. Sign in again so it can run." });
     expect(automationStatus(automation([run("failed", at(0, 9), { error: "Out of credit: quota exceeded" })]))).toMatchObject({ state: "needs-you", fix: "usage" });

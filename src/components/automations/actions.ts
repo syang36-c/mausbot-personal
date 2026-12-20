@@ -89,13 +89,15 @@ export function useAutomationActions() {
     setTimeout(() => setCopied((current) => (current === webhookId ? null : current)), 1_800);
   });
 
-  const openRun = (automation: Automation, run: RoutineRun | undefined) => {
-    if (run?.target === "room-message" && run.groupId && run.threadId) {
+  /** A room's run lives in the room; any other run in the bot it ran for, which for a routine on several bots is not always its owner. */
+  const openRun = (run: RoutineRun | undefined) => {
+    if (!run?.threadId) return;
+    if (run.target !== "bot" && run.groupId) {
       openRoomThreadThen(dispatch, store.state(), run.groupId, run.threadId, (id) => dispatch({ type: "select", id }));
       return;
     }
-    const bot = store.state().bots.find((candidate) => candidate.id === automation.botId);
-    if (bot && run?.threadId) openBotThread(dispatch, bot, run.threadId, showThreads);
+    const bot = store.state().bots.find((candidate) => candidate.id === run.botId);
+    if (bot) openBotThread(dispatch, bot, run.threadId, showThreads);
   };
 
   /** Stops a run that waits on the person, for when the question it waits on was settled somewhere else. */

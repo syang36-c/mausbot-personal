@@ -291,6 +291,7 @@ export function runAwaitingAnswer(runs: readonly RoutineRun[]): RoutineRun | und
 export function automationStatus(automation: Pick<Automation, "enabled" | "runs"> & Partial<Pick<Automation, "schedule" | "appTrigger" | "checkTrouble" | "checkTroubleCode" | "scriptRun">>, now = Date.now()): AutomationStatus {
   if (!automation.enabled) {
     if (!isDone(automation, now)) return { state: "paused" };
+    if (runAwaitingAnswer(automation.runs)) return { state: "needs-you", reason: t("automations.reason.answer"), fix: "answer" };
     const last = latestRun(automation);
     return last && isProblem(last) ? { state: "done", unfinished: true } : { state: "done" };
   }
