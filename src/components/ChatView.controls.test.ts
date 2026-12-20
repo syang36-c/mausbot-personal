@@ -446,6 +446,10 @@ describe("thread control placement", () => {
     expect(markup).toMatch(/<textarea[^>]*disabled=""[^>]*aria-busy="true"/);
     expect(markup).not.toContain("Finish group setup");
   });
+  it("keeps the composer inert while a tab switch is still unanswered", () => {
+    const markup = renderToStaticMarkup(createElement(ChatView, { bot: { ...bot, switchingTo: "other-thread" } }));
+    expect(markup).toMatch(/<textarea[^>]*disabled=""/);
+  });
   it("offers trusted modes in the composer without requiring a Full bot default", () => {
     const fullBot = { ...bot, busy: false, approvalMode: "full" as const };
     expect(renderToStaticMarkup(createElement(ChatView, { bot: fullBot }))).not.toContain("Use bot’s Full access for this thread");
