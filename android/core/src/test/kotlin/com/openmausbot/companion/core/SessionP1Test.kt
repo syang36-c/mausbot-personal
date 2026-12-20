@@ -39,6 +39,16 @@ class SessionP1Test {
     }
 
     @Test
+    fun optionCardDecodesFullShellReviewCommandAndReason() {
+        val command = "node -e '" + "x".repeat(300) + "'"
+        val card = CompanionJson.decodeFromString<OptionCard>(
+            """{"title":"Approve shell command","subtitle":"node -e …","reviewCommand":${kotlinx.serialization.json.JsonPrimitive(command)},"reviewReason":"inspect generated output"}"""
+        )
+        assertEquals(command, card.reviewCommand)
+        assertEquals("inspect generated output", card.reviewReason)
+    }
+
+    @Test
     fun capturedTaskPinsPlainMessagesStopReadGrantsEditsAndQueueCancellation() = runTest {
         val captured = bot("b1", "task-a", "task-a", "task-b")
         val elsewhere = captured.copy(threadId = "task-b")

@@ -488,6 +488,14 @@ internal class InboxApproval(update: ChatUpdate) {
 
 object ApprovalChoices {
     fun reviewDetails(card: OptionCard, lang: UiLanguage): String {
+        if (card.reviewCommand != null) return buildList {
+            add(card.reviewCommand)
+            card.reviewReason?.takeIf { it.isNotBlank() }?.let { add("${lang.pick("Reason", "原因")} · $it") }
+        }.joinToString("\n\n")
+        if (card.tool == "shell" && card.isPending) return lang.pick(
+            "Full command details are unavailable. Deny this request and ask for it again.",
+            "完整命令详情不可用。请拒绝此请求并让机器人重新发送。",
+        )
         val calls = card.outboundRequest?.calls ?: return card.subtitle
         if (calls.none { it.review != null }) return card.subtitle
         val reviews = calls.map { call ->

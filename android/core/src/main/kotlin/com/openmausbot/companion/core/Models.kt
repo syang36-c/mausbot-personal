@@ -133,6 +133,8 @@ data class OptionCard(
     val teamMemoryRequest: TeamMemoryRequest? = null,
     val outsideWrite: OutsideWrite? = null,
     val outboundRequest: OutboundRequest? = null,
+    val reviewCommand: String? = null,
+    val reviewReason: String? = null,
 ) {
     val isPending: Boolean
         get() = answered == null && dismissed != true && expired != true && stopped != true &&
