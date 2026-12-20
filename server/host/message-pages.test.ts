@@ -114,11 +114,11 @@ describe("a jump to an old message", () => {
   it("keeps a switch's newest page under the byte budget, whatever the rows hold", () => {
     const pastes = Array.from({ length: 6 }, (_, n) => ({ id: `p${n}`, role: "user", kind: "text", at: n, text: "p".repeat(750_000) })) as Message[];
     const page = messagePages({
-      messagesFor: () => pastes, messagesBefore: () => undefined, activeLeaf: () => "p5",
+      messagesFor: () => pastes, messagesBefore: () => null, activeLeaf: () => "p5",
       messagesTail: () => ({ messages: pastes, hasMore: false, activeLeafId: "p5" }),
     }).messagePage("t", 50);
     expect(Buffer.byteLength(JSON.stringify(page.messages))).toBeLessThanOrEqual(2 * 1024 * 1024);
-    expect(page.messages.map((row) => row.id)).toEqual(["p4", "p5"]);
-    expect(page.hasMore).toBe(true);
+    expect(page.messages.map((row) => (row as Message).id)).toEqual(["p4", "p5"]);
+    expect(page).toHaveProperty("hasMore", true);
   });
 });

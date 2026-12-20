@@ -139,7 +139,7 @@ const createGroupTaskRequestSchema = z.object({ title: z.string().optional(), ac
 /** The most threads one read request may name. */
 const MAX_READ_THREADS = 500;
 
-type StopAnswer = { status: 200 | 403 | 409; body: { ok: true } | { error: string; code?: "stop_not_yours" } };
+type StopAnswer = { status: 200 | 403 | 409; body: { ok: true; outcome?: "already-stopped" } | { error: string; code?: "stop_not_yours" } };
 
 export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
   const {

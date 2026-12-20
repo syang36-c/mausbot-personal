@@ -277,7 +277,7 @@ export interface GoalStepResult {
 export type GoalRunEnd = Exclude<GroupGoalRunStatus, "working">;
 
 export interface GoalRunDeps<Bot extends GoalRunMember> {
-  run: { goal: string; turnCount: number; maxTurns: number; finished: boolean };
+  run: { goal: string; brief?: string; turnCount: number; maxTurns: number; finished: boolean };
   coordinator: Bot;
   members: readonly Bot[];
   solo?: boolean;
