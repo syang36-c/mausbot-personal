@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -55,7 +55,7 @@ function setup(options: { fenced?: boolean; may?: (app: ReadApp) => boolean; con
     }),
   };
   const sorted: Array<[string, number]> = [];
-  const checks = createRoutineChecks({
+  const make = () => createRoutineChecks({
     dataDir: dir, reads, now: () => now, mayRead: (_bot, app) => options.may?.(app) ?? true, fenced: () => options.fenced ?? true,
     timeZone: () => "UTC", runs: () => runs, dismissedFrom: () => [], report: (report) => { reports.push(report); },
     sorted: (routineId, count) => sorted.push([routineId, count]), connectionChanges: () => lookup.changes, connectionStartedAt: () => lookup.startedAt,
@@ -83,7 +83,7 @@ function setup(options: { fenced?: boolean; may?: (app: ReadApp) => boolean; con
     events.push(event);
     return event;
   };
-  return { checks, routine, mail, outlookMail, meeting, failing, several, calls, runs, reports, inbox, outlookInbox, sorted, connected, lookup, sessions, mailAccounts, held, advance: (ms: number) => { now += ms; }, now: () => now, file: join(dir, CHECKS_FILE) };
+  return { checks: make(), make, routine, mail, outlookMail, meeting, failing, several, calls, runs, reports, inbox, outlookInbox, sorted, connected, lookup, sessions, mailAccounts, held, advance: (ms: number) => { now += ms; }, now: () => now, file: join(dir, CHECKS_FILE) };
 }
 
 const run = (key: string, status: RoutineRun["status"], deliver?: "brief"): RoutineRun => ({
@@ -211,6 +211,50 @@ describe("a routine's checks", () => {
     expect(result.wakeAt).toBe(later.start - 4 * 60 * MINUTE);
     await s.checks.check(s.routine({ checks: ["calendar"] }), { manual: false, hold: "capped" });
     expect(s.reports[1]!.remind).toEqual([]);
+  });
+
+  it.each(["directory", "invalid schema"])("unreadable checks preserve all cursors (%s)", async (fault) => {
+    const s = setup();
+    const routines = ["first", "second"].map((id) => s.routine({ id, checks: ["runs"] }));
+    s.runs.push({ ...run("history", "completed"), finishedAt: s.now() });
+    for (const routine of routines) await s.checks.check(routine, { manual: false });
+    const saved = readFileSync(s.file, "utf8");
+    s.reports.length = 0;
+    rmSync(s.file);
+    const invalid = '{"version":1,"routines":[]}';
+    if (fault === "directory") mkdirSync(s.file);
+    else writeFileSync(s.file, invalid);
+    const checks = s.make();
+    await expect(checks.check(routines[0]!, { manual: false })).rejects.toThrow();
+    expect(s.reports).toEqual([]);
+    if (fault === "directory") rmSync(s.file, { recursive: true });
+    else expect(readFileSync(s.file, "utf8")).toBe(invalid);
+    writeFileSync(s.file, saved);
+    s.advance(MINUTE);
+    for (const routine of routines) await checks.check(routine, { manual: false });
+    expect(s.reports.map((report) => report.runs)).toEqual([[], []]);
+  });
+
+  it.each([true, false])("runs check respects captured upper bound (brief=%s)", async (brief) => {
+    const s = setup();
+    const routine = s.routine({ checks: ["calendar", "runs"], deliver: brief ? "brief" : undefined });
+    s.runs.push({ ...run("edge", "completed"), routineId: "other", finishedAt: s.now(), output: "boundary" });
+    const first = s.checks.check(routine, { manual: false });
+    s.advance(1);
+    s.runs.push({ ...run("later", "completed"), routineId: "other", finishedAt: s.now(), output: "later" });
+    const result = await first;
+    if (brief) expect(s.reports[0]!.runs).toEqual([s.runs[0]]);
+    else {
+      expect(result.run!.prompt).toContain("boundary");
+      expect(result.run!.prompt).not.toContain("later");
+      s.checks.commit(result.run!.key);
+    }
+    const next = await s.checks.check(routine, { manual: false });
+    if (brief) expect(s.reports[1]!.runs).toEqual([s.runs[1]]);
+    else {
+      expect(next.run!.prompt).toContain("later");
+      expect(next.run!.prompt).not.toContain("boundary");
+    }
   });
 
   it("other routines' finished runs go to the brief, once", async () => {

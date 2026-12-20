@@ -186,13 +186,17 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
   const file = join(deps.dataDir, CHECKS_FILE);
   const now = deps.now ?? Date.now;
   let state: z.infer<typeof fileSchema> = { version: 1, routines: {} };
-  try {
-    const parsed = fileSchema.safeParse(JSON.parse(readFileSync(file, "utf8")));
-    if (parsed.success) state = parsed.data;
-    else console.warn(`checks: ${file} is not a checks file; starting fresh`);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`checks: ${file} is unreadable; starting fresh`);
+  function load(): boolean {
+    try {
+      state = fileSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+      console.warn(`checks: could not read ${file}`);
+      return false;
+    }
   }
+  let loaded = load();
   /** The headers and events a pending run was handed, while this process holds them: the state keeps only their ids. */
   const handed = new Map<string, { mail: EmailHeader[]; prep: Array<{ key: string; event: CalendarEvent }> }>();
   const changes = (): number => deps.connectionChanges?.() ?? 0;
@@ -200,6 +204,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
   let lookedUp: { apps: Partial<Record<ReadApp, boolean | "pending">>; changes: number } | undefined;
 
   const save = (): void => {
+    if (!loaded) return;
     try {
       writeFileAtomic(file, `${JSON.stringify(state)}\n`, { mode: 0o600 });
     } catch (error) {
@@ -263,6 +268,8 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
   };
 
   async function check(routine: Routine, context: { manual: boolean; hold?: CheckHold }): Promise<RoutineCheckResult> {
+    if (!loaded) loaded = load();
+    if (!loaded) throw new Error(`Could not read ${file}`);
     const checks = routine.checks ?? [];
     const entry = of(routine.id);
     const at = now();
@@ -457,7 +464,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
     if (checks.includes("runs")) {
       read.push("runs");
       const since = entry.runsCursor ?? routine.createdAt;
-      const finished = deps.runs().filter((run) => run.routineId !== routine.id && run.finishedAt !== undefined && run.finishedAt > since && ["completed", "failed", "missed"].includes(run.status));
+      const finished = deps.runs().filter((run) => run.routineId !== routine.id && run.finishedAt !== undefined && run.finishedAt > since && run.finishedAt <= at && ["completed", "failed", "missed"].includes(run.status));
       if (brief) {
         report.runs = finished;
         entry.runsCursor = at;

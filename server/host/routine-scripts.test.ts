@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { CHECK_BOOT_HOLD_MS } from "../routine-check-pacing.ts";
 import type { ScriptTools } from "../routine-script.ts";
+import { SCRIPTS_PER_BOT } from "../routine-script-runner.ts";
 import { RoutineManager, type RoutineInput, type RoutineRun } from "../routines.ts";
 import { createRoutineScripts, sentPrompt, withRoutineScripts } from "./routine-scripts.ts";
 
@@ -193,6 +194,24 @@ describe("a routine's script on the scheduler", () => {
     await first(h);
     await h.drain();
     expect(h.manager.routineById(routine.id)?.scriptRun).toMatchObject({ outcome: "failed", failures: 1, output: expect.stringContaining("ran out of time") });
+  });
+
+  it("a cancelled manual script never acquires a worker", async () => {
+    const h = harness();
+    let release!: () => void;
+    h.hold.wait = new Promise<void>((resolve) => { release = resolve; });
+    const start = (tool: string) => h.manager.runNow(h.create(`await tools.app("github", "${tool}", {}); return;`).id)!;
+    const busy = Array.from({ length: SCRIPTS_PER_BOT }, () => start("GITHUB_BUSY"));
+    await h.tick();
+    const waiting = start("GITHUB_CANCELLED");
+    await h.tick();
+    expect(h.manager.runById(waiting.id)?.scriptStarted).toBe(true);
+    await h.manager.cancelRun(waiting.id);
+    release();
+    await h.drain();
+    expect(h.calls).toEqual(busy.map(() => "github:GITHUB_BUSY"));
+    expect(h.manager.runById(waiting.id)?.status).toBe("cancelled");
+    for (const run of busy) expect(h.manager.runById(run.id)?.status).toBe("completed");
   });
 
   it("interrupts manual scripts on close without calling another tool or replaying on restart", async () => {

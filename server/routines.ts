@@ -294,6 +294,7 @@ export class RoutineManager {
   private startupLaunchId: string | undefined;
   private ticking = false;
   private closing = false;
+  private readonly manualScripts = new Map<string, AbortController>();
   private readonly shutdown = new AbortController();
   private ownerNotices: RoutineOwnerNotice[] = [];
   /** Why routines are held now (routine-holds.ts): a change between two of these pauses or frees routines. */
@@ -817,6 +818,7 @@ export class RoutineManager {
     const run = this.runs.find((r) => r.id === id);
     if (!run || !["queued", "running", "waiting"].includes(run.status)) return null;
     run.status = "cancelled";
+    this.manualScripts.get(id)?.abort();
     if (run.target === "room-goal") run.goalStatus = "stopped";
     run.attention = undefined;
     run.finishedAt = this.now();
@@ -1167,20 +1169,25 @@ export class RoutineManager {
     const paused = routine.script ? this.options.pausedText?.(routine.botId) : null;
     if (paused) return this.settleUnrunScript(manual, { failed: paused }, routine);
     const revision = routine.updatedAt, ran = scriptRanFor(routine);
+    let signal = this.shutdown.signal;
     if (ran && manual) {
       const run = this.runs.find((candidate) => candidate.id === manual && candidate.status === "queued");
       if (!run) return;
       if (run.scriptStarted) return this.failRun(run, ROUTINE_RESTARTED);
       this.commitMutation(() => { run.scriptStarted = true; });
+      const controller = new AbortController();
+      this.manualScripts.set(manual, controller);
+      signal = AbortSignal.any([signal, controller.signal]);
     }
     this.checking.add(key);
     let result: RoutineCheckResult;
     try {
-      result = await hook.check(cloneRoutine(routine), { manual: manual !== undefined, ...(ran ? { signal: this.shutdown.signal } : {}), ...(hold ? { hold } : {}) });
+      result = await hook.check(cloneRoutine(routine), { manual: manual !== undefined, ...(ran ? { signal } : {}), ...(hold ? { hold } : {}) });
     } catch (error) {
       console.error(`routines: the checks of ${routineId} failed`, error);
       result = { trouble: routineLine("routines.server.checksFailed"), troubleCode: "routines.server.checksFailed" };
     } finally {
+      if (ran && manual) this.manualScripts.delete(manual);
       this.checking.delete(key);
     }
     const current = this.routines.find((candidate) => candidate.id === routineId);
