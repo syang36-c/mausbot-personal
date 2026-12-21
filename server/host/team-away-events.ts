@@ -2,13 +2,12 @@
 // names that email may carry. Security invariant: a private chat's event names no bot and no place, and nothing here
 // reads a message's words.
 import { liveCardKind } from "../../shared/live-approval.ts";
-import type { Notification, NotifyKind } from "../../shared/notification.ts";
+import { WAITING_KINDS, type Notification, type NotifyKind } from "../../shared/notification.ts";
 import { audienceMember, type Audience } from "../audience.ts";
 import type { AwayEvent, AwayKind } from "./team-away.ts";
 import type { Store } from "../store.ts";
 import type { Delivery, Item } from "./person-inbox.ts";
 
-const WAITING: ReadonlySet<NotifyKind> = new Set(["approval", "question", "sign-in", "secret"]);
 const INBOX_KINDS: Partial<Record<NotifyKind, { kind: AwayKind; routine?: true }>> = {
   approval: { kind: "waiting" }, question: { kind: "waiting" }, "sign-in": { kind: "waiting" }, secret: { kind: "waiting" },
   mention: { kind: "mention" }, done: { kind: "finished", routine: true }, "routine-failed": { kind: "failed", routine: true },
@@ -60,7 +59,7 @@ export function createTeamAwayEvents(deps: TeamAwayEventsDeps) {
     if (!routed || routed.forPerson || original.forPerson || how.routine) return;
     const { threadId } = original;
     const own = audienceMember(deps.audienceOf(threadId));
-    if (WAITING.has(original.kind)) {
+    if (WAITING_KINDS.has(original.kind)) {
       const card = own ? openCard(threadId) : undefined;
       const requestId = card?.card?.requestId;
       if (!own || !requestId) return;

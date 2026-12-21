@@ -46,6 +46,7 @@ function world({ shown = CLOUD, supported = true, mayNotify = true, picture = as
     status: (event = fromPage) => call("status", event),
     test: (event = fromPage) => call("test", event, { title: "Test", body: "It works" }),
     openSettings: (event = fromPage) => call("open-settings", event),
+    dismiss: (threadId, event = fromPage) => call("dismiss", event, threadId),
   };
 }
 
@@ -139,6 +140,28 @@ test("refuses a note that names no thread to open", async () => {
   const w = world();
   for (const note of [null, "text", { ...NOTE, threadId: "../../etc" }, { ...NOTE, botId: "" }, { ...NOTE, title: "" }]) assert.equal(await w.show(note), false);
   assert.equal(w.banners.length, 0);
+});
+
+test("a banner that waits on the person never times out; any other goes by itself", async () => {
+  const w = world();
+  await w.show({ ...NOTE, sticky: true });
+  await w.show({ ...NOTE, tag: "openmausbot:other", threadId: "other-thread" });
+  assert.deepEqual(w.banners.map((banner) => banner.options.timeoutType), ["never", undefined]);
+});
+
+test("opening a conversation takes down its banners in that place only, and only its own page may ask", async () => {
+  const w = world();
+  await w.show();
+  await w.show({ ...NOTE, tag: "openmausbot:other", threadId: "other-thread" });
+  w.at.profile = "work";
+  await w.show();
+  assert.equal(await w.dismiss("work-thread", { sender: {}, senderFrame: w.fromPage.senderFrame }), false);
+  assert.deepEqual(w.banners.map((banner) => banner.closed), [false, false, false]);
+  assert.equal(await w.dismiss("work-thread"), true);
+  assert.deepEqual(w.banners.map((banner) => banner.closed), [false, false, true]);
+  w.at.profile = null;
+  await w.dismiss("work-thread");
+  assert.deepEqual(w.banners.map((banner) => banner.closed), [true, false, true]);
 });
 
 test("one banner per tag, as a page's tag does; the one replaced no longer opens anything", async () => {

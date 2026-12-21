@@ -6,7 +6,7 @@ import { visibleMessages } from "./snapshot-navigation";
 import type { Action, AppState, Bot } from "./store";
 import { captureNoticeText } from "@/lib/kb-capture-notice";
 import type { NotificationOpenTarget } from "@/lib/notify";
-import type { NotifyKind } from "../../shared/notification";
+import { WAITING_KINDS, type NotifyKind } from "../../shared/notification";
 import { openOwnTeamChat, teamChats } from "./team-chats";
 import { teamThreadToOpen } from "./team-side";
 import { openFeedThread, roomFeedShows, type FeedRoom } from "@/lib/room-feed";
@@ -212,7 +212,7 @@ export function openThread(
     dispatch({ type: "select", id: group.id });
     if (roomFeedShows(state.config, group)) dispatch(openFeedThread(group.id, target.threadId));
     else if (group.threadId !== target.threadId) dispatch({ type: "switchGroupTask", groupId: group.id, threadId: target.threadId });
-  } else if (owner && target.kind && ["approval", "question", "sign-in", "secret"].includes(target.kind) && waitingThread(owner, target.threadId)) {
+  } else if (owner && target.kind && WAITING_KINDS.has(target.kind) && waitingThread(owner, target.threadId)) {
     openBotThreadFocused(dispatch, owner, target.threadId, target.threadId !== owner.threadId);
   } else if (owner) openBotThread(dispatch, owner, target.threadId);
   else if (named) openBot(dispatch, named, threadsShown);

@@ -36,6 +36,10 @@ export type NotifyKind =
    * once: a tool turned off for the bots it doesn't start for. */
   | "notice";
 
+/** The kinds that wait on the person's own hands. A client keeps such a banner up until it is dismissed or its
+ * conversation is opened; every other kind's banner goes by itself. */
+export const WAITING_KINDS: ReadonlySet<NotifyKind> = new Set(["approval", "question", "sign-in", "secret"]);
+
 export interface Notification {
   kind: NotifyKind;
   botId: string;

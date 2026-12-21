@@ -1,4 +1,4 @@
-import type { Notification } from "../../shared/notification";
+import { WAITING_KINDS, type Notification } from "../../shared/notification";
 import { plainPreviewText } from "../../shared/plain-preview";
 import { finishedNotificationsEnabled, notificationSoundsEnabled, reportNotificationsEnabled } from "./notification-preferences";
 
@@ -37,7 +37,7 @@ export function showNotification(
   // Entries saved before the harness spoke plain text still carry Markdown.
   const body = plainPreviewText(frame.body);
   const tag = spend ? "openmausbot:spend" : `openmausbot:${frame.botId}:${frame.threadId}`;
-  deliverNotification({ title: frame.title, body, tag, picture: spend ? undefined : avatarUrl ?? undefined, silent: !notificationSoundsEnabled(), target: { botId: frame.botId, threadId: frame.threadId } }, onOpen);
+  deliverNotification({ title: frame.title, body, tag, picture: spend ? undefined : avatarUrl ?? undefined, silent: !notificationSoundsEnabled(), sticky: WAITING_KINDS.has(frame.kind), target: { botId: frame.botId, threadId: frame.threadId } }, onOpen);
 }
 
 /** What a notification carries for its click: a conversation (with the page a capture saved), or (a capture that had none)
@@ -46,14 +46,20 @@ export type NotificationSendTarget = (NotificationTarget & { kbPath?: string }) 
 /** What a click opens: the same, or the saved page alone, as the desktop's click hands it back. */
 export type NotificationOpenTarget = NotificationSendTarget | { kbPath: string };
 
-/** Desktop app first, with main holding the click; the page's own notification when main shows nothing, refuses, or is absent. */
+/** The page's own banners by conversation, held so opening the conversation anywhere can take them down. */
+const pageBanners = new Map<string, { close(): void }>();
+
+/** Desktop app first, with main holding the click; the page's own notification when main shows nothing, refuses, or is absent.
+ * `sticky`: the banner stays up until it is dismissed or its conversation is opened. */
 export function deliverNotification<T extends NotificationSendTarget>(
-  note: { title: string; body: string; tag: string; picture?: string; silent: boolean; target: T },
+  note: { title: string; body: string; tag: string; picture?: string; silent: boolean; sticky?: boolean; target: T },
   onOpen: (target: T) => void,
 ) {
   const { target, ...shown } = { ...note, title: placeName ? `${placeName} · ${note.title}` : note.title };
   const shownByPage = () => {
-    new Notification(shown.title, { body: note.body, tag: note.tag, icon: note.picture, ...(note.silent ? { silent: true } : {}) }).onclick = () => {
+    const banner = new Notification(shown.title, { body: note.body, tag: note.tag, icon: note.picture, ...(note.silent ? { silent: true } : {}), ...(note.sticky ? { requireInteraction: true } : {}) });
+    if ("threadId" in target) pageBanners.set(target.threadId, banner);
+    banner.onclick = () => {
       window.focus();
       onOpen(target);
     };
@@ -61,4 +67,11 @@ export function deliverNotification<T extends NotificationSendTarget>(
   const desktop = window.ogb?.desktopNotifications;
   if (!desktop) return shownByPage();
   void desktop.show({ ...shown, ...target }).then((ok) => { if (!ok) shownByPage(); }, shownByPage);
+}
+
+/** A conversation was opened, here or in another app of the person's: its banners have done their work. */
+export function dismissNotifications(threadId: string) {
+  pageBanners.get(threadId)?.close();
+  pageBanners.delete(threadId);
+  void window.ogb?.desktopNotifications?.dismiss?.(threadId);
 }

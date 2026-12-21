@@ -94,6 +94,7 @@ export function installDesktopNotifications({
 }) {
   // Electron drops a notification's handlers once nothing holds it, so each is held until it is replaced or dismissed.
   const live = new Map();
+  const threadOf = new WeakMap();
   let waiting = null;
   let last;
   let refusedThisRun = false;
@@ -157,7 +158,7 @@ export function installDesktopNotifications({
   ipcMain.handle("desktop-notifications:show", async (event, note) => {
     const origin = askingOrigin(event);
     if (!origin || !Notification.isSupported() || !note || typeof note !== "object") return false;
-    const { title, body, tag, silent, picture, botId, threadId, capture, kbPath } = note;
+    const { title, body, tag, silent, sticky, picture, botId, threadId, capture, kbPath } = note;
     // A capture that had no conversation carries what its notice said to the page instead.
     const target = capture && typeof capture === "object" && ID.test(String(capture.id))
       ? { capture: { id: capture.id, title: text(capture.title), body: text(capture.body) } }
@@ -170,7 +171,9 @@ export function installDesktopNotifications({
     const place = { origin, profile: profile() };
     const key = `${origin}\n${place.profile ?? ""}\n${text(tag) || ("capture" in target ? target.capture.id : threadId)}`;
     const image = await pictureOf(origin, picture);
-    const shown = new Notification({ title: text(title), body: text(body), silent: silent === true, ...(image ? { icon: image } : {}) });
+    // timeoutType is Windows and Linux only (Electron 43); macOS keeps a banner up by the person's own Alerts setting.
+    const shown = new Notification({ title: text(title), body: text(body), silent: silent === true, ...(sticky === true ? { timeoutType: "never" } : {}), ...(image ? { icon: image } : {}) });
+    if (!("capture" in target)) threadOf.set(shown, threadId);
     const replaced = live.get(key);
     live.set(key, shown);
     replaced?.close();
@@ -178,6 +181,18 @@ export function installDesktopNotifications({
     shown.on("click", () => { if (live.get(key) === shown) live.delete(key); bring(place, click); });
     watch(shown);
     shown.show();
+    return true;
+  });
+
+  ipcMain.handle("desktop-notifications:dismiss", (event, threadId) => {
+    const origin = askingOrigin(event);
+    if (!origin) return false;
+    const place = `${origin}\n${profile() ?? ""}\n`;
+    for (const [key, banner] of live) {
+      if (!key.startsWith(place) || threadOf.get(banner) !== threadId) continue;
+      live.delete(key);
+      banner.close();
+    }
     return true;
   });
 

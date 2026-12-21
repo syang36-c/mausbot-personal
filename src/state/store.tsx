@@ -63,7 +63,7 @@ import { dismissResponse, skillAnswerResponse, skillDecisionFields, type SkillDe
 import { forgetLiveTurns, noteRuntimeTurn, sendStop } from "@/lib/stop-turn";
 import { readLastConversation, rememberConversation } from "@/lib/last-conversation";
 import { readLastBotSection, rememberBotSection } from "@/lib/last-bot-section";
-import { showNotification } from "@/lib/notify"; import { showCaptureNotification } from "@/lib/kb-capture-notice";
+import { dismissNotifications, showNotification } from "@/lib/notify"; import { showCaptureNotification } from "@/lib/kb-capture-notice";
 import { randomUuid } from "@/lib/random-uuid";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { speechOwner, spokenReplyStream } from "@/lib/spoken-reply-stream";
@@ -3166,7 +3166,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         refreshState("config").version++;
         refreshState("instances").version++;
       }
-      const update = peripheralUpdate(frame);
+      if (frame.kind === "notifications.read") dismissNotifications(frame.threadId); const update = peripheralUpdate(frame);
       if (update) {
         const refresh = refreshState(update.key);
         refresh.version++;

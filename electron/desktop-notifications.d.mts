@@ -3,6 +3,8 @@ export type DesktopNotificationNote = {
   body: string;
   tag?: string;
   silent?: boolean;
+  /** Stays up until it is dismissed or its conversation is opened. */
+  sticky?: boolean;
   /** The bot's picture, on the page's own origin. */
   picture?: string;
   /** A knowledge-base page (`wiki/…` or `raw/…`) the click opens instead of the thread. */
@@ -28,6 +30,8 @@ export interface DesktopNotificationTest extends DesktopNotificationStatus {
 export interface DesktopNotificationsBridge {
   /** Resolves false when main shows nothing (no system support, or not this window's page): the page shows its own. */
   show(note: DesktopNotificationNote): Promise<boolean>;
+  /** Takes down this place's banners for a conversation that was opened. Absent in an app older than this page. */
+  dismiss?(threadId: string): Promise<boolean>;
   /** A click on one of them brought this page up: open that thread. */
   onOpen(cb: (target: { botId: string; threadId: string } | { kbPath: string } | { capture: { id: string; title: string; body: string } }) => void): () => void;
   /** Absent in an app older than this page. Null when this page may not ask. */

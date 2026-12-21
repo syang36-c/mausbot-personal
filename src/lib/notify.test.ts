@@ -9,6 +9,7 @@ vi.mock("./notification-preferences", () => ({
 
 import { setLocale } from "./i18n";
 import {
+  dismissNotifications,
   requestNotificationPermission,
   showNotification,
   type NotifyFrame,
@@ -24,12 +25,14 @@ const frame: NotifyFrame = {
 };
 
 function installNotification(permission: NotificationPermission, focused = false) {
-  const notices: Array<{ title: string; options?: NotificationOptions; onclick: (() => void) | null }> = [];
+  const notices: Array<{ title: string; options?: NotificationOptions; onclick: (() => void) | null; closed: boolean }> = [];
   const requestPermission = vi.fn(async () => "granted" as NotificationPermission);
   class FakeNotification {
     static permission = permission;
     static requestPermission = requestPermission;
     onclick: (() => void) | null = null;
+    closed = false;
+    close() { this.closed = true; }
     constructor(public title: string, public options?: NotificationOptions) {
       notices.push(this);
     }
@@ -85,6 +88,18 @@ describe("desktop notifications", () => {
     showNotification({ ...frame, kind: "sign-in" }, vi.fn());
     showNotification({ ...frame, kind: "spend" }, vi.fn());
     expect(notices).toHaveLength(3);
+  });
+
+  it("keeps a banner that waits on the person up, lets finished work go by itself, and takes both down once the conversation is opened", () => {
+    const { notices } = installNotification("granted");
+    for (const kind of ["approval", "question", "sign-in", "secret"] as const) showNotification({ ...frame, kind, threadId: `waits-${kind}` }, vi.fn());
+    showNotification(frame, vi.fn());
+    showNotification({ ...frame, kind: "routine-failed", threadId: "failed" }, vi.fn());
+    expect(notices.map((notice) => notice.options?.requireInteraction ?? false)).toEqual([true, true, true, true, false, false]);
+
+    dismissNotifications("waits-question");
+    dismissNotifications(frame.threadId);
+    expect(notices.map((notice) => notice.closed)).toEqual([false, true, false, false, true, false]);
   });
 
   it("keeps scheduled reports on their own switch, apart from chat replies", () => {
