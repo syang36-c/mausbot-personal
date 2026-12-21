@@ -1,17 +1,24 @@
+import { FileText } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Switch } from "@/components/SettingsPrimitives";
+import { MENU_ROW } from "@/components/menu-recipe";
+import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { acceptKbMechanical, decideKbReview, fetchKbReview, setKbPaused, undoKbBatch, type KbPage } from "@/lib/kb";
 import { relativeTime } from "@/lib/memory";
 import { ApiError } from "@/state/api";
 import { lineDiff } from "../../../shared/line-diff";
 import type { KbReviewItem, KbReviewState } from "../../../shared/kb-review";
-import { CONTROL } from "./KbTable";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const ACTION = "ui-button ui-button-md touch:min-h-10";
+const QUIET_ACTION = cn(ACTION, "ui-button-ghost");
+const GROUP = {
+  mechanical: "mechanical", link: "mechanical", tag: "mechanical",
+  merge: "content", rewrite: "content", contradiction: "sources",
+} as const;
 
 const CONTEXT = 2;
-/** The changed lines of a rewrite with two lines around each, `…` where unchanged lines were left out. `side` is the mark of the lines that belong to the other side. */
 function evidence(diff: readonly string[], side: "-" | "+"): string {
   const near = diff.map(() => false);
   diff.forEach((line, i) => { if (line[0] !== " ") for (let j = Math.max(0, i - CONTEXT); j <= Math.min(diff.length - 1, i + CONTEXT); j += 1) near[j] = true; });
@@ -26,113 +33,159 @@ function evidence(diff: readonly string[], side: "-" | "+"): string {
   return out.join("\n");
 }
 
-/** What the steward proposed overnight and could not apply by itself: last night's result first, then each proposal with its evidence before its buttons. */
 export function KbReview({ pages, onOpen, version = 0 }: { pages: readonly KbPage[]; onOpen: (path: string) => void; version?: number }) {
   const [state, setState] = useState<KbReviewState | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<ReadonlySet<string>>(new Set());
   const [undoConflict, setUndoConflict] = useState<string[]>([]);
-  // Proposals with a decision on the way, and "batch" while accept-all or the undo is: their buttons wait for it.
-  const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
-  const load = useCallback(() => fetchKbReview().then(setState).catch((error) => setFailed(errorText(error))), []);
+  const [actions, setActions] = useState<Record<string, "sending" | { error: string }>>({});
+  const load = useCallback(async () => {
+    setLoadError(null);
+    try { setState(await fetchKbReview()); } catch (error) { setLoadError(errorText(error)); }
+  }, []);
   useEffect(() => { void load(); }, [load, version]);
-  const run = async (call: () => Promise<unknown>, reload = true, key = "batch") => {
-    setFailed(null);
-    setSending((prev) => new Set(prev).add(key));
-    try { await call(); if (reload) await load(); } catch (error) { setFailed(errorText(error)); }
-    setSending((prev) => { const next = new Set(prev); next.delete(key); return next; });
+  const run = async (key: string, call: () => Promise<void>) => {
+    setActions((prev) => ({ ...prev, [key]: "sending" }));
+    try {
+      await call();
+      setActions(({ [key]: _, ...rest }) => rest);
+    } catch (error) {
+      setActions((prev) => ({ ...prev, [key]: { error: errorText(error) } }));
+    }
   };
-  const acceptMechanical = () => run(async () => {
+  const acceptMechanical = () => run("batch", async () => {
     const { conflicts: left } = await acceptKbMechanical();
     if (left.length) setConflicts((prev) => new Set([...prev, ...left]));
+    await load();
   });
-  const decide = (id: string, decision: "accept" | "reject") => run(async () => {
+  const decide = (id: string, decision: "accept" | "reject") => run(id, async () => {
     try {
       await decideKbReview(id, decision);
     } catch (error) {
-      // The page changed after the proposal was made: the proposal stays, and says so.
       if (error instanceof ApiError && error.status === 409 && error.body?.code === "conflict") { setConflicts((prev) => new Set(prev).add(id)); return; }
       throw error;
     }
     setState((prev) => prev && { ...prev, items: prev.items.filter((entry) => entry.id !== id) });
-  }, false, id);
-  const undo = (batchId: string) => run(async () => {
+  });
+  const undo = (batchId: string) => run("batch", async () => {
     const answer = await undoKbBatch(batchId);
     setUndoConflict(answer.ok ? [] : answer.conflict);
+    await load();
   });
-  const pause = (paused: boolean) => run(async () => {
+  const pause = (paused: boolean) => run("pause", async () => {
     await setKbPaused(paused);
     setState((prev) => prev && { ...prev, paused });
-  }, false);
-  if (!state) return failed ? <p className="text-[13px] text-danger">{failed}</p> : null;
+  });
 
-  const { items, lastRun, paused, undoable } = state;
-  const titleOf = (path: string) => pages.find((page) => page.path === path)?.title ?? path;
-  const when = lastRun ? relativeTime(lastRun.at) : "";
-  // A failed night is said first: waiting proposals from earlier nights must not hide it.
-  const status = lastRun?.error ? t("kb.review.lastFailed", { reason: lastRun.error })
-    : items.length === 0 ? paused ? t("kb.review.pausedEmpty") : lastRun ? t("kb.review.emptyLast", { when }) : t("kb.review.empty")
-    : paused ? t("kb.review.paused") : lastRun ? t("kb.review.status", { when, auto: lastRun.auto, pending: items.length }) : "";
+  const loadFailure = loadError !== null && (
+    <div role="alert" className="flex min-h-8 flex-wrap items-center gap-2 text-[13px] leading-[18px]">
+      <p className="wrap-anywhere text-danger">{t("kb.review.loadFailed")} <span className="text-ink-secondary">{loadError}</span></p>
+      <button type="button" className={ACTION} onClick={() => void load()}>{t("kb.retry")}</button>
+    </div>
+  );
+  if (!state) return loadFailure || <p role="status" className="flex min-h-8 items-center text-[13px] leading-[18px] text-ink-secondary">{t("kb.review.loading")}</p>;
 
-  const item = (entry: KbReviewItem) => {
-    const diff = lineDiff(entry.before, entry.after ?? "");
-    const held = sending.has(entry.id);
-    return (
-    <li key={entry.id} data-kb-review-item className="flex flex-col gap-2 rounded-lg border border-hairline/40 p-3">
-      <div className="flex text-[13px] font-medium text-ink">
-        <span title={titleOf(entry.path)} className="min-w-0 truncate">{titleOf(entry.path)}</span>
-        <span className="shrink-0 whitespace-pre"> · {t(`kb.review.kind.${entry.kind}`)}</span>
-      </div>
-      <div className="text-[13px] text-ink-secondary">{t("kb.review.reason", { reason: entry.reason })}</div>
-      {entry.kind === "contradiction" ? (
-        <div className="flex gap-3">
-          {(entry.sources ?? []).map((source) => (
-            <button key={source} type="button" data-kb-review-source onClick={() => onOpen(source)} title={source} className="min-w-0 flex-1 truncate text-start text-[13px] underline">{titleOf(source)}</button>
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-3 @[640px]:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className="text-[12px] text-ink-tertiary">{t("kb.review.before")}</span>
-            <pre data-kb-review-before className="min-w-0 overflow-auto whitespace-pre-wrap rounded bg-inset p-2 text-[12px]">{evidence(diff, "+")}</pre>
-          </div>
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className="text-[12px] text-ink-tertiary">{t("kb.review.after")}</span>
-            <pre data-kb-review-after className="min-w-0 overflow-auto whitespace-pre-wrap rounded bg-inset p-2 text-[12px]">{evidence(diff, "-")}</pre>
-          </div>
-        </div>
-      )}
-      <div className="flex gap-2">
-        {entry.kind === "contradiction" ? (
-          <button type="button" disabled={held} className={`${CONTROL} hover:bg-raised`} onClick={() => void decide(entry.id, "reject")}>{t("kb.review.gotIt")}</button>
-        ) : (
-          <>
-            <button type="button" disabled={held} className={`${CONTROL} hover:bg-raised`} onClick={() => void decide(entry.id, "accept")}>{t("kb.review.accept")}</button>
-            <button type="button" disabled={held} className={`${CONTROL} hover:bg-raised`} onClick={() => void decide(entry.id, "reject")}>{t("kb.review.reject")}</button>
-          </>
-        )}
-      </div>
-      {conflicts.has(entry.id) && <p data-kb-review-conflict role="status" className="text-[13px] text-danger">{t("kb.review.conflict")}</p>}
-    </li>
+  const actionError = (key: string) => {
+    const action = actions[key];
+    return action && action !== "sending" && (
+      <p role="alert" className="col-span-full wrap-anywhere text-danger">
+        {t("kb.review.actionFailed")} <span className="text-ink-secondary">{action.error}</span>
+      </p>
     );
   };
 
+  const { items, lastRun, paused, undoable } = state;
+  const batchBusy = actions.batch === "sending" || actions.pause === "sending";
+  const groups = Object.groupBy(items, (entry) => GROUP[entry.kind]);
+  const titleOf = (path: string) => pages.find((page) => page.path === path)?.title ?? path;
+  const when = lastRun ? relativeTime(lastRun.at) : "";
+  const status = lastRun?.error ? t("kb.review.lastFailed", { reason: lastRun.error })
+    : items.length === 0 ? paused ? t("kb.review.pausedEmpty") : lastRun ? t("kb.review.emptyLast", { when }) : t("kb.review.empty")
+    : paused ? t("kb.review.paused") : lastRun ? t("kb.review.status", { when, auto: lastRun.auto, pending: items.length }) : t("kb.review.pending", { count: items.length });
+
+  const item = (entry: KbReviewItem) => {
+    const title = titleOf(entry.path);
+    const diff = entry.kind === "contradiction" ? null : lineDiff(entry.before, entry.after ?? "");
+    const held = actions[entry.id] === "sending";
+    return (
+      <li key={entry.id} data-kb-review-item className="grid grid-cols-1 items-start gap-x-4 gap-y-2 py-3 last:pb-0 @[640px]:grid-cols-[minmax(0,1fr)_auto] @[960px]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
+        <div className="col-span-full min-w-0 @[960px]:col-span-1">
+          <div id={`review-${entry.id}`} className="flex items-baseline">
+            <span dir="auto" title={title} className="min-w-0 truncate font-medium text-ink">{title}</span>
+            <span className="shrink-0 whitespace-pre text-[12px] leading-4 text-ink-tertiary"> · {t(`kb.review.kind.${entry.kind}`)}</span>
+          </div>
+          <p className="mt-1 max-w-[72ch] wrap-anywhere text-ink-secondary">{t("kb.review.reason", { reason: entry.reason })}</p>
+        </div>
+        {diff ? (
+          <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 rounded-lg bg-inset p-2 text-[12px] leading-4 @[640px]:grid-cols-2">
+            <div className="min-w-0">
+              <span className="text-ink-tertiary">{t("kb.review.before")}</span>
+              <pre data-kb-review-before className="mt-1 whitespace-pre-wrap wrap-anywhere">{evidence(diff, "+")}</pre>
+            </div>
+            <div className="min-w-0">
+              <span className="text-ink-tertiary">{t("kb.review.after")}</span>
+              <pre data-kb-review-after className="mt-1 whitespace-pre-wrap wrap-anywhere">{evidence(diff, "-")}</pre>
+            </div>
+          </div>
+        ) : (
+          <div className="grid min-w-0 grid-cols-2 gap-2">
+            {entry.sources?.map((source) => (
+              <button key={source} type="button" data-kb-review-source onClick={() => onOpen(source)} title={source} className={cn(MENU_ROW, "h-8")}>
+                <FileText size={16} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+                <span dir="auto" className="truncate group-hover:underline">{titleOf(source)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div role="group" aria-labelledby={`review-${entry.id}`} className="flex flex-wrap items-center gap-1">
+          {diff ? (
+            <>
+              <button type="button" disabled={held} className={ACTION} onClick={() => void decide(entry.id, "accept")}>{t("kb.review.accept")}</button>
+              <button type="button" disabled={held} className={QUIET_ACTION} onClick={() => void decide(entry.id, "reject")}>{t("kb.review.reject")}</button>
+            </>
+          ) : (
+            <button type="button" disabled={held} className={ACTION} onClick={() => void decide(entry.id, "reject")}>{t("kb.review.gotIt")}</button>
+          )}
+        </div>
+        {conflicts.has(entry.id) && <p data-kb-review-conflict role="status" className="col-span-full text-danger">{t("kb.review.conflict")}</p>}
+        {actionError(entry.id)}
+      </li>
+    );
+  };
+
+  const section = (label: string, entries?: KbReviewItem[]) => entries && (
+    <section>
+      <h2 className="flex items-baseline gap-2 text-[15px] font-semibold leading-5 text-ink">
+        {label} <span className="text-[12px] font-normal leading-4 tabular-nums text-ink-tertiary">{entries.length}</span>
+      </h2>
+      <ul aria-label={label} className="divide-y divide-hairline/35">{entries.map(item)}</ul>
+    </section>
+  );
+
   return (
-    <div className="@container flex flex-col gap-3">
-      <div className="flex items-center gap-3">
-        <p data-kb-review-status role="status" className="min-w-0 flex-1 text-[13px] text-ink-secondary">{status}</p>
-        <label className="flex shrink-0 items-center gap-2 text-[13px] text-ink-secondary">
-          {t("kb.review.pause")}
-          <Switch compact checked={paused} onClick={() => void pause(!paused)} />
-        </label>
+    <div className="@container flex flex-col gap-6 text-[13px] leading-[18px] text-ink">
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <p data-kb-review-status role="status" className={cn("wrap-anywhere tabular-nums", lastRun?.error ? "text-danger" : items.length ? "text-ink-secondary" : "font-medium text-ink")}>{status}</p>
+          <label className="ms-auto flex min-h-8 cursor-pointer items-center gap-2 text-ink-secondary touch:min-h-10">
+            {t("kb.review.pause")}
+            <Switch compact checked={paused} disabled={batchBusy} onClick={() => void pause(!paused)} />
+          </label>
+        </div>
+        {actionError("pause")}
+        {!items.length && !lastRun && !paused && <p className="max-w-[72ch] text-ink-secondary">{t("kb.review.emptyHint")}</p>}
+        <div data-kb-review-batch className="flex flex-wrap items-center gap-2 empty:hidden">
+          {items.length > 0 && <button type="button" disabled={batchBusy} className={ACTION} onClick={() => void acceptMechanical()}>{t("kb.review.acceptMechanical")}</button>}
+          {lastRun && <button type="button" disabled={!undoable || batchBusy} className={QUIET_ACTION} onClick={() => void undo(lastRun.batchId)}>{t("kb.review.undo")}</button>}
+          {undoConflict.length > 0 && <span data-kb-undo-conflict role="status" className="wrap-anywhere text-danger">{t("kb.review.undoConflict", { paths: undoConflict.join(", ") })}</span>}
+          {actionError("batch")}
+        </div>
+        {loadFailure}
       </div>
-      <div data-kb-review-batch className="flex flex-wrap items-center gap-2">
-        <button type="button" disabled={sending.has("batch")} className={`${CONTROL} hover:bg-raised`} onClick={() => void acceptMechanical()}>{t("kb.review.acceptMechanical")}</button>
-        <button type="button" disabled={!lastRun || !undoable || sending.has("batch")} className={`${CONTROL} hover:bg-raised`} onClick={() => void undo(lastRun!.batchId)}>{t("kb.review.undo")}</button>
-        {undoConflict.length > 0 && <span data-kb-undo-conflict className="text-[13px] text-danger">{t("kb.review.undoConflict", { paths: undoConflict.join(", ") })}</span>}
-        {failed && <span className="text-[13px] text-danger">{failed}</span>}
-      </div>
-      {items.length > 0 && <ul className="flex flex-col gap-2">{items.map(item)}</ul>}
+      {items.length === 0 && (paused || lastRun?.error) && <p className="text-ink-secondary">{t("kb.review.empty")}</p>}
+      {section(t("kb.review.mechanicalChanges"), groups.mechanical)}
+      {section(t("kb.review.contentChanges"), groups.content)}
+      {section(t("kb.review.sourceConflicts"), groups.sources)}
     </div>
   );
 }

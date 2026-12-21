@@ -103,6 +103,20 @@ it("has no select on the index page or while a wiki page is being edited", async
 
 const FIVE: [string, KbPracticeStatus][] = [["u.md", "unread"], ["r.md", "read"], ["t.md", "tried"], ["a.md", "adopted"], ["d.md", "dropped"]];
 
+it("removes the current page from practice results when an image replaces it", async () => {
+  vi.mocked(kb.fetchKbTree).mockResolvedValueOnce([entry("wiki", "dir"), entry("x.png", "file")]);
+  await show();
+  const filter = host.querySelector<HTMLSelectElement>("select[data-kb-practice-filter]")!;
+  await choose(filter, "read");
+  await click(host.querySelector("[data-kb-practice-item]"));
+  expect(host.querySelector('[data-kb-practice-item][aria-current="page"]')?.textContent).toBe("A");
+  await choose(filter, "all");
+  await click(rowFor("x.png"));
+  await choose(filter, "read");
+  expect(host.querySelector("[data-kb-practice-item]")?.textContent).toBe("A");
+  expect(host.querySelector("nav [aria-current]")).toBeNull();
+});
+
 it("marks wiki pages in the tree by their status, and root files not at all", async () => {
   pages = FIVE.map(([name, status]) => page(`wiki/${name}`, name, status));
   wikiFiles = FIVE.map(([name]) => name);
@@ -131,6 +145,7 @@ it("filters the tree by status into a flat list that opens a page, and the tree 
   expect(items()).toEqual(["Alpha", "Beta"]);
   await click(host.querySelectorAll("[data-kb-practice-item]")[1]);
   expect(kb.fetchKbDoc).toHaveBeenCalledWith("wiki/b.md", true);
+  expect(host.querySelector('[data-kb-practice-item][aria-current="page"]')?.textContent).toBe("Beta");
   await choose(filter(), "adopted");
   expect(host.querySelector("nav")?.textContent).toContain("No pages with this status");
   await choose(filter(), "all");

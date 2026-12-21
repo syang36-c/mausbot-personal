@@ -3,6 +3,7 @@ import { EditorView } from "codemirror";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setLocale, t } from "@/lib/i18n";
 
 const dispatch = vi.fn();
 let kbPath: string | null = null;
@@ -59,6 +60,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  setLocale("en");
   host.remove();
   vi.unstubAllGlobals();
 });
@@ -75,13 +77,41 @@ const tab = (name: string) => click(q(`[data-kb-tab="${name}"]`));
 it("puts the two panel buttons in the header on every tab, and the search button on the tabs without a left column", async () => {
   reviewItems = [{ id: "1" }, { id: "2" }];
   await show();
+  const views = q('header [role="group"]');
+  expect([...views.querySelectorAll<HTMLElement>("[data-kb-tab]")].map((button) => button.dataset.kbTab)).toEqual(["doc", "table", "graph", "review"]);
+  expect(t("kb.tab.doc")).toBe("Documents");
+  expect(q('[data-kb-tab="doc"]').textContent).toBe(t("kb.tab.doc"));
   for (const name of ["doc", "table", "graph"]) {
     await tab(name);
+    expect([...views.querySelectorAll<HTMLElement>('[aria-pressed="true"]')].map((button) => button.dataset.kbTab)).toEqual([name]);
     expect(panelButton("ingest")).toBeTruthy();
     expect(panelButton("ask")).toBeTruthy();
     expect(host.querySelector("header button[data-kb-search]") !== null).toBe(name !== "doc");
   }
   expect(q('[data-kb-tab="review"]').textContent).toBe("Review");
+});
+
+it("uses the visible Chinese ask label for speech input and keeps the full prompt in the tooltip and panel", async () => {
+  setLocale("zh");
+  await show();
+  const ask = panelButton("ask");
+  expect(ask.textContent).toBe("提问");
+  expect(ask.getAttribute("aria-label")).toBe(ask.textContent);
+  expect(ask.title).toBe("问知识库");
+  await click(ask);
+  expect(side("ask").querySelector("h2")?.textContent).toBe(ask.title);
+  expect(q('[data-kb-tab="doc"]').textContent).toBe("文档");
+});
+
+it("gives the graph and table the full body and keeps the document and review insets", async () => {
+  await show();
+  for (const name of ["doc", "table", "graph", "review"]) {
+    await tab(name);
+    const full = name === "graph" || name === "table";
+    const body = q("[data-kb-body]");
+    expect(body.classList.contains("overflow-hidden")).toBe(full);
+    expect(/\bp-\d/.test(body.className)).toBe(!full);
+  }
 });
 
 it("shows one panel at a time, keeps what was typed, and closes on Escape with the focus back on its button", async () => {

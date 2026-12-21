@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import type { KbPage } from "@/lib/kb";
 import { KbAsk } from "./KbAsk";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -41,13 +42,9 @@ afterEach(() => {
 });
 
 const settle = () => act(async () => { for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
-const submit = async (question = "露营灯放哪") => {
-  await act(async () => root.render(createElement(KbAsk, { pages: [], onOpen, onOpenConversation })));
-  await act(async () => {
-    const box = host.querySelector("textarea")!;
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, question);
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+const submit = async (question = "露营灯放哪", pages: KbPage[] = []) => {
+  await act(async () => root.render(createElement(KbAsk, { pages, onOpen, onOpenConversation })));
+  await fill(question);
   await act(async () => host.querySelector<HTMLElement>("[data-kb-ask]")!.click());
   await settle();
 };
@@ -68,6 +65,8 @@ it("follows the job by since and version, then shows the answer with clickable s
   expect(onOpen).toHaveBeenLastCalledWith({ kind: "pdf", path: "raw/r.pdf", page: 3 });
   act(() => link("2").click());
   expect(onOpen).toHaveBeenLastCalledWith({ kind: "page", path: "raw/a.md", anchor: "方法" });
+  act(() => button("[data-kb-open-conversation]")!.click());
+  expect(onOpenConversation).toHaveBeenCalledWith("b1", "t1");
 });
 
 it("sends the save-back request to the same conversation", async () => {
@@ -84,6 +83,7 @@ it("stops on a turn that did not finish and offers the conversation", async () =
   expect(requests.filter((r) => r.url.includes("/job"))).toHaveLength(1);
   expect(requests.some((r) => r.url.includes("/messages"))).toBe(false);
   expect(host.textContent).toContain("The bot didn't finish. Open the conversation");
+  expect(button("[data-kb-open-conversation]")!.getAttribute("aria-label")).toBe("Open conversation");
   await act(async () => button("[data-kb-open-conversation]")!.click());
   expect(onOpenConversation).toHaveBeenCalledWith("b1", "t1");
 });
@@ -92,6 +92,7 @@ it("shows why the steward could not take the question", async () => {
   askReply = () => reply({ error: "管家已暂停", code: "dispatch" }, 409);
   await submit();
   expect(host.textContent).toContain("管家已暂停");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("管家已暂停");
   expect(button("[data-kb-open-conversation]")).toBeNull();
 });
 
@@ -100,6 +101,47 @@ const wrapFetch = (handle: (input: string, init?: RequestInit) => Promise<Respon
   const base = fetch as unknown as (input: string, init?: RequestInit) => Promise<Response>;
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (await handle(input, init)) ?? base(input, init)));
 };
+
+it("announces the pending answer and keeps the conversation reachable without sending twice", async () => {
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { finish = resolve; });
+  wrapFetch((input) => input.includes("/job") ? pending : undefined);
+  await submit();
+  const send = button("[data-kb-ask]")!;
+  expect(send.getAttribute("aria-label")).toBe("Ask");
+  expect(send.getAttribute("aria-busy")).toBe("true");
+  expect(send.hasAttribute("disabled")).toBe(true);
+  expect(host.querySelector('[role="status"]')?.textContent).toContain("Waiting for the answer…");
+  act(() => send.click());
+  expect(requests.filter((r) => r.url === "/api/kb/ask")).toHaveLength(1);
+  act(() => button("[data-kb-open-conversation]")!.click());
+  expect(onOpenConversation).toHaveBeenCalledWith("b1", "t1");
+  finish(reply({ state: "completed", version: "v1" }));
+  await settle();
+  expect(send.hasAttribute("disabled")).toBe(false);
+  expect(host.textContent).not.toContain("Waiting for the answer…");
+});
+
+it("lists only cited local pages in reading order with their full titles and destinations", async () => {
+  const text = [
+    "见 **[2]**、[1]、[2]、[4]、[5] 和 `[3]`。", "",
+    "[1]: raw/r.pdf#page=3", "[2]: wiki/a.md#方法", "[2]: wiki/b.md",
+    "[3]: wiki/unused.md", "[4]: https://example.com/file.pdf", "[5]: ../outside.md",
+  ].join("\n");
+  wrapFetch((input) => input.includes("/messages") ? Promise.resolve(reply({ messages: [{ role: "bot", kind: "text", text }] })) : undefined);
+  const title = "露营灯的使用方法".repeat(10);
+  await submit("露营灯", [{ path: "wiki/a.md", title, props: {}, links: [], deadLinks: [], mtimeMs: 1 }]);
+  const rows = [...host.querySelectorAll<HTMLButtonElement>("[data-kb-citation]")];
+  expect(rows.map((row) => row.dataset.kbCitation)).toEqual(["2", "1"]);
+  expect(rows[0]!.querySelector("[title]")?.getAttribute("title")).toBe(title);
+  expect(rows[0]!.textContent).toContain("方法");
+  expect(rows[1]!.textContent).toContain("r.pdf");
+  expect(rows[1]!.textContent).toContain("Page 3");
+  act(() => rows[0]!.click());
+  expect(onOpen).toHaveBeenLastCalledWith({ kind: "page", path: "wiki/a.md", anchor: "方法" });
+  act(() => rows[1]!.click());
+  expect(onOpen).toHaveBeenLastCalledWith({ kind: "pdf", path: "raw/r.pdf", page: 3 });
+});
 
 it("disables save-back while it is in flight, then says it was sent", async () => {
   let release!: () => void;
@@ -133,6 +175,12 @@ it("shows the server's error when save-back fails", async () => {
   await settle();
   expect(host.textContent).toContain("bot is busy");
   expect(host.textContent).not.toContain("Sent to the steward");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("bot is busy");
+  wrapFetch((input) => input === MESSAGES ? Promise.resolve(reply({ ok: true })) : undefined);
+  await act(async () => button("[data-kb-save]")!.click());
+  await settle();
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.querySelector('[role="status"]')?.textContent).toContain("Sent to the steward");
 });
 
 it("says a steward is needed and does not poll", async () => {
@@ -154,6 +202,7 @@ it("says what can be asked while idle, and that a bot is needed when there is no
   await act(async () => root.render(createElement(KbAsk, { pages: [], onOpen, onOpenConversation, noSteward: true })));
   expect(host.textContent).toContain("Set up a knowledge-base bot first");
   expect(host.textContent).not.toContain("Ask about anything");
+  expect(host.querySelector("textarea")!.getAttribute("aria-describedby")).toBe(host.querySelector('[role="status"]')!.id);
   await fill("问题");
   expect(button("[data-kb-ask]")!.hasAttribute("disabled")).toBe(true);
   await act(async () => button("[data-kb-ask]")!.click());

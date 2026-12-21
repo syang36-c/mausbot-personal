@@ -3,12 +3,13 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { t } from "@/lib/i18n";
 import type { KbPage } from "@/lib/kb";
 import { KbSearch } from "./KbSearch";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-const pages: KbPage[] = [{ path: "wiki/a.md", title: "露营清单", props: { platform: "web" }, links: [], deadLinks: [], mtimeMs: 1 }];
+const pages: KbPage[] = [{ path: "wiki/a.md", title: "露营清单", props: { platform: "web", superseded_by: "wiki/b.md", trip_date: "Sunday" }, links: [], deadLinks: [], mtimeMs: 1 }];
 const onOpen = vi.fn();
 let requested: string[];
 let host: HTMLDivElement;
@@ -36,6 +37,9 @@ afterEach(() => {
 const show = async (deepSearch: boolean) => { await act(async () => root.render(createElement(KbSearch, { pages, deepSearch, onOpen }, createElement("p", { "data-tree": true }, "tree")))); };
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const input = () => host.querySelector<HTMLInputElement>("input[type=search]")!;
+const press = (key: string, options?: KeyboardEventInit) => act(async () => {
+  document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options }));
+});
 const type = async (value: string) => {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), value);
@@ -58,6 +62,39 @@ it("asks once after 150 ms of quiet, marks the match and opens the page of a row
   expect(onOpen).toHaveBeenCalledWith("wiki/a.md");
 });
 
+it("moves between the search box and result buttons with the arrows and leaves composition keys alone", async () => {
+  vi.mocked(fetch).mockImplementationOnce(async () => reply({ hits: [
+    { path: "wiki/a.md", title: "露营清单", snippets: [], score: 2 },
+    { path: "wiki/b.md", title: "露营地点", snippets: [], score: 1 },
+  ] }));
+  await show(true);
+  input().focus();
+  await type("露营");
+  await advance(150);
+  const [first, second] = host.querySelectorAll<HTMLButtonElement>("[data-kb-hit]");
+  await press("ArrowDown", { isComposing: true });
+  await press("Enter", { isComposing: true });
+  await press("ArrowUp", { shiftKey: true });
+  expect(document.activeElement).toBe(input());
+  expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+  await press("ArrowDown");
+  expect(document.activeElement).toBe(first);
+  await press("ArrowDown");
+  expect(document.activeElement).toBe(second);
+  expect(second!.type).toBe("button");
+  await act(async () => second!.click());
+  expect(onOpen).toHaveBeenCalledWith("wiki/b.md");
+  await press("ArrowUp");
+  expect(document.activeElement).toBe(first);
+  await press("ArrowUp");
+  expect(document.activeElement).toBe(input());
+  await press("ArrowUp");
+  expect(document.activeElement).toBe(second);
+  await press("Escape");
+  expect(document.activeElement).toBe(input());
+  expect(host.querySelector("[data-tree]")).toBeTruthy();
+});
+
 it("adds the chosen property filter to the request, from a toggle that shows when it is on", async () => {
   await show(false);
   await type("露营");
@@ -66,6 +103,10 @@ it("adds the chosen property filter to the request, from a toggle that shows whe
   expect(host.querySelector("select")).toBeNull();
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(document.getElementById(toggle.getAttribute("aria-controls")!)!.hidden).toBe(false);
+  expect(host.querySelector('option[value="platform"]')?.textContent).toBe(t("kb.prop.platform"));
+  expect(host.querySelector('option[value="superseded_by"]')?.textContent).toBe(t("kb.prop.superseded_by"));
+  expect(host.querySelector('option[value="trip_date"]')?.textContent).toBe("trip_date");
   await act(async () => {
     const select = host.querySelector<HTMLSelectElement>("select")!;
     select.value = "platform";
@@ -77,6 +118,9 @@ it("adds the chosen property filter to the request, from a toggle that shows whe
   });
   await advance(150);
   expect(requested.at(-1)).toBe("/api/kb/search?q=%E9%9C%B2%E8%90%A5&platform=web");
+  expect(toggle.className).toContain("text-accent");
+  await act(async () => toggle.click());
+  expect(document.getElementById(toggle.getAttribute("aria-controls")!)!.hidden).toBe(true);
   expect(toggle.className).toContain("text-accent");
 });
 
@@ -94,6 +138,7 @@ it("puts the results in place of its children, brings them back when emptied, an
   await type("没有");
   await advance(150);
   expect(host.textContent).toContain("Nothing found");
+  expect(host.querySelector('[role="status"]')?.textContent).toContain(t("kb.search.tryOtherWords"));
 });
 
 it("empties the box on Escape and shows the children again", async () => {
@@ -123,10 +168,16 @@ it("asks for a deep search by the button or Enter and says it is waiting", async
   await type("露营");
   await advance(150);
   let release!: () => void;
+  expect(host.querySelector("[data-kb-deep] [aria-live]")?.getAttribute("aria-live")).toBe("off");
   vi.mocked(fetch).mockImplementationOnce((input) => { requested.push(String(input)); return new Promise<Response>((resolve) => { release = () => resolve(reply({ hits: [] })); }); });
   await act(async () => host.querySelector<HTMLElement>("[data-kb-deep]")!.click());
   expect(requested.at(-1)).toBe("/api/kb/search?q=%E9%9C%B2%E8%90%A5&mode=deep");
   expect(host.textContent).toContain("Searching by meaning…");
+  expect(host.querySelector<HTMLButtonElement>("[data-kb-deep]")!.disabled).toBe(true);
+  expect(host.querySelector("[data-kb-deep] [aria-live]")?.getAttribute("aria-live")).toBe("polite");
+  input().focus();
+  await press("Enter");
+  expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
   await act(async () => release());
   expect(host.textContent).not.toContain("Searching by meaning…");
   vi.mocked(fetch).mockImplementationOnce((input) => { requested.push(String(input)); return new Promise<Response>(() => {}); });
@@ -166,7 +217,39 @@ it("shows one snippet per result, with a styled mark", async () => {
   expect(hit.querySelectorAll("p")).toHaveLength(1);
   expect(hit.querySelector("p")!.textContent).toBe("周末去露营吧");
   expect(hit.querySelector("mark")!.textContent).toBe("露营");
-  expect(hit.querySelector("mark")!.className).toBe("rounded-sm bg-accent/25 px-0.5 text-ink");
+  expect(hit.querySelector("mark")!.className).toBe("rounded-sm bg-ink/[0.08] px-0.5 font-medium text-ink");
+});
+
+it("shows a separate truncated path for same-title hits with and without snippets", async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(reply({ hits: [
+    { path: "wiki/春/a.md", title: "露营清单", snippets: [{ text: "春天露营", start: 2, end: 4 }], score: 2 },
+    { path: "wiki/秋/a.md", title: "露营清单", snippets: [], score: 1 },
+  ] }));
+  await show(false);
+  await type("露营");
+  await advance(150);
+  const [spring, autumn] = host.querySelectorAll("[data-kb-hit]");
+  expect(spring!.querySelector('span.truncate[title="wiki/春/a.md"]')?.textContent).toBe("wiki › 春 › a.md");
+  expect(spring!.querySelector("mark")?.textContent).toBe("露营");
+  expect(autumn!.querySelector('span.truncate[title="wiki/秋/a.md"]')?.textContent).toBe("wiki › 秋 › a.md");
+  expect(autumn!.querySelector("p")).toBeNull();
+});
+
+it("keeps a late match near the start and exposes the full title, path and snippet", async () => {
+  const title = "露营清单".repeat(20);
+  const text = "周末".repeat(20) + "露营吧";
+  vi.mocked(fetch).mockImplementationOnce(async () => reply({ hits: [
+    { path: "wiki/a.md", title, snippets: [{ text, start: 40, end: 42 }], score: 1 },
+  ] }));
+  await show(false);
+  await type("露营");
+  await advance(150);
+  const hit = host.querySelector<HTMLButtonElement>("[data-kb-hit]")!;
+  expect(hit.title).toBe("wiki/a.md");
+  expect(hit.querySelector("span")!.title).toBe(title);
+  expect(hit.querySelector("p")!.title).toBe(text);
+  expect(hit.querySelector("p")!.textContent).toBe("…" + "周末".repeat(6) + "露营吧");
+  expect(hit.querySelector("mark")!.textContent).toBe("露营");
 });
 
 it("clears the box with its own button and keeps the focus in the box", async () => {
@@ -196,6 +279,22 @@ it("says the search failed instead of that nothing matched", async () => {
   await type("露营");
   await advance(150);
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Search failed");
+  expect(host.textContent).not.toContain("Nothing found");
+  await act(async () => host.querySelector<HTMLButtonElement>("li button")!.click());
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.querySelector("[data-kb-hit]")).toBeTruthy();
+});
+
+it("removes old hits while the new query is pending and announces a slow search", async () => {
+  await show(false);
+  await type("露营");
+  await advance(150);
+  expect(host.querySelector("[data-kb-hit]")).toBeTruthy();
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>(() => {}));
+  await type("帐篷");
+  expect(host.querySelector("[data-kb-hit]")).toBeNull();
+  await advance(150);
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(t("kb.search.waiting"));
   expect(host.textContent).not.toContain("Nothing found");
 });
 

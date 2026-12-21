@@ -5,6 +5,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { t } from "@/lib/i18n";
 import { KbEditor } from "./KbEditor";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -44,6 +45,7 @@ const write = async (text: string) => { await act(async () => view().dispatch({ 
 const click = async (selector: string) => { await act(async () => host.querySelector<HTMLElement>(selector)!.click()); await settle(); };
 const radio = (label: string) => [...host.querySelectorAll<HTMLElement>('[role="radio"]')].find((node) => node.textContent === label)!;
 const buttonNamed = (label: string) => [...host.querySelectorAll("button")].find((node) => node.textContent === label)!;
+const status = () => host.querySelector("[data-kb-editor-toolbar] [role=status]")!.textContent;
 const puts = () => requests.filter((r) => r.init?.method === "PUT").map((r) => JSON.parse(String(r.init!.body)));
 const doc = (text: string, hash: string) => reply({ path: "wiki/a.md", text, hash, exists: true });
 
@@ -67,12 +69,32 @@ it("keeps the draft when the commit failed and retries once with the hash the se
   expect(onSaved).not.toHaveBeenCalled();
   expect(view().state.doc.toString()).toBe("新");
   expect(host.textContent).toContain("not committed yet");
+  expect(host.querySelector("[role=alert]")!.textContent).toContain("not committed yet");
+  expect(status()).toBe("");
   await click("[data-kb-editor-save]");
   expect(puts()).toEqual([
     { path: "wiki/a.md", text: "新", expectedHash: "h1" },
     { path: "wiki/a.md", text: "新", expectedHash: "h9" },
   ]);
   expect(onSaved).toHaveBeenCalledTimes(1);
+  expect(host.querySelector("[role=alert]")).toBeNull();
+  expect(status()).toBe(t("kb.editor.saved"));
+});
+
+it("shows the save error outside the toolbar and clears it after a successful retry", async () => {
+  answers = [reply({ error: "No space left" }, 500), doc("新", "h2")];
+  await open();
+  await write("新");
+  await click("[data-kb-editor-save]");
+  const alert = host.querySelector("[role=alert]")!;
+  expect(alert.closest("[data-kb-editor-toolbar]")).toBeNull();
+  expect(alert.textContent).toContain(t("kb.editor.saveFailed"));
+  expect(alert.textContent).toContain("No space left");
+  expect(view().state.doc.toString()).toBe("新");
+  expect(save().disabled).toBe(false);
+  await click("[data-kb-editor-save]");
+  expect(host.querySelector("[role=alert]")).toBeNull();
+  expect(status()).toBe(t("kb.editor.saved"));
 });
 
 const conflicted = async () => {
@@ -84,9 +106,16 @@ const conflicted = async () => {
 
 it("on a conflict, loading the latest shows their text and sets my draft aside", async () => {
   await conflicted();
+  expect(host.querySelector("[role=alert]")!.textContent).toContain("changed this file");
   await act(async () => buttonNamed("Reload").click());
   expect(view().state.doc.toString()).toBe("别人的");
   expect(host.textContent).toContain("我的草稿");
+  expect(host.querySelector("[role=alert]")).toBeNull();
+  expect(status()).toBe("");
+  const draft = host.querySelector("pre")!;
+  expect(draft.tabIndex).toBe(0);
+  expect(draft.textContent).toBe("我的草稿");
+  expect(draft.previousElementSibling!.textContent).toBe(t("memory.unsavedDraft"));
   expect(requests).toHaveLength(1);
 });
 
@@ -115,6 +144,7 @@ it("keeps what was typed while a save was in flight and saves it next against th
   release();
   await settle();
   expect(view().state.doc.toString()).toBe("甲乙");
+  expect(status()).toBe(t("kb.editor.unsaved"));
   await click("[data-kb-editor-save]");
   expect(puts()).toEqual([
     { path: "wiki/a.md", text: "甲", expectedHash: "h1" },
@@ -197,13 +227,26 @@ it("splits the source from a preview that repeats no title and cannot confirm, w
   expect(preview.querySelector("[data-kb-confirm]")).toBeNull();
   expect(preview.querySelector("[data-kb-props-toggle]")).not.toBeNull();
   expect(preview.textContent).toContain("正文");
-  expect([...save().classList]).toEqual(expect.arrayContaining(["ui-button", "ui-button-sm", "ui-button-primary"]));
+  expect(preview.getAttribute("aria-label")).toBe(t("kb.editor.preview"));
+  expect(preview.getAttribute("tabindex")).toBe("0");
+  expect([...save().classList]).toEqual(expect.arrayContaining(["ui-button", "ui-button-md", "ui-button-primary"]));
   expect(save().disabled).toBe(true);
   expect(mono()).toBe(true);
   const names: string[] = [];
   syntaxTree(view().state).iterate({ enter: (node) => { names.push(node.name); } });
   expect(names).toContain("Frontmatter");
   expect(names).not.toContain("SetextHeading2");
+});
+
+it("hints how to start an empty page without putting the hint in the draft", async () => {
+  await open("wiki/a.md", "");
+  expect(view().contentDOM.getAttribute("dir")).toBe("auto");
+  expect(view().contentDOM.querySelector(".cm-placeholder")!.textContent).toBe(t("kb.editor.placeholder"));
+  expect(view().state.doc.toString()).toBe("");
+  expect(save().disabled).toBe(true);
+  await write("文");
+  expect(view().contentDOM.querySelector(".cm-placeholder")).toBeNull();
+  expect(status()).toBe(t("kb.editor.unsaved"));
 });
 
 it("says Saving… and disables Save while the request is out, then Save again", async () => {
@@ -215,10 +258,12 @@ it("says Saving… and disables Save while the request is out, then Save again",
   await write("乙");
   await act(async () => save().click());
   expect(save().textContent).toBe("Saving…");
+  expect(status()).toBe("Saving…");
   expect(save().disabled).toBe(true);
   release(doc("乙", "h2"));
   await settle();
   expect(save().textContent).toBe("Save");
+  expect(status()).toBe(t("kb.editor.saved"));
 });
 
 it("uses the monospace face for the source in split only", async () => {
@@ -293,11 +338,49 @@ it("keeps the draft on upload failure without saving a placeholder", async () =>
   await open();
   await write("draft");
   await dropFiles([png("x.png")]);
+  expect(status()).toBe(t("kb.editor.uploading"));
   await click("[data-kb-editor-save]");
   upload.resolve(reply({ error: "failed" }, 500));
   await settle();
   expect(puts()).toEqual([]);
   expect(view().state.doc.toString()).toBe("draft");
+  expect(host.querySelector("[role=alert]")!.textContent).toContain(t("kb.editor.uploadFailed"));
+  expect(host.querySelector("[role=alert]")!.textContent).toContain("failed");
+
+  const retry = Promise.withResolvers<Response>();
+  vi.mocked(fetch).mockImplementationOnce(() => retry.promise);
+  await dropFiles([png("x.png")]);
+  expect(host.querySelector("[role=alert]")).toBeNull();
+  expect(status()).toBe(t("kb.editor.uploading"));
+  retry.resolve(reply({ path: "raw/assets/x.png" }));
+  await settle();
+  expect(view().state.doc.toString()).toContain("![](../raw/assets/x.png)");
+  expect(host.querySelector("[role=alert]")).toBeNull();
+  expect(status()).toBe(t("kb.editor.unsaved"));
+});
+
+it("keeps a save error when a new image uploads", async () => {
+  answers = [reply({ error: "No space left" }, 500)];
+  await open();
+  await write("draft");
+  await click("[data-kb-editor-save]");
+  await dropFiles([png("x.png")]);
+  await settle();
+  expect(view().state.doc.toString()).toContain("![](../raw/assets/x.png)");
+  expect(host.querySelector("[role=alert]")?.textContent).toContain("No space left");
+});
+
+it("keeps an upload error when another image in the batch succeeds", async () => {
+  const upload = Promise.withResolvers<Response>();
+  vi.mocked(fetch).mockResolvedValueOnce(reply({ error: "Bad image" }, 500)).mockImplementationOnce(() => upload.promise);
+  await open();
+  await dropFiles([png("bad.png"), png("x.png")]);
+  await settle();
+  expect(host.querySelector("[role=alert]")?.textContent).toContain("Bad image");
+  upload.resolve(reply({ path: "raw/assets/x.png" }));
+  await settle();
+  expect(view().state.doc.toString()).toContain("![](../raw/assets/x.png)");
+  expect(host.querySelector("[role=alert]")?.textContent).toContain("Bad image");
 });
 
 it("puts each uploaded picture where it was dropped, not where the selection is when the upload answers", async () => {

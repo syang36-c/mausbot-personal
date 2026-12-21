@@ -1,110 +1,145 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { ScanSearch, Search, SlidersHorizontal, X } from "lucide-react";
+import { Select } from "@/components/Select";
+import { nextMenuIndex } from "@/components/SidebarPopoverMenu";
+import { MENU_ROW, SIMPLE_MENU_META, SIMPLE_MENU_ROW } from "@/components/menu-recipe";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { searchKb, type KbHit, type KbPage } from "@/lib/kb";
+import { imeComposing } from "@/lib/send-key";
+import { CONTROL, propLabel } from "./KbTable";
 
-import { CONTROL } from "./KbTable";
-import { Select } from "@/components/Select";
+type Results = { state: "ready" | "deep"; hits: KbHit[] } | { state: "waiting" | "failed" | "deepFailed"; hits?: never };
+const SEARCH_STOPS = "input[type=search], [data-kb-hit]";
 
-/** The match of a snippet is wrapped in `<mark>`; start and end index the snippet's own text. */
-const Snippet = ({ text, start, end }: KbHit["snippets"][number]) => (
-  <p className="line-clamp-2 text-[12px] text-ink-secondary">{end > start ? <>{text.slice(0, start)}<mark className="rounded-sm bg-accent/25 px-0.5 text-ink">{text.slice(start, end)}</mark>{text.slice(end)}</> : text}</p>
-);
+function Snippet({ text, start, end }: KbHit["snippets"][number]) {
+  const before = Array.from(text.slice(0, start));
+  return (
+    <p dir="auto" title={text} className="line-clamp-2 text-[12px] leading-4 text-ink-secondary [overflow-wrap:anywhere]">
+      {end > start ? <>
+        {before.length > 12 ? "…" + before.slice(-12).join("") : before.join("")}
+        <mark className="rounded-sm bg-ink/[0.08] px-0.5 font-medium text-ink">{text.slice(start, end)}</mark>
+        {text.slice(end)}
+      </> : text}
+    </p>
+  );
+}
 
-/** A search box over `children` (the file tree): a query puts its results in their place. It asks 150 ms after the last keystroke; a deep (by meaning) search only on request, and only when it is on. */
 export function KbSearch({ pages, deepSearch, onOpen, inputRef, children }: { pages: readonly KbPage[]; deepSearch: boolean; onOpen: (path: string) => void; inputRef?: RefObject<HTMLInputElement | null>; children?: ReactNode }) {
   const props = useMemo(() => [...new Set(pages.flatMap((page) => Object.keys(page.props)))].sort(), [pages]);
   const [q, setQ] = useState("");
+  const query = q.trim();
+  const filterId = useId();
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterProp, setFilterProp] = useState("");
   const [filterValue, setFilterValue] = useState("");
-  const [hits, setHits] = useState<KbHit[] | null>(null);
-  const [waiting, setWaiting] = useState(false);
-  const [failed, setFailed] = useState<"instant" | "deep" | null>(null);
+  const [results, setResults] = useState<Results | null>(null);
   const own = useRef<HTMLInputElement | null>(null);
   const box = inputRef ?? own;
   const run = useRef(0);
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const filters = filterProp && filterValue ? { [filterProp]: filterValue } : {};
 
-  const ask = (deep: boolean) => {
+  const ask = useCallback((deep: boolean) => {
     clearTimeout(pending.current);
     const mine = ++run.current;
-    setWaiting(deep);
-    setFailed(null);
-    void searchKb(q.trim(), filters, deep ? "deep" : undefined)
-      .then((next) => { if (run.current === mine) setHits(next); })
-      .catch(() => { if (run.current === mine) { setHits([]); setFailed(deep ? "deep" : "instant"); } })
-      .finally(() => { if (run.current === mine) setWaiting(false); });
-  };
-  // New words, filters or pages make an answer still on its way stale at once, not when the next request leaves.
+    const filters = filterProp && filterValue ? { [filterProp]: filterValue } : {};
+    setResults((last) => deep ? { state: "deep", hits: last?.hits ?? [] } : { state: "waiting" });
+    void searchKb(query, filters, deep ? "deep" : undefined)
+      .then((hits) => { if (run.current === mine) setResults({ state: "ready", hits }); })
+      .catch(() => { if (run.current === mine) setResults({ state: deep ? "deepFailed" : "failed" }); });
+  }, [query, filterProp, filterValue]);
+
   useEffect(() => {
-    run.current += 1;
-    if (!q.trim()) { setHits(null); setWaiting(false); setFailed(null); return; }
+    setResults(null);
+    if (!query) return;
     pending.current = setTimeout(() => ask(false), 150);
     return () => { clearTimeout(pending.current); run.current += 1; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `ask` reads exactly these.
-  }, [q, filterProp, filterValue, pages]);
+  }, [ask, query, pages]);
 
-  const query = q.trim();
+  const waiting = results?.state === "deep";
+  const deepLabel = waiting ? t("kb.search.deepWaiting") : t("kb.search.deepFor", { q: query });
+  const clear = () => { setQ(""); box.current?.focus(); };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const { key, target } = event;
+    if (!q || event.defaultPrevented || imeComposing(event.nativeEvent)) return;
+    if (!(target instanceof HTMLElement) || !target.matches(SEARCH_STOPS)) return;
+    if (key === "Escape") { event.preventDefault(); clear(); return; }
+    if (key === "Enter" && target === box.current && deepSearch && query && !waiting) ask(true);
+    if (key !== "ArrowDown" && key !== "ArrowUp") return;
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(SEARCH_STOPS)];
+    if (rows.length < 2) return;
+    const next = nextMenuIndex(key, rows.indexOf(target), rows.length);
+    if (next !== null) { event.preventDefault(); rows[next]!.focus(); }
+  };
+
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-2" onKeyDown={onKeyDown}>
       <div className="flex items-center gap-1">
-        <label className="relative flex h-8 min-w-0 flex-1 items-center">
-          <Search size={14} aria-hidden="true" className="pointer-events-none absolute start-2 text-ink-secondary" />
-          <input
-            ref={box}
-            type="search"
-            value={q}
-            placeholder={t("kb.search.placeholder")}
-            aria-label={t("kb.search.placeholder")}
-            onChange={(event) => setQ(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && deepSearch && query) ask(true);
-              if (event.key === "Escape" && q) { event.preventDefault(); setQ(""); }
-            }}
-            className={`${CONTROL} h-8 w-full ps-7 pe-7 [&::-webkit-search-cancel-button]:hidden`}
-          />
+        <div className="flex h-8 min-w-0 flex-1 items-center rounded-lg border border-transparent bg-inset ps-2 focus-within:border-focus touch:h-10">
+          <label className="flex h-full min-w-0 flex-1 items-center gap-2 pe-1">
+            <Search size={14} aria-hidden="true" className="shrink-0 text-ink-tertiary" />
+            <input
+              ref={box}
+              type="search"
+              dir="auto"
+              value={q}
+              placeholder={t("kb.search.placeholder")}
+              aria-label={t("kb.search.placeholder")}
+              onChange={(event) => setQ(event.target.value)}
+              className="h-full min-w-0 flex-1 text-ellipsis bg-transparent text-[13px] leading-5 text-ink placeholder:text-ink-tertiary [&::-webkit-search-cancel-button]:hidden"
+            />
+          </label>
           {q && (
-            <button type="button" aria-label={t("settings.search.clear")} onClick={() => { setQ(""); box.current?.focus(); }} className="absolute end-2 flex size-4 items-center justify-center text-ink-tertiary hover:text-ink">
-              <X size={12} aria-hidden="true" />
+            <button type="button" aria-label={t("settings.search.clear")} onClick={clear} className="ui-icon-button ui-button-ghost min-h-7 w-7 shrink-0 touch:w-10">
+              <X size={16} aria-hidden="true" />
             </button>
           )}
-        </label>
-        <button type="button" data-kb-filter-toggle aria-label={t("kb.table.filter")} title={t("kb.table.filter")} aria-expanded={filterOpen} onClick={() => setFilterOpen(!filterOpen)}
-          className={cn("flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-raised", filterProp && filterValue ? "text-accent" : "text-ink-secondary")}>
-          <SlidersHorizontal size={14} />
+        </div>
+        <button type="button" data-kb-filter-toggle aria-label={t("kb.table.filter")} title={t("kb.table.filter")} aria-expanded={filterOpen} aria-controls={filterId} onClick={() => setFilterOpen(!filterOpen)}
+          className={cn("ui-icon-button ui-button-ghost shrink-0 touch:w-10", filterOpen && "bg-ink/[0.06]", filterProp && filterValue && "text-accent-text")}>
+          <SlidersHorizontal size={16} aria-hidden="true" />
         </button>
       </div>
-      {filterOpen && (
-        <div className="flex flex-col gap-2">
-          <Select size="sm" aria-label={t("kb.table.filter")} value={filterProp} onChange={(event) => setFilterProp(event.target.value)}>
-            <option value="">{t("kb.table.filter")}</option>
-            {props.map((prop) => <option key={prop} value={prop}>{prop}</option>)}
-          </Select>
-          {filterProp && <input data-kb-filter-value aria-label={t("kb.table.filterValue")} placeholder={t("kb.table.filterValue")} value={filterValue} onChange={(event) => setFilterValue(event.target.value)} className={CONTROL} />}
-        </div>
-      )}
+      <div id={filterId} hidden={!filterOpen} className="flex flex-col gap-2">
+        {filterOpen && <Select size="sm" aria-label={t("kb.table.filter")} value={filterProp} onChange={(event) => setFilterProp(event.target.value)}>
+          <option value="">{t("kb.table.filter")}</option>
+          {props.map((prop) => <option key={prop} value={prop}>{propLabel(prop)}</option>)}
+        </Select>}
+        {filterProp && <input data-kb-filter-value dir="auto" aria-label={t("kb.table.filterValue")} placeholder={t("kb.table.filterValue")} value={filterValue} onChange={(event) => setFilterValue(event.target.value)} className={cn(CONTROL, "h-8 min-w-0 rounded-lg placeholder:text-ink-tertiary touch:h-10")} />}
+      </div>
       {!query ? children : (
-        <ul className="flex flex-col gap-1">
+        <ul className="flex min-w-0 flex-col gap-1 text-[13px] leading-[18px] text-ink-secondary">
           {deepSearch && (
             <li>
-              <button type="button" data-kb-deep onClick={() => ask(true)} className="w-full rounded-md px-2 py-1.5 text-start text-[13px] text-accent hover:bg-raised">{t("kb.search.deepFor", { q: query })}</button>
-              {waiting && <p className="px-2 text-[13px] text-ink-secondary">{t("kb.search.deepWaiting")}</p>}
+              <button type="button" data-kb-deep onClick={() => ask(true)} disabled={waiting} title={deepLabel} className={cn(MENU_ROW, "h-8 text-ink-secondary disabled:opacity-100")}>
+                <ScanSearch size={16} aria-hidden="true" className="shrink-0" />
+                <span aria-live={waiting ? "polite" : "off"} className="truncate">{deepLabel}</span>
+              </button>
             </li>
           )}
-          {failed && <li role="alert" className="px-2 text-[13px] text-danger">{t(failed === "deep" ? "kb.search.deepFailed" : "kb.search.failed")}</li>}
-          {hits?.map((hit) => (
+          {results?.state === "waiting" && <li role="status" className="px-2 py-1.5">{t("kb.search.waiting")}</li>}
+          {(results?.state === "failed" || results?.state === "deepFailed") && (
+            <li className="flex flex-wrap items-center justify-between gap-1 px-2">
+              <span role="alert" className="text-danger">{t(results.state === "deepFailed" ? "kb.search.deepFailed" : "kb.search.failed")}</span>
+              {results.state === "failed" && <button type="button" onClick={() => ask(false)} className="ui-button ui-button-md touch:min-h-10">{t("kb.retry")}</button>}
+            </li>
+          )}
+          {results?.hits?.map((hit) => (
             <li key={hit.path}>
-              <button type="button" data-kb-hit onClick={() => onOpen(hit.path)} className="flex w-full flex-col rounded-md px-2 py-1.5 text-start hover:bg-raised">
-                <span className="truncate text-[13px] font-medium text-ink">{hit.title}</span>
-                <span className="truncate text-[12px] text-ink-secondary">{hit.path.split("/").join(" › ")}</span>
+              <button type="button" data-kb-hit title={hit.path} onClick={() => onOpen(hit.path)} className={cn(SIMPLE_MENU_ROW, "flex-col items-stretch gap-0.5 py-1.5")}>
+                <span dir="auto" className="truncate font-medium" title={hit.title}>{hit.title}</span>
+                <span title={hit.path} className={SIMPLE_MENU_META}>{hit.path.split("/").join(" › ")}</span>
                 {hit.snippets[0] && <Snippet {...hit.snippets[0]} />}
               </button>
             </li>
           ))}
-          {hits?.length === 0 && !waiting && !failed && <li className="px-2 text-[13px] text-ink-secondary">{t("kb.search.none")}</li>}
+          {results?.state === "ready" && !results.hits.length && (
+            <li role="status" className="px-2 py-1.5">
+              <p className="text-ink">{t("kb.search.none")}</p>
+              <p>{t("kb.search.tryOtherWords")}</p>
+            </li>
+          )}
         </ul>
       )}
     </div>

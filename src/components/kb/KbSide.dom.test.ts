@@ -13,6 +13,7 @@ import { json, readBody } from "../../../server/harness/http.ts";
 import { createKbRoutes } from "../../../server/routes/kb.ts";
 import { openKb } from "../../../server/kb-open.ts";
 import { dispatchRoutes } from "../../../server/routes/table.ts";
+import { t } from "@/lib/i18n";
 import { fetchKbRecent } from "@/lib/kb";
 import { relativeTime } from "@/lib/memory";
 import { KbSide } from "./KbSide";
@@ -45,6 +46,35 @@ const show = async (pages: Titled[] = [], version = 0) => {
   await act(async () => root.render(createElement(KbSide, { pages: pages.map((page) => ({ ...page, props: {}, links: [], deadLinks: [], mtimeMs: 0 })), onOpen, version })));
   await settle();
 };
+
+it("waits for the first response before inviting the reader to add a link or file", async () => {
+  let release!: (response: Response) => void;
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
+  await show();
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(t("kb.recent.loading"));
+  release(Response.json({ changes: [] }));
+  await settle();
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(t("kb.recent.empty"));
+  expect(host.querySelector("[data-kb-change]")).toBeNull();
+});
+
+it("keeps the last list on a refresh error and lets the reader retry in place", async () => {
+  vi.mocked(fetch).mockImplementationOnce(async () => Response.json({ changes: [
+    { hash: "1", subject: "收录露营", author: "kb-ai", at: 1, files: [] },
+  ] }));
+  await show();
+  vi.mocked(fetch).mockImplementationOnce(async () => Response.json({ error: "x" }, { status: 500 }));
+  await show([], 1);
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(t("kb.recent.failed"));
+  expect(host.querySelector("[data-kb-change]")?.textContent).toContain("收录露营");
+  expect(host.textContent).not.toContain(t("kb.recent.empty"));
+  const retry = host.querySelector("button")!;
+  expect(retry.textContent).toBe("Retry");
+  await act(async () => retry.click());
+  await settle();
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(t("kb.recent.empty"));
+});
 
 it("keeps the old ingests while a new version is fetched, then replaces them; no backup notice here", async () => {
   const changes = (hash: string, subject: string) => new Response(JSON.stringify({ changes: [{ hash, subject, author: "kb-ai", at: 1, files: [] }] }), { status: 200, headers: { "content-type": "application/json" } });
@@ -110,6 +140,7 @@ it("lists the latest ingests of a history with an edit and its revert, with the 
   const time = rows[0]!.querySelector("[data-kb-change-at]")!;
   expect(time.textContent).toBe(relativeTime(change!.at));
   expect(time.getAttribute("title")).toBe(new Date(change!.at).toLocaleString());
+  expect(time.classList.contains("text-ink-tertiary")).toBe(true);
   await act(async () => [...rows[0]!.querySelectorAll<HTMLElement>("[data-kb-change-file]")].find((node) => node.textContent === "wiki/露营.md")!.click());
   expect(onOpen).toHaveBeenCalledWith("wiki/露营.md");
 });
@@ -123,6 +154,8 @@ it("lists only the wiki page titles of an ingest and folds the other files behin
   stubRecent(["M index.md", "M log.md", "A raw/assets/a.webp", "A wiki/Tarpaulin.md", "A raw/clips/c.md"]);
   await show([{ path: "wiki/Tarpaulin.md", title: "篷布（Tarpaulin）" }]);
   const file = host.querySelector("[data-kb-change-file]")!;
+  expect(file.classList.contains("h-8")).toBe(true);
+  expect(file.querySelector("svg")?.getAttribute("width")).toBe("16");
   expect(file.classList.contains("truncate")).toBe(true);
   expect(file.getAttribute("title")).toBe("篷布（Tarpaulin）");
   for (const node of [host.querySelector("[data-kb-change]")!, host.querySelector("h2")!]) expect(node.classList.contains("px-2")).toBe(false);
@@ -130,8 +163,11 @@ it("lists only the wiki page titles of an ingest and folds the other files behin
   const more = host.querySelector("[data-kb-change-more]")!;
   expect(more.textContent).toBe("4 more files");
   expect(more.getAttribute("aria-expanded")).toBe("false");
+  const files = document.getElementById(more.getAttribute("aria-controls")!)!;
+  expect(files.hidden).toBe(true);
   await act(async () => (more as HTMLElement).click());
   expect(more.getAttribute("aria-expanded")).toBe("true");
+  expect(files.hidden).toBe(false);
   expect(visibleFiles()).toHaveLength(5);
   await act(async () => visibleFiles().find((node) => node.textContent === "raw/assets/a.webp")!.click());
   expect(onOpen).toHaveBeenCalledWith("raw/assets/a.webp");

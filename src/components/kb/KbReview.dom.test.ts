@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { t } from "@/lib/i18n";
 import type { KbPage } from "@/lib/kb";
 import type { KbReviewItem, KbReviewState } from "../../../shared/kb-review";
 import { KbReview } from "./KbReview";
@@ -70,6 +71,10 @@ it("lists both sources of a contradiction side by side, clickable, with only a G
   await settle();
   const sources = [...rows()[0]!.querySelectorAll<HTMLElement>("[data-kb-review-source]")];
   expect(sources.map((s) => s.textContent)).toEqual(["raw/a.md", "raw/b.md"]);
+  for (const source of sources) {
+    expect(source.classList.contains("h-8")).toBe(true);
+    expect(source.querySelector("svg")?.getAttribute("width")).toBe("16");
+  }
   await act(async () => sources[1]!.click());
   expect(opened).toEqual(["raw/b.md"]);
   expect([...rows()[0]!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["raw/a.md", "raw/b.md", "Got it"]);
@@ -94,6 +99,71 @@ const HOUR = 3_600_000;
 const tidy = { at: NOW - 2 * HOUR, batchId: "n1", auto: 12, pending: 2, deferred: 0 };
 const link = (id: string): KbReviewItem => ({ id, kind: "link", path: "wiki/a.md", reason: "两段重复", before: "旧", after: "新", batchId: "n1", createdAt: 1 });
 const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+it("groups waiting items by how they can be reviewed and removes an empty group after a decision", async () => {
+  await show({ items: [
+    rewrite("r1", "shorter", "a", "b"),
+    { ...link("c1"), kind: "contradiction", sources: ["a.md", "b.md"] },
+    { ...link("t1"), kind: "tag" },
+    { ...link("m1"), kind: "merge" },
+    link("l1"),
+    { ...link("f1"), kind: "mechanical" },
+  ], lastRun: tidy, paused: false });
+  const headings = () => [...host.querySelectorAll("h2")].map((heading) => heading.textContent);
+  expect(headings()).toEqual([
+    `${t("kb.review.mechanicalChanges")} 3`,
+    `${t("kb.review.contentChanges")} 2`,
+    `${t("kb.review.sourceConflicts")} 1`,
+  ]);
+  const groups = [...host.querySelectorAll("ul")].map((list) => [...list.querySelectorAll("li")].map((row) => row.textContent));
+  expect(groups).toEqual([
+    ["Add tag", "Add link", "Format fix"].map((kind) => expect.stringContaining(kind)),
+    ["Rewrite", "Merge"].map((kind) => expect.stringContaining(kind)),
+    [expect.stringContaining("Contradiction")],
+  ]);
+  await press("Got it");
+  expect(headings()).toHaveLength(2);
+  expect(status()).toContain("to review: 5");
+});
+
+it("announces loading and lets a failed queue load be retried in place", async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(reply({ error: "offline" }, 503));
+  act(() => root.render(createElement(KbReview, { pages, onOpen: () => {} })));
+  expect(host.querySelector('[role="status"]')!.textContent).toBe(t("kb.review.loading"));
+  await settle();
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain(t("kb.review.loadFailed"));
+  state = { items: [link("l1")], lastRun: tidy, paused: false, undoable: true };
+  await press("Retry");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(rows()).toHaveLength(1);
+});
+
+it("keeps pending items visible when a refresh fails and clears the error on retry", async () => {
+  const pending = { items: [link("l1")], lastRun: null, paused: false };
+  await show(pending);
+  expect(status()).toBe(t("kb.review.pending", { count: 1 }));
+  vi.mocked(fetch).mockResolvedValueOnce(reply({ error: "offline" }, 503));
+  await show({ ...pending, items: [] }, 1);
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain("offline");
+  expect(rows()).toHaveLength(1);
+  await press("Retry");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(rows()).toHaveLength(0);
+  expect(host.textContent).toContain(t("kb.review.emptyHint"));
+});
+
+it("keeps a failed decision beside the affected row until it is retried", async () => {
+  await show({ items: [link("l1"), link("l2")], lastRun: tidy, paused: false });
+  answers["/api/kb/review/l2"] = reply({ error: "offline" }, 503);
+  await press("Accept", rows()[1]);
+  expect(rows()[1]!.querySelector('[role="alert"]')!.textContent).toContain("offline");
+  await press("Reject", rows()[0]);
+  expect(rows()[0]!.querySelector('[role="alert"]')!.textContent).toContain("offline");
+  answers["/api/kb/review/l2"] = reply({ ok: true });
+  await press("Accept", rows()[0]);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(status()).toContain("Nothing to review");
+});
 
 it("opens with last night's result, then the batch row, then each proposal as title, reason, before and after, and only then the buttons", async () => {
   pages = [indexed("wiki/a.md", "篷布（Tarpaulin）")];
@@ -136,8 +206,10 @@ it("says in one line why there is nothing to review", async () => {
   expect(status()).toBe("Nothing to review · last tidy 2 hr ago");
   await show({ items: [], lastRun: tidy, paused: true });
   expect(status()).toBe("Tidying is paused");
+  expect(host.textContent).toContain("Nothing to review");
   await show({ items: [], lastRun: { ...tidy, error: "model output was not JSON" }, paused: false });
   expect(status()).toBe("Last tidy failed: model output was not JSON");
+  expect(host.textContent).toContain("Nothing to review");
   await show({ items: [], lastRun: null, paused: false });
   expect(status()).toBe("Nothing to review");
 });

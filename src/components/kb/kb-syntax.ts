@@ -2,8 +2,19 @@ import { markdown } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
 import { tags } from "@lezer/highlight";
-import type { MarkdownConfig } from "@lezer/markdown";
+import { Table, type MarkdownConfig } from "@lezer/markdown";
 import { WIKILINK } from "../../../shared/kb-wikilink";
+
+export const KB_HEADING: Record<string, string> = {
+  h1: "text-[20px] leading-[26px] tracking-[-0.01em]",
+  h2: "text-[17px] leading-6 tracking-[-0.01em]",
+  h3: "text-[15px] leading-[22px]",
+  h4: "text-[14px] leading-5",
+  h5: "text-[13px] leading-[18px]",
+  h6: "text-[13px] leading-[18px] text-ink-secondary",
+};
+export const KB_LINK = "text-ink underline decoration-1 decoration-hairline/70 underline-offset-[3px]";
+export const KB_CITATION = "rounded-md bg-ink/[0.06] px-1 text-[12px] font-medium leading-4 text-ink-secondary tabular-nums";
 
 const WIKILINK_AT = new RegExp(`^${WIKILINK.source}`);
 
@@ -47,11 +58,12 @@ const WikiLink: MarkdownConfig = {
 };
 
 const highlight = HighlightStyle.define([
-  { tag: tags.heading, fontWeight: "600", textDecoration: "none" },
-  { tag: [tags.link, tags.url], color: "var(--color-accent-text)", textDecoration: "none" },
-  { tag: tags.meta, color: "var(--color-ink-secondary)" },
-  { tag: tags.processingInstruction, color: "var(--color-ink-tertiary)" },
+  { tag: tags.heading, class: "font-semibold" },
+  { tag: tags.link, class: "text-ink" },
+  { tag: tags.monospace, class: "font-mono" },
+  { tag: [tags.meta, tags.quote, tags.url], class: "text-ink-secondary" },
+  { tag: [tags.processingInstruction, tags.contentSeparator], class: "text-ink-tertiary" },
 ]);
 
 /** Markdown as the knowledge base writes it: a properties block, wiki links, and the app's own colours. */
-export const kbMarkdown: Extension = [markdown({ extensions: [Frontmatter, WikiLink] }), syntaxHighlighting(highlight)];
+export const kbMarkdown: Extension = [markdown({ extensions: [Frontmatter, WikiLink, Table] }), syntaxHighlighting(highlight)];

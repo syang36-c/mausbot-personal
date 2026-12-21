@@ -30,6 +30,7 @@ import {
   ROUTINE_EXECUTION_PROMPT,
   WEBHOOK_PROMPT,
   AUTOMATION_REPLY_PROMPT,
+  automationReplyPart,
   SANDBOX_DESKTOP_INPUT,
   SIGN_IN_PROMPT,
   savedLoginsPrompt,
@@ -331,6 +332,38 @@ describe("computerPrompt", () => {
     expect(savedSecretsPrompt([{ name: "Stripe key" }], ["1password", "bitwarden"]))
       .toMatch(/ A 1Password reference \(op:\/\/vault\/item\/field\) or a Bitwarden reference \(bw:\/\/item\/field\) the person gives you works as the label too\.$/u);
     expect(savedSecretsPrompt([{ name: "Stripe key" }])).not.toContain("op://");
+  });
+});
+
+describe("automationReplyPart", () => {
+  const due = Date.parse("2026-10-28T16:00:00Z");
+
+  it("makes a scheduled reminder one card with a certain local target or no button", () => {
+    const part = automationReplyPart("schedule", due);
+    const built = buildSystemPrompt("You are Kiwi.", "", [part]);
+    expect(built.volatile).toContain(AUTOMATION_REPLY_PROMPT);
+    expect(built.stable).not.toContain("2026-10-28T16:00:00.000Z");
+    for (const words of [
+      "only asks you to remind the person to look at something", "call show_widget exactly once", "Card",
+      "Reminder · [what to look at]", "2026-10-28T16:00:00.000Z", "in their time zone", "fallback_text",
+      "Only when the exact target is certain", "one Button", "local onClickAction", "open_url", "trusted HTTPS",
+      "open_thread", "omit the button", "no reply text", "never send NOTHING NEW",
+    ]) expect(built.volatile).toContain(words);
+  });
+
+  it("keeps scheduled CI checks on the report or NOTHING NEW rule even when widgets are available", () => {
+    const { text } = automationReplyPart("schedule", due);
+    expect(text).toContain("If the reminder was the entire task and show_widget sent the card, send no reply text and never send NOTHING NEW.");
+    expect(text).toContain("In all other cases, report as above or reply with just NOTHING NEW if nothing needs attention.");
+    expect(text).not.toContain("Send no reply text and never send NOTHING NEW.");
+  });
+
+  it("keeps the reminder rule out of other triggers, reports without widgets and ordinary turns", () => {
+    for (const source of ["manual", "startup", "webhook", "api"] as const) {
+      expect(automationReplyPart(source, due).text).toBe(AUTOMATION_REPLY_PROMPT);
+    }
+    expect(automationReplyPart("schedule", undefined).text).toBe(AUTOMATION_REPLY_PROMPT);
+    expect(automationReplyPart(undefined, due).text).toBe("");
   });
 });
 

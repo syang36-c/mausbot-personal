@@ -1,6 +1,8 @@
 import { useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Compartment, Transaction } from "@codemirror/state";
+import { placeholder } from "@codemirror/view";
 import { EditorView, minimalSetup } from "codemirror";
+import { Check, CircleAlert, FilePenLine, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { saveKbDoc, uploadKbAsset, type KbDoc, type KbPage } from "@/lib/kb";
@@ -16,6 +18,27 @@ import { kbMarkdown } from "./kb-syntax";
 const MODE_KEY = "kb.editorMode";
 type Mode = "split" | "live";
 const storedMode = (): Mode => (localStorage.getItem(MODE_KEY) === "live" ? "live" : "split");
+
+const editorTheme = EditorView.theme({
+  "&": { height: "100%" },
+  "&.cm-focused": { outline: "none" },
+  ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit", overflow: "auto" },
+  ".cm-content": { padding: "12px 0", caretColor: "var(--color-ink)" },
+  ".cm-line": { padding: "0 16px" },
+  ".cm-placeholder": { color: "var(--color-ink-tertiary)" },
+  ".cm-cursor": { borderLeftColor: "var(--color-ink)" },
+  ".cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
+    backgroundColor: "color-mix(in srgb, var(--color-accent) 25%, transparent)",
+  },
+  ".cm-live-h1": { fontSize: "20px", lineHeight: "26px", letterSpacing: "-0.01em" },
+  ".cm-live-h2": { fontSize: "17px", lineHeight: "24px", letterSpacing: "-0.01em" },
+  ".cm-live-h3": { fontSize: "inherit" },
+  ".cm-live-h1, .cm-live-h2, .cm-live-h3, .cm-live-h4, .cm-live-h5, .cm-live-h6, .cm-live-strong": { fontWeight: "600" },
+  ".cm-live-code": {
+    fontFamily: "var(--font-mono)", fontSize: "0.93em", letterSpacing: "0",
+    color: "var(--color-ink-secondary)", backgroundColor: "color-mix(in srgb, var(--color-ink) 4%, transparent)",
+  },
+});
 
 const images = (files: FileList | undefined) => [...(files ?? [])].filter((file) => file.type.startsWith("image/"));
 let uploads = 0;
@@ -46,8 +69,9 @@ export function KbEditor({ path, doc, pages, resume, onSaved, onDone, onLeave, o
   const [saving, setSaving] = useState(false);
   // After a failed commit the file on disk already holds the text; a retry is checked against that.
   const [uncommitted, setUncommitted] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ kind: "upload" | "save"; message: string } | null>(null);
   const [mode, setMode] = useState<Mode>(storedMode);
+  const hint = t("kb.editor.placeholder");
   const modeSlot = useRef(new Compartment());
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -62,8 +86,8 @@ export function KbEditor({ path, doc, pages, resume, onSaved, onDone, onLeave, o
       doc: state.draft,
       parent: host.current!,
       extensions: [
-        minimalSetup, kbMarkdown, modeSlot.current.of(mode === "live" ? livePreview : []), EditorView.lineWrapping,
-        EditorView.contentAttributes.of({ "aria-label": path, "aria-multiline": "true" }),
+        minimalSetup, kbMarkdown, modeSlot.current.of([]), EditorView.lineWrapping, editorTheme,
+        EditorView.contentAttributes.of({ "aria-label": path, "aria-multiline": "true", dir: "auto" }),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged) return;
           let draft = update.state.doc.toString();
@@ -89,6 +113,7 @@ export function KbEditor({ path, doc, pages, resume, onSaved, onDone, onLeave, o
     const attach = (event: Event, files: File[]) => {
       if (!files.length) return false;
       event.preventDefault();
+      setFailed((error) => error?.kind === "upload" ? null : error);
       const marks = files.map(() => `![…](kb-uploading-${++uploads})`);
       editor.dispatch(editor.state.replaceSelection(marks.join("\n")));
       files.forEach((file, i) => {
@@ -112,7 +137,7 @@ export function KbEditor({ path, doc, pages, resume, onSaved, onDone, onLeave, o
         }, (error) => {
           if (view.current !== editor || !editor.state.doc.toString().includes(mark)) return true;
           fill("");
-          setFailed(String(error?.message ?? error));
+          setFailed({ kind: "upload", message: String(error?.message ?? error) });
           return false;
         }).finally(() => {
           pending.current.delete(mark);
@@ -128,8 +153,8 @@ export function KbEditor({ path, doc, pages, resume, onSaved, onDone, onLeave, o
   }, []);
   useEffect(() => {
     localStorage.setItem(MODE_KEY, mode);
-    view.current?.dispatch({ effects: modeSlot.current.reconfigure(mode === "live" ? livePreview : []) });
-  }, [mode]);
+    view.current?.dispatch({ effects: modeSlot.current.reconfigure([placeholder(hint), mode === "live" ? livePreview : []]) });
+  }, [mode, hint]);
   useEffect(() => {
     const editor = view.current;
     if (editor && editor.state.doc.toString() !== state.draft) editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: state.draft } });
@@ -155,39 +180,75 @@ export function KbEditor({ path, doc, pages, resume, onSaved, onDone, onLeave, o
       const body = error instanceof ApiError ? error.body : undefined;
       if (error instanceof ApiError && error.status === 409 && typeof body?.current === "string" && typeof body.currentHash === "string") { setUncommitted(null); dispatch({ type: "conflict", current: lf(body.current), currentHash: body.currentHash }); }
       else if (body?.code === "commit-failed" && typeof body.currentHash === "string") setUncommitted(body.currentHash);
-      else setFailed(error instanceof Error ? error.message : String(error));
+      else setFailed({ kind: "save", message: error instanceof Error ? error.message : String(error) });
     } finally {
       setSaving(false);
     }
   };
 
+  const dirty = state.draft !== state.text;
+  const uploading = [...pending.current.keys()].some((mark) => state.draft.includes(mark));
+  let status;
+  if (saving) status = <span className="sr-only">{t("memory.saving")}</span>;
+  else if (uploading) status = t("kb.editor.uploading");
+  else if (uncommitted === null && !state.conflict && !failed) {
+    if (dirty) status = t("kb.editor.unsaved");
+    else if (state.savedDraft === null) status = <><Check size={14} aria-hidden="true" />{t("kb.editor.saved")}</>;
+  }
+
   return (
-    <div className="flex flex-col gap-2">
-      <div data-kb-editor-toolbar className="flex flex-wrap items-center gap-2">
-        <button type="button" data-kb-editor-save disabled={saving || (state.draft === state.text && uncommitted === null)} onClick={() => void save(state.hash)} className="ui-button ui-button-sm ui-button-primary">{saving ? t("memory.saving") : t("memory.save")}</button>
-        {uncommitted !== null && <span className="text-[13px] text-ink-secondary">{t("kb.edit.uncommitted")}</span>}
-        {failed && <span className="text-[13px] text-danger">{failed}</span>}
+    <div className="@container flex min-w-0 flex-col gap-3">
+      <div data-kb-editor-toolbar className="flex flex-wrap items-center gap-2 [&_[role=radiogroup]]:h-8 [&_[role=radio]]:h-7 touch:[&_[role=radiogroup]]:h-11 touch:[&_[role=radio]]:h-10">
+        <button type="button" data-kb-editor-save disabled={saving || (!dirty && uncommitted === null)} onClick={() => void save(state.hash)}
+          className="ui-button ui-button-md ui-button-primary min-w-22 touch:min-h-10">
+          {saving ? t("memory.saving") : t("memory.save")}
+        </button>
         <Segmented<Mode> label={t("kb.editor.mode")} value={mode} onChange={setMode} options={[{ value: "split", label: t("kb.editor.split") }, { value: "live", label: t("kb.editor.live") }]} />
-        <button type="button" data-kb-edit disabled={saving || [...pending.current.keys()].some((mark) => state.draft.includes(mark))} onClick={done} className="ms-auto text-[12px] text-ink-secondary hover:text-ink">{t("kb.edit.stop")}</button>
+        <button type="button" data-kb-edit disabled={saving || uploading} onClick={done} className="ui-button ui-button-md ui-button-ghost">{t("kb.edit.stop")}</button>
+        <span role="status" className="ms-auto flex min-h-4 min-w-20 items-center justify-end gap-1 text-[12px] leading-4 text-ink-secondary empty:hidden">{status}</span>
       </div>
-      {state.conflict && (
-        <ConflictNotice botName="AI" busy={saving} onReload={() => dispatch({ type: "reloadFromConflict" })}
-          onOverwrite={() => { const { currentHash } = state.conflict!; dispatch({ type: "overwrite" }); void save(currentHash); }} />
-      )}
-      <div className="@container">
-      <div className="flex min-h-[280px] flex-col gap-4 @[880px]:flex-row">
-        <div ref={host} className={cn("min-w-0 flex-1 overflow-auto rounded-lg border border-hairline/50 bg-inset text-[13px]", mode === "split" && "max-h-[40vh] font-mono @[880px]:max-h-none")} />
-        {mode === "split" && <div data-kb-editor-preview className="min-w-0 flex-1 overflow-auto">
-          {preview}
-        </div>}
-      </div>
-      </div>
-      {state.savedDraft !== null && (
-        <div>
-          <div className="mb-1 text-[12px] text-ink-secondary">{t("memory.unsavedDraft")}</div>
-          <pre className="max-h-[160px] overflow-auto whitespace-pre-wrap rounded-lg border border-hairline/40 bg-inset p-3 font-mono text-[12px] text-ink">{state.savedDraft}</pre>
+      {uncommitted !== null && (
+        <div role="alert" className="flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-[13px] leading-[18px] text-ink">
+          <TriangleAlert size={16} aria-hidden="true" className="shrink-0 text-warning" />
+          {t("kb.edit.uncommitted")}
         </div>
       )}
+      {failed && (
+        <div role="alert" className="flex items-start gap-2 rounded-lg bg-danger/10 px-3 py-2 text-[13px] leading-[18px] text-ink">
+          <CircleAlert size={16} aria-hidden="true" className="shrink-0 text-danger" />
+          <div className="min-w-0 [overflow-wrap:anywhere]">
+            {t(failed.kind === "save" ? "kb.editor.saveFailed" : "kb.editor.uploadFailed")}
+            <p dir="auto" className="text-[12px] leading-4 text-ink-secondary">{failed.message}</p>
+          </div>
+        </div>
+      )}
+      {state.conflict && (
+        <div role="alert" className="[&>div]:mt-0 [&>div]:border-0 [&_.flex]:flex-wrap">
+          <ConflictNotice botName="AI" busy={saving} onReload={() => dispatch({ type: "reloadFromConflict" })}
+            onOverwrite={() => { const { currentHash } = state.conflict!; dispatch({ type: "overwrite" }); void save(currentHash); }} />
+        </div>
+      )}
+      {state.savedDraft !== null && (
+        <div className="flex min-w-0 flex-col gap-2">
+          <div role="status" className="flex items-center gap-2 text-[13px] font-medium leading-[18px] text-ink">
+            <FilePenLine size={16} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+            {t("memory.unsavedDraft")}
+          </div>
+          <pre dir="auto" tabIndex={0} className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-inset px-4 py-3 font-mono text-[13px] leading-5 text-ink [overflow-wrap:anywhere]">{state.savedDraft}</pre>
+        </div>
+      )}
+      <div className={cn("grid auto-rows-[max(20rem,calc(100dvh-13rem))] grid-cols-1 gap-4", mode === "split" && "@max-[720px]:auto-rows-[max(14rem,36vh)] @[720px]:grid-cols-2")}>
+        <div ref={host} className={cn(
+          "min-h-0 min-w-0 overflow-hidden rounded-lg border border-hairline/50 text-ink focus-within:outline-2 focus-within:outline-focus",
+          mode === "split" ? "font-mono text-[13px] leading-5" : "mx-auto w-full max-w-[76ch] text-[15px] leading-[22px]",
+        )} />
+        {mode === "split" && (
+          <div data-kb-editor-preview role="region" aria-label={t("kb.editor.preview")} tabIndex={0}
+            className="min-w-0 overflow-auto rounded-lg px-1 py-3 [overflow-wrap:anywhere] [&>div]:mx-auto [&>div]:max-w-[72ch]">
+            {preview}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
