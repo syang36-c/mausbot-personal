@@ -325,7 +325,7 @@ export function KbPage() {
 
   return (
     <ToolPage label={t("kb.title")}>
-      <div ref={container} className="@container/kb flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+      <div ref={container} className="@container/kb flex min-h-0 flex-1 flex-col bg-app" onKeyDown={onKeyDown}>
       <ToolPageHeader backLabel={t("automations.back")} onBack={() => dispatch({ type: "showChat" })}>
         <h1 title={t("kb.title")} className={cn(TOOL_PAGE_TITLE, "truncate")}>{t("kb.title")}</h1>
         <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 @[760px]:flex-1">

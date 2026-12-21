@@ -51,6 +51,20 @@ const press = async (label: string, within: ParentNode = host) => { await act(as
 const rewrite = (id: string, reason: string, before: string, after: string): KbReviewItem => ({ id, kind: "rewrite", path: "wiki/a.md", reason, before, after, batchId: "nightly-2026-12-02", createdAt: 1 });
 const rows = () => [...host.querySelectorAll<HTMLElement>("[data-kb-review-item]")];
 
+it("keeps diff prefixes on the left and isolates fallback messages in an RTL review", async () => {
+  host.dir = "rtl";
+  await show({ items: [rewrite("r", "Fix tags.", "category:\ntags: [قدیم]", "category:\ntags: [جدید]")], lastRun: null, paused: false });
+  const [before, after] = rows()[0]!.querySelectorAll("pre");
+  expect(before?.dir).toBe("ltr");
+  expect(after?.dir).toBe("ltr");
+  expect(before?.textContent).toBe(" category:\n-tags: [قدیم]");
+  expect(after?.textContent).toBe(" category:\n+tags: [جدید]");
+  expect(host.querySelector("[data-kb-review-status]")?.getAttribute("dir")).toBe("auto");
+  expect(rows()[0]!.querySelector("p bdi")?.textContent).toBe("Reason: Fix tags.");
+  await show({ items: [], lastRun: null, paused: false }, 1);
+  expect(host.querySelector("p bdi")?.textContent).toBe(t("kb.review.emptyHint"));
+});
+
 it("shows a rewrite with its reason and both sides; accept and reject each post their decision and drop the row", async () => {
   await show({ items: [rewrite("r1", "两段重复", "旧", "新"), rewrite("r2", "太长", "甲", "乙")], lastRun, paused: false });
   expect(rows()[0]!.textContent).toContain("两段重复");

@@ -8,6 +8,7 @@ import { askKb, type KbPage } from "@/lib/kb";
 import { resolveKbHref, splitFrontmatter, type KbTarget } from "@/lib/kb-markdown";
 import { api } from "@/state/api";
 import { KbMarkdown } from "./KbMarkdown";
+import { DARK_FIELD_BORDER } from "./KbTable";
 
 const SAVE_BACK = "把上面的回答整理成一页存进 wiki，并更新目录和日志";
 type Job = { state: string; version: string };
@@ -89,7 +90,7 @@ export function KbAsk({ pages, onOpen, onOpenConversation, noSteward = false, ac
   const waiting = phase.kind === "waiting";
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col text-[13px] leading-[18px] text-ink-secondary">
-      <div className="mx-3 mt-3 flex shrink-0 items-end gap-2 rounded-lg border border-hairline/60 py-2 ps-3 pe-2 focus-within:border-focus">
+      <div className={cn("mx-3 mt-3 flex shrink-0 items-end gap-2 rounded-lg border border-hairline/60 py-2 ps-3 pe-2 focus-within:border-focus", DARK_FIELD_BORDER)}>
         <textarea ref={box} dir="auto" value={question} rows={2} aria-label={t("kb.ask.placeholder")} placeholder={t("kb.ask.question")}
           aria-describedby={showHint ? hintId : undefined} onChange={(event) => setQuestion(event.target.value)}
           className="max-h-[6lh] min-h-10 min-w-0 flex-1 resize-none bg-transparent leading-5 text-ink placeholder:text-ink-tertiary [field-sizing:content]" />

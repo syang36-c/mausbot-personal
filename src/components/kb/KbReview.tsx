@@ -114,17 +114,17 @@ export function KbReview({ pages, onOpen, version = 0 }: { pages: readonly KbPag
             <span dir="auto" title={title} className="min-w-0 truncate font-medium text-ink">{title}</span>
             <span className="shrink-0 whitespace-pre text-[12px] leading-4 text-ink-tertiary"> · {t(`kb.review.kind.${entry.kind}`)}</span>
           </div>
-          <p className="mt-1 max-w-[72ch] wrap-anywhere text-ink-secondary">{t("kb.review.reason", { reason: entry.reason })}</p>
+          <p className="mt-1 max-w-[72ch] wrap-anywhere text-ink-secondary"><bdi>{t("kb.review.reason", { reason: entry.reason })}</bdi></p>
         </div>
         {diff ? (
           <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 rounded-lg bg-inset p-2 text-[12px] leading-4 @[640px]:grid-cols-2">
             <div className="min-w-0">
               <span className="text-ink-tertiary">{t("kb.review.before")}</span>
-              <pre data-kb-review-before className="mt-1 whitespace-pre-wrap wrap-anywhere">{evidence(diff, "+")}</pre>
+              <pre data-kb-review-before dir="ltr" className="mt-1 whitespace-pre-wrap wrap-anywhere">{evidence(diff, "+")}</pre>
             </div>
             <div className="min-w-0">
               <span className="text-ink-tertiary">{t("kb.review.after")}</span>
-              <pre data-kb-review-after className="mt-1 whitespace-pre-wrap wrap-anywhere">{evidence(diff, "-")}</pre>
+              <pre data-kb-review-after dir="ltr" className="mt-1 whitespace-pre-wrap wrap-anywhere">{evidence(diff, "-")}</pre>
             </div>
           </div>
         ) : (
@@ -166,14 +166,14 @@ export function KbReview({ pages, onOpen, version = 0 }: { pages: readonly KbPag
     <div className="@container flex flex-col gap-6 text-[13px] leading-[18px] text-ink">
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <p data-kb-review-status role="status" className={cn("wrap-anywhere tabular-nums", lastRun?.error ? "text-danger" : items.length ? "text-ink-secondary" : "font-medium text-ink")}>{status}</p>
+          <p data-kb-review-status dir="auto" role="status" className={cn("wrap-anywhere tabular-nums", lastRun?.error ? "text-danger" : items.length ? "text-ink-secondary" : "font-medium text-ink")}>{status}</p>
           <label className="ms-auto flex min-h-8 cursor-pointer items-center gap-2 text-ink-secondary touch:min-h-10">
             {t("kb.review.pause")}
             <Switch compact checked={paused} disabled={batchBusy} onClick={() => void pause(!paused)} />
           </label>
         </div>
         {actionError("pause")}
-        {!items.length && !lastRun && !paused && <p className="max-w-[72ch] text-ink-secondary">{t("kb.review.emptyHint")}</p>}
+        {!items.length && !lastRun && !paused && <p className="max-w-[72ch] text-ink-secondary"><bdi>{t("kb.review.emptyHint")}</bdi></p>}
         <div data-kb-review-batch className="flex flex-wrap items-center gap-2 empty:hidden">
           {items.length > 0 && <button type="button" disabled={batchBusy} className={ACTION} onClick={() => void acceptMechanical()}>{t("kb.review.acceptMechanical")}</button>}
           {lastRun && <button type="button" disabled={!undoable || batchBusy} className={QUIET_ACTION} onClick={() => void undo(lastRun.batchId)}>{t("kb.review.undo")}</button>}

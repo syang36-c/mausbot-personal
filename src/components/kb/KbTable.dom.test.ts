@@ -15,13 +15,16 @@ beforeEach(() => { host = document.createElement("div"); document.body.append(ho
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
 it("makes each row's title a button that opens the page, inside a table that scrolls sideways", async () => {
+  host.dir = "rtl";
   const onOpen = vi.fn();
   await act(async () => root.render(createElement(KbTable, { pages, onOpen })));
   const title = host.querySelector<HTMLButtonElement>('[data-kb-row="wiki/a.md"] button');
   expect(title?.textContent).toBe("A");
   expect(title?.title).toBe("A");
   expect(title?.classList.contains("text-ink")).toBe(true);
-  expect(title?.className).toContain("truncate");
+  expect(title?.querySelector('[dir="auto"].truncate')?.textContent).toBe("A");
+  expect(host.querySelector("[data-kb-count]")?.getAttribute("dir")).toBe("auto");
+  expect(host.querySelector("[data-kb-count]")?.textContent).toBe(t("kb.table.countOne"));
   await act(async () => title!.click());
   expect(onOpen).toHaveBeenCalledWith("wiki/a.md");
   expect(host.querySelector("[data-kb-table-scroll]")?.className).toContain("overflow-auto");

@@ -9,9 +9,16 @@ import { KbGraph } from "./KbGraph";
 let host: HTMLDivElement;
 let root: Root;
 const onOpen = vi.fn();
+const viewport = (width: number, height: number, toolbarX = width - 142) => {
+  const area = new DOMRect(0, 0, width, height);
+  const toolbar = new DOMRect(toolbarX, height - 50, 102, 38);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return this.firstElementChild?.tagName === "BUTTON" ? toolbar : area;
+  });
+};
 beforeEach(() => {
   onOpen.mockClear();
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ width: 560, height: 400, x: 0, y: 0, top: 0, left: 0, right: 560, bottom: 400, toJSON: () => ({}) });
+  viewport(560, 400);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -38,8 +45,20 @@ const position = (name: string) => {
   return { x: Number(circle.getAttribute("cx")), y: Number(circle.getAttribute("cy")) };
 };
 const fire = (target: Element, event: Event) => act(() => { target.dispatchEvent(event); });
-const pointer = (target: Element, type: string, x: number, y: number, pointerId = 1) =>
-  fire(target, new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId }));
+const pointer = (target: Element, type: string, x: number, y: number, pointerId = 1, options?: PointerEventInit) =>
+  fire(target, new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId, ...options }));
+const drag = (target: Element, dx: number, dy: number, options?: PointerEventInit) => {
+  pointer(target, "pointerdown", 80, 100, 1, options);
+  pointer(graph(), "pointermove", 80 + dx, 100 + dy, 1, options);
+  pointer(graph(), "pointerup", 80 + dx, 100 + dy, 1, options);
+};
+const wheel = (at: { x: number; y: number }, deltaY: number, deltaMode = 0) => {
+  const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY, deltaMode });
+  // happy-dom 21 drops clientX and clientY from WheelEventInit.
+  Object.defineProperties(event, { clientX: { value: at.x }, clientY: { value: at.y } });
+  fire(graph(), event);
+  expect(event.defaultPrevented).toBe(true);
+};
 const key = (target: Element, key: string, options?: KeyboardEventInit) => fire(target, new KeyboardEvent("keydown", { bubbles: true, key, ...options }));
 const pair = [page("a", ["wiki/b.md"]), page("b")];
 
@@ -89,8 +108,38 @@ it("centres RTL titles on their own backings", async () => {
     const text = node(name).querySelector("text")!;
     const backing = node(name).querySelector("rect.fill-app")!;
     expect(text.textContent).toBe(node(name).getAttribute("aria-label"));
+    expect(text.getAttribute("direction")).toBe("rtl");
+    expect(text.classList.contains("[unicode-bidi:isolate]")).toBe(true);
     expect(text.getAttribute("text-anchor")).toBe("middle");
     expect(Number(text.getAttribute("x"))).toBeCloseTo(Number(backing.getAttribute("x")) + Number(backing.getAttribute("width")) / 2);
+  }
+});
+
+it("keeps a truncated LTR title isolated inside a right-to-left interface", async () => {
+  host.dir = "rtl";
+  await render([page("a", ["wiki/b.md"], "extract-taste 从视觉参考提取设计语言的 Agent Skill"), page("b")]);
+  const label = node("a").querySelector("text")!;
+  expect(label.textContent).toMatch(/^extract-tas.*…$/);
+  expect(label.getAttribute("direction")).toBe("ltr");
+  expect(label.classList.contains("[unicode-bidi:isolate]")).toBe(true);
+});
+
+it("keeps focused and zoomed labels clear of the measured controls on either side", async () => {
+  for (const left of [40, 418]) {
+    host.dir = left === 40 ? "rtl" : "ltr";
+    viewport(560, 400, left);
+    await render([...pair, page("c", [], "Over the controls " + left)]);
+    const c = position("c");
+    const at = { x: left + 50, y: 380 };
+    drag(node("c"), at.x - c.x, at.y - c.y);
+    await flushFrames();
+    wheel(at, -60);
+    act(() => node("c").focus());
+    expect(node("c").querySelector("text")!.getAttribute("visibility")).toBe("visible");
+    for (const label of host.querySelectorAll("rect.fill-app")) {
+      const [x, y, w, h] = ["x", "y", "width", "height"].map((key) => Number(label.getAttribute(key)));
+      expect(x + w <= left || x >= left + 102 || y + h <= 350 || y >= 388).toBe(true);
+    }
   }
 });
 
@@ -174,72 +223,145 @@ it("pins the focused node with Shift and arrows without panning the graph", asyn
 
 it("returns focus to the canvas only when panning takes the focused node out of view", async () => {
   await render(pair);
+  wheel({ x: 280, y: 200 }, -120);
   act(() => node("a").focus());
-  key(node("a"), "ArrowLeft");
+  drag(graph(), -20, 0, { shiftKey: true });
   expect(document.activeElement).toBe(node("a"));
-  key(node("a"), "ArrowRight");
-  key(node("a"), "ArrowRight");
+  drag(graph(), 400, 0, { shiftKey: true });
   expect(position("a").x).toBeGreaterThan(560);
   expect(document.activeElement).toBe(graph());
   expect(graph().querySelector("[class*=accent]")).toBeNull();
   act(() => node("a").focus());
   expect(position("a")).toEqual({ x: expect.closeTo(280), y: expect.closeTo(200) });
   expect(document.activeElement).toBe(node("a"));
-  pointer(graph(), "pointerdown", 100, 200);
+  pointer(graph(), "pointerdown", 100, 200, 1, { button: 2 });
   pointer(graph(), "pointermove", 500, 200);
   pointer(graph(), "pointerup", 500, 200);
   expect(position("a").x).toBeGreaterThan(560);
   expect(document.activeElement).toBe(graph());
 });
 
-it("pans on the background and arrow keys and fits on double click or zero", async () => {
+it("pans by the pointer delta with Shift or the right button and fits on double click or zero", async () => {
   await render(pair);
   const a = position("a"), b = position("b");
-  pointer(graph(), "pointerdown", 50, 70);
-  pointer(graph(), "pointermove", 70, 60);
-  pointer(graph(), "pointerup", 70, 60);
+  drag(graph(), 20, -10, { shiftKey: true });
   expect(position("a")).toEqual({ x: expect.closeTo(a.x + 20), y: expect.closeTo(a.y - 10) });
   expect(position("b")).toEqual({ x: expect.closeTo(b.x + 20), y: expect.closeTo(b.y - 10) });
   fire(node("a"), new MouseEvent("dblclick", { bubbles: true }));
   expect(position("a")).not.toEqual(a);
   fire(graph(), new MouseEvent("dblclick", { bubbles: true }));
   expect(position("a")).toEqual(a);
-  key(node("b"), "ArrowRight");
-  key(node("b"), "ArrowUp");
+  drag(graph(), 40, -40, { button: 2 });
+  const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+  fire(graph(), menu);
+  expect(menu.defaultPrevented).toBe(true);
   expect(position("b")).toEqual({ x: expect.closeTo(b.x + 40), y: expect.closeTo(b.y - 40) });
   key(node("b"), "0");
   expect(position("b")).toEqual(b);
-  key(graph(), "ArrowRight");
+  wheel({ x: 280, y: 200 }, -120);
+  drag(graph(), 400, 0, { button: 2 });
   expect(position("a").x).toBeGreaterThan(560);
   fire(node("a"), new FocusEvent("focusin", { bubbles: true }));
   expect(position("a")).toEqual({ x: expect.closeTo(280), y: expect.closeTo(200) });
 });
 
+it("orbits in depth with the background and arrow keys, stopping on release", async () => {
+  await render(pair);
+  const a = position("a"), b = position("b");
+  const radius = () => Number(node("a").querySelector("circle")!.getAttribute("r"));
+  const opacity = () => Number(node("a").querySelector("text")!.getAttribute("fill-opacity"));
+  const size = radius();
+  const tone = opacity();
+  drag(graph(), 400, 0);
+  const turned = position("a");
+  expect(turned.x - a.x).not.toBeCloseTo(position("b").x - b.x);
+  expect(radius()).not.toBeCloseTo(size);
+  expect((radius() - size) * (opacity() - tone)).toBeGreaterThan(0);
+  await flushFrames();
+  expect(position("a")).toEqual(turned);
+  key(graph(), "0");
+  for (let i = 0; i < 18; i++) key(graph(), "ArrowRight");
+  expect(position("a")).toEqual({ x: expect.closeTo(turned.x), y: expect.closeTo(turned.y) });
+  key(graph(), "ArrowUp");
+  expect(position("a").y).not.toBeCloseTo(turned.y);
+  key(graph(), "ArrowDown");
+  for (let i = 0; i < 18; i++) key(graph(), "ArrowLeft");
+  expect(position("a")).toEqual({ x: expect.closeTo(a.x), y: expect.closeTo(a.y) });
+});
+
+it("keeps the whole graph in view and separates the visible labels through a full orbit", async () => {
+  const leaves = Array.from({ length: 33 }, (_, i) => page("s" + i, ["wiki/hub.md"], "知识库参考资料 " + i));
+  await render([page("hub"), ...leaves]);
+  for (let i = 0; i < 8; i++) {
+    drag(graph(), 80, 60);
+    for (const circle of host.querySelectorAll("circle")) {
+      const [x, y, r] = ["cx", "cy", "r"].map((key) => Number(circle.getAttribute(key)));
+      expect(Math.min(x, y, 560 - x, 400 - y)).toBeGreaterThanOrEqual(r);
+    }
+    const labels = [...host.querySelectorAll("rect.fill-app")].map((rect) =>
+      ["x", "y", "width", "height"].map((key) => Number(rect.getAttribute(key))));
+    expect(labels.length).toBeGreaterThan(1);
+    for (const [i, [x, y, w, h]] of labels.entries()) {
+      for (const [left, top, width, height] of labels.slice(i + 1)) {
+        expect(x + w <= left || left + width <= x || y + h <= top || top + height <= y).toBe(true);
+      }
+    }
+  }
+});
+
+it("zooms toward the pointer after orbiting and resets rotation, pan and zoom with fit", async () => {
+  await render([...pair, page("c")]);
+  const initial = ["a", "b", "c"].map(position);
+  drag(graph(), 60, -30);
+  drag(graph(), 24, 12, { button: 2 });
+  const a = position("a"), b = position("b");
+  wheel(a, -90);
+  expect(position("a")).toEqual({ x: expect.closeTo(a.x), y: expect.closeTo(a.y) });
+  expect(position("b")).toEqual({
+    x: expect.closeTo(a.x + (b.x - a.x) * Math.exp(0.3)),
+    y: expect.closeTo(a.y + (b.y - a.y) * Math.exp(0.3)),
+  });
+  act(() => host.querySelector<HTMLButtonElement>('button[title="Fit to view"]')!.click());
+  expect(["a", "b", "c"].map(position)).toEqual(initial);
+});
+
+it("pins in the rotated view plane and keeps the drop through another orbit", async () => {
+  await render([...pair, page("c")]);
+  drag(graph(), 80, 36);
+  const a = position("a");
+  wheel(a, -60);
+  const c = position("c");
+  drag(node("a"), -48, 32);
+  await flushFrames();
+  expect(position("a")).toEqual({ x: expect.closeTo(a.x - 48), y: expect.closeTo(a.y + 32) });
+  expect(position("c")).toEqual(c);
+  drag(graph(), 0, 90);
+  drag(graph(), 0, -90);
+  act(() => node("a").focus());
+  key(node("a"), "ArrowRight", { shiftKey: true });
+  await flushFrames();
+  expect(position("a")).toEqual({ x: expect.closeTo(a.x - 40), y: expect.closeTo(a.y + 32) });
+  expect(document.activeElement).toBe(node("a"));
+});
+
 it("zooms at the wheel pointer with both limits clamped and keeps leaf labels anchored", async () => {
-  vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 1400, 900));
+  viewport(1400, 900);
   const title = "Mechanical Engineering Skills and Design Notes for a Workshop";
   await render([page("a", ["wiki/b.md"], title), page("b")]);
   const a = position("a"), b = position("b");
   const caption = () => node("a").querySelector("text")!.textContent!;
-  const wheel = (deltaY: number, deltaMode = 0) => {
-    const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY, deltaMode });
-    // happy-dom 21 drops clientX and clientY from WheelEventInit.
-    Object.defineProperties(event, { clientX: { value: a.x }, clientY: { value: a.y } });
-    fire(graph(), event);
-    expect(event.defaultPrevented).toBe(true);
-  };
   expect(node("a").querySelector("text")!.getAttribute("visibility")).toBe("visible");
   expect(caption()).toBe(title.slice(0, 28) + "…");
-  wheel(-600);
+  wheel(a, -600);
   expect(position("a")).toEqual({ x: expect.closeTo(a.x), y: expect.closeTo(a.y) });
   expect(node("a").querySelector("text")!.getAttribute("visibility")).toBe("visible");
   expect(caption().length).toBeGreaterThan(29);
   const ratio = (position("b").x - a.x) / (b.x - a.x);
   expect(ratio).toBeCloseTo(Math.exp(120 / 300));
   expect((position("b").y - a.y) / (b.y - a.y)).toBeCloseTo(ratio);
-  wheel(1, WheelEvent.DOM_DELTA_PAGE);
+  wheel(a, 1, WheelEvent.DOM_DELTA_PAGE);
   expect(position("b").x).toBeCloseTo(b.x);
-  wheel(-2, WheelEvent.DOM_DELTA_LINE);
+  wheel(a, -2, WheelEvent.DOM_DELTA_LINE);
   expect((position("b").x - a.x) / (b.x - a.x)).toBeCloseTo(Math.exp(32 / 300));
   key(graph(), "0");
   pointer(graph(), "pointerdown", a.x, a.y, 1);
@@ -249,19 +371,19 @@ it("zooms at the wheel pointer with both limits clamped and keeps leaf labels an
   pointer(graph(), "pointerup", a.x, a.y, 1);
   expect(caption()).toBe(title);
   for (const delta of [-100000, 100000]) {
-    for (let i = 0; i < 5; i++) wheel(delta);
+    for (let i = 0; i < 5; i++) wheel(a, delta);
     const limit = position("b");
     expect(Number.isFinite(limit.x)).toBe(true);
     expect(Math.abs(limit.x - a.x)).toBeGreaterThan(1);
     expect((limit.x - position("a").x) / (b.x - a.x)).toBeCloseTo(delta < 0 ? 3 : 0.5);
-    wheel(delta);
+    wheel(a, delta);
     expect(position("b")).toEqual(limit);
   }
 });
 
 it("keeps a third of the viewport covered at the pan limits and reverses immediately", async () => {
   await render(pair);
-  pointer(graph(), "pointerdown", 280, 200);
+  pointer(graph(), "pointerdown", 280, 200, 1, { shiftKey: true });
   pointer(graph(), "pointermove", 10000, 10000);
   expect(Math.min(position("a").x, position("b").x)).toBeCloseTo(560 * 2 / 3);
   expect(Math.min(position("a").y, position("b").y)).toBeCloseTo(400 * 2 / 3);
@@ -271,7 +393,7 @@ it("keeps a third of the viewport covered at the pan limits and reverses immedia
   expect(Math.max(position("a").x, position("b").x)).toBeCloseTo(560 / 3);
   expect(Math.max(position("a").y, position("b").y)).toBeCloseTo(400 / 3);
   pointer(graph(), "pointerup", -10000, -10000);
-  key(graph(), "ArrowLeft");
+  drag(graph(), -40, 0, { shiftKey: true });
   expect(Math.max(position("a").x, position("b").x)).toBeCloseTo(560 / 3);
 });
 
@@ -298,6 +420,7 @@ it("clears pointer focus and dimming after a drag leaves the node", async () => 
 it("offers labelled zoom and fit buttons with the same scale limits", async () => {
   await render(pair);
   const [plus, minus, fit] = [...host.querySelectorAll("button")];
+  expect(fit.parentElement!.classList.contains("end-10")).toBe(true);
   expect([plus, minus, fit].map((button) => button.title)).toEqual(["Zoom in", "Zoom out", "Fit to view"]);
   for (const button of [plus, minus, fit]) expect(button.getAttribute("aria-label")).toBe(button.title);
   const a = position("a");
@@ -339,6 +462,10 @@ it("keeps hubs labelled and highlights only the hovered or focused neighbourhood
   expect(text("b").classList.contains("fill-ink-secondary")).toBe(true);
   expect(text("b").getAttribute("visibility")).toBe("visible");
   expect(host.querySelector("[class*=accent]")).toBeNull();
+  for (const line of host.querySelectorAll("line")) {
+    expect(line.classList.contains("stroke-ink-tertiary")).toBe(true);
+    expect(Number(line.getAttribute("stroke-opacity"))).toBeGreaterThanOrEqual(0.75);
+  }
   pointer(node("b"), "pointerover", 1, 1);
   expect(text("b").textContent).toBe(long);
   expect(text("b").getAttribute("visibility")).toBe("visible");
@@ -347,6 +474,8 @@ it("keeps hubs labelled and highlights only the hovered or focused neighbourhood
   expect(fillOpacity("a")).toBeNull();
   expect(fillOpacity("e")).toBeNull();
   expect(host.querySelectorAll("line[class*=accent]")).toHaveLength(2);
+  expect(host.querySelectorAll("line.stroke-accent-text:not([stroke-opacity])")).toHaveLength(2);
+  for (const name of ["a", "e"]) expect(node(name).querySelector("circle")!.classList.contains("fill-accent-text")).toBe(true);
   pointer(node("b"), "pointerout", 1, 1);
   expect(text("b").getAttribute("visibility")).toBe("visible");
   fire(node("e"), new FocusEvent("focusin", { bubbles: true }));
@@ -397,7 +526,7 @@ it("moves the pin immediately but publishes no intermediate settle under reduced
 });
 
 it("fits zoomed titles between nodes and other labels in a narrow viewport", async () => {
-  vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 320, 280));
+  viewport(320, 280);
   const loose = Array.from({ length: 9 }, (_, i) => page("q" + i, [], "收集到的未链接页面标题" + i));
   await render([...pair, ...loose]);
   const centre = position("q4");
@@ -433,7 +562,7 @@ it("fits zoomed titles between nodes and other labels in a narrow viewport", asy
 });
 
 it("names non-hubs at rest, reserving crowded space for hubs until a leaf is focused", async () => {
-  vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 1400, 900));
+  viewport(1400, 900);
   const title = "Mechanical Engineering Notes";
   const leaves = Array.from({ length: 35 }, (_, i) => page("s" + i, ["wiki/hub.md"], "Reference " + i));
   await render([page("hub", [], title), ...leaves]);

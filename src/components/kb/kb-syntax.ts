@@ -13,7 +13,7 @@ export const KB_HEADING: Record<string, string> = {
   h5: "text-[13px] leading-[18px]",
   h6: "text-[13px] leading-[18px] text-ink-secondary",
 };
-export const KB_LINK = "text-ink underline decoration-1 decoration-hairline/70 underline-offset-[3px]";
+export const KB_LINK = "text-ink underline decoration-1 decoration-hairline/70 [@container_style(--code-color-scheme:dark)]:decoration-ink-tertiary/70 underline-offset-[3px]";
 export const KB_CITATION = "rounded-md bg-ink/[0.06] px-1 text-[12px] font-medium leading-4 text-ink-secondary tabular-nums";
 
 const WIKILINK_AT = new RegExp(`^${WIKILINK.source}`);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ScanSearch, Search, SlidersHorizontal, X } from "lucide-react";
 import { Select } from "@/components/Select";
 import { nextMenuIndex } from "@/components/SidebarPopoverMenu";
@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { searchKb, type KbHit, type KbPage } from "@/lib/kb";
 import { imeComposing } from "@/lib/send-key";
-import { CONTROL, propLabel } from "./KbTable";
+import { CONTROL, DARK_FIELD_BORDER, propLabel } from "./KbTable";
 
 type Results = { state: "ready" | "deep"; hits: KbHit[] } | { state: "waiting" | "failed" | "deepFailed"; hits?: never };
 const SEARCH_STOPS = "input[type=search], [data-kb-hit]";
@@ -76,7 +76,7 @@ export function KbSearch({ pages, deepSearch, onOpen, inputRef, children }: { pa
   return (
     <div className="flex min-w-0 flex-col gap-2" onKeyDown={onKeyDown}>
       <div className="flex items-center gap-1">
-        <div className="flex h-8 min-w-0 flex-1 items-center rounded-lg border border-transparent bg-inset ps-2 focus-within:border-focus touch:h-10">
+        <div className={cn("flex h-8 min-w-0 flex-1 items-center rounded-lg border border-transparent bg-inset ps-2 focus-within:border-focus touch:h-10", DARK_FIELD_BORDER)}>
           <label className="flex h-full min-w-0 flex-1 items-center gap-2 pe-1">
             <Search size={14} aria-hidden="true" className="shrink-0 text-ink-tertiary" />
             <input
@@ -84,7 +84,7 @@ export function KbSearch({ pages, deepSearch, onOpen, inputRef, children }: { pa
               type="search"
               dir="auto"
               value={q}
-              placeholder={t("kb.search.placeholder")}
+              placeholder={t("kb.header.search")}
               aria-label={t("kb.search.placeholder")}
               onChange={(event) => setQ(event.target.value)}
               className="h-full min-w-0 flex-1 text-ellipsis bg-transparent text-[13px] leading-5 text-ink placeholder:text-ink-tertiary [&::-webkit-search-cancel-button]:hidden"
@@ -129,7 +129,9 @@ export function KbSearch({ pages, deepSearch, onOpen, inputRef, children }: { pa
             <li key={hit.path}>
               <button type="button" data-kb-hit title={hit.path} onClick={() => onOpen(hit.path)} className={cn(SIMPLE_MENU_ROW, "flex-col items-stretch gap-0.5 py-1.5")}>
                 <span dir="auto" className="truncate font-medium" title={hit.title}>{hit.title}</span>
-                <span title={hit.path} className={SIMPLE_MENU_META}>{hit.path.split("/").join(" › ")}</span>
+                <span dir="ltr" title={hit.path} className={SIMPLE_MENU_META}>
+                  {hit.path.split("/").map((part, i) => <Fragment key={i}>{i > 0 && " › "}<bdi>{part}</bdi></Fragment>)}
+                </span>
                 {hit.snippets[0] && <Snippet {...hit.snippets[0]} />}
               </button>
             </li>

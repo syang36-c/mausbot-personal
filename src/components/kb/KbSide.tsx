@@ -25,13 +25,13 @@ function KbChangeRow({ change, pages, onOpen }: { change: KbChange; pages: reado
       <span dir="auto" title={change.subject} className="truncate text-[13px] font-medium leading-[18px] text-ink">{change.subject}</span>
       <div className="mt-0.5 flex items-baseline justify-between gap-2 text-[12px] leading-4 text-ink-secondary">
         <span dir="auto" title={change.author} className="truncate">{change.author}</span>
-        <time data-kb-change-at title={new Date(change.at).toLocaleString()} className="shrink-0 font-medium tabular-nums text-ink-tertiary">{relativeTime(change.at)}</time>
+        <time data-kb-change-at dir="auto" title={new Date(change.at).toLocaleString()} className="shrink-0 font-medium tabular-nums text-ink-tertiary">{relativeTime(change.at)}</time>
       </div>
       {wiki.map(({ path }) => button(path, pages.find((page) => page.path === path)?.title ?? path))}
       {rest.length > 0 && (
         <>
           <button type="button" data-kb-change-more aria-expanded={open} aria-controls={filesId} onClick={() => setOpen(!open)} className={cn(ROW, "justify-between text-ink-secondary tabular-nums hover:text-ink")}>
-            {rest.length === 1 ? t("kb.recent.moreOne") : t("kb.recent.more", { count: rest.length })}
+            <bdi>{rest.length === 1 ? t("kb.recent.moreOne") : t("kb.recent.more", { count: rest.length })}</bdi>
             {open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" className="rtl:-scale-x-100" />}
           </button>
           <div id={filesId} hidden={!open} className="flex flex-col">{rest.map(({ path }) => button(path, path))}</div>

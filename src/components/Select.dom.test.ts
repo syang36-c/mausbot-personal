@@ -248,10 +248,19 @@ describe("Select with a mouse or trackpad", () => {
     const long = "A very long option label that would never fit in the width of the button that opens the menu";
     await mount(createElement(Controlled, { initial: "long" }, option("short", "کوتاه"), option("long", long)));
     expect(selectTrigger(selectBehind(trigger()))!.textContent).toBe(long);
+    expect([...trigger().classList]).toEqual(expect.arrayContaining(["ps-3", "pe-9"]));
+    expect(host.querySelector("svg")?.classList.contains("end-2")).toBe(true);
     const list = await openSelect(trigger());
     expect(list.getAttribute("dir")).toBe("rtl");
     expect(menuOptions()[1]!.querySelector("span:last-child")!.className).toContain("break-words");
     expect(menuOptions()[1]!.className.split(" "), "a row grows with its label").not.toContain("h-[30px]");
+  });
+
+  it("reserves the inline end for the ghost chevron in RTL", async () => {
+    host.dir = "rtl";
+    await mount(createElement(Controlled, { variant: "ghost" }));
+    expect([...trigger().classList]).toEqual(expect.arrayContaining(["ps-2.5", "pe-[18px]"]));
+    expect(host.querySelector("svg")?.classList.contains("end-1")).toBe(true);
   });
 });
 

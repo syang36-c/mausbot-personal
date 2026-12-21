@@ -9,7 +9,7 @@ import { ApiError } from "@/state/api";
 import type { WireKbCapture } from "../../../shared/kb-capture";
 import { KB_MAX_BYTES } from "../../../shared/kb-files";
 import { MENU_ROW } from "../menu-recipe";
-import { CONTROL } from "./KbTable";
+import { CONTROL, DARK_FIELD_BORDER } from "./KbTable";
 
 const isWebLink = (text: string) => {
   try { return /^https?:$/.test(new URL(text).protocol); } catch { return false; }
@@ -127,7 +127,7 @@ export function KbIngest({ active, dropped, onBusy, onOpenConversation, children
         <div className="flex items-center gap-2">
           <input ref={box} data-kb-ingest-input value={text} dir="auto" inputMode="url" autoCapitalize="none" spellCheck={false}
             aria-label={t("kb.ingest.placeholder")} placeholder={t("kb.ingest.link")} aria-invalid={invalid} aria-describedby={invalid ? "kb-link-error" : undefined}
-            className={cn(CONTROL, "h-8 min-w-0 flex-1 rounded-lg placeholder:text-ink-tertiary touch:h-10", invalid && "border-danger focus-visible:ring-2 focus-visible:ring-focus")}
+            className={cn(CONTROL, "h-8 min-w-0 flex-1 rounded-lg placeholder:text-ink-tertiary touch:h-10", invalid ? "border-danger focus-visible:ring-2 focus-visible:ring-focus" : DARK_FIELD_BORDER)}
             onChange={(event) => { setText(event.target.value); setInvalid(false); setQueued(false); }}
             onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) submit(); }} />
           <button type="button" className="ui-button ui-button-primary shrink-0 touch:min-h-10" disabled={!url || sending} onClick={submit}>{t("common.add")}</button>
@@ -139,9 +139,9 @@ export function KbIngest({ active, dropped, onBusy, onOpenConversation, children
           onDragEnter={(event) => { if (event.dataTransfer.types.includes("Files")) setDragging(true); }}
           onDragLeave={() => setDragging(false)} onDrop={() => setDragging(false)}
           className={cn("flex min-h-9 items-center gap-2 rounded-lg border border-dashed px-2 py-1 text-start hover:bg-ink/[0.06] hover:text-ink active:bg-ink/[0.08] touch:min-h-11 [&>*]:pointer-events-none",
-            dragging ? "border-focus text-ink" : "border-hairline text-ink-secondary")}>
+            dragging ? "border-focus text-ink" : ["border-hairline text-ink-secondary", DARK_FIELD_BORDER])}>
           <FileUp size={16} aria-hidden="true" className="shrink-0" />
-          <span className="min-w-0 flex-1">{t("kb.ingest.pick")}</span>
+          <span className="min-w-0 flex-1"><bdi>{t("kb.ingest.pick")}</bdi></span>
           <span className={cn(META, "tabular-nums")}>{t("kb.ingest.limit", { limit: LIMIT_MIB })}</span>
         </button>
         <input type="file" ref={picker} hidden multiple onChange={(event) => {

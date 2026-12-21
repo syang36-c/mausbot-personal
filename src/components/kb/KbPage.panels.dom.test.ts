@@ -74,6 +74,14 @@ const visible = (node: Element) => node.closest(".hidden") === null;
 const side = (name: string) => q(`[data-kb-side="${name}"]`);
 const tab = (name: string) => click(q(`[data-kb-tab="${name}"]`));
 
+it("mirrors the return arrow and keeps the header actions at the inline end in RTL", async () => {
+  host.dir = "rtl";
+  await show();
+  expect(q("header button svg").classList.contains("rtl:-scale-x-100")).toBe(true);
+  expect(q("header h1").classList.contains("me-1")).toBe(true);
+  expect(panelButton("ask").closest(".ms-auto")).toBe(q('header [role="group"]').nextElementSibling);
+});
+
 it("puts the two panel buttons in the header on every tab, and the search button on the tabs without a left column", async () => {
   reviewItems = [{ id: "1" }, { id: "2" }];
   await show();

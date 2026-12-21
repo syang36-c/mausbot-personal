@@ -151,6 +151,7 @@ const stubRecent = (files: string[]) => vi.stubGlobal("fetch", vi.fn(async () =>
 const visibleFiles = () => [...host.querySelectorAll<HTMLElement>("[data-kb-change-file]")].filter((node) => !node.closest("[hidden], .hidden"));
 
 it("lists only the wiki page titles of an ingest and folds the other files behind a count", async () => {
+  host.dir = "rtl";
   stubRecent(["M index.md", "M log.md", "A raw/assets/a.webp", "A wiki/Tarpaulin.md", "A raw/clips/c.md"]);
   await show([{ path: "wiki/Tarpaulin.md", title: "篷布（Tarpaulin）" }]);
   const file = host.querySelector("[data-kb-change-file]")!;
@@ -161,6 +162,8 @@ it("lists only the wiki page titles of an ingest and folds the other files behin
   for (const node of [host.querySelector("[data-kb-change]")!, host.querySelector("h2")!]) expect(node.classList.contains("px-2")).toBe(false);
   expect(visibleFiles().map((node) => node.textContent)).toEqual(["篷布（Tarpaulin）"]);
   const more = host.querySelector("[data-kb-change-more]")!;
+  expect(host.querySelector("[data-kb-change-at]")?.getAttribute("dir")).toBe("auto");
+  expect(more.querySelector("bdi")?.textContent).toBe("4 more files");
   expect(more.textContent).toBe("4 more files");
   expect(more.getAttribute("aria-expanded")).toBe("false");
   const files = document.getElementById(more.getAttribute("aria-controls")!)!;

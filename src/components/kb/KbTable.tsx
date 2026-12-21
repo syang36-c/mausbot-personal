@@ -12,6 +12,7 @@ import type { Typeahead } from "@/lib/menu-keys";
 import { useActiveLocale } from "@/lib/use-active-locale";
 
 export const CONTROL = "rounded-md border border-hairline/50 bg-app px-2 py-1 text-[13px] text-ink disabled:opacity-50";
+export const DARK_FIELD_BORDER = "[@container_style(--code-color-scheme:dark)]:border-ink-tertiary/70";
 
 const COLUMNS_KEY = "kb.table.columns";
 const DATES = new Set(["updated", "created"]);
@@ -110,7 +111,7 @@ export const KbTable = memo(function KbTable({ pages, onOpen }: { pages: readonl
           )}
         </div>
         <div className="ms-auto flex shrink-0 items-center gap-2">
-          <span data-kb-count className="text-[12px] tabular-nums text-ink-tertiary">{total === 1 ? t("kb.table.countOne") : t("kb.table.count", { count: total })}</span>
+          <span data-kb-count dir="auto" className="text-[12px] tabular-nums text-ink-tertiary">{total === 1 ? t("kb.table.countOne") : t("kb.table.count", { count: total })}</span>
           <div ref={menu} data-kb-columns className="relative">
             <button type="button" aria-haspopup="menu" aria-expanded={menuOpen} disabled={!props.length} onClick={() => setMenuOpen(!menuOpen)} className="ui-button ui-button-md ui-button-ghost">
               <Columns3 size={16} aria-hidden="true" />
@@ -169,7 +170,9 @@ export const KbTable = memo(function KbTable({ pages, onOpen }: { pages: readonl
               {group.rows.map((page) => (
                 <tr key={page.path} data-kb-row={page.path} onClick={() => onOpen(page.path)} className="group cursor-pointer hover:bg-raised focus-within:bg-raised">
                   <td className="sticky start-0 max-w-0 border-b border-e border-hairline/20 bg-app group-hover:bg-raised group-focus-within:bg-raised">
-                    <button type="button" title={page.title} className="block h-9 w-full truncate pe-3 ps-6 text-start font-medium text-ink underline-offset-2 hover:underline focus-visible:-outline-offset-2! touch:h-10">{page.title}</button>
+                    <button type="button" title={page.title} className="flex h-9 w-full items-center pe-3 ps-6 text-start font-medium text-ink underline-offset-2 hover:underline focus-visible:-outline-offset-2! touch:h-10">
+                      <span dir="auto" className="truncate">{page.title}</span>
+                    </button>
                   </td>
                   {columns.map((prop) => (
                     <td key={prop} className="border-b border-hairline/20 px-3">{cellValue(prop, page.props[prop])}</td>

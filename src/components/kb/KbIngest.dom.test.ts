@@ -73,6 +73,7 @@ it("continues after a failed file and names just the failures", async () => {
 });
 
 it("hands a file drop to the page and queues each dropped array once in Strict Mode", async () => {
+  host.dir = "rtl";
   const file = new File(["x"], "report.pdf");
   const render = async (dropped: File[]) => {
     await act(async () => root.render(createElement(StrictMode, null, createElement(KbIngest, {
@@ -85,6 +86,7 @@ it("hands a file drop to the page and queues each dropped array once in Strict M
   await render(files);
   expect(posts()).toHaveLength(1);
   const button = host.querySelector<HTMLButtonElement>("[data-kb-ingest-pick]")!;
+  expect(button.querySelector("bdi")?.textContent).toBe("Drop files here or browse…");
   for (const type of ["dragenter", "drop"]) {
     const event = new Event(type, { bubbles: true, cancelable: true });
     Object.defineProperty(event, "dataTransfer", { value: { files, types: ["Files"] } });

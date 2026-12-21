@@ -47,6 +47,21 @@ const type = async (value: string) => {
   });
 };
 
+it("keeps the short search hint and the full accessible name and isolates path segments in RTL", async () => {
+  host.dir = "rtl";
+  const path = "wiki/راهنما/mechanical-engineering-skills.md";
+  vi.mocked(fetch).mockResolvedValueOnce(reply({ hits: [{ path, title: "Skills", snippets: [], score: 1 }] }));
+  await show(false);
+  expect(input().placeholder).toBe(t("kb.header.search"));
+  expect(input().getAttribute("aria-label")).toBe(t("kb.search.placeholder"));
+  await type("Skills");
+  await advance(150);
+  const label = host.querySelector(`[data-kb-hit] [title="${path}"]`)!;
+  expect(label.getAttribute("dir")).toBe("ltr");
+  expect(label.textContent).toBe("wiki › راهنما › mechanical-engineering-skills.md");
+  expect([...label.querySelectorAll("bdi")].map((part) => part.textContent)).toEqual(path.split("/"));
+});
+
 it("asks once after 150 ms of quiet, marks the match and opens the page of a row", async () => {
   await show(true);
   await type("露");
