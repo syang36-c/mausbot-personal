@@ -70,7 +70,7 @@ it("says when a diff shows only its beginning", async () => {
 });
 
 it("resolves a relative link written in a shown Markdown file from that file's folder", async () => {
-  const fetch = vi.fn(async () => new Response(JSON.stringify({ found: false }), { headers: { "content-type": "application/json" } }));
+  const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ found: false }), { headers: { "content-type": "application/json" } }));
   vi.stubGlobal("fetch", fetch);
   try {
     const page: WorkspaceDocItem = { id: "file:kb", kind: "file", path: "wiki/kling.md", title: "kling.md", cwd: "/mnt/c/Users/admin/kb" };
@@ -78,8 +78,8 @@ it("resolves a relative link written in a shown Markdown file from that file's f
     await act(async () => { root.render(createElement(HerdrDocumentViewer, { doc: page, onClose: () => {}, fetchFileImpl })); });
     const link = await vi.waitFor(() => [...host.querySelectorAll<HTMLElement>("span, button")].find((node) => node.textContent === "the transcript")!);
     await act(async () => { link.click(); });
-    const resolve = fetch.mock.calls.find(([url]) => String(url).includes("/api/external-agents/fs/resolve")) as unknown as [string, RequestInit] | undefined;
-    expect(JSON.parse(String(resolve![1].body))).toMatchObject({ rawRef: "../raw/clips/kling-xhs.md", cwd: "/mnt/c/Users/admin/kb/wiki" });
+    const resolve = fetch.mock.calls.find(([url]) => url.includes("/api/external-agents/fs/resolve"));
+    expect(JSON.parse(String(resolve![1]!.body))).toMatchObject({ rawRef: "../raw/clips/kling-xhs.md", cwd: "/mnt/c/Users/admin/kb/wiki" });
   } finally {
     vi.unstubAllGlobals();
   }
