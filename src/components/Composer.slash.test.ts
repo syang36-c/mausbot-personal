@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, Group } from "@/state/store";
 import { failedComposerSends, getDraft, getDraftAttachments, markDraftEdited, rememberFailedComposerSend, restoreComposerDraft } from "@/lib/drafts";
-import { mentionPicksFor } from "@/lib/mention-picks";
+import { editMentionPicks } from "@/lib/mention-picks";
 import { readSendKey, setSendKey } from "@/lib/send-key";
 import { newChatThreadId } from "@/state/new-chat";
 
@@ -588,7 +588,7 @@ describe("the / menu in the composer", () => {
     const room: Group = { id: "room", threadId: "room-thread", name: "Launch", memberIds: [bot.id, twin.id], defaultResponder: { kind: "everyone" }, bulletin: "", unread: false, createdAt: 1, messages: [] };
     flushSync(() => root.render(createElement(Composer, { group: room, members: [bot, twin] })));
     const roomDraft = `group:${room.id}:${room.threadId}`, text = `/schedule @${bot.name} report`;
-    mentionPicksFor(roomDraft).pick({ id: twin.id, name: twin.name, bot: true });
+    editMentionPicks(roomDraft, text, text.length, { id: twin.id, name: twin.name, start: text.indexOf("@") });
     const input = fill(text, text.length, roomDraft);
     press(input, "Enter");
     const dialog = () => scheduled.current as { description: string; mentions: string[]; onSaved: () => void };

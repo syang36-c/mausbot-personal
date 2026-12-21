@@ -1,7 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Globe, Hand, Loader2, LockKeyhole, Moon, X } from "lucide-react";
 import { browserUnavailableReason } from "@/lib/feature-flags";
 import { t } from "@/lib/i18n";
+import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { usePageVisible } from "@/lib/page-visible";
 import { api, type Bot } from "@/state/store";
 import { sameFields, useStoreSelector } from "@/state/store-select";
@@ -40,6 +42,13 @@ const NO_NAV: BrowserNav = { url: "", loading: false, canGoBack: false, canGoFor
 export type BrowserSignIn = { url: string; site: string; nonce: number; expand?: boolean };
 /** A page to open in a new tab once the view is connected and awake: a published page's Open (usePageOpener). */
 export type BrowserPage = { url: string; nonce: number };
+type BrowserPanelProps = {
+  bot: Bot;
+  signIn?: BrowserSignIn;
+  page?: BrowserPage;
+  wakeAttempts?: RefObject<{ signIn?: number; page?: number }>;
+  onConsumed?: (kind: "page" | "signIn", nonce: number) => void;
+};
 
 /** How long the panel waits for the page to say what is under a point; past it the pick is dropped. */
 const PICK_ANSWER_MS = 3_000;
@@ -56,7 +65,9 @@ function tabsOf(value: unknown): BrowserTab[] {
  * it, else over the v1 live view. Security: a new connection never replays old input. Only the server gives this view a
  * hold: one of the same person's, when none of their views uses it or when they take it over here.
  */
-export function LiveBrowser({ bot, signIn, page }: { bot: Bot; signIn?: BrowserSignIn; page?: BrowserPage }) {
+export function LiveBrowser({ bot, signIn, page, wakeAttempts, onConsumed }: BrowserPanelProps) {
+  const advanced = useAdvancedMode(), phone = useMediaQuery(PHONE_LAYOUT);
+  const desktopAdvanced = advanced && !phone;
   const { config, signInOpen } = useStoreSelector((state) => ({
     config: state.config,
     signInOpen: state.computerControl?.[bot.id]?.help?.place === "browser",
@@ -84,7 +95,7 @@ export function LiveBrowser({ bot, signIn, page }: { bot: Bot; signIn?: BrowserS
   const [notReaching, setNotReaching] = useState(false);
   const [starting, setStarting] = useState(false);
   const [gone, setGone] = useState(false);
-  const [asleep, setAsleep] = useState<"" | "asleep" | "waking">("");
+  const [asleep, setAsleep] = useState<"" | "asleep" | "waking" | "failed">("");
   const [kept, setKept] = useState(false);
   const [showProfiles, setShowProfiles] = useState(false);
   const [showTyping, setShowTyping] = useState(false);
@@ -112,8 +123,9 @@ export function LiveBrowser({ bot, signIn, page }: { bot: Bot; signIn?: BrowserS
   const resume = useRef<LiveResume & { key: string }>({ key: "", viewer: "" });
   const keepNow = useRef(false);
   const signInHandled = useRef(0);
-  const signInWoken = useRef(0);
   const pageHandled = useRef(0);
+  const localAttempts = useRef<{ signIn?: number; page?: number }>({});
+  const woken = wakeAttempts ?? localAttempts;
   const signInPage = useRef<string | null>(null);
   const pageNow = useRef<string | null>(null);
   const latest = useRef({ openSignInPage: () => {}, takeControl: () => {} });
@@ -249,7 +261,7 @@ export function LiveBrowser({ bot, signIn, page }: { bot: Bot; signIn?: BrowserS
       pickAnswers.current.get(message.id)?.(pagePickFrom(message.pick));
     } else if (message.type === "asleep" || message.type === "awake") {
       if (message.type === "asleep") pageNow.current = null;
-      setAsleep(message.type === "asleep" ? "asleep" : "");
+      setAsleep((state) => message.type === "awake" ? "" : state === "waking" || state === "failed" ? "failed" : "asleep");
     }
   }, []);
 
@@ -268,7 +280,12 @@ export function LiveBrowser({ bot, signIn, page }: { bot: Bot; signIn?: BrowserS
   useEffect(() => { browserControl.current?.keep(kept || signInOpen); }, [kept, signInOpen]);
   const paneHold = usePaneHold(bot.id, scopedThread ?? null, paneMode, signInOpen);
   const takeControl = () => { setKept(true); browserControl.current?.keep(true); browserControl.current?.takeControl(); paneHold.set(true); };
-  const handBack = () => { setKept(false); browserControl.current?.handBack(); paneHold.set(false); };
+  const handBack = () => {
+    if (desktopAdvanced) { setTakeTries(0); signInPage.current = null; }
+    setKept(false);
+    browserControl.current?.handBack();
+    paneHold.set(false);
+  };
   const openSignInPage = () => {
     const url = signInPage.current;
     if (!url || pageNow.current === null) return;
@@ -276,22 +293,25 @@ export function LiveBrowser({ bot, signIn, page }: { bot: Bot; signIn?: BrowserS
     if (!pageNow.current || pageNow.current === "about:blank") interact({ type: "navigate", url });
   };
   latest.current = { openSignInPage, takeControl };
-  // Woken once per request: a browser that cannot start answers "asleep" again, and Wake stays for the person.
+  const ready = connected && (!desktopAdvanced || ((!stream || control !== null) && control?.controller !== "another-viewer"));
   useEffect(() => {
-    if (!signIn || !connected || signInHandled.current === signIn.nonce) return;
-    if (asleep) {
-      if (asleep === "asleep" && signInWoken.current !== signIn.nonce && clientRef.current?.send({ type: "wake" })) {
-        signInWoken.current = signIn.nonce;
-        setAsleep("waking");
-      }
-      return;
-    }
+    if (!ready || !asleep || asleep === "waking") return;
+    const login = signIn && signInHandled.current !== signIn.nonce && woken.current.signIn !== signIn.nonce;
+    const open = page && pageHandled.current !== page.nonce && woken.current.page !== page.nonce;
+    if ((!login && !open) || !clientRef.current?.send({ type: "wake" })) return;
+    if (login) woken.current.signIn = signIn.nonce;
+    if (open) woken.current.page = page.nonce;
+    setAsleep("waking");
+  }, [signIn, page, ready, asleep, woken]);
+  useEffect(() => {
+    if (!signIn || !ready || asleep || signInHandled.current === signIn.nonce) return;
     signInHandled.current = signIn.nonce;
     signInPage.current = signIn.url || null;
     if (signIn.expand) { setMaximized(true); setTakeTries(TAKE_TRIES); }
     latest.current.takeControl();
     latest.current.openSignInPage();
-  }, [signIn, connected, asleep]);
+    onConsumed?.("signIn", signIn.nonce);
+  }, [signIn, ready, asleep, onConsumed]);
   // A take made as the view grew to full size can land while its stream reconnects: it is asked again, a few times.
   const [takeTries, setTakeTries] = useState(0);
   useEffect(() => {
@@ -303,14 +323,11 @@ export function LiveBrowser({ bot, signIn, page }: { bot: Bot; signIn?: BrowserS
 
   // A new tab, so whatever the bot has open stays as it was; a sleeping browser is woken first.
   useEffect(() => {
-    if (!page || !connected || pageHandled.current === page.nonce) return;
-    if (asleep) {
-      if (asleep === "asleep" && clientRef.current?.send({ type: "wake" })) setAsleep("waking");
-      return;
-    }
+    if (!page || !ready || asleep || pageHandled.current === page.nonce) return;
     pageHandled.current = page.nonce;
     interact({ type: "tabNew", url: page.url });
-  }, [page, connected, asleep, interact]);
+    onConsumed?.("page", page.nonce);
+  }, [page, ready, asleep, interact, onConsumed]);
 
   // On macOS a full-screen element takes the window into native full screen, where minimize is disabled.
   useEffect(() => {
@@ -332,12 +349,23 @@ export function LiveBrowser({ bot, signIn, page }: { bot: Bot; signIn?: BrowserS
     }
     setMaximized((value) => !value);
   };
-  // The maximized panel swallows its Escape (defaultPrevented) so the same press cannot close a dialog beneath.
-  // Capture: listeners registered before this panel must see the key already refused.
   useEffect(() => {
     if (!maximized) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (desktopAdvanced) {
+        if (event.isComposing || event.keyCode === 229 || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
+        if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
+        const target = event.target instanceof Element ? event.target : document.activeElement;
+        if (target && target !== document.body && (!panel.current?.contains(target) || target.closest('[data-browser-page], input, textarea, select, [contenteditable="true"]'))) return;
+        const menu = panel.current?.querySelector<HTMLDetailsElement>("details[open]");
+        if (menu) {
+          event.preventDefault();
+          menu.open = false;
+          menu.querySelector("summary")?.focus({ preventScroll: true });
+          return;
+        }
+      }
       event.preventDefault();
       if (fullscreen && document.fullscreenElement === panel.current) {
         void document.exitFullscreen().catch(() => {});
@@ -346,7 +374,7 @@ export function LiveBrowser({ bot, signIn, page }: { bot: Bot; signIn?: BrowserS
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [maximized, fullscreen]);
+  }, [maximized, fullscreen, desktopAdvanced]);
 
   const restart = () => {
     if (!window.confirm(t("browser.panel.confirmRestart"))) return;
@@ -362,6 +390,7 @@ export function LiveBrowser({ bot, signIn, page }: { bot: Bot; signIn?: BrowserS
     void openBrowserPictureInPicture({ botId: bot.id, seed: surface.current?.canvas() ?? null }).catch(() => setError(t("browser.panel.pipUnavailable")));
   };
 
+  const wakeFailed = desktopAdvanced && asleep === "failed";
   const heldElsewhere = control?.controller === "another-viewer";
   const commandsReady = connected && !heldElsewhere;
   const you = control?.controller === "you";
@@ -470,8 +499,8 @@ export function LiveBrowser({ bot, signIn, page }: { bot: Bot; signIn?: BrowserS
       {asleep || heldElsewhere || gone || !connected || starting ? (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-card/95 p-6 text-center text-[13px] text-ink-secondary">
           {asleep ? <Moon size={24} /> : heldElsewhere ? <Hand size={24} /> : gone ? <Globe size={24} /> : <Loader2 size={24} className="animate-spin" />}
-          <span>{asleep ? t("browser.panel.asleep") : heldElsewhere ? BROWSER_HELD_ELSEWHERE : gone ? t("browser.panel.disconnected") : !starting ? t("browser.panel.opening") : stream ? t("browser.panel.starting") : t("browser.live.botBusy", { name: bot.name })}</span>
-          {asleep ? <button type="button" disabled={asleep === "waking"} className="rounded-lg border border-hairline px-3 py-1.5 text-[12px] text-ink hover:bg-inset disabled:opacity-60" onClick={wake}>{t(asleep === "waking" ? "browser.panel.waking" : "browser.panel.wake")}</button>
+          <span role="status">{asleep ? t(wakeFailed ? "browser.panel.wakeFailed" : "browser.panel.asleep") : heldElsewhere ? BROWSER_HELD_ELSEWHERE : gone ? t("browser.panel.disconnected") : !starting ? t("browser.panel.opening") : stream ? t("browser.panel.starting") : t("browser.live.botBusy", { name: bot.name })}</span>
+          {asleep ? <button type="button" disabled={asleep === "waking"} className="rounded-lg border border-hairline px-3 py-1.5 text-[12px] text-ink hover:bg-inset disabled:opacity-60" onClick={wake}>{t(asleep === "waking" ? "browser.panel.waking" : wakeFailed ? "browser.panel.wakeAgain" : "browser.panel.wake")}</button>
             : gone ? <button type="button" className="rounded-lg border border-hairline px-3 py-1.5 text-[12px] text-ink hover:bg-inset" onClick={reconnect}>{t("browser.panel.reconnect")}</button> : null}
         </div>
       ) : null}
@@ -548,7 +577,8 @@ export function LiveBrowser({ bot, signIn, page }: { bot: Bot; signIn?: BrowserS
   </div>;
 }
 
-export function BrowserPanel({ bot, signIn, page }: { bot: Bot; signIn?: BrowserSignIn; page?: BrowserPage }) {
+export function BrowserPanel(props: BrowserPanelProps) {
+  const { bot } = props;
   const config = useStoreSelector((state) => state.config);
   const engine = config?.browserEngine;
   const [requested, setRequested] = useState(false);
@@ -563,7 +593,7 @@ export function BrowserPanel({ bot, signIn, page }: { bot: Bot; signIn?: Browser
     finally { setRequested(false); }
   };
   if (bot.browser === false) return <div className="p-5 text-[13px] text-ink-secondary">{t("browser.panel.enableBot")}</div>;
-  if (engine?.kind === "engine" && !installing && !engine.installError) return <LiveBrowser key={bot.id} bot={bot} signIn={signIn} page={page} />;
+  if (engine?.kind === "engine" && !installing && !engine.installError) return <LiveBrowser key={bot.id} {...props} />;
   return <div className="flex min-h-0 flex-1 flex-col items-start justify-center gap-3 rounded-xl bg-card p-5">
     <div className="text-[15px] font-medium text-ink">{engine?.kind === "engine" ? t("browser.panel.installIncomplete") : t("browser.panel.engineNotInstalled")}</div>
     <p className="text-[13px] leading-relaxed text-ink-secondary">{engine?.kind === "engine" ? t("browser.panel.installIncompleteHelp") : engine?.installable && admin !== false ? t("browser.panel.engineNotInstalledHelp", { name: bot.name }) : browserUnavailableReason(config)}</p>

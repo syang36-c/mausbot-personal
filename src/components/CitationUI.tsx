@@ -24,7 +24,7 @@ function place(element: HTMLElement, point: Point): void {
   element.style.top = `${Math.max(8, Math.min(point.top, window.innerHeight - rect.height - 8))}px`;
 }
 
-function focusComposer(): void {
+export function focusComposer(): void {
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-tour="composer"] textarea')?.focus());
 }
 

@@ -8,6 +8,8 @@ import { CODEX_USAGE_LIMIT_REACHED, CODEX_USAGE_URL } from "../../shared/codex-u
 import { failedTurnTool } from "../../shared/failed-turn";
 import { PROVIDER_SAFETY_GUIDANCE } from "../../shared/provider-safety";
 import { en } from "@/locales";
+import { DaySeparator } from "./DaySeparator";
+import { localDay } from "@/lib/transcript-derivations";
 
 const fixture = vi.hoisted(() => {
   vi.stubGlobal("window", {});
@@ -236,16 +238,18 @@ describe("header name", () => {
     }
   });
 
-  it("keeps the rename pencil in Advanced mode, right beside the pill with the avatar and name", () => {
+  it("keeps the bot profile available and leaves bot rename out of the Advanced conversation pill", () => {
     fixture.advanced = true;
+    fixture.menus = [];
     const markup = renderToStaticMarkup(createElement(ChatView, { bot }));
     const start = markup.indexOf('<div data-chathead-pill="true"');
     expect(start).toBeGreaterThan(-1);
     const pill = markup.slice(start, markup.indexOf("data-chathead-controls"));
     expect(pill).toContain('aria-label="Open Pepper&#x27;s profile"');
-    expect(pill).toContain("Rename Pepper");
-    // The pencil is a button of its own beside the pill's menu button, never inside it.
-    expect(pill.indexOf('aria-label="Rename Pepper"')).toBeGreaterThan(pill.indexOf("lucide-chevron-down"));
+    expect(pill).not.toContain("Rename Pepper");
+    expect(fixture.menus.flatMap((menu) => menu.items.map((item) => item.key))).toContain("rename-thread");
+    expect(markup).toContain("data-advanced-header");
+    expect(markup).toContain("data-chathead-primary");
   });
 
   it("shows the bot's role beside the pill in Advanced mode, taking only the room the name leaves, and leaves it to the bot panel in Simple", () => {
@@ -460,6 +464,11 @@ describe("thread control placement", () => {
     const markup = renderToStaticMarkup(createElement(ChatView, { bot: { ...bot, awaitingThreadSnapshot: true } }));
     expect(markup).toMatch(/<textarea[^>]*disabled=""[^>]*aria-busy="true"/);
     expect(markup).not.toContain("Finish group setup");
+    expect(markup).toContain('role="log" aria-busy="true"');
+    expect(markup).toContain(en["chat.opening"]);
+    expect(markup.match(/h-9 w-1\/3 self-end/g)).toHaveLength(2);
+    expect(markup).not.toContain(en["chat.emptyPrompt"]);
+    expect(markup).not.toContain('aria-label="Rename Pepper"');
   });
   it("keeps the composer inert while a tab switch is still unanswered", () => {
     const markup = renderToStaticMarkup(createElement(ChatView, { bot: { ...bot, switchingTo: "other-thread" } }));
@@ -656,7 +665,8 @@ describe("thread control placement", () => {
     ];
     try {
       const markup = renderToStaticMarkup(createElement(ChatView, { bot: { ...bot, busy: false, messages } }));
-      expect(markup).toContain('data-mid="recovery"><div role="status"');
+      const date = showToolCalls ? "" : renderToStaticMarkup(createElement(DaySeparator, { at: 3, today: localDay(Date.now()), dateOnly: true }));
+      expect(markup).toContain(`data-mid="recovery">${date}<div role="status"`);
       expect(markup).toContain(explanation);
       expect(markup).not.toContain(`recovery: ${explanation}`);
       expect(markup.match(/Automatic recovery:/g)).toHaveLength(1);
@@ -676,7 +686,8 @@ describe("thread control placement", () => {
     ];
     try {
       const markup = renderToStaticMarkup(createElement(ChatView, { bot: { ...bot, busy: false, messages } }));
-      expect(markup).toContain('data-mid="notice"><div role="status"');
+      const date = showToolCalls ? "" : renderToStaticMarkup(createElement(DaySeparator, { at: 2, today: localDay(Date.now()), dateOnly: true }));
+      expect(markup).toContain(`data-mid="notice">${date}<div role="status"`);
       expect(markup.match(/no longer offers/g)).toHaveLength(1);
       expect(markup).not.toContain(`notice: ${explanation}`);
       if (!showToolCalls) expect(markup).not.toContain('data-testid="tool-activity"');
@@ -838,6 +849,25 @@ describe("a guest's composer on a Cloud home", () => {
     const tree = NewConversationInstead({ onNew }) as { props: { children: Array<{ type: string; props: { onClick?: () => void } }> } };
     tree.props.children.find((child) => child.type === "button")!.props.onClick!();
     expect(onNew).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the description on a read-only empty chat without a rename or send invitation", () => {
+    fixture.canWrite = false;
+    try {
+      const locked = renderToStaticMarkup(createElement(ChatView, { bot: { ...bot, description: "Project notes", yourAccess: "view" } }));
+      expect(locked).toContain("Project notes");
+      expect(locked).toContain(en["chat.emptyReadOnly"]);
+      expect(locked).not.toContain(en["chat.emptyPrompt"]);
+      expect(locked).not.toContain('aria-label="Rename Pepper"');
+      expect(fixture.model?.readOnly).toBe(true);
+      fixture.canWrite = true;
+      const chat = renderToStaticMarkup(createElement(ChatView, { bot: { ...bot, yourAccess: "chat" } }));
+      expect(chat).toContain(en["chat.emptyPrompt"]);
+      expect(chat).not.toContain('aria-label="Rename Pepper"');
+      expect(renderToStaticMarkup(createElement(ChatView, { bot }))).toContain('aria-label="Rename Pepper"');
+    } finally {
+      fixture.canWrite = null;
+    }
   });
 
   it("takes the composer's place only where the device may not write", () => {

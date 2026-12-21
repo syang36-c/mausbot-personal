@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 import { createElement } from "react";
 import { flushSync } from "react-dom";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppState, Bot, InstanceInfo } from "@/state/store";
 import { setLocale, t } from "@/lib/i18n";
+import { openBotSettings, usePanelLink } from "./bot-panel/panel-link";
 
-const fixture = vi.hoisted(() => ({ advanced: true, android: false, browser: false, page: undefined as unknown }));
+type BrowserProps = Parameters<typeof import("./BrowserPanel").BrowserPanel>[0];
+const fixture = vi.hoisted(() => ({ advanced: true, android: false, browser: false, props: undefined as BrowserProps | undefined, signIn: null as AppState["signInFocus"] }));
 
 vi.mock("./DesktopCapabilities", async (importOriginal) => ({
   ...await importOriginal<typeof import("./DesktopCapabilities")>(),
@@ -26,7 +29,7 @@ vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => fixture.advanced
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => true }));
 vi.mock("./CloudScreenPreview", () => ({ CloudScreenPreview: () => null }));
 vi.mock("./AndroidDevicePanel", () => ({ AndroidDevicePanel: () => null, useAndroidUsbDevices: () => ({ devices: fixture.android ? [{ serial: "p1" }] : [] }) }));
-vi.mock("./BrowserPanel", () => ({ BrowserPanel: ({ page }: { page?: unknown }) => { fixture.page = page; return null; } }));
+vi.mock("./BrowserPanel", () => ({ BrowserPanel: (props: BrowserProps) => { fixture.props = props; return null; } }));
 vi.mock("./CloudBackendPicker", () => ({ CloudBackendPicker: () => null }));
 vi.mock("./bot-settings/RoutinesSection", () => ({ RoutinesSection: () => null }));
 vi.mock("./data/DataPanel", () => ({ DataPanel: () => createElement("div", { "data-testid": "data-panel" }) }));
@@ -58,10 +61,11 @@ const makeBot = (patch: Partial<Bot> = {}): Bot => ({
 }) as unknown as Bot;
 
 let root: Root | null = null;
+const dispatch = vi.fn();
 const value = (): Parameters<typeof BotEditorStore>[0]["value"] => ({
-  state: { ...initialState, instances: [engine("claude"), engine("codex")], config: { box: { configured: true },
+  state: { ...initialState, signInFocus: fixture.signIn, instances: [engine("claude"), engine("codex")], config: { box: { configured: true },
     ...(fixture.browser ? { features: { browser: true }, browserEngine: { kind: "engine" } } : {}) } as AppState["config"] } as AppState,
-  dispatch: vi.fn(),
+  dispatch,
   flushBotPatches: async () => null,
   refreshInstances: async () => {},
   refreshModels: async () => {},
@@ -104,7 +108,9 @@ beforeEach(() => {
   fixture.advanced = true;
   fixture.android = false;
   fixture.browser = false;
-  fixture.page = undefined;
+  fixture.props = undefined;
+  fixture.signIn = null;
+  dispatch.mockClear();
 });
 afterEach(() => {
   root?.unmount();
@@ -146,11 +152,70 @@ describe("Computer panel tab", () => {
     flushSync(() => requestPanelPage("scout", PAGE));
     await settle();
     expect(selected()).toBe("Browser");
-    expect(fixture.page).toMatchObject({ botId: "scout", url: PAGE });
+    expect(fixture.props?.page).toMatchObject({ botId: "scout", url: PAGE });
     flushSync(() => tab("Data").click());
     flushSync(() => requestPanelPage("another-bot", PAGE));
     await settle();
     expect(selected()).toBe("Data");
+  });
+
+  it("opens Access from the gear without replaying an earlier always-allow link", async () => {
+    openBotSettings(vi.fn(), "access", { page: "always" });
+    await open(makeBot());
+    flushSync(() => document.querySelector<HTMLButtonElement>(`[title="${t("computer.botSettings")}"]`)!.click());
+    expect(dispatch).toHaveBeenCalledWith({ type: "toggleSettings", open: true, section: "access" });
+    function Target() {
+      const link = usePanelLink();
+      return link?.page ?? link?.section;
+    }
+    expect(renderToStaticMarkup(createElement(Target))).toBe("access");
+  });
+
+  it("consumes the fork sign-in only when its own thread reaches the computer panel", async () => {
+    fixture.browser = true;
+    fixture.signIn = { botId: "scout", messageId: "m", threadId: "fork", url: "https://example.org/", site: "example.org", place: "browser", requestId: 42, consumed: false };
+    const consumed = { type: "signInFocusConsumed", requestId: 42 };
+    await open(makeBot());
+    expect(dispatch).not.toHaveBeenCalledWith(consumed);
+    expect(fixture.props?.signIn).toBeUndefined();
+    await open(makeBot({ threadId: "fork" }));
+    expect(dispatch).toHaveBeenCalledWith(consumed);
+    expect(fixture.props?.signIn).toMatchObject({ nonce: 42, url: fixture.signIn.url });
+  });
+
+  it("clears only the acknowledged page and sign-in so returning from Data cannot replay either", async () => {
+    fixture.browser = true;
+    fixture.signIn = { botId: "scout", messageId: "m", threadId: "thread", url: "https://example.org/", site: "example.org", place: "browser", requestId: 91, consumed: false, expand: true };
+    await open(makeBot());
+    expect(fixture.props?.signIn).toMatchObject({ nonce: 91, expand: true });
+    flushSync(() => requestPanelPage("scout", "https://one.example.org/"));
+    const first = fixture.props!.page!;
+    flushSync(() => requestPanelPage("scout", "https://two.example.org/"));
+    flushSync(() => fixture.props!.onConsumed!("page", first.nonce));
+    expect(fixture.props!.page?.url).toBe("https://two.example.org/");
+    flushSync(() => fixture.props!.onConsumed!("page", fixture.props!.page!.nonce));
+    expect(fixture.props!.signIn?.nonce).toBe(91);
+    flushSync(() => fixture.props!.onConsumed!("signIn", 91));
+    flushSync(() => tab("Data").click());
+    fixture.props = undefined;
+    flushSync(() => tab("Browser").click());
+    expect(fixture.props).toMatchObject({ page: undefined, signIn: undefined });
+  });
+
+  it("discards pending page and login requests when leaving the thread", async () => {
+    fixture.browser = true;
+    fixture.signIn = { botId: "scout", messageId: "m", threadId: "thread", url: "https://example.org/", site: "example.org", place: "browser", requestId: 7, consumed: false };
+    await open(makeBot());
+    flushSync(() => requestPanelPage("scout", "https://example.org/"));
+    expect(fixture.props!.signIn?.nonce).toBe(7);
+    expect(fixture.props!.page).toBeTruthy();
+    fixture.signIn = null;
+    await open(makeBot({ threadId: "other" }));
+    flushSync(() => tab("Browser").click());
+    expect(fixture.props).toMatchObject({ page: undefined, signIn: undefined });
+    await open(makeBot());
+    flushSync(() => tab("Browser").click());
+    expect(fixture.props).toMatchObject({ page: undefined, signIn: undefined });
   });
 
   it("marks the selected trigger and only that one", async () => {

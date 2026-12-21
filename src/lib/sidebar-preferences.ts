@@ -10,6 +10,10 @@ export const SIDEBAR_TOOLS_LAYOUTS: readonly SidebarToolsLayout[] = ["rows", "to
 export const SIDEBAR_DENSITY_KEY = "openmausbot.sidebarDensity";
 export const SIDEBAR_TOOLS_LAYOUT_KEY = "openmausbot.sidebarToolsLayout";
 export const SIDEBAR_WIDTH_KEY = "openmausbot.sidebarWidth";
+export const THREADS_PANE_COLLAPSED_KEY = "openmausbot.threadsPaneCollapsed.v1";
+export const THREADS_PANE_WIDTH_KEY = "openmausbot.threadsPaneWidth";
+export const THREADS_PANE_MIN = 256;
+export const THREADS_PANE_MAX = 400;
 export const SIMPLE_SIDEBAR_WIDTH_KEY = "openmausbot.sidebarWidth.simple";
 export const SIDEBAR_ATTENTION_PINNED_KEY = "openmausbot.sidebarAttentionPinned.v1";
 export const SIDEBAR_COLLAPSED_SECTIONS_KEY = "openmausbot.sidebarCollapsedSections.v1";
@@ -18,6 +22,22 @@ export const SIMPLE_SIDEBAR_SECTION_ORDER_KEY = "openmausbot.sidebarSectionOrder
 export const PINNED_CIRCLES_KEY = "openmausbot.pinnedCircles";
 export const UNIVERSAL_PINS_KEY = "openmausbot.universalPins";
 export const PINNED_CIRCLE_ORDER_KEY = "openmausbot.pinnedCircleOrder.v1";
+
+export function loadThreadsPaneCollapsed() {
+  try { return localStorage.getItem(THREADS_PANE_COLLAPSED_KEY) === "1"; } catch { return false; }
+}
+
+export function saveThreadsPaneCollapsed(collapsed: boolean) {
+  try {
+    if (collapsed) localStorage.setItem(THREADS_PANE_COLLAPSED_KEY, "1");
+    else localStorage.removeItem(THREADS_PANE_COLLAPSED_KEY);
+  } catch {}
+}
+
+export function loadThreadsPaneWidth() {
+  const width = loadSidebarWidth(undefined, THREADS_PANE_WIDTH_KEY);
+  return width !== null && width >= THREADS_PANE_MIN && width <= THREADS_PANE_MAX ? width : THREADS_PANE_MIN;
+}
 
 /** What the sidebar's key keeps for the column of avatars. The values an older app kept there ("compact", "icons") open
  * the sidebar as it is. */
@@ -171,8 +191,8 @@ export function useSidebarToolsLayout(): SidebarToolsLayout {
 /** The narrowest the open sidebar gets. */
 export const SIDEBAR_MIN_WIDTH = 240;
 
-export function clampSidebarWidth(width: number, viewportWidth: number, max = 480): number {
-  return Math.max(SIDEBAR_MIN_WIDTH, Math.min(max, viewportWidth - 320, Math.round(width)));
+export function clampSidebarWidth(width: number, viewportWidth: number, max = 480, reserve = 320): number {
+  return Math.max(SIDEBAR_MIN_WIDTH, Math.min(max, viewportWidth - reserve, Math.round(width)));
 }
 
 export function loadSidebarWidth(storage?: Pick<Storage, "getItem"> | null, key = SIDEBAR_WIDTH_KEY): number | null {

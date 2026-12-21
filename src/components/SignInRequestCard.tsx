@@ -108,7 +108,7 @@ export function SiteSignInCard({ botId, botName, color, threadId, message, stays
 
   const where = WHERE[card.place === "local" && !here ? "host" : card.place];
   const open = () => {
-    dispatch({ type: "openSignIn", botId, messageId: message.id, url: card.url, site: card.site, place: card.place });
+    dispatch({ type: "openSignIn", botId, threadId, messageId: message.id, url: card.url, site: card.site, place: card.place });
   };
   const canSave = canSaveCardLogin(card.place);
   return (

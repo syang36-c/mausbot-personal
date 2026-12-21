@@ -10,7 +10,6 @@ import { useMenuMotion } from "./MenuMotion";
 import { localizedEngineCliReason } from "@/lib/engine-cli-reason";
 import type { EngineCliReason } from "../../shared/engine-cli-reason";
 import { t } from "@/lib/i18n";
-import type { LocaleKey } from "@/locales";
 import { ApiKeyEngineManage, EngineSetup, EngineWarningNotice, isApiKeyEngine } from "./EngineSetup";
 import { CliUpdatesProvider, EngineUpdate, cliUpdateStatus, useCliUpdate } from "./CliUpdates";
 import { AppCopyNotice } from "./EngineAppCopy";
@@ -29,6 +28,7 @@ import { SettingsFoldRow, SettingsGroup, SettingsMark, SettingsRows, StatusDot }
 import { OllamaModels, ollamaShortStatus } from "./OllamaStatusLine";
 import { isAddedServer } from "@/lib/openai-compat-endpoints";
 import { InstanceProviderMark } from "./ProviderIcons";
+import { RemoveServer } from "./OpenAiCompatServerList";
 import { GEMINI_PRESET, GeminiServer, hasGeminiServer } from "./OpenAiCompatServers";
 import { HiddenEngines, HiddenProviderRows, useHiddenProviders } from "./HiddenProviders";
 import { AdminOnly } from "./AdminOnly";
@@ -342,9 +342,7 @@ function EngineAdvanced({ instance, accountName }: { instance: InstanceInfo; acc
   );
 }
 
-/** Remove drops an added Antigravity account or an added server; Sign out forgets a signed-in account's sign-in (Antigravity's
- * Google one, or a CLI's own login such as Kimi's) and never hides the provider, which stays listed with Set up. */
-function EngineAccountAction({ instance, action, cli = false, removeBody = "accounts.removeBodyAntigravity" }: { instance: InstanceInfo; action: "remove" | "signOut"; cli?: boolean; removeBody?: LocaleKey }) {
+function EngineAccountAction({ instance, action, cli = false }: { instance: InstanceInfo; action: "remove" | "signOut"; cli?: boolean }) {
   const showInstances = useShowInstances();
   const [confirming, setConfirming] = useState(false);
   const [running, setRunning] = useState(false);
@@ -374,7 +372,7 @@ function EngineAccountAction({ instance, action, cli = false, removeBody = "acco
     </div>
     {error && <p role="alert" className="text-[12px] text-danger">{error}</p>}
     <ConfirmDialog open={confirming} title={t(remove ? "accounts.removeTitle" : "accounts.signOutTitle", { name: instance.displayName })}
-      body={remove ? t(removeBody) : cli
+      body={remove ? t("accounts.removeBodyAntigravity") : cli
         // The CLI's own sign-in is the one removed: its files in the home folder of the computer this app runs on.
         ? <>{t("accounts.signOutBody")}<span data-sign-out-cli="" className="mt-2 block">{t("accounts.signOutCliBody", { name: instance.displayName })}</span></>
         : t("accounts.signOutBody")}
@@ -433,7 +431,7 @@ function EngineRow({ instance, bare = false }: { instance: InstanceInfo; bare?: 
       {engineReady(instance) && <ApiKeyEngineManage instance={instance} className="mt-3" />}
       {engineReady(instance) && instance.serverKind === "ollama" && <OllamaModels instance={instance} className="mt-3" />}
       {/* A server added by address (LM Studio, Ollama, a gateway) is removed here too, not only from API keys. */}
-      {isAddedServer(instance) && <div className="mt-3"><EngineAccountAction instance={instance} action="remove" removeBody="claudeEndpoints.removeBody" /></div>}
+      {isAddedServer(instance) && <RemoveServer server={instance} />}
       {/* The setup panel that first said so is gone once the engine is Ready. */}
       {engineReady(instance) && <AppCopyNotice instance={instance} className="mt-3" />}
       <EngineUpdate instance={instance} className="mt-3" />

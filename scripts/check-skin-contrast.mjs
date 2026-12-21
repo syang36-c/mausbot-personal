@@ -102,16 +102,18 @@ function fromOklab([L, A, B]) {
     b: gamma(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s), a: 1 };
 }
 
-/** An opaque or translucent hex, a named colour, or color-mix() of two of them in oklab, as CSS mixes it. */
+/** An opaque or translucent hex, a named colour, or color-mix() of two of them in oklab or srgb, as CSS mixes it. */
 function parseColor(value) {
   const text = value.trim();
   const named = NAMED[text.toLowerCase()];
   if (named) return parseHex(named);
-  const mix = /^color-mix\(\s*in oklab\s*,\s*([^,]+?)(?:\s+([\d.]+)%)?\s*,\s*([^,]+?)(?:\s+([\d.]+)%)?\s*\)$/i.exec(text);
+  const mix = /^color-mix\(\s*in (oklab|srgb)\s*,\s*([^,]+?)(?:\s+([\d.]+)%)?\s*,\s*([^,]+?)(?:\s+([\d.]+)%)?\s*\)$/i.exec(text);
   if (!mix) return parseHex(text);
-  const [first, second] = [parseColor(mix[1]), parseColor(mix[3])];
+  const [, space, left, leftWeight, right, rightWeight] = mix;
+  const [first, second] = [parseColor(left), parseColor(right)];
   if (!first || !second || first.a !== 1 || second.a !== 1) return null;
-  const p2 = mix[4] !== undefined ? Number(mix[4]) / 100 : mix[2] !== undefined ? 1 - Number(mix[2]) / 100 : 0.5;
+  const p2 = rightWeight !== undefined ? Number(rightWeight) / 100 : leftWeight !== undefined ? 1 - Number(leftWeight) / 100 : 0.5;
+  if (space.toLowerCase() === "srgb") return flatten({ ...second, a: p2 }, first);
   const [a, b] = [toOklab(first), toOklab(second)];
   return fromOklab(a.map((value, i) => value * (1 - p2) + b[i] * p2));
 }
@@ -247,23 +249,25 @@ else console.log(`✓ frame — the sidebar's colour in all ${skins.size} skins,
 // The inverted bubbles (Daylight's ink-black, Pop's ink) have
 // their own inherited context: the editor, labels, quotes and file chips
 // explicitly use these tokens, not parent color.
-for (const skinId of ["daylight", "classic-daylight", "pop"]) {
+for (const skinId of ["daylight", "classic-daylight", "pop", "midnight"]) {
   // The scope's root is the skin alone, or an :is() list that names it (Daylight shares its scope with Classic Daylight).
-  const scope = css.match(new RegExp(`@scope \\((?:\\[data-skin="${skinId}"\\]|:is\\([^)]*\\[data-skin="${skinId}"\\][^)]*\\))\\) to \\(\\[data-skin\\]\\)\\s*\\{\\s*\\.bg-bubble-user\\s*\\{([^}]*)\\}`))?.[1];
+  const scope = css.match(new RegExp(`@scope \\((?:\\[data-skin="${skinId}"\\]|:is\\([^)]*\\[data-skin="${skinId}"\\][^)]*\\))\\) to \\(\\[data-skin\\]\\)\\s*\\{\\s*\\.bg-bubble-user[^{]*\\{([^}]*)\\}`))?.[1];
   if (!scope) {
     failed = true;
-    console.log(`✗ ${skinId} bubble — no @scope block for the inverted bubble`);
+    console.log(`✗ ${skinId} bubble — no @scope block for the bubble`);
     continue;
   }
   const bubble = { ...skins.get(skinId), ...declarations(scope) };
   let bubbleFailed = false;
-  for (const [fg, bg] of [
+  const pairs = [
     ["--color-ink", "--color-bubble-user"],
+    ["--color-ink-tertiary", "--color-bubble-user"],
     ["--color-ink-secondary", "--color-bubble-user"],
+  ];
+  if (skinId !== "midnight") pairs.push(
     ["--color-ink", "--color-raised"],
     ["--color-ink-secondary", "--color-raised-hover"],
     ["--color-ink-secondary", "--color-inset"],
-    ["--color-ink-tertiary", "--color-bubble-user"],
     ["--color-ink-tertiary", "--color-raised-hover"],
     ["--color-ink-tertiary", "--color-inset"],
     ["--color-accent", "--color-inset"],
@@ -272,7 +276,8 @@ for (const skinId of ["daylight", "classic-daylight", "pop"]) {
     ["--color-accent-ink", "--color-accent"],
     ["--color-danger-ink", "--color-danger"],
     ["--color-success-ink", "--color-success"],
-  ]) {
+  );
+  for (const [fg, bg] of pairs) {
     const ratio = contrast(resolve(bubble[fg] ?? "", bubble), resolve(bubble[bg] ?? "", bubble));
     if (ratio === null || ratio < 4.5) {
       failed = true;
@@ -280,7 +285,7 @@ for (const skinId of ["daylight", "classic-daylight", "pop"]) {
       console.log(`✗ ${skinId} bubble — ${fg} on ${bg}: ${ratio?.toFixed(2) ?? "unmeasurable"}:1 (needs 4.5:1)`);
     }
   }
-  if (!bubbleFailed) console.log(`✓ ${skinId} bubble — editor, controls and paired fills above 4.5:1`);
+  if (!bubbleFailed) console.log(`✓ ${skinId} bubble — ${pairs.length} pairs above 4.5:1`);
 }
 
 // MausBot Cloud's night card paints its own sky in every skin: an indigo dusk in the light scheme, a deep night in the

@@ -91,6 +91,7 @@ const panelClose = () => document.querySelector<HTMLElement>("[data-computer-pan
 const panelGear = () => document.querySelector<HTMLElement>(`[title=${JSON.stringify(t("computer.botSettings"))}]`)!;
 const chatButton = () => {
   const button = document.createElement("button");
+  button.getBoundingClientRect = () => new DOMRect(0, 0, 32, 32);
   button.dataset.tour = "computer";
   button.textContent = "Computer";
   document.body.append(button);

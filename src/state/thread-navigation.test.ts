@@ -198,3 +198,14 @@ describe("following a link to the bot already selected", () => {
     expect(getSelectedExternalAgentId()).toBeNull();
   });
 });
+
+it.each(["approval", "question", "sign-in", "secret", "done"] as const)("routes a %s notification to a waiting bot or its room", kind => {
+  const dispatch = vi.fn();
+  const bot = { ...chief([{ threadId: "ask", activity: "waiting-on-you" }]), name: "Chief" };
+  const target = { botId: "cos", threadId: "ask", kind };
+  openThread(dispatch, target, { bots: [bot], groups: [] }, true);
+  expect(dispatch.mock.calls[0]?.[0]).toEqual({ type: "switchTask", botId: "cos", threadId: "ask", ...(kind === "done" ? {} : { focusWait: true }) });
+  dispatch.mockClear();
+  openThread(dispatch, target, { bots: [bot], groups: [{ id: "room", threadId: "ask" }] }, true);
+  expect(dispatch.mock.calls.map(([action]) => action)).toEqual([{ type: "select", id: "room" }, { type: "revealThread", threadId: "ask" }]);
+});

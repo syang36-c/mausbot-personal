@@ -6,10 +6,11 @@ import { cn } from "@/lib/cn";
 import { COPY_FEEDBACK_MS, useCopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT } from "@/lib/use-media-query";
 import { MENU_ITEM, MENU_SHEET } from "./menu-recipe";
 import { StreamingReplyContext } from "@/state/live-reply";
 
-export const ACTION_ICON = { size: 17, strokeWidth: 1.5 } as const;
+export const ACTION_ICON = { size: 16 } as const;
 
 export const messageActionClass =
   "inline-flex size-7 items-center justify-center rounded-full text-ink-tertiary transition-colors hover:bg-ink/10 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
@@ -18,7 +19,6 @@ export type MessageMenuItem = {
   key: string;
   icon: ReactNode;
   label: string;
-  /** A copy returns copyText's promise: the row confirms one that worked, since the menu that held the item has closed. */
   onSelect: () => unknown;
   title?: string;
   disabled?: boolean;
@@ -107,13 +107,13 @@ export function MessageActions({
   const [menuFlipped, setMenuFlipped] = useState(false);
   const mirrored = side === "user";
   const streaming = use(StreamingReplyContext);
-  const [copied, setCopied] = useState(false);
+  const [feedback, setFeedback] = useState<{ result: "copied" | "failed"; atMenu: boolean } | null>(null);
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(null), COPY_FEEDBACK_MS);
     return () => clearTimeout(timer);
-  }, [copied]);
-  const shown = !streaming && (forceOpen || menuOpen || hovered || keyboardFocus || tapped || copied);
+  }, [feedback]);
+  const shown = !streaming && (forceOpen || menuOpen || hovered || keyboardFocus || tapped || !!feedback);
   // The buttons mount on the row's first hover, focus, tap or right-click; until then the "more" button is the way in.
   const [armed, setArmed] = useState(false);
   if (!armed && (shown || forceOpen)) setArmed(true);
@@ -178,6 +178,7 @@ export function MessageActions({
       const box = rootRef.current?.getBoundingClientRect();
       if (!box) return;
       event.preventDefault();
+      setFeedback(null);
       setPointAt({ x: event.clientX - box.left, y: event.clientY - box.top, clientX: event.clientX, clientY: event.clientY });
       setMenuOpen(true);
     };
@@ -213,7 +214,7 @@ export function MessageActions({
   usePopoverDismiss(tapped && !menuOpen, rowRef, () => setTapped(false));
   usePopoverDismiss(menuOpen, rootRef, () => {
     setMenuOpen(false);
-    if (rootRef.current?.contains(document.activeElement)) moreRef.current?.focus();
+    if (rootRef.current?.contains(document.activeElement)) moreRef.current?.focus({ preventScroll: true });
   });
 
   useLayoutEffect(() => {
@@ -224,7 +225,7 @@ export function MessageActions({
       setMenuAbove(menuOpensAbove(pointAt.clientY, pointAt.clientY, menuBox.height, floor));
       const room = menuRoom(rootRef.current);
       setMenuFlipped(pointAt.clientX + menuBox.width > room.right - 8 && pointAt.clientX - menuBox.width >= room.left + 8);
-      menuRef.current?.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus();
+      menuRef.current?.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus({ preventScroll: true });
       return;
     }
     const more = moreRef.current?.getBoundingClientRect();
@@ -251,19 +252,28 @@ export function MessageActions({
       return;
     }
     event.preventDefault();
-    items[(next + items.length) % items.length]?.focus();
+    items[(next + items.length) % items.length]?.focus({ preventScroll: !!pointAt });
   };
 
+  const position = pointAt ? {
+    left: pointAt.x, top: pointAt.y, translate: `${menuFlipped ? "-100%" : "0"} ${menuAbove ? "-100%" : "0"}`,
+  } : undefined;
+  const alignment = !pointAt && [
+    menuAbove ? "bottom-full mb-1" : "top-full mt-1",
+    mirrored !== menuFlipped ? "end-0" : "start-0",
+  ];
   return (
     <div
       ref={rootRef}
       className={cn(
         "relative flex items-center gap-0.5 self-end pb-1.5 transition-opacity duration-150 motion-reduce:transition-none empty:hidden max-md:absolute max-md:bottom-0.5 max-md:rounded-full max-md:bg-composer max-md:p-0.5 max-md:ring-[0.5px] max-md:ring-ink/10 max-md:shadow-(--shadow-float) touch:absolute touch:bottom-0.5 touch:rounded-full touch:bg-composer touch:p-0.5 touch:ring-[0.5px] touch:ring-ink/10 touch:shadow-(--shadow-float)",
+        advanced && "message-actions md:h-7 md:pb-0",
         mirrored ? "flex-row-reverse max-md:start-0 touch:start-0" : "max-md:end-0 touch:end-0",
         shown ? "z-20 opacity-100" : "pointer-events-none opacity-0",
         className,
       )}
       data-testid="message-actions"
+      data-advanced={advanced ? "" : undefined}
       inert={streaming || undefined}
       data-shown={shown ? "true" : undefined}
       data-force-open={!streaming && forceOpen ? "true" : undefined}
@@ -279,6 +289,7 @@ export function MessageActions({
           ref={moreRef}
           type="button"
           onClick={() => {
+            setFeedback(null);
             setPointAt(null);
             setMenuOpen((value) => !value);
           }}
@@ -289,10 +300,14 @@ export function MessageActions({
           aria-controls={menuOpen ? menuId : undefined}
           className={cn(messageActionClass, menuOpen && "bg-ink/10 text-ink")}
         >
-          {copied ? <CopyFeedbackIcon state="copied" {...ACTION_ICON} /> : drawn && <Ellipsis {...ACTION_ICON} aria-hidden="true" />}
+          {feedback && !feedback.atMenu ? <CopyFeedbackIcon state={feedback.result} {...ACTION_ICON} /> : drawn && <Ellipsis {...ACTION_ICON} aria-hidden="true" />}
         </button>
       )}
-      {copied && <span role="status" className="sr-only">{t("chat.copyMessageDone")}</span>}
+      {feedback && <span role="status" style={feedback.atMenu ? position : undefined}
+        className={feedback.atMenu ? cn("pointer-events-none absolute z-40 flex w-max items-center gap-1.5 rounded-lg bg-menu px-2.5 py-1.5 text-[13px] text-ink shadow-lg", alignment) : "sr-only"}>
+        {feedback.atMenu && <CopyFeedbackIcon state={feedback.result} {...ACTION_ICON} />}
+        {t(feedback.result === "copied" ? "chat.copyMessageDone" : "chat.copyMessageFailed")}
+      </span>}
       {menuOpen && (
         <div
           ref={menuRef}
@@ -300,11 +315,10 @@ export function MessageActions({
           role="menu" data-look="menu"
           aria-label={t("chat.messageActions")}
           onKeyDown={moveFocus}
-          style={pointAt ? { left: pointAt.x, top: pointAt.y, translate: `${menuFlipped ? "-100%" : "0"} ${menuAbove ? "-100%" : "0"}` } : undefined}
+          style={position}
           className={cn(
             "absolute z-40 min-w-52 max-w-[calc(100vw-2rem)] overflow-hidden", MENU_SHEET,
-            !pointAt && (menuAbove ? "bottom-full mb-1" : "top-full mt-1"),
-            !pointAt && (mirrored !== menuFlipped ? "end-0" : "start-0"),
+            alignment,
           )}
         >
           {menu.map((item) => (
@@ -316,9 +330,12 @@ export function MessageActions({
               title={item.title}
               onClick={() => {
                 const done = item.onSelect();
-                if (done instanceof Promise) void done.then((result) => setCopied(result === "copied"));
+                if (done instanceof Promise) void done.then((result) => {
+                  const atMenu = advanced && !window.matchMedia?.(PHONE_LAYOUT).matches;
+                  if (result === "copied" || (atMenu && result === "failed")) setFeedback({ result, atMenu });
+                });
                 setMenuOpen(false);
-                moreRef.current?.focus();
+                if (menuRef.current?.contains(document.activeElement)) moreRef.current?.focus({ preventScroll: true });
               }}
               className={cn(MENU_ITEM, "text-start text-ink hover:bg-menu-hover focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60")}
             >

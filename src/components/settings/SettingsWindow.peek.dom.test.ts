@@ -131,6 +131,16 @@ describe("an Advanced setting found from Simple", () => {
     expect(fx.dispatch).toHaveBeenCalledWith({ type: "toggleSettings", open: true, section: "memory", botId: "pepper" });
   });
 
+  it.each([["gmail", "apps", "togglePlugins"], ["hotkeys", "shortcuts", "toggleShortcuts"]])("closes settings and jumps to %s without a defaults draft", (query, target, action) => {
+    flushSync(() => root.render(createElement(SettingsModal)));
+    search(query);
+    flushSync(() => hit(target).click());
+    expect(fx.dispatch.mock.calls.slice(-2)).toEqual([
+      [{ type: "toggleAppSettings", open: false }],
+      [expect.objectContaining({ type: action, open: true })],
+    ]);
+  });
+
   it("keeps the search when returning from a narrow result", async () => {
     const media = window.matchMedia.bind(window);
     vi.stubGlobal("matchMedia", (query: string) => media(query === "(max-width: 767.98px)" ? "(min-width: 1px)" : query));
@@ -231,4 +241,33 @@ describe("an Advanced setting found from Simple", () => {
     await vi.waitFor(() => expect(document.querySelector('[data-settings-peek="automation"]')?.textContent).toContain("Advanced setting"));
     expect(body().querySelector('[data-settings-block="automation"]')?.textContent).toContain("Repeat computer tasks without AI");
   });
+});
+
+it("leaves composing keys alone and navigates key results with arrows, Home and End", () => {
+  fx.advanced = true;
+  flushSync(() => root.render(createElement(SettingsModal)));
+  search("OpenAI");
+  const key = document.querySelector<HTMLButtonElement>("[data-settings-key-result]")!;
+  const results = [...document.querySelectorAll<HTMLButtonElement>("[data-settings-results] button")];
+  expect(key).toBeTruthy();
+  const press = (key: string, isComposing = false) => flushSync(() => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key, isComposing })));
+  field().focus();
+  press("ArrowDown", true);
+  press("Escape", true);
+  expect(field().value).toBe("OpenAI");
+  expect(document.activeElement).toBe(field());
+  expect(fx.dispatch).not.toHaveBeenCalledWith({ type: "toggleAppSettings", open: false });
+  press("ArrowDown");
+  expect(document.activeElement).toBe(results[0]);
+  press("End");
+  expect(document.activeElement).toBe(results.at(-1));
+  press("Home");
+  for (let i = 0; i < results.indexOf(key); i++) press("ArrowDown");
+  expect(document.activeElement).toBe(key);
+  if (results.indexOf(key) > 0) {
+    press("ArrowUp");
+    expect(document.activeElement).toBe(results[results.indexOf(key) - 1]);
+  }
+  flushSync(() => key.click());
+  expect(fx.dispatch).toHaveBeenCalledWith(expect.objectContaining({ section: "connections" }));
 });

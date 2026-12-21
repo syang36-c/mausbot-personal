@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadLocale, setLocale } from "@/lib/i18n";
+import { loadLocale, setLocale, t } from "@/lib/i18n";
 import type { Action, Bot, Task } from "@/state/store";
 import { newChatThreadId } from "@/state/new-chat";
 
@@ -170,5 +170,150 @@ describe("whether the header shows tabs, and Simple's pill switcher", () => {
     expect(probe(kiwi([task("main", "Only", 1)], "main"))).toEqual({ tabs: "false", pill: "false" });
     act(() => root!.unmount());
     expect(probe(kiwi(FIVE, "launch"))).toEqual({ tabs: "false", pill: "true" });
+  });
+});
+
+describe("desktop Advanced tabs", () => {
+  const draw = (bot: Bot) => {
+    root ??= createRoot(document.body.appendChild(document.createElement("div")));
+    act(() => root!.render(createElement(HeaderThreadTabs, { bot, desktopAdvanced: true })));
+  };
+  const press = (element: HTMLElement, key: string, isComposing = false) => act(() => {
+    element.dispatchEvent(new KeyboardEvent("keydown", { key, isComposing, bubbles: true, cancelable: true }));
+  });
+  const frame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  const undo = () => act(() => [...document.querySelectorAll("button")].find((button) => button.textContent === "Undo")!.click());
+
+  it("selects the actual page, marks only its pending target and resumes on prefetch or failure", () => {
+    const pending = { ...kiwi(FIVE, "trip"), switchingTo: "invoice" };
+    draw(pending);
+    expect(tab("Berlin trip").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Invoice").querySelector('[role="status"]')?.textContent).toBe("Switching");
+    expect(closeOf("Berlin trip")).toBeNull();
+    press(tab("Berlin trip"), "F2");
+    expect(document.querySelector("input")).toBeNull();
+    act(() => tab("Call notes").click());
+    expect(sent()).toEqual([{ type: "switchTask", botId: "kiwi", threadId: "notes" }]);
+    draw({ ...pending, switchingTo: undefined });
+    expect(tab("Invoice").querySelector('[role="status"]')).toBeNull();
+    expect(closeOf("Berlin trip")).not.toBeNull();
+    draw({ ...pending, threadId: "invoice", awaitingThreadSnapshot: true });
+    expect(tab("Invoice").querySelector('[role="status"]')?.textContent).toBe("Switching");
+    expect(closeOf("Invoice")).toBeNull();
+    draw({ ...pending, threadId: "invoice" });
+    expect(tab("Invoice").getAttribute("aria-selected")).toBe("true");
+    expect(closeOf("Invoice")).not.toBeNull();
+  });
+
+  it("keeps the keyboard focus outline inside the clipped tab strip", async () => {
+    draw(kiwi(FIVE, "launch"));
+    const first = tab("Launch plan");
+    act(() => first.focus());
+    press(first, "ArrowRight");
+    await frame();
+    expect(document.activeElement).toBe(tab("Weekly sales"));
+    expect(document.activeElement?.classList.contains("focus-visible:-outline-offset-2!")).toBe(true);
+  });
+
+  it("reads ahead on mouse and focus, leaving touch alone", async () => {
+    const { threadPrefetch } = await import("@/state/use-thread-prefetch");
+    const intend = vi.spyOn(threadPrefetch, "intend").mockImplementation(() => {});
+    draw(kiwi(FIVE, "main"));
+    const target = tab("Invoice");
+    act(() => { target.dispatchEvent(new PointerEvent("pointerover", { pointerType: "touch", bubbles: true })); });
+    expect(intend).not.toHaveBeenCalled();
+    act(() => { target.dispatchEvent(new PointerEvent("pointerover", { pointerType: "mouse", bubbles: true })); });
+    expect(intend).toHaveBeenCalledWith("kiwi", "invoice");
+    intend.mockClear();
+    act(() => target.focus());
+    expect(intend).toHaveBeenCalledWith("kiwi", "invoice");
+    intend.mockRestore();
+  });
+
+  it("archives a named tab, returning on undo only for the current one", () => {
+    draw(kiwi(FIVE, "invoice"));
+    expect(closeOf("Invoice").classList.contains("size-6")).toBe(true);
+    expect(closeOf("Invoice").querySelector(".lucide-archive")?.getAttribute("width")).toBe("14");
+    act(() => closeOf("Invoice").click());
+    expect(document.body.textContent).toContain("Archived “Invoice for Acme”");
+    undo();
+    expect(sent().slice(-2)).toEqual([
+      { type: "updateTask", botId: "kiwi", threadId: "invoice", patch: { archivedAt: null } },
+      { type: "switchTask", botId: "kiwi", threadId: "invoice" },
+    ]);
+    dispatch.mockClear();
+    act(() => closeOf("Berlin trip").click());
+    undo();
+    expect(sent().map((action) => action.type)).toEqual(["updateTask", "updateTask"]);
+  });
+
+  it("leaves protected tabs focused on Delete and restores the tab behind a closed draft", async () => {
+    store.state = { bots: [{ id: "kiwi", threadId: "notes" }], newChat: null };
+    draw(kiwi(FIVE, newChatThreadId("kiwi")));
+    const main = tab("Weekly sales");
+    act(() => main.focus());
+    press(main, "Delete");
+    await frame();
+    expect(document.activeElement).toBe(main);
+    expect(sent()).toEqual([]);
+    expect(closeOf("New thread").querySelector(".lucide-x")).not.toBeNull();
+    press(tab("New thread"), "Delete");
+    await frame();
+    expect(sent()).toEqual([{ type: "switchTask", botId: "kiwi", threadId: "notes" }]);
+    expect(document.activeElement).toBe(tab("Call notes"));
+  });
+
+  it.each([
+    ["zh", "主对话", "未命名对话"],
+    ["zh-tw", "主對話", "未命名對話"],
+  ])("edits localized factory titles without committing untouched or composing text in %s", async (locale, main, untitled) => {
+    await loadLocale(locale);
+    draw(kiwi([task("main", "Main", 1), task("blank", "New thread", 2)], "main"));
+    expect(t("task.mainPinHint")).toContain(main);
+    expect(t("sidebar.bot.simple.setMainThread")).toContain(main);
+    expect(t("sidebar.bot.simple.isMainThread")).toContain(main);
+    for (const title of [main, untitled]) {
+      press(tab(title), "F2");
+      const field = document.querySelector("input")!;
+      expect(field.value).toBe(title);
+      press(field, "Escape", true);
+      press(field, "Enter", true);
+      expect(document.activeElement).toBe(field);
+      act(() => field.blur());
+      expect(document.querySelector("input")).toBeNull();
+    }
+    expect(sent()).toEqual([]);
+  });
+
+  it("keeps a visible tab in reach on resize and reorder without undoing manual scrolling", () => {
+    const resize: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { resize.push(callback); }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      draw(kiwi(FIVE, "trip"));
+      const list = document.querySelector<HTMLElement>("[role=tablist]")!;
+      const active = tab("Berlin trip");
+      let left = 120, width = 240;
+      Object.defineProperties(list, { clientWidth: { get: () => width }, scrollWidth: { value: 720 } });
+      Object.defineProperties(active, { offsetWidth: { value: 96 }, offsetLeft: { get: () => left } });
+      const resized = () => act(() => resize.slice().forEach((callback) => callback()));
+      resized();
+      width = 180;
+      resized();
+      expect(list.scrollLeft).toBe(36);
+      left = 240;
+      draw(kiwi([...FIVE, task("added", "Added", 9)], "trip"));
+      expect(list.scrollLeft).toBe(156);
+      list.scrollLeft = 0;
+      act(() => { list.dispatchEvent(new Event("scroll")); });
+      width = 150;
+      resized();
+      expect(list.scrollLeft).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

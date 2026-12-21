@@ -1,10 +1,12 @@
 import { notificationTrayPinned } from "@/lib/notification-preferences";
+import { sidebarThreadAttention } from "@/lib/sidebar-attention";
 import { newestWaitingHandoff } from "@/lib/handoff";
 import { openPersonWait, overtakenQuestions, restingOnPerson } from "../../shared/person-wait";
 import { visibleMessages } from "./snapshot-navigation";
 import type { Action, AppState, Bot } from "./store";
 import { captureNoticeText } from "@/lib/kb-capture-notice";
 import type { NotificationOpenTarget } from "@/lib/notify";
+import type { NotifyKind } from "../../shared/notification";
 import { openOwnTeamChat, teamChats } from "./team-chats";
 import { teamThreadToOpen } from "./team-side";
 import { openFeedThread, roomFeedShows, type FeedRoom } from "@/lib/room-feed";
@@ -74,20 +76,22 @@ function openBotDestination(
   open(opened, opened !== bot.threadId);
 }
 
-const markRank = (task: RowThread): number | null => {
+const markRank = (task: RowThread, compact: boolean): number | null => {
   if (task.routineRunId) return null;
-  if (task.activity === "waiting-on-you") return 0;
-  if (task.archivedAt !== undefined) return null;
-  if (task.unread) return 1;
-  return task.busy || task.activity === "working" ? 2 : null;
+  if (!compact && task.activity === "waiting-on-you") return 0;
+  if (!compact && task.archivedAt !== undefined) return null;
+  const attention = sidebarThreadAttention(task);
+  if (attention === "waiting") return 0;
+  if (task.unread && task.archivedAt === undefined) return 1;
+  return attention === "working" ? 2 : null;
 };
 
 /** The thread a bot's row or tile is marked for: what waits on the person, then an unread reply, then work under way. The
  * thread the bot opens to wins a tie, then the newest. Null when the row has no mark. */
-export function markedThread(bot: Pick<NotificationThreadOwner, "threadId" | "mainThreadId" | "tasks">, threadsShown: boolean): string | null {
+export function markedThread(bot: Pick<NotificationThreadOwner, "threadId" | "mainThreadId" | "tasks">, threadsShown: boolean, compact = false): string | null {
   const home = botOpensTo(bot, threadsShown);
   const stamp = (task: RowThread) => task.updatedAt ?? task.createdAt ?? 0;
-  const marked = (bot.tasks ?? []).flatMap((task) => { const rank = markRank(task); return rank === null ? [] : [{ task, rank }]; })
+  const marked = (bot.tasks ?? []).flatMap((task) => { const rank = markRank(task, compact); return rank === null ? [] : [{ task, rank }]; })
     .sort((a, b) => a.rank - b.rank || Number(b.task.threadId === home) - Number(a.task.threadId === home) || stamp(b.task) - stamp(a.task));
   return marked[0]?.task.threadId ?? null;
 }
@@ -99,9 +103,10 @@ export function openBotRow(
   bot: BotRow,
   threadsShown: boolean,
   onScreen: boolean,
+  compact = false,
 ) {
   const open = (threadId: string, switchTask: boolean) => openBotThreadFocused(dispatch, bot, threadId, switchTask);
-  const marked = teamChats() ? null : markedThread(bot, threadsShown);
+  const marked = teamChats() ? null : markedThread(bot, threadsShown, compact);
   if (!marked || marked === botOpensTo(bot, threadsShown) || (onScreen && marked === bot.threadId)) openBotDestination(dispatch, bot, threadsShown, open);
   else open(marked, true);
 }
@@ -170,10 +175,11 @@ export function openRoomThread(dispatch: (action: Action) => void, comm: { group
 export interface ThreadTarget {
   botId: string;
   threadId: string;
+  kind?: NotifyKind;
 }
 
 interface ThreadOpeningState extends NotificationRoutingState, Partial<Pick<AppState, "config">> {
-  bots: Array<NotificationThreadOwner & { name: string }>;
+  bots: Array<BotRow & { name: string }>;
 }
 
 /** Follows a notification: its conversation, or what the capture notice said when it had none. */
@@ -206,6 +212,8 @@ export function openThread(
     dispatch({ type: "select", id: group.id });
     if (roomFeedShows(state.config, group)) dispatch(openFeedThread(group.id, target.threadId));
     else if (group.threadId !== target.threadId) dispatch({ type: "switchGroupTask", groupId: group.id, threadId: target.threadId });
+  } else if (owner && target.kind && ["approval", "question", "sign-in", "secret"].includes(target.kind) && waitingThread(owner, target.threadId)) {
+    openBotThreadFocused(dispatch, owner, target.threadId, target.threadId !== owner.threadId);
   } else if (owner) openBotThread(dispatch, owner, target.threadId);
   else if (named) openBot(dispatch, named, threadsShown);
   dispatch({ type: "revealThread", threadId: target.threadId });

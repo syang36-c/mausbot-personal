@@ -65,7 +65,21 @@ describe("an older page whose answer was cut off after its headers", () => {
     const dispatch = vi.fn(), showError = vi.fn();
     loadOlderPage({ type: "loadOlderMessages", threadId: "thread-1" }, { ...initialState, bots: [bot()] }, new Set(), dispatch, showError);
     await vi.waitFor(() => expect(dispatch).toHaveBeenCalled());
-    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "olderMessages", messages: [], hasMore: true }));
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "olderMessages", messages: [], hasMore: true, failed: true }));
     expect(showError).toHaveBeenCalled();
+  });
+
+  it("distinguishes a failed page from an empty success and isolates retry state by thread", () => {
+    const start = { ...initialState, bots: [bot({ hasMore: true })], failedOlder: { other: true as const } };
+    const pending = reducer(start, { type: "loadOlderMessages", threadId: "thread-1" });
+    const page = { type: "olderMessages", threadId: "thread-1", generation: 0, before: "m0", hasMore: true } as const;
+    const failed = reducer(pending, { ...page, messages: [], failed: true });
+    expect(failed.loadingOlder).toEqual({});
+    expect(failed.failedOlder).toEqual({ other: true, "thread-1": true });
+    expect(failed.bots).toBe(start.bots);
+    const loaded = reducer(failed, { ...page, messages: [], hasMore: false });
+    expect(loaded.failedOlder).toEqual({ other: true });
+    expect(loaded.bots[0]?.hasMore).toBe(false);
+    expect(reducer(pending, { ...page, messages: [], before: "gone", failed: true }).failedOlder).toEqual({ other: true });
   });
 });

@@ -31,11 +31,11 @@ export function AvatarActivityDot({ activity }: { activity: RowActivity | null }
 }
 
 /** The same marker on a full row's avatar: a larger dot on its bottom-right corner, cut against the panel. */
-export function AvatarCornerDot({ activity, large }: { activity: Exclude<RowActivity, "working"> | null; large: boolean }) {
+export function AvatarCornerDot({ activity, large, compact }: { activity: Exclude<RowActivity, "working"> | null; large: boolean; compact?: boolean }) {
   if (!activity) return null;
   const { tone, label, testId } = ACTIVITY[activity];
   return <span data-testid={testId} role="status" aria-label={label()} title={label()}
-    className={cn("absolute -right-0.5 -bottom-0.5 rounded-full border-2 border-panel", tone, large ? "size-3" : "size-2.5")} />;
+    className={cn("absolute -right-0.5 -bottom-0.5 rounded-full", tone, compact ? "size-2 ring-2 ring-[var(--row)]" : cn("border-2 border-panel", large ? "size-3" : "size-2.5"))} />;
 }
 
 export type RowDotState = "waiting" | "working" | "failed" | "unread";
@@ -88,10 +88,10 @@ export function titleSaysMain(title: string): boolean {
 
 /** The bot's main thread ("Set as main thread"): one mark for every list of its threads. It never shrinks, so a long
  * title is cut short before it. Beside a title that already says Main it keeps only the star. */
-export function MainThreadMark({ className, threadTitle, iconOnly, description }: { className?: string; threadTitle?: string; iconOnly?: boolean; description?: string }) {
+export function MainThreadMark({ className, threadTitle, iconOnly }: { className?: string; threadTitle?: string; iconOnly?: boolean }) {
   const bare = iconOnly || (threadTitle !== undefined && titleSaysMain(threadTitle));
   const label = t("sidebar.bot.simple.mainThread");
-  return <span role="img" data-main-thread-mark="" aria-label={label} aria-description={description} title={description ? `${label} · ${description}` : label}
+  return <span role="img" data-main-thread-mark="" aria-label={label} title={label}
     className={cn("flex shrink-0 items-center gap-1 text-[12px] font-medium leading-4 text-ink-secondary", className)}>
     <Star size={14} aria-hidden="true" className="fill-current" />{!bare && t("sidebar.threads.main")}
   </span>;

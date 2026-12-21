@@ -30,6 +30,10 @@ describe("named links into a bot's settings", () => {
     expect(linkTarget("access", link({ section: "access" }))).toEqual({ tab: "details", page: "settings", anchor: "computer", popup: "where" });
   });
 
+  it("opens the Simple access popup for a remembered grant", () => {
+    expect(linkTarget("access", link({ section: "access", page: "always" }))).toEqual({ tab: "details", page: "settings", popup: "access" });
+  });
+
   it("opens the Vault pop-up on Bot settings for the vault section and for a link to the vault page", () => {
     expect(linkTarget("vault", null)).toEqual({ tab: "details", page: "settings", anchor: "computer", popup: "vault" });
     expect(linkTarget("vault", link({ section: "vault", page: "vault" }))).toEqual({ tab: "details", page: "settings", popup: "vault" });

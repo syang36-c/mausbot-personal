@@ -1,14 +1,17 @@
 import { memo, useState, type ReactNode } from "react";
 import { useStoreDispatch } from "@/state/store-select";
+import { changeApprovalDecision, useApprovalDecision, type ApprovalDecision } from "@/state/approval-decisions";
+import { openBotSettings } from "./bot-panel/panel-link";
 import { ChevronDown, Monitor, Send, ShieldCheck, TriangleAlert } from "lucide-react";
-import { type Bot, type Message } from "@/state/store";
+import { useStopping } from "@/lib/stop-turn";
+import { api, type Bot, type Message } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { t, tFromServer } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
 import { SkillRequestPreview } from "@/components/SkillRequestPreview";
 import { SkillBatchPreview } from "@/components/SkillBatchPreview";
-import { titledCard, titledCardAction, toolLabel } from "./ApprovalCard";
-import { ASK_DARK_PRIMARY, ASK_QUIET_ANSWER, ASK_QUIET_BUTTON, ASK_SECONDARY_BUTTON, AskDetail, AskHeader, AskKickerRow, askPrimary, type Asker } from "./AskCard";
+import { deletionWords, titledCard, titledCardAction, toolLabel } from "./ApprovalCard";
+import { ASK_BUTTON_SHAPE, ASK_DARK_PRIMARY, ASK_QUIET_ANSWER, ASK_QUIET_BUTTON, ASK_SECONDARY_BUTTON, AskDetail, AskHeader, AskKickerRow, askPrimary, type Asker } from "./AskCard";
 import { approvalDetailText, grantLabel, outboundSummary } from "@/lib/approval-summary";
 import { reviewedSkillSha256 } from "../../shared/skill-request";
 import { awaitsScriptApproval } from "../../shared/routine-request";
@@ -153,16 +156,7 @@ function CopyHeader({ message, asker, line }: { message: Message; asker: Asker; 
   return <AskHeader asker={asker} line={line} origin={useInboxOrigin(message)} />;
 }
 
-export const PendingApprovalPanel = memo(function PendingApprovalPanel({
-  pending,
-  count,
-  index,
-  botName,
-  asker,
-  actions,
-  more,
-  threadId,
-}: {
+interface PanelProps {
   pending: Pending;
   count: number;
   index: number;
@@ -173,19 +167,47 @@ export const PendingApprovalPanel = memo(function PendingApprovalPanel({
   more?: ReactNode;
   locale?: string;
   threadId?: string;
-}) {
+  composer?: { bot?: Bot; onCancelTurn: () => void };
+}
+
+export const PendingApprovalPanel = memo(function PendingApprovalPanel(props: PanelProps) {
+  const { pending, composer, threadId } = props;
+  const stopping = useStopping(threadId ?? "");
+  if (composer && threadId) return (
+    <PendingApprovalActions key={pending.requestId} pending={pending} threadId={threadId} {...composer} stopping={stopping}
+      part={pending.message.inbox ? "primary" : undefined}
+      render={(actions, more, error) => <ApprovalBody {...props} actions={actions} more={more} error={error} />} />
+  );
+  return <ApprovalBody {...props} />;
+});
+
+function ApprovalBody({ pending, count, index, botName, asker, actions, more, threadId, composer, error }: PanelProps & { error?: string }) {
   const [open, setOpen] = useState(false);
   const outbound = pending.message.card ? outboundSummary(pending.message.card) : undefined;
   const appTool = outbound && pending.allowKey?.startsWith("app-tool:") ? pending.allowKey.slice("app-tool:".length) : undefined;
   const heldNote = outbound?.opaque && pending.heldCode === "approval.held.outbound"
     ? t("approval.opaqueCode")
     : tFromServer(pending.heldCode, pending.held);
-  const { line, summary, inline, note, detail } = approvalWords(pending, botName ?? asker?.name);
+  const deletion = composer && deletionWords(pending.message.card);
+  const { line, summary, inline, note, detail } = deletion ? { ...deletion, inline: undefined, detail: "" } : approvalWords(pending, botName ?? asker?.name);
   const detailsId = `approval-details-${pending.requestId}`;
   const hidden = detail && detail !== inline ? detail : "";
   const skill = pending.message.card?.skillRequest;
   const batch = pending.message.card?.skillBatch;
   const placeCard = Boolean(pending.message.card?.computerAsk);
+  const details = (hidden || skill || batch || more) && (
+    <div id={detailsId} hidden={!open} className="mt-3 space-y-2">
+      {hidden && (
+        <pre tabIndex={0} aria-label={t("approval.aria.reviewDetails")}
+          className={cn(!composer && "max-h-40 overflow-auto", "whitespace-pre-wrap break-words rounded-xl bg-ink/[0.045] px-3 py-2 font-mono text-[12px] leading-[18px] text-ink-secondary")}>
+          {hidden}
+        </pre>
+      )}
+      {skill && <SkillRequestPreview request={skill} />}
+      {batch && <SkillBatchPreview batch={batch} threadId={threadId} interactive />}
+      {more}
+    </div>
+  );
   return (
     <div
       role="region"
@@ -199,9 +221,9 @@ export const PendingApprovalPanel = memo(function PendingApprovalPanel({
               : t("approval.aria.pending")
       }
       data-ask-card="approval" data-look="approval-card" data-shell={placeCard ? "kicker" : undefined}
-      className={placeCard ? "px-4 pb-4 pt-3.5" : "px-4 pb-3.5 pt-3"}
+      className={cn(placeCard ? "px-4 pb-4 pt-3.5" : "px-4 pb-3.5 pt-3", composer && "flex max-h-[45dvh] flex-col")}
     >
-      <div className="flex min-w-0 items-center gap-2" aria-live="polite">
+      <div className="flex min-w-0 shrink-0 items-center gap-2" aria-live="polite">
         <div className="min-w-0 flex-1">
           {!placeCard && !pending.message.card?.yourComputer && <h3 data-approval-title className="mb-1 text-[14px] font-medium leading-5 text-ink">{t("approval.required")}</h3>}
           {placeCard ? <AskKickerRow kicker={{ icon: <Monitor />, label: line }} /> : asker ? pending.message.inbox?.origin ? <CopyHeader message={pending.message} asker={asker} line={line} /> : <AskHeader asker={asker} line={line} /> : (
@@ -215,7 +237,7 @@ export const PendingApprovalPanel = memo(function PendingApprovalPanel({
             {t("approval.position", { index: index + 1, count })}
           </span>
         )}
-        {(hidden || skill || batch || more) && (
+        {details && (
           <button
             type="button"
             aria-expanded={open}
@@ -229,43 +251,37 @@ export const PendingApprovalPanel = memo(function PendingApprovalPanel({
           </button>
         )}
       </div>
-      {summary && <p dir="auto" className={cn("whitespace-pre-wrap break-words text-[15px] leading-[22px] text-ink", placeCard ? "mt-2 font-semibold" : "mt-1.5 font-medium")}>{summary}</p>}
-      {pending.message.card?.lendingLift?.memoryToken && (
-        <p className="mt-2 break-words text-[13px] leading-[18px] text-ink-secondary">
-          {t("approval.lendingLift.why")}{" "}
-          <LearnMore onClick={() => void openExternalLink(NOTES_CHANGED_HELP_URL)} />
-        </p>
-      )}
-      {inline && <AskDetail text={inline} mono label={t("approval.aria.reviewDetails")} />}
-      {note && <p dir="auto" data-computer-ask-reason className="mt-1 break-words text-[13px] leading-[18px] text-ink-secondary">{note}</p>}
-      {heldNote && (outbound ? (
-        <p className="mt-2 flex items-center gap-1.5 text-[13px] leading-[18px] text-warning">
-          <Send size={13} aria-hidden="true" className="shrink-0" />
-          <span className="min-w-0 break-words" title={appTool ? undefined : heldNote}>{appTool
-            ? t(outbound.opaque ? "approval.alwaysCode" : "approval.alwaysFile", { tool: appTool })
-            : t("approval.compact.maySend")}</span>
-        </p>
-      ) : (
-        <p className="mt-2 flex items-start gap-1.5 text-[13px] leading-[18px] text-warning">
-          <TriangleAlert size={13} aria-hidden="true" className="mt-0.5 shrink-0" />
-          <span>{heldNote}</span>
-        </p>
-      ))}
-      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">{actions}</div>
-      <div id={detailsId} hidden={!open} className="mt-3 space-y-2">
-        {hidden && (
-          <pre tabIndex={0} aria-label={t("approval.aria.reviewDetails")}
-            className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-ink/[0.045] px-3 py-2 font-mono text-[12px] leading-[18px] text-ink-secondary">
-            {hidden}
-          </pre>
+      <div className={composer ? "min-h-0 overflow-y-auto overscroll-contain" : "contents"}>
+        {summary && <p dir="auto" className={cn("whitespace-pre-wrap break-words text-[15px] leading-[22px] text-ink", placeCard ? "mt-2 font-semibold" : "mt-1.5 font-medium")}>{summary}</p>}
+        {pending.message.card?.lendingLift?.memoryToken && (
+          <p className="mt-2 break-words text-[13px] leading-[18px] text-ink-secondary">
+            {t("approval.lendingLift.why")}{" "}
+            <LearnMore onClick={() => void openExternalLink(NOTES_CHANGED_HELP_URL)} />
+          </p>
         )}
-        {skill && <SkillRequestPreview request={skill} />}
-        {batch && <SkillBatchPreview batch={batch} threadId={threadId} interactive />}
-        {more}
+        {inline && <AskDetail text={inline} scrollable={Boolean(composer)} mono label={t("approval.aria.reviewDetails")} />}
+        {note && <p dir="auto" data-computer-ask-reason className="mt-1 break-words text-[13px] leading-[18px] text-ink-secondary">{note}</p>}
+        {heldNote && (outbound ? (
+          <p className="mt-2 flex items-center gap-1.5 text-[13px] leading-[18px] text-warning">
+            <Send size={13} aria-hidden="true" className="shrink-0" />
+            <span className="min-w-0 break-words" title={appTool ? undefined : heldNote}>{appTool
+              ? t(outbound.opaque ? "approval.alwaysCode" : "approval.alwaysFile", { tool: appTool })
+              : t("approval.compact.maySend")}</span>
+          </p>
+        ) : (
+          <p className="mt-2 flex items-start gap-1.5 text-[13px] leading-[18px] text-warning">
+            <TriangleAlert size={13} aria-hidden="true" className="mt-0.5 shrink-0" />
+            <span>{heldNote}</span>
+          </p>
+        ))}
+        {composer && details}
       </div>
+      {error && <p role="alert" className="mt-2 max-h-16 shrink-0 overflow-y-auto break-words text-[13px] text-danger">{error}</p>}
+      <div className="mt-3 flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>
+      {!composer && details}
     </div>
   );
-});
+}
 
 export function PendingApprovalActions({
   pending,
@@ -274,6 +290,8 @@ export function PendingApprovalActions({
   onCancelTurn,
   part,
   tag,
+  render,
+  stopping,
 }: {
   pending: Pending;
   threadId: string;
@@ -282,6 +300,8 @@ export function PendingApprovalActions({
   part?: "primary" | "more";
   /** Marks each answer for the surface that shows it, as data-<tag>-action. */
   tag?: string;
+  stopping?: boolean;
+  render?: (actions: ReactNode, more?: ReactNode, error?: string) => ReactNode;
 }) {
   const dispatch = useStoreDispatch();
   const ownerOrAdmin = useOwnerOrAdmin();
@@ -299,12 +319,36 @@ export function PendingApprovalActions({
     const sha256 = reviewedSkillSha256(item);
     return sha256 ? [[item.stagedId, sha256]] : [];
   })) : undefined;
-  // One answer per request: every answer is off from the click until the card settles, and back on if sending failed.
-  const [sent, setSent] = useState<string>();
-  const sending = sent === pending.requestId;
+  const state = useApprovalDecision(threadId, pending.requestId);
+  const change = (previous: ApprovalDecision | undefined, next: ApprovalDecision | undefined) =>
+    changeApprovalDecision(threadId, pending.requestId, previous, next);
+  const clicked = state?.status === "sending" ? state.button : undefined;
+  const sending = Boolean(clicked || stopping);
+  const busy = (button: string) => Boolean(render && clicked === button);
+  const error = state?.status === "failed" ? state.error : undefined;
+  const inlineError = error && <p role="alert" className="w-full break-words text-[13px] text-danger">{error}</p>;
+  const tool = pending.allowKey && grantLabel(pending.allowKey);
+  const refresh = async (previous: ApprovalDecision, grant: NonNullable<ApprovalDecision["grant"]>) => {
+    const checking = { status: "checking", grant } as const;
+    if (!change(previous, checking)) return;
+    try {
+      const { messages } = await api<{ messages: Message[] }>(`/api/threads/${encodeURIComponent(threadId)}/messages?around=${encodeURIComponent(pending.message.id)}&limit=1`);
+      const message = messages.find(m => m.id === pending.message.id && m.card?.requestId === pending.requestId);
+      if (!message?.card) throw new Error(t("approval.statusUnknown"));
+      if (message.card.answered || message.card.expired || message.card.dismissed) {
+        dispatch({ type: "messagePatched", threadId, message });
+        dispatch({ type: "forkPanelMessage", threadId, message, patch: true });
+      } else change(checking, { status: "pending", grant });
+    } catch (cause) {
+      change(checking, { status: "unknown", grant, error: cause instanceof Error ? cause.message : String(cause) });
+    }
+  };
   const decide = (behavior: "allow" | "deny", always = false, rememberCommand = false) => {
     if (sending) return;
-    setSent(pending.requestId);
+    const submitting: ApprovalDecision = state?.status === "pending"
+      ? { status: "sending", button: "retry", grant: state.grant }
+      : { status: "sending", button: always || rememberCommand ? "always" : behavior };
+    if (!change(state, submitting)) return;
     dispatch({
       type: "decideRequest",
       threadId,
@@ -319,10 +363,16 @@ export function PendingApprovalActions({
       alwaysAllow: always && bot && pending.allowKey ? { botId: bot.id, key: pending.allowKey } : undefined,
       always: always && !pending.allowKey && pending.allowSession ? true : undefined,
       rememberCommand: rememberCommand || undefined,
-      onError: () => setSent(undefined),
+      onError: () => change(submitting, undefined),
+      onDecisionFailure: (message, saved) => {
+        const grant = submitting.grant ?? (saved && bot && tool ? { botId: bot.id, name: bot.name, tool } : undefined);
+        if (grant) return refresh(submitting, grant);
+        change(submitting, { status: "failed", error: always && pending.allowKey ? t("approval.grantFailed", { error: message }) : message });
+      },
     });
   };
 
+  const deletion = render && pending.message.card?.teamSetupRequest?.deletion;
   const allow = askPrimary(bot?.color);
   const marked = (action: string) => (tag ? { [`data-${tag}-action`]: action } : {});
   const showPrimary = part !== "more";
@@ -330,24 +380,40 @@ export function PendingApprovalActions({
   const turnOn = computerAskWords(pending.message.card, bot?.name ?? t("approval.someone"));
   if (turnOn) {
     if (!showPrimary) return null;
-    return (
+    const choices = (
       <>
         {turnOn.getApp && (
           <a key="get" {...marked("get-app")} href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer" className={ASK_SECONDARY_BUTTON}>{turnOn.getApp}</a>
         )}
         <button key="deny" {...marked("deny")} type="button" onClick={() => decide("deny")} disabled={sending} className={turnOn.turnOn ? ASK_SECONDARY_BUTTON : ASK_QUIET_ANSWER}>
-          {t("computerAsk.action.notNow")}
+          {busy("deny") ? t("approval.submitting") : t("computerAsk.action.notNow")}
         </button>
         {turnOn.turnOn && (
-          <button key="allow" {...marked("allow")} type="button" onClick={() => decide("allow")} disabled={sending} aria-busy={sending || undefined} className={ASK_DARK_PRIMARY}>{turnOn.turnOn}</button>
+          <button key="allow" {...marked("allow")} type="button" onClick={() => decide("allow")} disabled={sending} aria-busy={clicked === "allow" || undefined} className={ASK_DARK_PRIMARY}>{busy("allow") ? t("approval.submitting") : turnOn.turnOn}</button>
         )}
       </>
     );
+    return render ? render(choices, null, error) : <>{inlineError}{choices}</>;
   }
   const appGrant = Boolean(pending.message.card?.outboundRequest && pending.allowKey?.startsWith("app-tool:"));
   const sessionLabel = [t("approval.action.allowSession"), pending.message.card?.sessionRules].filter(Boolean).join(" · ");
-  const tool = pending.allowKey && grantLabel(pending.allowKey);
-  const alwaysLabel = bot && tool && (appGrant || pending.allowKey?.startsWith("provider-tool:"))
+  if (state?.grant) {
+    if (!showPrimary) return null;
+    const { grant } = state;
+    const checking = state.status === "checking";
+    const unknown = state.status === "unknown";
+    const reason = unknown ? state.error : "";
+    const warning = [t("approval.grantSaved", { name: grant.name, tool: grant.tool }), reason].filter(Boolean).join(" ");
+    const choices = <>
+      <button type="button" className={ASK_QUIET_ANSWER} onClick={() => openBotSettings(dispatch, "access", { botId: grant.botId, page: "always" })}>{t("approval.viewPermissions")}</button>
+      <button type="button" disabled={sending || checking} aria-busy={sending || checking} {...allow}
+        onClick={unknown ? () => refresh(state, grant) : () => decide("allow")}>
+        {checking ? t("approval.checking") : unknown ? t("approval.checkStatus") : clicked ? t("approval.submitting") : t("approval.retryDecision")}
+      </button>
+    </>;
+    return render ? render(choices, null, warning) : <><p role="alert" className="w-full break-words text-[13px] text-danger">{warning}</p>{choices}</>;
+  }
+  const alwaysLabel = bot && tool && (render || appGrant || pending.allowKey?.startsWith("provider-tool:"))
     ? t("approval.action.alwaysAllowForBot", { name: bot.name, tool })
     : t("approval.action.alwaysAllow");
   const always = durableRequest || (appGrant && !ownerOrAdmin) ? null
@@ -361,7 +427,7 @@ export function PendingApprovalActions({
           : null;
   const more = showMore && !durableRequest ? [
     <button key="cancel" type="button" onClick={onCancelTurn} disabled={sending} className={ASK_QUIET_ANSWER}>
-      {t("approval.action.cancelTurn")}
+      {stopping ? t("approval.submitting") : t("approval.action.cancelTurn")}
     </button>,
   ] : [];
   const primary = showPrimary ? [
@@ -371,11 +437,12 @@ export function PendingApprovalActions({
         type="button"
         onClick={always.run}
         disabled={sending}
-        aria-label={always.label}
+        aria-busy={busy("always") || undefined}
+        aria-label={busy("always") ? t("approval.submitting") : always.label}
         title={always.hint}
         className={cn(ASK_QUIET_ANSWER, "max-w-full [overflow-wrap:anywhere]")}
       >
-        {always.label}
+        {busy("always") ? t("approval.submitting") : always.label}
       </button>
     ),
     <button
@@ -384,10 +451,11 @@ export function PendingApprovalActions({
       type="button"
       onClick={() => decide("deny")}
       disabled={sending}
+      aria-busy={busy("deny") || undefined}
       autoFocus={titled}
       className={ASK_SECONDARY_BUTTON}
     >
-      {pending.message.card?.lendingLift ? pending.message.card.options[1] : isRoutineRequest || isProfileRequest || titled ? t("approval.action.cancel") : t("approval.action.deny")}
+      {busy("deny") ? t("approval.submitting") : pending.message.card?.lendingLift ? pending.message.card.options[1] : isRoutineRequest || isProfileRequest || titled ? t("approval.action.cancel") : t("approval.action.deny")}
     </button>,
     <button
       key="allow"
@@ -395,11 +463,11 @@ export function PendingApprovalActions({
       type="button"
       onClick={() => decide("allow")}
       disabled={sending || (batch ? batch.items.some((item) => item.status === "pending" && !reviewedSkillSha256(item)) : isSkillRequest && !reviewedSha256)}
-      aria-busy={sending || undefined}
-      className={allow.className}
-      style={allow.style}
+      aria-busy={clicked === "allow" || undefined}
+      className={deletion ? cn(ASK_BUTTON_SHAPE, "bg-danger text-danger-ink hover:brightness-110 disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-focus") : allow.className}
+      style={deletion ? undefined : allow.style}
     >
-      {titled && pending.message.card ? titledCardAction(pending.message.card) : batch ? t("approval.action.confirm") : isSkillRequest
+      {busy("allow") ? t("approval.submitting") : deletion ? t("approval.permanentDelete") : titled && pending.message.card ? titledCardAction(pending.message.card) : batch ? t("approval.action.confirm") : isSkillRequest
         ? pending.message.card?.skillRequest?.action === "update"
           ? t("approval.action.update")
           : t("approval.action.enable")
@@ -408,10 +476,12 @@ export function PendingApprovalActions({
           : t("approval.action.allowOnce")}
     </button>,
   ].filter(Boolean) : [];
-  if (part === "primary") return <>{primary}</>;
+  if (render) return render(primary, more.length ? more : null, error);
+  if (part === "primary") return <>{inlineError}{primary}</>;
   if (part === "more") return more.length ? <div className="flex flex-wrap items-center gap-2">{more}</div> : null;
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
+      {inlineError}
       {more}
       {primary}
     </div>

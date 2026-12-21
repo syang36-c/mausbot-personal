@@ -2,6 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Maximize2, MoreHorizontal, PanelRight, X } from "lucide-react";
 
+import { useAdvancedMode } from "@/lib/interface-mode";
+import { MENU_ROW, MENU_SHEET } from "../menu-recipe";
+import { MENU_ENTER } from "../MenuMotion";
 import { cn } from "@/lib/cn";
 import { canCopyImage, copyImage } from "@/lib/copy-image";
 import { useCopyFeedback } from "@/lib/copy-text";
@@ -274,16 +277,18 @@ export function MediaPaneContent({
     }
   };
 
-  const fileActions = (dark: boolean, row = false): ReactNode[] => [
+  const advanced = useAdvancedMode();
+  const menuRow = advanced ? { className: MENU_ROW, size: 16 } : { className: compactRow, size: 15 };
+  const fileActions = (dark: boolean, row?: typeof menuRow): ReactNode[] => [
     item.kind === "image" && <CopyImage key="copy" src={item.image.src} name={name} dark={dark} row={row} />,
     openUrl && (
-      <a key="open" href={openUrl} target="_blank" rel="noreferrer" role={row ? "menuitem" : undefined} className={row ? menuRow : toolButton(dark)} aria-label={t("attach.openOriginalAria", { name })} title={t("attach.openOriginal")}>
-        <ExternalLink size={15} />{row && t("attach.openOriginal")}
+      <a key="open" href={openUrl} target="_blank" rel="noreferrer" role={row ? "menuitem" : undefined} className={row?.className ?? toolButton(dark)} aria-label={t("attach.openOriginalAria", { name })} title={t("attach.openOriginal")}>
+        <ExternalLink size={row?.size ?? 15} />{row && t("attach.openOriginal")}
       </a>
     ),
     download && (
-      <a key="download" href={download.href} download={download.name} role={row ? "menuitem" : undefined} className={row ? menuRow : toolButton(dark)} aria-label={t("attach.downloadAria", { name })} title={t("attach.download")}>
-        <Download size={15} />{row && t("attach.download")}
+      <a key="download" href={download.href} download={download.name} role={row ? "menuitem" : undefined} className={row?.className ?? toolButton(dark)} aria-label={t("attach.downloadAria", { name })} title={t("attach.download")}>
+        <Download size={row?.size ?? 15} />{row && t("attach.download")}
       </a>
     ),
   ].filter(Boolean);
@@ -296,7 +301,7 @@ export function MediaPaneContent({
           <button type="button" className={toolButton(dark)} aria-label={t("attach.next")} title={t("attach.next")} onClick={() => navigate?.(1)}><ChevronRight size={16} className="rtl:rotate-180" /></button>
         </>
       )}
-      {dark || roomy ? fileActions(dark) : <OverflowMenu name={name}>{fileActions(false, true)}</OverflowMenu>}
+      {dark || roomy ? fileActions(dark) : <OverflowMenu name={name} advanced={advanced}>{fileActions(false, menuRow)}</OverflowMenu>}
       {full ? (
         canDock && <button type="button" className={toolButton(dark)} aria-label={t("media.showBeside")} title={`${t("media.showBeside")} (F)`} onClick={showBeside}><PanelRight size={16} /></button>
       ) : (
@@ -349,7 +354,7 @@ export function MediaPaneContent({
   );
 }
 
-function OverflowMenu({ name, children }: { name: string; children: ReactNode }) {
+function OverflowMenu({ name, advanced, children }: { name: string; advanced: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -367,7 +372,7 @@ function OverflowMenu({ name, children }: { name: string; children: ReactNode })
         <MoreHorizontal size={16} />
       </button>
       {open && (
-        <span role="menu" className="absolute end-0 top-full z-30 mt-1 flex min-w-44 flex-col rounded-xl border border-hairline/40 bg-panel p-1 shadow-xl">
+        <span role="menu" className={cn("absolute end-0 top-full z-30 mt-1 min-w-44", advanced ? [MENU_SHEET, MENU_ENTER] : "flex flex-col rounded-xl border border-hairline/40 bg-panel p-1 shadow-xl")}>
           {children}
         </span>
       )}
@@ -375,14 +380,15 @@ function OverflowMenu({ name, children }: { name: string; children: ReactNode })
   );
 }
 
-function CopyImage({ src, name, dark, row = false }: { src: string; name: string; dark: boolean; row?: boolean }) {
+function CopyImage({ src, name, dark, row }: { src: string; name: string; dark: boolean; row?: { className: string; size: number } }) {
   const { state, copy } = useCopyFeedback(src, copyImage);
+  const size = row?.size ?? 15;
   if (!canCopyImage()) return null;
   const label = state === "copied" ? t("attach.imageCopied") : state === "failed" ? t("attach.copyImageFailed") : t("attach.copyImage");
   return (
-    <button type="button" onClick={copy} role={row ? "menuitem" : undefined} className={cn(row ? menuRow : toolButton(dark), state === "failed" && (dark ? "text-red-300" : "text-danger"))}
+    <button type="button" onClick={copy} role={row ? "menuitem" : undefined} className={cn(row?.className ?? toolButton(dark), state === "failed" && (dark ? "text-red-300" : "text-danger"))}
       aria-label={state === "idle" ? t("attach.copyImageAria", { name }) : label} title={label}>
-      {state === "copied" ? <Check size={15} /> : <Copy size={15} />}{row && label}
+      {state === "copied" ? <Check size={size} /> : <Copy size={size} />}{row && label}
     </button>
   );
 }
@@ -391,7 +397,7 @@ const toolButton = (dark: boolean) => cn(
   "flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
   dark ? "text-white/70 hover:bg-white/10 hover:text-white" : "text-ink-secondary hover:bg-ink/[0.06] hover:text-ink",
 );
-const menuRow = "flex h-8 items-center gap-2 rounded-lg px-2 text-start text-[13px] text-ink hover:bg-ink/[0.06] focus-visible:bg-ink/[0.06] focus-visible:outline-none";
+const compactRow = "flex h-8 items-center gap-2 rounded-lg px-2 text-start text-[13px] text-ink hover:bg-ink/[0.06] focus-visible:bg-ink/[0.06] focus-visible:outline-none";
 
 const trapped = new WeakSet<Event>();
 function trapTab(event: KeyboardEvent<HTMLElement>, dialog: HTMLElement): void {

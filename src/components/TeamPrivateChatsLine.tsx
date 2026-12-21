@@ -51,7 +51,7 @@ export function TeamSharedHeader({ team, onlyPeopleAdded, sharedWith, department
 
 /** On a narrow header only the icon shows, so the bot's name keeps its room. */
 function ChatHeadAudience({ icon, label, ...data }: { icon: ReactNode; label: string } & Record<`data-${string}`, string>) {
-  return <span {...data} title={label} className="flex min-w-0 items-center gap-1 text-[12px] text-ink-secondary">
+  return <span {...data} data-chathead-audience title={label} className="flex min-w-0 items-center gap-1 text-[12px] text-ink-secondary">
     {icon}<span className="truncate @max-[30rem]/chathead:sr-only">{label}</span>
   </span>;
 }

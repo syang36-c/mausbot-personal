@@ -395,3 +395,12 @@ describe("Settings → Features", () => {
     expect(navPages(render("overview"))).not.toContain("features");
   });
 });
+
+it("names the environment on the desktop profile link without promising a shared account", () => {
+  fixture.advanced = true;
+  const html = render("account");
+  expect(html).toContain("Profile");
+  expect(html).toContain("Set your name, photo and introduction for bots on This computer");
+  expect(html).not.toContain("Same on every place");
+  expect(html).not.toContain("Your MausBot account");
+});

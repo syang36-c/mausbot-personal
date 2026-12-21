@@ -6,6 +6,9 @@ import { formatCallDuration } from "../../shared/live-call";
 import { stripLeakedSystemHarnessMessages } from "../../shared/system-message-guard";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { callConversation, type CallConversationEntry, type CallRecordLine } from "@/lib/call-record";
+import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
+import { cn } from "@/lib/cn";
 import { intlLocale, t } from "@/lib/i18n";
 import { activityStepLabel } from "@/lib/live-activity";
 import type { Message } from "@/state/store";
@@ -92,6 +95,8 @@ export function CallSheet({ message, transcript, botName, threadId, busy, partia
   partial: boolean;
   onClose: () => void;
 }) {
+  const advanced = useAdvancedMode();
+  const phone = useMediaQuery(PHONE_LAYOUT);
   const dialog = useRef<HTMLDivElement>(null);
   useModalDialog(dialog, onClose);
   const call = message.call;
@@ -139,8 +144,8 @@ export function CallSheet({ message, transcript, botName, threadId, busy, partia
           {blocks.length === 0 ? (
             <p className="py-10 text-center text-[13px] text-ink-secondary">{t("chat.callSheet.empty")}</p>
           ) : (
-            <div className="flex flex-col gap-2.5">
-              {blocks.map((block) => <SheetBlock key={block.id} block={block} busy={busy} threadId={threadId} />)}
+            <div className={cn("flex flex-col gap-2.5", advanced && !phone && "chat-column w-full")}>
+              {blocks.map((block) => <SheetBlock key={block.id} block={block} sized={advanced && !phone} busy={busy} threadId={threadId} />)}
             </div>
           )}
         </div>
@@ -153,7 +158,7 @@ export function CallSheet({ message, transcript, botName, threadId, busy, partia
   );
 }
 
-function SheetBlock({ block, busy, threadId }: { block: Block; busy: boolean; threadId?: string }): ReactNode {
+function SheetBlock({ block, busy, threadId, sized }: { block: Block; sized: boolean; busy: boolean; threadId?: string }): ReactNode {
   if (block.kind === "lines") {
     return (
       <ul className="flex flex-col gap-0.5 pl-1 text-[13px] text-ink-secondary">
@@ -161,10 +166,11 @@ function SheetBlock({ block, busy, threadId }: { block: Block; busy: boolean; th
       </ul>
     );
   }
+  const body = sized ? "chat-text text-[15px]" : "text-[14px] leading-relaxed";
   if (block.kind === "said") {
     return (
       <div className="flex justify-end">
-        <div className="w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-bubble-user px-3.5 py-2 text-[14px] leading-relaxed text-ink">
+        <div className={cn("w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-bubble-user px-3.5 py-2 text-ink", body)}>
           {block.message.text}
         </div>
       </div>
@@ -173,7 +179,7 @@ function SheetBlock({ block, busy, threadId }: { block: Block; busy: boolean; th
   if (block.kind === "spoken") {
     return (
       <div className="flex justify-start">
-        <div className="w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-card px-3.5 py-2 text-[14px] leading-relaxed text-ink">
+        <div className={cn("w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-card px-3.5 py-2 text-ink", body)}>
           {block.text}
         </div>
       </div>
@@ -183,7 +189,7 @@ function SheetBlock({ block, busy, threadId }: { block: Block; busy: boolean; th
   if (!text.trim()) return null;
   return (
     <div className="flex justify-start">
-      <div className="w-fit min-w-0 max-w-[85%] rounded-2xl bg-card px-3.5 py-2 text-[14px] leading-relaxed text-ink">
+      <div className={cn("w-fit min-w-0 max-w-[85%] rounded-2xl bg-card px-3.5 py-2 text-ink", body)}>
         <ChatMarkdown text={text} message={threadId ? { threadId, messageId: block.message.id } : undefined} />
       </div>
     </div>

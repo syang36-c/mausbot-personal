@@ -76,7 +76,7 @@ it("resolves a relative link written in a shown Markdown file from that file's f
     const page: WorkspaceDocItem = { id: "file:kb", kind: "file", path: "wiki/kling.md", title: "kling.md", cwd: "/mnt/c/Users/admin/kb" };
     const fetchFileImpl = async () => "See [the transcript](../raw/clips/kling-xhs.md).";
     await act(async () => { root.render(createElement(HerdrDocumentViewer, { doc: page, onClose: () => {}, fetchFileImpl })); });
-    const link = await vi.waitFor(() => [...host.querySelectorAll<HTMLElement>("span, button")].find((node) => node.textContent === "the transcript")!);
+    const link = await vi.waitFor(() => [...host.querySelectorAll<HTMLButtonElement>("button[data-workspace-file-link]")].find((node) => node.textContent === "the transcript")!);
     await act(async () => { link.click(); });
     const resolve = fetch.mock.calls.find(([url]) => url.includes("/api/external-agents/fs/resolve"));
     expect(JSON.parse(String(resolve![1]!.body))).toMatchObject({ rawRef: "../raw/clips/kling-xhs.md", cwd: "/mnt/c/Users/admin/kb/wiki" });

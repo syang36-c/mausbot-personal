@@ -6,6 +6,7 @@ import {
   isDictationToggle,
   isFocusComposerShortcut,
   isSidebarToggle,
+  isThreadsPaneToggle,
   panelShortcut,
   SHORTCUT_GROUPS,
   shortcutGroupsFor,
@@ -42,12 +43,38 @@ describe("keyboard-shortcuts", () => {
   it("lists ⌘\\ or Ctrl+\\ for collapsing the sidebar, and matches only that chord", () => {
     const item = SHORTCUT_GROUPS.flatMap((group) => group.items).find((entry) => entry.id === "toggle-sidebar")!;
     expect(item).toMatchObject({ description: "Collapse or expand the sidebar", macKeys: ["⌘", "\\"], winKeys: ["Ctrl", "\\"] });
-    const chord = { key: "\\", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, defaultPrevented: false };
+    const chord = { key: "\\", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, defaultPrevented: false, isComposing: false, keyCode: 0, target: null };
     expect(isSidebarToggle(chord)).toBe(true);
     expect(isSidebarToggle({ ...chord, metaKey: false, ctrlKey: true })).toBe(true);
     expect(isSidebarToggle({ ...chord, metaKey: false })).toBe(false);
     expect(isSidebarToggle({ ...chord, shiftKey: true })).toBe(false);
     expect(isSidebarToggle({ ...chord, defaultPrevented: true })).toBe(false);
+  });
+
+  it("routes shifted backslash and pipe to the threads pane alone on each platform", () => {
+    const items = SHORTCUT_GROUPS.flatMap(group => group.items);
+    expect(items.find(item => item.id === "toggle-threads-pane")).toMatchObject({ macKeys: ["⌘", "⇧", "\\"], winKeys: ["Ctrl", "Shift", "\\"] });
+    expect(items.find(item => item.id === "cycle-chat-focus")?.winKeys).toEqual(["F6 / Shift+F6"]);
+    for (const mac of [true, false]) for (const key of ["\\", "|"]) {
+      const event = { key, metaKey: mac, ctrlKey: !mac, shiftKey: true, altKey: false, defaultPrevented: false, isComposing: false, keyCode: 0, target: null };
+      expect(isThreadsPaneToggle(event, mac)).toBe(true);
+      expect(isThreadsPaneToggle(event, !mac)).toBe(false);
+      expect(isSidebarToggle(event)).toBe(false);
+      for (const bad of [{ shiftKey: false }, { altKey: true }, { ctrlKey: true, metaKey: true }, { key: "/" }, { isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+        expect(isThreadsPaneToggle({ ...event, ...bad }, mac)).toBe(false);
+      }
+    }
+  });
+
+  it("blocks both sidebar shortcuts in dialogs, thread overlays and row editors", () => {
+    vi.stubGlobal("HTMLElement", Target);
+    try {
+      for (const selector of ["dialog", "[role=dialog]", "[role=alertdialog]", "[data-thread-overlay]", "[data-bot-threads-pane] input", "[data-sidebar-bot-row] input"]) {
+        const event = { key: "\\", metaKey: false, ctrlKey: true, shiftKey: false, altKey: false, defaultPrevented: false, isComposing: false, keyCode: 0, target: new Target(selector) };
+        expect(isSidebarToggle(event)).toBe(false);
+        expect(isThreadsPaneToggle({ ...event, shiftKey: true }, false)).toBe(false);
+      }
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("lists Start fresh with its chord and a catalogued description", () => {

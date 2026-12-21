@@ -5,6 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadSnapshotBoundary, StoreProvider, useStore, type AppState, type Bot } from "./store";
+import { setAdvancedMode } from "@/lib/interface-mode";
+import { act } from "react";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -34,7 +36,8 @@ let root: Root | undefined;
 const holds = new Map<string, ReturnType<typeof deferred<Response>>>();
 const queuedResponses = new Map<string, Promise<Response>[]>();
 const requests: string[] = [];
-function Probe() { state = useStore().state; return null; }
+let dispatch: ReturnType<typeof useStore>["dispatch"];
+function Probe() { ({ state, dispatch } = useStore()); return null; }
 
 beforeEach(() => {
   holds.clear(); queuedResponses.clear(); requests.length = 0;
@@ -234,4 +237,67 @@ describe("snapshot load boundary", () => {
     expect(next).toHaveBeenCalledOnce();
     expect(errors).toEqual(["config: config threw"]);
   });
+});
+
+it("retries a failed notification snapshot at once and preserves concurrent reads", async () => {
+  const held = deferred<Response>();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  queuedResponses.set("/api/notifications", [Promise.resolve(Response.json({ error: "offline" }, { status: 503 })), held.promise]);
+  await mount();
+  await vi.waitFor(() => expect(state.notificationsLoadFailed).toBe(true));
+  expect(state.notificationsLoaded).toBe(false);
+  flushSync(() => dispatch({ type: "retryNotifications" }));
+  flushSync(() => dispatch({ type: "retryNotifications" }));
+  expect(requests.filter(path => path === "/api/notifications")).toHaveLength(2);
+  FixtureSource.current.send({ kind: "notifications.read", ids: ["old"] });
+  held.resolve(json({ notifications: [{ id: "old", at: 1, read: false }] }));
+  await vi.waitFor(() => expect(state.notificationsLoadFailed).toBe(false));
+  expect(state.notificationsLoaded).toBe(true);
+  expect(state.notifications[0]?.read).toBe(true);
+});
+
+it("keeps stale progress after four seconds until the replacement snapshot is applied", async () => {
+  setAdvancedMode(true);
+  try {
+    await mount();
+    await vi.waitFor(() => expect(state.connected).toBe(true));
+    const held = deferred<Response>();
+    vi.useFakeTimers();
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    act(() => FixtureSource.current.onerror?.());
+    act(() => vi.advanceTimersByTime(3999));
+    expect(state.liveStage).toBe("opening");
+    expect(state.progressStale).toBeFalsy();
+    act(() => vi.advanceTimersByTime(1));
+    expect(state.progressStale).toBe(true);
+    const path = requests.find(p => p.startsWith("/api/bots?"))!;
+    holds.set(path, held);
+    holds.set(path + "&open=" + bot.id, held);
+    act(() => FixtureSource.current.onopen?.());
+    expect(state.connected).toBe(false);
+    act(() => FixtureSource.current.send({ kind: "hello", resumed: false, cursor: "fixture:1" }));
+    expect(state.liveStage).toBe("syncing");
+    expect(state.progressStale).toBe(true);
+    await act(async () => { held.resolve(json({ bots: [bot], groups: [] })); await vi.advanceTimersByTimeAsync(1); });
+    expect(state.connected).toBe(true);
+    expect(state.progressStale).toBe(false);
+    expect(state.liveStage).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+    setAdvancedMode(false);
+  }
+});
+
+it("retains loaded notifications on a background failure until a successful retry", async () => {
+  const path = "/api/notifications";
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  queuedResponses.set(path, [Promise.resolve(json({ notifications: [{ id: "kept", at: 1 }] })), Promise.resolve(Response.json({ error: "away" }, { status: 503 }))]);
+  await mount();
+  await vi.waitFor(() => expect(state.notificationsLoaded).toBe(true));
+  FixtureSource.current.send({ kind: "hello", resumed: false, cursor: "fixture:2" });
+  await vi.waitFor(() => expect(state.notificationsLoadFailed).toBe(true));
+  expect(state.notifications.map(entry => entry.id)).toEqual(["kept"]);
+  flushSync(() => dispatch({ type: "retryNotifications" }));
+  await vi.waitFor(() => expect(state.notificationsLoadFailed).toBe(false));
+  expect(requests.filter(p => p === path)).toHaveLength(3);
 });

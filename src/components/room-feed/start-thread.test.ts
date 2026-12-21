@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/state/api";
+import { rememberPendingSend } from "@/lib/drafts";
 import type { Action } from "@/state/store";
 import { startFeedThread } from "./start-thread";
 
@@ -7,6 +8,24 @@ type SendGroup = Extract<Action, { type: "sendGroup" }>;
 const send = (extra: Partial<SendGroup> = {}): SendGroup => ({ type: "sendGroup", groupId: "room", text: "Plan the launch", sendId: `s-${Math.random()}`, threadId: "feed-room", mode: "chat", ...extra });
 
 describe("a line sent from the room feed", () => {
+  it("records the created thread before dispatch so a reload cannot start a second one", async () => {
+    const line = send({ sendId: "feed-first" });
+    const values = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (key: string) => values.get(key), setItem: (key: string, value: string) => values.set(key, value) });
+    try {
+      rememberPendingSend({ draftId: "group:room:feed-room", threadId: "feed-room", sendId: "feed-first", revision: 0, attachments: [], text: line.text, requestText: line.text });
+      const dispatch = vi.fn((action: Action) => {
+        if (action.type === "sendGroup") expect(JSON.parse(sessionStorage.getItem("omb-pending-sends")!)["feed-first"]).toMatchObject({
+          threadId: "created", draftId: "group:room:created", sendId: line.sendId,
+        });
+      });
+      await startFeedThread(line, dispatch, (async () => ({ task: { threadId: "created" } })) as never);
+      expect(dispatch).toHaveBeenCalledWith({ ...line, threadId: "created" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("makes a thread without making it the room's current one, opens it beside the feed, then sends there", async () => {
     const request = vi.fn(async () => ({ group: { id: "room", threadId: "current" }, task: { threadId: "new" } }));
     const dispatch = vi.fn();

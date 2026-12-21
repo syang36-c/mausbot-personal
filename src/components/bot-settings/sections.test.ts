@@ -16,6 +16,11 @@ describe("bot settings search", () => {
     setLocale("en");
   });
 
+  it("finds identity by its Chinese field labels", () => {
+    setLocale("zh");
+    for (const label of ["名称", "头衔", "简介", "头像"]) expect(found(label)).toContain("identity");
+  });
+
   it("finds only the instructions editor by its English and Chinese names", () => {
     expect(found("instructions")).toEqual(["soul"]);
     setLocale("zh");

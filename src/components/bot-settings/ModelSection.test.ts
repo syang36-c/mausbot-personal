@@ -124,6 +124,19 @@ describe("a bot's backup models", () => {
 });
 
 describe("a bot's image model", () => {
+  it("disables incompatible image routes with specific reasons and retains a missing saved route", () => {
+    const original = [...instances];
+    const vision = { ...engine("vision", "Vision", ["v"]), capabilities: { images: true, nativeImageInput: true } } as InstanceInfo;
+    const primary = { ...engine("primary", "Primary", ["p"]), capabilities: { agentsMcp: true } };
+    instances.splice(0, instances.length, primary, vision, { ...vision, instanceId: "folder", driverKind: "codex" });
+    try {
+      const markup = renderToStaticMarkup(createElement(ImageModelRow, { bot: { ...bot([]), imageModelSelection: { instanceId: "missing", model: "old" } } }));
+      expect(markup).toContain("old (unavailable)");
+      expect(markup).toContain('disabled="">V · Missing required tools');
+      expect(markup).toContain('disabled="">V · Incompatible with the current project folder');
+      expect(markup).toContain("Conversations with their own model keep it");
+    } finally { instances.splice(0, instances.length, ...original); }
+  });
   it("offers only engines that receive images, and keeps a saved route visible", () => {
     const original = [...instances];
     const vision = { ...engine("vision", "Vision", ["v1", "v2"]), capabilities: { images: true, nativeImageInput: true } } as InstanceInfo;

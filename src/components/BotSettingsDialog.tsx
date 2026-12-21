@@ -1,3 +1,4 @@
+import { imeComposing } from "@/lib/send-key";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { ChevronDown, ExternalLink, Search, X } from "lucide-react";
 
@@ -27,6 +28,7 @@ import { VisibilitySection } from "./bot-settings/VisibilitySection";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { BotPanel } from "./bot-panel/PanelShell";
+import { openBotSettings, usePanelLink } from "./bot-panel/panel-link";
 import { LivesOnLine } from "./LivesOn";
 import { LibraryTab } from "./bot-panel/LibraryTab";
 import { BOT_PANEL_ID, sidePanelCls, useSidePanelLeave } from "./bot-panel/side-panel";
@@ -63,6 +65,7 @@ export function BotSettingsDialog({ bot, overlay = false }: {
   const advanced = useAdvancedMode();
   const simpleView = !advanced;
   const linkedSection = !collapsed && !state.botSettingsExpandRemembered ? section : null;
+  const link = usePanelLink();
   const slackUrl = useSlackManagementUrl(bot.id);
   const ownerOrAdmin = useOwnerOrAdmin();
   const teamName = useTeamName();
@@ -88,9 +91,10 @@ export function BotSettingsDialog({ bot, overlay = false }: {
   useEffect(() => {
     if (collapsed) return;
     if (q) { setQuery(""); return; }
-    dialogRef.current?.querySelector(`[data-bot-settings-section="${section}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [collapsed, section, q]);
+    const target = linkedSection === "access" && link?.section === "access" && link.page === "always"
+      ? "[data-always-allow]" : `[data-bot-settings-section="${section}"]`;
+    dialogRef.current?.querySelector(target)?.scrollIntoView({ block: "nearest" });
+  }, [collapsed, section, linkedSection, link, q]);
 
   useEffect(() => {
     setQuery("");
@@ -103,6 +107,7 @@ export function BotSettingsDialog({ bot, overlay = false }: {
     if (!edgeShown(readEdgePull(), "right")) dialog?.focus();
 
     const onKey = (event: KeyboardEvent) => {
+      if (imeComposing(event)) return;
       const nested = dialog?.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
       if (nested && nested.getClientRects().length > 0) return;
       if (dialog && event.target instanceof Node && !dialog.contains(event.target)) return;
@@ -242,7 +247,7 @@ export function BotSettingsDialog({ bot, overlay = false }: {
               dispatch({ type: "toggleSettings", open: true });
             }}
             onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
+              if (imeComposing(e.nativeEvent) || e.key !== "Escape") return;
               e.stopPropagation();
               if (query) setQuery("");
               else dispatch({ type: "toggleSettings", open: false });
@@ -279,7 +284,7 @@ export function BotSettingsDialog({ bot, overlay = false }: {
                       dispatch({ type: "toggleSettings", open: true });
                       return;
                     }
-                    dispatch({ type: "toggleSettings", open: true, section: id });
+                    openBotSettings(dispatch, id);
                   }}
                   aria-expanded={open}
                   className={cn(

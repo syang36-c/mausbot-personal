@@ -188,3 +188,38 @@ it("scrolls a full field to the caret's line after the app writes a new line its
   offsetTop.mockRestore();
   expect(document.body.children, "and leaves no measuring element behind").toHaveLength(1);
 });
+
+it("fits six padded lines during Chinese composition and scrolls the mirror on line seven", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  document.head.appendChild(document.createElement("style")).textContent = ".wide { line-height: 24px; padding: 4px }";
+  let lines = 6;
+  const restore = fakeHeights(() => lines);
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const inputRef = createRef<HTMLTextAreaElement>();
+  const show = (value: string) => act(async () => root.render(createElement(MentionTextarea, {
+    stacked: true, inputRef, className: "wide", peers: [{ name: "甲" }], value, onChange: () => {},
+  })));
+  try {
+    const first = "甲\n".repeat(5);
+    await show(first + "jia");
+    const input = inputRef.current!;
+    await act(async () => { input.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+    await show(first + "@甲");
+    input.setSelectionRange(input.value.length, input.value.length);
+    await act(async () => { input.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    expect(input.clientHeight).toBe(152);
+    expect(input.scrollHeight).toBe(input.clientHeight);
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(document.querySelector(".mention-highlight")?.textContent).toBe("@甲");
+    lines++;
+    await show(first + "@甲\n乙");
+    expect(input.clientHeight).toBe(152);
+    expect(input.scrollHeight).toBe(176);
+    input.scrollTop = 24;
+    await act(async () => { input.dispatchEvent(new Event("scroll")); });
+    expect(document.querySelector(".mention-editor-mirror")!.scrollTop).toBe(24);
+  } finally {
+    act(() => root.unmount());
+    restore();
+  }
+});

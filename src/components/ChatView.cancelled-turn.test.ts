@@ -3,6 +3,7 @@ import { createElement, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { t } from "@/lib/i18n";
 import type { Bot, InstanceInfo } from "@/state/store";
 import type { ApprovalModeSelector } from "./ApprovalModeSelector";
 import type { ModelPicker } from "./ModelPicker";
@@ -90,6 +91,25 @@ describe("a cancelled turn", () => {
       messageId: "ask",
       text: "Try the new model",
     });
+  });
+
+  it("keeps Regenerate off the previous answer when the last request stopped before any text", () => {
+    render({ ...bot, messages: [
+      { ...ask, id: "first", text: "First request" },
+      { id: "answer", parentId: "first", role: "bot", kind: "text", at: 2, text: "Previous answer" },
+      { ...ask, at: 3, parentId: "answer" },
+      { id: "cancel", parentId: ask.id, role: "bot", kind: "activity", at: 4, tool: { name: "stopped: Stopped", ok: true } },
+    ] });
+    const menu = host.querySelector<HTMLButtonElement>('[data-mid="answer"] button[aria-haspopup="menu"]')!;
+    flushSync(() => menu.click());
+    const items = [...host.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
+    expect(items.length).toBeGreaterThan(0);
+    expect(items).not.toContain(t("chat.regenerate"));
+    flushSync(() => menu.click());
+    flushSync(() => retry()!.click());
+    expect(fixture.dispatch.mock.calls.filter(([action]) => action.type === "editMessage")).toEqual([
+      [{ type: "editMessage", botId: bot.id, threadId: bot.threadId, messageId: ask.id, text: ask.text }],
+    ]);
   });
 
   it("reads a legacy error row and a stored stop the same way", () => {

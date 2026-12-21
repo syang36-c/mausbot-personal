@@ -183,14 +183,14 @@ describe("OpenAICompatDriver", () => {
     }
   });
 
-  it("retries a failed GLM discovery when setup is awaiting an explicit refresh", async () => {
+  it.each([undefined, "glm-5.3"])("retries a failed GLM discovery when setup is awaiting an explicit refresh (default %s)", async (model) => {
     let respond!: (response: Response) => void;
     const first = new Promise<Response>((resolve) => { respond = resolve; });
     const fetchMock = vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce(Response.json({ data: [{ id: "glm-5.3" }] }));
     vi.stubGlobal("fetch", fetchMock);
     const instance = await OpenAICompatDriver.create({
       instanceId: "glm", displayName: "GLM", enabled: true,
-      config: OpenAICompatDriver.decodeConfig({ url: "https://api.z.ai/api/paas/v4", key: "test" }), environment: {},
+      config: OpenAICompatDriver.decodeConfig({ url: "https://api.z.ai/api/paas/v4", key: "test", model }), environment: {},
     });
     try {
       const refreshed = instance.refreshModels?.();
@@ -406,6 +406,25 @@ describe("OpenAICompatDriver", () => {
     expect(completions).toBe(2);
     recorder.stop();
     await inst.dispose();
+  });
+
+  it.each(["401", "timeout"])("reports a manual model refresh failure (%s) and keeps the last catalog", async (failure) => {
+    const fetchModels = vi.fn(async () => Response.json({ data: [{ id: "last-good" }] }));
+    vi.stubGlobal("fetch", fetchModels);
+    const instance = await OpenAICompatDriver.create({
+      instanceId: "custom", displayName: "Custom", enabled: true,
+      config: OpenAICompatDriver.decodeConfig({ url: "https://custom.example/v1", key: "fixture" }), environment: {},
+    });
+    try {
+      await vi.waitFor(() => expect(instance.models.default).toBe("last-good"));
+      const catalog = instance.models;
+      if (failure === "401") fetchModels.mockResolvedValueOnce(new Response(null, { status: 401 }));
+      else fetchModels.mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
+      await expect(instance.refreshModels!()).rejects.toThrow();
+      expect(instance.models).toEqual(catalog);
+    } finally {
+      await instance.dispose();
+    }
   });
 
   it("exposes a refreshed model catalog", async () => {

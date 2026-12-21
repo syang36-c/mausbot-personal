@@ -34,6 +34,9 @@ describe("diagram save eligibility", () => {
     expect(diagramIsSaveable("<svg/>", null, "graph TD")).toBe(false);
   });
 });
+import { StoreContext } from "@/state/store-context";
+import { WorkspaceFileContext } from "./herdr/UniversalFilePreview";
+import * as snippets from "@/lib/code-block";
 import { getSnippetFileName, parseFenceInfo } from "@/lib/code-block";
 import { markdownImageName, markdownImageOpenUrl } from "@/lib/markdown-image";
 import { BotEditorStore, initialState, StoreProvider } from "@/state/store";
@@ -436,7 +439,7 @@ describe("repaired tables", () => {
     const html = renderToStaticMarkup(createElement(ChatMarkdown, {
       text: "Pros | Cons\n---\n\n| a \\| b | c |\n| --- | --- |\n| 1 | 2 |",
     }));
-    expect(html).toContain('tracking-[-0.005em]">Pros | Cons</div>');
+    expect(html).toContain('tracking-[-0.005em]">Pros | Cons</h2>');
     expect(html.match(/<table\b/g)).toHaveLength(1);
     expect(html).toContain(">a | b</span>");
     expect(html.match(/<th\b/g)).toHaveLength(2);
@@ -639,7 +642,7 @@ describe("#Title thread links in markdown", () => {
     const markup = render("`#QA PR 245` in code, [#QA PR 245](https://example.test) as a link, #123 an issue\n\n# QA PR 245\n\nplain");
     expect(markup).not.toContain("data-thread-link");
     expect(markup).toContain("<code");
-    expect(markup).toContain('tracking-[-0.01em]">QA PR 245</div>');
+    expect(markup).toContain('tracking-[-0.01em]">QA PR 245</h1>');
   });
 
   it("does nothing without any visible threads", () => {
@@ -1283,7 +1286,162 @@ describe("ChatMarkdown attachments", () => {
   });
 });
 
+it("retains six heading levels with slugs, direction and unbroken text wrapping", () => {
+  const name = "filename".repeat(50);
+  const text = Array.from({ length: 6 }, (_, i) => "#".repeat(i + 1) + " " + name).join("\n\n");
+  const host = document.createElement("div");
+  host.innerHTML = renderToStaticMarkup(createElement(ChatMarkdown, { text }));
+  const headings = host.querySelectorAll("[data-md-slug][dir]");
+  expect([...headings].map((node) => node.tagName)).toEqual(["H1", "H2", "H3", "H4", "H5", "H6"]);
+  expect([...headings].every((node) => node.textContent === name)).toBe(true);
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles.css"), "utf8");
+  expect(css).toContain("h1, h2, h3, h4, h5, h6, blockquote) { overflow-wrap: anywhere; }");
+});
+
+it("centers a code range on ordinary click in the message preview dialog and leaves delivered copies unmarked", async () => {
+  const host = document.createElement("div"), root = createRoot(host);
+  const message = { threadId: "t", messageId: "m" };
+  const text = "[code](/work/a.ts#L2-L3)";
+  const source = "one\ntwo\nthree\nfour";
+  const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(source));
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  shiki.codeToHtml.mockResolvedValue(`<pre><code>${source.split("\n").map(line => `<span class="line">${line}</span>`).join("\n")}</code></pre>`);
+  const open = async (delivered?: Record<string, string>) => {
+    await act(async () => root.render(createElement(ChatMarkdown, { key: delivered ? "copy" : "original", text, message, delivered })));
+    await act(async () => host.querySelector<HTMLElement>("button span.break-all")!.click());
+    await act(async () => { await import("./MarkdownFilePreview"); });
+    await vi.waitFor(async () => {
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+      expect(document.querySelectorAll("dialog [data-code-file] .line")).toHaveLength(4);
+    });
+    return [...document.querySelectorAll("dialog [data-code-file] .line[data-code-target]")];
+  };
+  try {
+    const marked = await open();
+    expect(marked.map(line => line.textContent)).toEqual(["two", "three"]);
+    expect((scroll.mock.contexts[0] as HTMLElement).textContent?.trim()).toBe("two");
+    expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ block: "center" }));
+    expect(await open({ "/work/a.ts": "/store/copy.ts" })).toEqual([]);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls.map(([url, init]) => [String(url), JSON.parse(String(init?.body))])).toEqual([
+      [expect.stringMatching(/\/api\/threads\/t\/messages\/m\/file$/), { path: "/work/a.ts" }],
+      [expect.stringMatching(/\/api\/threads\/t\/messages\/m\/file$/), { path: "/store/copy.ts" }],
+    ]);
+    expect(messageReferencesFile(text, "/work/a.ts")).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    request.mockRestore();
+    scroll.mockRestore();
+    shiki.codeToHtml.mockReset();
+  }
+});
+
+it("passes line anchors to the workspace resolver while displaying and saving the path alone", async () => {
+  const host = document.createElement("div"), root = createRoot(host);
+  const refs: string[] = [];
+  const request = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    if (String(input).endsWith("/api/external-agents/fs/resolve")) refs.push(JSON.parse(String(init?.body)).rawRef);
+    return Response.json({ found: false });
+  });
+  try {
+    const text = "[code](file:///work/a%20b.ts#L90-L92)";
+    await act(async () => root.render(createElement(WorkspaceFileContext, { value: { enabled: true } }, createElement(ChatMarkdown, { text }))));
+    const button = host.querySelector<HTMLButtonElement>("[data-workspace-file-link]")!;
+    expect(button.dataset.workspaceFileLink).toBe("/work/a b.ts");
+    await act(async () => button.click());
+    const message = { messageId: "m", threadId: "t" };
+    await act(async () => root.render(createElement(ChatMarkdown, { message, text: "[code](/work/a%20b.ts#L12)" })));
+    await act(async () => { host.querySelector("button span.break-all")!.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); });
+    await act(async () => root.render(createElement(ChatMarkdown, { message, text: "[code](/work/a.ts#L12)", delivered: { "/work/a.ts": "/store/copy.ts" } })));
+    await act(async () => { host.querySelector("button span.break-all")!.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); });
+    expect(refs).toEqual(["/work/a b.ts#L90-L92", "/work/a b.ts#L12", "/store/copy.ts"]);
+  } finally {
+    request.mockRestore();
+    act(() => root.unmount());
+  }
+});
+
 describe("ChatMarkdown code blocks", () => {
+  it("keeps the phone and Simple heading and code layouts unchanged", async () => {
+    const host = document.createElement("div"), root = createRoot(host);
+    const text = "# Title\n\n~~~unbundled\n" + "line\n".repeat(25) + "~~~";
+    const media = vi.spyOn(window, "matchMedia").mockReturnValue(window.matchMedia("all"));
+    try {
+      await act(async () => root.render(createElement(ChatMarkdown, { text })));
+      expect(host.querySelector("div.md-heading")).not.toBeNull();
+      expect(host.querySelector(".chat-code-actions [aria-expanded]")).toBeNull();
+      media.mockRestore();
+      mode.advanced = false;
+      await act(async () => root.render(createElement(ChatMarkdown, { key: "simple", text })));
+      expect(host.querySelector("div.md-heading")).not.toBeNull();
+      expect(host.querySelector(".chat-code-actions")).toBeNull();
+      expect(host.querySelector("[data-code-plate]")).not.toBeNull();
+    } finally {
+      mode.advanced = true;
+      media.mockRestore();
+      act(() => root.unmount());
+    }
+  });
+
+  it("folds only above 24 lines, copies and downloads the full source and reveals a hidden search match", async () => {
+    const host = document.createElement("div"), root = createRoot(host);
+    const lines = Array.from({ length: 25 }, (_, i) => "line " + (i + 1));
+    const message = { threadId: "thread", messageId: "reply" };
+    const draw = (count: number, matchText?: string) => act(async () => {
+      const focusMessage = matchText ? { ...message, matchText, nonce: count, consumed: false } : null;
+      root.render(createElement(StoreContext, { value: { state: { focusMessage } } as never },
+        createElement(ChatMarkdown, { message, text: "~~~unbundled\n" + lines.slice(0, count).join("\n") + "\n~~~" })));
+    });
+    const download = vi.spyOn(snippets, "downloadSnippetFile").mockImplementation(() => {});
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const toggle = () => host.querySelector<HTMLButtonElement>(".chat-code-actions [aria-expanded]");
+    try {
+      await draw(24);
+      expect(toggle()).toBeNull();
+      await draw(25);
+      expect(host.querySelector(".chat-code-block")?.classList.contains("md:overflow-clip")).toBe(true);
+      const toolbar = toggle()!.closest(".chat-code-actions")!.parentElement!;
+      expect([...toolbar.classList]).toEqual(expect.arrayContaining(["md:sticky", "md:top-[var(--glass-top,0px)]", "md:z-10", "md:bg-inset"]));
+      expect(toggle()!.getAttribute("aria-expanded")).toBe("true");
+      expect(host.querySelector("pre")!.classList.contains("overflow-x-auto")).toBe(true);
+      await act(async () => toggle()!.click());
+      expect(toggle()!.textContent).toBe("Show all 25 lines");
+      expect(host.querySelector("pre")!.textContent).toBe(lines.slice(0, 8).join("\n"));
+      await act(async () => host.querySelector<HTMLButtonElement>('[title="Copy code"]')!.click());
+      expect(copy).toHaveBeenCalledWith(lines.join("\n"));
+      expect(host.querySelector("[role=status]")?.classList.contains("text-ink")).toBe(true);
+      await act(async () => host.querySelector<HTMLButtonElement>('[title="Download snippet as file"]')!.click());
+      expect(download).toHaveBeenCalledWith(expect.any(String), lines.join("\n"));
+      await draw(25, "line 4");
+      expect(toggle()!.getAttribute("aria-expanded")).toBe("false");
+      await draw(25, "LINE 24");
+      expect(toggle()!.getAttribute("aria-expanded")).toBe("true");
+      expect(host.querySelector("pre")!.textContent).toBe(lines.join("\n"));
+    } finally {
+      copy.mockRestore();
+      download.mockRestore();
+      act(() => root.unmount());
+    }
+  });
+
+  it("uses readable selected controls and wrapping actions for code and Mermaid", async () => {
+    const host = document.createElement("div"), root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(ChatMarkdown, { text: "~~~text\none\n~~~\n\n~~~mermaid\nflowchart LR\nA-->B\n~~~" })));
+      const actions = host.querySelectorAll<HTMLElement>(".chat-code-actions");
+      expect(actions).toHaveLength(2);
+      for (const action of actions) {
+        expect(action.classList.contains("flex-wrap")).toBe(true);
+        const toggle = action.querySelector<HTMLButtonElement>("[aria-pressed]")!;
+        await act(async () => toggle.click());
+        expect(toggle.getAttribute("aria-pressed")).toBe("true");
+        expect([...toggle.classList]).toEqual(expect.arrayContaining(["md:min-h-6", "md:rounded-md", "md:text-[12px]", "md:leading-4", "text-ink", "bg-accent/15"]));
+        expect(toggle.querySelector("svg")?.getAttribute("width")).toBe("14");
+      }
+    } finally {
+      act(() => root.unmount());
+    }
+  });
   it.each([
     ["tsx", "TypeScript (TSX)"],
     ["averylongunknownlanguageidentifier", "Averylongunknownlanguageidentifier"],
@@ -1595,7 +1753,7 @@ describe("bidi: message content carries its own direction", () => {
       ].join("\n"),
     }));
 
-    expect(html).toMatch(/<div\b[^>]*dir="rtl" class="md-heading mt-3 text-\[20px\] font-semibold leading-\[26px\] tracking-\[-0\.01em\]">/);
+    expect(html).toMatch(/<h1\b[^>]*dir="rtl" class="md-heading mt-3 text-\[20px\] font-semibold leading-\[26px\] tracking-\[-0\.01em\]">/);
     expect(html).toContain('<p dir="rtl">');
     expect(html).toContain('<p dir="ltr">An English paragraph');
     expect(html).toContain('<blockquote dir="rtl"');

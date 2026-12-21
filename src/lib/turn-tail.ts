@@ -37,11 +37,11 @@ export function awaitedMemberId(
 
 /** The reply Regenerate sits on: this bot's last text answer. A tagged teammate's answer in the chat is not this
  * bot's reply, so it is skipped, but never past the person's line it answered: that request then has no reply of its own. */
-export function regenerateTarget(messages: readonly Message[], botId: string): string | undefined {
+export function regenerateTarget(messages: readonly Message[], botId: string, requestId: string | undefined): string | undefined {
   let skippedTeammate = false;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
-    if (skippedTeammate && m.role === "user") return undefined;
+    if (m.id === requestId || (skippedTeammate && m.role === "user")) return undefined;
     if (m.role !== "bot" || m.kind !== "text") continue;
     if (!m.from || m.from.botId === botId) return m.id;
     skippedTeammate = true;

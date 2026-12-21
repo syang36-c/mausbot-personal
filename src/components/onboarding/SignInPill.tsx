@@ -29,7 +29,7 @@ type Slot =
   | { kind: "busy" }
   | { kind: "terminal" }
   | { kind: "waiting"; flowId: string; link: string | null }
-  | { kind: "paste"; flowId: string }
+  | { kind: "paste"; flowId: string; link: string | null }
   | { kind: "code"; flowId: string; code: string; link: string | null };
 
 /** How the first screen's pill connects `instance`: in place for a website sign-in or an install the app does itself,
@@ -89,6 +89,20 @@ export function useSignInPill(instance: InstanceInfo | undefined, place: Connect
     } catch (cause) { fail(cause); }
   };
 
+  const reopen = async (link: string) => {
+    setError(null);
+    try { await openExternalLink(link); }
+    catch { setError(t("onboarding.meet.openError")); }
+  };
+  const cancel = async () => {
+    if (!("flowId" in slot)) return;
+    setSlot({ kind: "busy" });
+    setError(null);
+    try {
+      await api(`${base}/auth/cancel`, { method: "POST", body: JSON.stringify({ flowId: slot.flowId }) });
+      setSlot({ kind: "start" });
+    } catch (cause) { fail(cause); }
+  };
   const start = async () => {
     setSlot({ kind: "busy" });
     setError(null);
@@ -101,20 +115,14 @@ export function useSignInPill(instance: InstanceInfo | undefined, place: Connect
       const { auth }: { auth: DeviceSignInStatus } = await api(`${base}/auth/start`, { method: "POST" });
       if (auth.phase === "succeeded") return void await done();
       if (auth.phase !== "waiting" || !auth.flowId) throw new Error(auth.message ?? t("engineSetup.device.failed"));
-      if (method === "paste-code") {
-        const link = claudeSignInLink(auth.authorizationUrl);
-        if (link) await openExternalLink(link).catch(() => {});
-        setSlot({ kind: "paste", flowId: auth.flowId });
-      } else if (method === "browser-pkce") {
-        const link = chatgptPlanLink(auth.authorizationUrl);
-        if (link) await openExternalLink(link).catch(() => {});
-        setSlot({ kind: "waiting", flowId: auth.flowId, link });
-      } else {
-        const code = isDeviceSignInCode(provider, auth.userCode) ? auth.userCode! : "";
-        const link = deviceSignInLink(provider, auth.authorizationUrl, auth.userCode);
-        if (link) await openExternalLink(link).catch(() => {});
-        setSlot(code ? { kind: "code", flowId: auth.flowId, code, link } : { kind: "waiting", flowId: auth.flowId, link });
-      }
+      const flowId = auth.flowId;
+      const link = method === "paste-code" ? claudeSignInLink(auth.authorizationUrl)
+        : method === "browser-pkce" ? chatgptPlanLink(auth.authorizationUrl)
+        : deviceSignInLink(provider, auth.authorizationUrl, auth.userCode);
+      const code = isDeviceSignInCode(provider, auth.userCode) ? auth.userCode : null;
+      setSlot(method === "paste-code" ? { kind: "paste", flowId, link }
+        : code ? { kind: "code", flowId, code, link } : { kind: "waiting", flowId, link });
+      if (link) void reopen(link);
     } catch (cause) { fail(cause); }
   };
 
@@ -189,7 +197,7 @@ export function useSignInPill(instance: InstanceInfo | undefined, place: Connect
     };
   }, [polling, base, done, provider]);
 
-  return { slot, error, install, start, submit, way };
+  return { slot, error, install, start, submit, way, reopen, cancel };
 }
 
 type PillState = ReturnType<typeof useSignInPill>;
@@ -235,27 +243,38 @@ export function SignInPill({ pill, instance, name = instance?.displayName ?? "",
   /** The test message after a sign-in is under way: the pill waits with it. */
   waiting: boolean;
   retryFree?: boolean;
-  onDialog: () => void;
+  onDialog: (button: HTMLButtonElement) => void;
   /** The person picked this AI. */
   onPick?: () => void;
 }) {
   const { slot, install, start, submit, way } = pill;
   const step = useConnectAiSteps(useConnectAiPlace());
   const look = quiet ? QUIET_PILL : PILL;
-  if (waiting || slot.kind === "busy" || slot.kind === "waiting" || slot.kind === "terminal") {
-    const link = slot.kind === "waiting" ? slot.link : null;
+  if ("flowId" in slot && !waiting) {
+    const link = slot.link;
+    return <div className="flex w-[288px] max-w-full flex-col items-center">
+      {slot.kind === "paste" ? <PasteSlot name={name} onSubmit={(code) => void submit(code)} />
+        : slot.kind === "code" ? <CodeSlot code={slot.code} />
+        : <div data-sign-in="waiting" role="status" className="flex min-h-9 items-center gap-2 text-[14px]">
+          <LoaderCircle size={14} aria-hidden="true" className="animate-spin" />{t("onboarding.meet.waiting", { name })}
+        </div>}
+      <div className="mt-1 flex flex-wrap justify-center gap-x-4 text-[13px]">
+        {link && <button type="button" className="min-h-7 text-accent-text hover:underline" onClick={() => void pill.reopen(link)}>{t("onboarding.meet.reopen")}</button>}
+        <button type="button" className="min-h-7 text-ink-secondary hover:underline" onClick={() => void pill.cancel()}>{t("onboarding.meet.cancelSignIn")}</button>
+      </div>
+    </div>;
+  }
+  if (waiting || slot.kind === "busy" || slot.kind === "terminal") {
     const reopen = slot.kind === "terminal" && !waiting;
     return (
-      <button type="button" data-sign-in="waiting" className={look} aria-disabled={!link && !reopen}
+      <button type="button" data-sign-in="waiting" className={look} aria-disabled={!reopen}
         title={reopen ? t("claudeSignIn.terminal.start") : undefined}
-        onClick={() => { if (link) void openExternalLink(link).catch(() => {}); else if (reopen) void start(); }}>
+        onClick={() => { if (reopen) void start(); }}>
         <LoaderCircle size={14} aria-hidden="true" className="shrink-0 animate-spin" />
-        {slot.kind === "terminal" && !waiting ? t("claudeSignIn.terminal.waiting") : t("onboarding.meet.waiting", { name })}
+        {reopen ? t("claudeSignIn.terminal.waiting") : t("onboarding.meet.waiting", { name })}
       </button>
     );
   }
-  if (slot.kind === "paste") return <PasteSlot name={name} onSubmit={(code) => void submit(code)} />;
-  if (slot.kind === "code") return <CodeSlot code={slot.code} />;
   const action = instance && engineReady(instance) ? "use" : pillWay(instance, way);
   const label = action === "use" && retryFree ? `${name} · ${t("common.checkAgain")}`
     : action === "use" && freeFallback(instance!) ? t("onboarding.meet.startFree", { name })
@@ -265,12 +284,12 @@ export function SignInPill({ pill, instance, name = instance?.displayName ?? "",
     : instance ? t("onboarding.meet.connectNamed", { name }) : t("onboarding.meet.connectAi");
   return (
     <button type="button" data-primary={quiet ? undefined : ""} data-sign-in={action} className={look}
-      onClick={() => {
+      onClick={(event) => {
         step("chosen", { driverKind: instance?.driverKind ?? "" });
         onPick?.();
         if (action === "install") void install();
         else if (action === "sign-in") void start();
-        else if (action === "dialog") onDialog();
+        else if (action === "dialog") onDialog(event.currentTarget);
       }}>
       {label}
     </button>

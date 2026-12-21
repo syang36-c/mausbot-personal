@@ -1,10 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-  AlertCircle, Check, Columns2, Copy, FileCode, FileImage, FileText, FolderOpen, GitCompareArrows, Link2, RefreshCw, Save, X,
+  AlertCircle, Check, Columns2, Copy, Ellipsis, FileCode, FileImage, FileText, FolderOpen, GitCompareArrows, Link2, RefreshCw, Save, X,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { cn } from "@/lib/cn";
 import { useCopyFeedback } from "@/lib/copy-text";
-import { activeLocale, t } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { api, ApiError } from "@/state/api";
 import type {
   HerdrFileContentResponse, HerdrGitChangeGroup, HerdrGitChangeStatus, HerdrGitDiffResponse,
@@ -31,6 +32,7 @@ export interface WorkspaceDocItem {
   machine?: string;
   status?: HerdrGitChangeStatus;
   group?: HerdrGitChangeGroup;
+  location?: { line: number; endLine?: number };
 }
 
 export type MarkdownDocViewMode = "rendered" | "source";
@@ -49,6 +51,7 @@ interface CachedDocPayload {
 const DOC_CACHE_MAX = 40;
 const DOC_REFRESH_MS = 3_000;
 const docPayloadCache = new Map<string, CachedDocPayload>();
+const saveListeners = new Set<(id: string, payload: CachedDocPayload) => void>();
 
 function rememberDocPayload(id: string, payload: CachedDocPayload): void {
   if (docPayloadCache.size >= DOC_CACHE_MAX && !docPayloadCache.has(id)) {
@@ -67,9 +70,13 @@ let draftIdsVersion = 0;
 function writeDocDraft(id: string, draft: DocDraft | null): void {
   const had = docDrafts.has(id);
   if (draft === null) docDrafts.delete(id); else docDrafts.set(id, draft);
-  if (had === docDrafts.has(id)) return;
-  draftIdsVersion++;
+  if (had !== docDrafts.has(id)) draftIdsVersion++;
   for (const listener of draftListeners) listener();
+}
+
+function subscribeDrafts(listener: () => void) {
+  draftListeners.add(listener);
+  return () => { draftListeners.delete(listener); };
 }
 
 export function hasDocDraft(id: string): boolean {
@@ -84,7 +91,7 @@ export function discardDocDraft(id: string): void {
 /** Re-renders when a doc gains or loses its unsaved draft. */
 export function useDocDraftIds(): number {
   return useSyncExternalStore(
-    (listener) => { draftListeners.add(listener); return () => { draftListeners.delete(listener); }; },
+    subscribeDrafts,
     () => draftIdsVersion,
     () => draftIdsVersion,
   );
@@ -111,6 +118,7 @@ export interface HerdrDocumentViewerProps {
   defaultMarkdownView?: MarkdownDocViewMode;
   displayPath?: string;
   headerActions?: ReactNode;
+  leave?: { confirm: () => void; cancel: () => void };
   initialContent?: string;
   fetchFileImpl?: (params: { cwd: string; path: string; machine?: string }) => Promise<string | ExtendedFileResponse>;
   fetchDiffImpl?: (params: { cwd: string; path: string; machine?: string }) => Promise<string | (Partial<HerdrGitDiffResponse> & { text?: string })>;
@@ -129,12 +137,29 @@ function DocumentView({
   defaultMarkdownView = "rendered",
   displayPath,
   headerActions,
+  leave,
   initialContent,
   fetchFileImpl,
   fetchDiffImpl,
   className,
 }: HerdrDocumentViewerProps) {
-  const [viewMode, setViewMode] = useState<MarkdownDocViewMode>(defaultMarkdownView);
+  const [viewMode, setViewMode] = useState<MarkdownDocViewMode>(doc.location ? "source" : defaultMarkdownView);
+  useEffect(() => {
+    if (doc.location) setViewMode("source");
+  }, [doc.location]);
+  const header = useRef<HTMLElement>(null);
+  const [compact, setCompact] = useState(false);
+  const [more, setMore] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const narrow = entry!.contentRect.width < 480;
+      setCompact(narrow);
+      if (!narrow) setMore(false);
+    });
+    observer.observe(header.current!);
+    return () => observer.disconnect();
+  }, []);
   const [rawEpoch, setRawEpoch] = useState(0);
 
   const initialPreviewKind = useMemo(() => detectRichPreviewKind(doc.path), [doc.path]);
@@ -146,20 +171,18 @@ function DocumentView({
   }, [doc.id, initialContent]);
 
   const [payload, setPayload] = useState<CachedDocPayload | null>(seeded);
+  useLayoutEffect(() => {
+    const saved = (id: string, next: CachedDocPayload) => {
+      if (id === doc.id) setPayload(next);
+    };
+    saveListeners.add(saved);
+    return () => { saveListeners.delete(saved); };
+  }, [doc.id]);
   const [loading, setLoading] = useState(seeded === null && !isDirectMedia);
   const [error, setError] = useState<string | null>(null);
-  const [draftRecord, setDraftState] = useState<DocDraft | null>(() => docDrafts.get(doc.id) ?? null);
-  const draft = draftRecord?.text ?? null;
-  const draftRef = useRef(draftRecord);
-  const setDraft = useCallback((id: string, text: string | null, base?: string) => {
-    const current = docDrafts.get(id);
-    const next = text === null ? null : { text, base: current?.base ?? base ?? "", revision: {} };
-    writeDocDraft(id, next);
-    draftRef.current = next;
-    setDraftState(next);
-  }, []);
+  const draft = useSyncExternalStore(subscribeDrafts, () => docDrafts.get(doc.id)?.text ?? null, () => null);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<{ message: string; conflict?: boolean } | null>(null);
   // A read that returns after another file was opened in this viewer must not show over it.
   const shownDocId = useRef(doc.id);
   shownDocId.current = doc.id;
@@ -173,9 +196,10 @@ function DocumentView({
       return;
     }
     // The cache shows the file at once; it is read again anyway, as an agent may have changed it since.
-    const hit = force ? undefined : docPayloadCache.get(doc.id);
+    const previous = docPayloadCache.get(doc.id);
+    const hit = force ? undefined : previous;
     // Unsaved edits stay on screen; saving checks the file was not changed under them.
-    if (hit && draftRef.current !== null) { setPayload(hit); setLoading(false); return; }
+    if (hit && hasDocDraft(doc.id)) { setPayload(hit); setLoading(false); return; }
     if (hit) {
       setPayload(hit);
       setLoading(false);
@@ -183,9 +207,11 @@ function DocumentView({
     setError(null);
     const id = doc.id;
     const show = (next: CachedDocPayload) => {
-      rememberDocPayload(id, next);
+      if (docDrafts.has(id) && hit) return;
+      const current = docPayloadCache.get(id);
+      if (current && current !== previous) next = current;
+      else rememberDocPayload(id, next);
       if (shownDocId.current !== id) return;
-      if (docDrafts.has(id)) return;
       setPayload((prev) => (prev && prev.text === next.text && prev.binary === next.binary && prev.truncated === next.truncated && prev.readOnly === next.readOnly ? prev : next));
     };
     try {
@@ -234,13 +260,9 @@ function DocumentView({
   }, [doc.id, doc.kind, doc.cwd, doc.path, doc.machine, initialContent, isDirectMedia, fetchFileImpl, fetchDiffImpl]);
 
   useEffect(() => {
-    setViewMode(defaultMarkdownView);
-    const kept = docDrafts.get(doc.id) ?? null;
-    draftRef.current = kept;
-    setDraftState(kept);
     setSaveError(null);
     void loadDocument(false);
-  }, [doc.id, defaultMarkdownView, loadDocument]);
+  }, [loadDocument]);
 
   // An agent writes the open file from a terminal in this same window: read it again while it is on screen.
   useEffect(() => {
@@ -272,16 +294,16 @@ function DocumentView({
   const editable = doc.kind === "file" && Boolean(payload) && !payload?.binary && !payload?.truncated && !payload?.readOnly && !mediaPreview
     && !(canToggleSource && viewMode === "rendered");
   const dirty = draft !== null;
-  const isZhUi = activeLocale().toLowerCase().startsWith("zh");
 
   const handleEdit = useCallback((text: string) => {
     setSaveError(null);
-    setDraft(doc.id, !saving && text === editorText ? null : text, payload?.text);
-  }, [doc.id, editorText, payload?.text, setDraft, saving]);
+    const base = docDrafts.get(doc.id)?.base ?? content;
+    writeDocDraft(doc.id, !saving && text === editorText ? null : { text, base, revision: {} });
+  }, [doc.id, editorText, content, saving]);
 
   const saveDraft = useCallback(async () => {
-    const revision = draftRef.current;
-    if (revision === null || saving) return;
+    const revision = docDrafts.get(doc.id);
+    if (!revision || saving) return;
     const text = revision.text;
     const id = doc.id;
     const saved = revision.base.includes("\r\n") ? text.replace(/\n/g, "\r\n") : text;
@@ -294,43 +316,36 @@ function DocumentView({
       });
       const next = { ...(payload ?? { binary: false, truncated: false }), text: saved, size: new TextEncoder().encode(saved).byteLength };
       rememberDocPayload(id, next);
-      if (shownDocId.current === id) setPayload(next);
+      for (const listener of saveListeners) listener(id, next);
       // Typing after Save was pressed is a new edit, kept as the draft.
-      if (docDrafts.get(id)?.revision === revision.revision) setDraft(id, null);
-      else {
-        const current = docDrafts.get(id);
-        if (current) {
-          const next = { ...current, base: saved };
-          writeDocDraft(id, next);
-          draftRef.current = next;
-          if (shownDocId.current === id) setDraftState(next);
-        }
-      }
+      const current = docDrafts.get(id);
+      if (current?.revision === revision.revision) discardDocDraft(id);
+      else if (current) writeDocDraft(id, { ...current, base: saved });
     } catch (err) {
       if (shownDocId.current !== id) return;
       setSaveError(err instanceof ApiError && err.status === 409
-        ? (isZhUi ? "文件打开后被改过，没有保存。先复制你的修改，再刷新。" : "The file changed since it was opened, so it was not saved. Copy your edits, then refresh.")
-        : (err instanceof Error ? err.message : t("files.failed")));
+        ? { message: t("herdr.document.conflict"), conflict: true }
+        : { message: err instanceof Error ? err.message : t("files.failed") });
     } finally {
       setSaving(false);
     }
-  }, [doc.id, doc.cwd, doc.path, doc.machine, payload, saving, setDraft, isZhUi]);
+  }, [doc.id, doc.cwd, doc.path, doc.machine, payload, saving]);
 
   const reloadFromDisk = useCallback(() => {
-    if (draftRef.current !== null) {
-      if (!window.confirm(isZhUi ? "放弃未保存的修改，重新读取文件？" : "Discard unsaved edits and read the file again?")) return;
-      setDraft(doc.id, null);
+    if (hasDocDraft(doc.id)) {
+      if (!window.confirm(t("herdr.document.reloadPrompt"))) return;
+      discardDocDraft(doc.id);
     }
     setSaveError(null);
     void loadDocument(true);
-  }, [doc.id, isZhUi, loadDocument, setDraft]);
+  }, [doc.id, loadDocument]);
   const fullPathForCopy = useMemo(
     () => (doc.cwd ? joinWorkspaceAbsolutePath(doc.cwd, doc.path, doc.machine) : doc.path),
     [doc.cwd, doc.machine, doc.path],
   );
   // A relative link written in the file points next to the file, not into the chat's folder.
   const outerLinks = useWorkspaceFileContext();
-  const links = useMemo(() => ({ ...outerLinks, cwd: fullPathForCopy.replace(/[\\/][^\\/]*$/, ""), machine: doc.machine ?? outerLinks.machine }), [outerLinks, fullPathForCopy, doc.machine]);
+  const links = useMemo(() => ({ ...outerLinks, enabled: true, cwd: fullPathForCopy.replace(/[\\/][^\\/]*$/, ""), machine: doc.machine ?? outerLinks.machine }), [outerLinks, fullPathForCopy, doc.machine]);
   const { state: copyState, copy } = useCopyFeedback(draft ?? content ?? doc.path);
   const { state: copyPathState, copy: copyPath } = useCopyFeedback(fullPathForCopy);
   const canReveal = canRevealOnHostClient();
@@ -343,7 +358,7 @@ function DocumentView({
         cwd: doc.cwd || "",
         path: doc.path,
       }),
-    }).catch((err: unknown) => setSaveError(err instanceof Error ? err.message : t("files.failed")));
+    }).catch((err: unknown) => setSaveError({ message: err instanceof Error ? err.message : t("files.failed") }));
   }, [doc.cwd, doc.machine, doc.path]);
 
   const segments = useMemo(() => splitPathSegments(doc.path), [doc.path]);
@@ -359,14 +374,90 @@ function DocumentView({
   const additions = payload?.additions ?? diffRows.filter((r) => r.kind === "add").length;
   const deletions = payload?.deletions ?? diffRows.filter((r) => r.kind === "del").length;
   const lineCount = sourceLines.length;
+  const scrollToLine = useCallback((row: HTMLDivElement | null) => {
+    row?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [doc.location]);
   const sizeBadge = formatByteSize(payload?.size);
 
-  const isZh = activeLocale().toLowerCase().startsWith("zh");
   const renderedLabel = previewKind === "csv" || previewKind === "tsv"
-    ? (isZh ? "表格" : "Table")
-    : (isZh ? "预览" : "Preview");
-  const sourceLabel = isZh ? "编辑" : "Edit";
-  const splitLabel = isZh ? "在终端旁分屏查看" : "Split beside terminal";
+    ? t("table.title") : t("externalAgents.doc.preview");
+  const sourceLabel = t("herdr.document.edit");
+  const splitLabel = t("externalAgents.doc.splitBeside");
+  const copyPathLabel = t(copyPathState === "copied" ? "attach.pathCopied" : "attach.copyPath");
+
+  const actions = (
+    <>
+      {headerActions}
+
+      {!mediaPreview && (
+        <button
+          type="button"
+          disabled={!(draft ?? content) || isUnhandledBinary}
+          onClick={copy}
+          aria-label={copyState === "copied" ? t("code.copied") : t("code.copy")}
+          title={copyState === "copied" ? t("code.copied") : t("code.copy")}
+          className="ui-icon-button size-7 min-h-0 rounded-md p-1"
+        >
+          {copyState === "copied" ? (
+            <Check size={13} aria-hidden="true" className="text-success" />
+          ) : (
+            <Copy size={13} aria-hidden="true" />
+          )}
+        </button>
+      )}
+
+      <button
+        type="button"
+        data-testid="herdr-doc-copy-path"
+        onClick={copyPath}
+        aria-label={copyPathLabel}
+        title={copyPathLabel}
+        className="ui-icon-button size-7 min-h-0 rounded-md p-1"
+      >
+        {copyPathState === "copied" ? (
+          <Check size={13} aria-hidden="true" className="text-success" />
+        ) : (
+          <Link2 size={13} aria-hidden="true" />
+        )}
+      </button>
+
+      {canReveal && (
+        <button
+          type="button"
+          data-testid="herdr-doc-reveal-explorer"
+          onClick={handleRevealDocInExplorer}
+          aria-label={t("externalAgents.inspector.showInExplorer")}
+          title={t("externalAgents.inspector.showInExplorer")}
+          className="ui-icon-button size-7 min-h-0 rounded-md p-1"
+        >
+          <FolderOpen size={13} aria-hidden="true" />
+        </button>
+      )}
+
+      <button
+        type="button"
+        onClick={reloadFromDisk}
+        aria-label={t("common.checkAgain")}
+        title={t("common.checkAgain")}
+        className="ui-icon-button size-7 min-h-0 rounded-md p-1"
+      >
+        <RefreshCw size={13} aria-hidden="true" className={cn(loading && "animate-spin motion-reduce:animate-none")} />
+      </button>
+
+      {onToggleSplitBeside && (
+        <button
+          type="button"
+          aria-pressed={splitBeside}
+          onClick={onToggleSplitBeside}
+          aria-label={splitLabel}
+          title={splitLabel}
+          className={cn("ui-icon-button size-7 min-h-0 rounded-md p-1", splitBeside && "bg-raised text-ink")}
+        >
+          <Columns2 size={13} aria-hidden="true" />
+        </button>
+      )}
+    </>
+  );
 
   return (
     <WorkspaceFileContext.Provider value={links}>
@@ -377,178 +468,156 @@ function DocumentView({
       aria-label={doc.title || doc.path}
       className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-app text-ink", className)}
     >
-      <header className="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-panel px-3.5">
-        <div className="flex min-w-0 items-center gap-2">
-          {doc.kind === "diff" ? (
-            <GitCompareArrows size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-          ) : previewKind === "image" || previewKind === "svg" ? (
-            <FileImage size={14} aria-hidden="true" className="shrink-0 text-accent" />
-          ) : previewKind === "markdown" || previewKind === "pdf" ? (
-            <FileText size={14} aria-hidden="true" className="shrink-0 text-accent" />
-          ) : (
-            <FileCode size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-          )}
+      <header ref={header} className="shrink-0 border-b border-hairline bg-panel" onKeyDownCapture={(event) => {
+        if (more && event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          setMore(false);
+          moreButton.current?.focus();
+        }
+      }}>
+        <div className="flex h-9 items-center justify-between gap-2 px-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {compact ? null : doc.kind === "diff" ? (
+              <GitCompareArrows size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+            ) : previewKind === "image" || previewKind === "svg" ? (
+              <FileImage size={14} aria-hidden="true" className="shrink-0 text-accent" />
+            ) : previewKind === "markdown" || previewKind === "pdf" ? (
+              <FileText size={14} aria-hidden="true" className="shrink-0 text-accent" />
+            ) : (
+              <FileCode size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+            )}
 
-          <nav aria-label={t("herdr.document.pathLabel")} title={displayPath || fullPathForCopy} dir="ltr" className="flex min-w-0 items-center gap-1 truncate font-mono text-[12px] leading-4">
-            {segments.map((seg, idx) => {
-              const last = idx === segments.length - 1;
-              return (
-                <span key={`${idx}-${seg}`} className={cn("truncate", last ? "font-medium text-ink" : "text-ink-tertiary")}>
-                  {idx > 0 && <span className="me-1 text-ink-tertiary">/</span>}
-                  {seg}
+            <nav aria-label={t("herdr.document.pathLabel")} title={displayPath || fullPathForCopy} dir="ltr" className="flex min-w-0 items-center gap-1 truncate font-mono text-[12px] leading-4">
+              {compact ? <span className="truncate font-medium">{segments.at(-1)}</span> : segments.map((seg, idx) => {
+                const last = idx === segments.length - 1;
+                return (
+                  <span key={`${idx}-${seg}`} className={cn("truncate", last ? "font-medium text-ink" : "text-ink-tertiary")}>
+                    {idx > 0 && <span className="me-1 text-ink-tertiary">/</span>}
+                    {seg}
+                  </span>
+                );
+              })}
+            </nav>
+
+            {compact ? null : doc.kind === "diff" ? (
+              (additions > 0 || deletions > 0) && (
+                <span className="flex shrink-0 items-center gap-1.5 rounded-md bg-ink/[0.06] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums">
+                  {additions > 0 && <span className="text-success">+{additions}</span>}
+                  {deletions > 0 && <span className="text-danger">-{deletions}</span>}
                 </span>
-              );
-            })}
-          </nav>
+              )
+            ) : mediaPreview ? (
+              sizeBadge && (
+                <span className="hidden shrink-0 text-[11px] leading-4 tabular-nums text-ink-tertiary sm:inline">
+                  {sizeBadge}
+                </span>
+              )
+            ) : (
+              payload && !isUnhandledBinary && (
+                <span className="hidden shrink-0 text-[11px] leading-4 tabular-nums text-ink-tertiary sm:inline">
+                  {lineCount === 1 ? t("code.lineOne") : t("code.lines", { count: lineCount })}
+                </span>
+              )
+            )}
+          </div>
 
-          {doc.kind === "diff" ? (
-            (additions > 0 || deletions > 0) && (
-              <span className="flex shrink-0 items-center gap-1.5 rounded-md bg-ink/[0.06] px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums">
-                {additions > 0 && <span className="text-success">+{additions}</span>}
-                {deletions > 0 && <span className="text-danger">-{deletions}</span>}
-              </span>
-            )
-          ) : mediaPreview ? (
-            sizeBadge && (
-              <span className="hidden shrink-0 text-[11px] leading-4 tabular-nums text-ink-tertiary sm:inline">
-                {sizeBadge}
-              </span>
-            )
-          ) : (
-            payload && !isUnhandledBinary && (
-              <span className="hidden shrink-0 text-[11px] leading-4 tabular-nums text-ink-tertiary sm:inline">
-                {lineCount === 1 ? t("code.lineOne") : t("code.lines", { count: lineCount })}
-              </span>
-            )
-          )}
+          <div className="flex shrink-0 items-center gap-1">
+            {canToggleSource && (
+              <div role="group" aria-label={t("herdr.document.viewModeLabel")} className="me-1 inline-flex h-6 items-center rounded-md bg-inset p-0.5 text-[12px] leading-4">
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "rendered"}
+                  onClick={() => setViewMode("rendered")}
+                  className={cn(
+                    "rounded-md px-2 py-0.5 transition-colors duration-[120ms] motion-reduce:transition-none",
+                    viewMode === "rendered" ? "bg-app font-medium text-ink" : "text-ink-secondary hover:text-ink",
+                  )}
+                >
+                  {renderedLabel}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "source"}
+                  onClick={() => setViewMode("source")}
+                  className={cn(
+                    "rounded-md px-2 py-0.5 transition-colors duration-[120ms] motion-reduce:transition-none",
+                    viewMode === "source" ? "bg-app font-medium text-ink" : "text-ink-secondary hover:text-ink",
+                  )}
+                >
+                  {sourceLabel}
+                </button>
+              </div>
+            )}
+
+            {dirty && (
+              <button
+                type="button"
+                data-testid="herdr-doc-save"
+                disabled={saving}
+                onClick={() => void saveDraft()}
+                title={`${t("common.save")} (Ctrl+S)`}
+                className="ui-button ui-button-sm me-1 h-6 gap-1 px-2 text-[12px]"
+              >
+                <Save size={12} aria-hidden="true" />
+                {t(saving ? "common.saving" : "common.save")}
+              </button>
+            )}
+
+            {compact ? (
+              <button
+                type="button" ref={moreButton} aria-label={t("chat.more")} title={t("chat.more")} aria-expanded={more}
+                onClick={() => setMore(!more)} className="ui-icon-button size-7 min-h-0 rounded-md p-1"
+              >
+                <Ellipsis size={15} aria-hidden="true" />
+              </button>
+            ) : actions}
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t("common.close")}
+              title={t("common.close")}
+              className="ui-icon-button size-7 min-h-0 rounded-md p-1"
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
+          </div>
         </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          {canToggleSource && (
-            <div role="group" aria-label={t("herdr.document.viewModeLabel")} className="me-1 inline-flex h-6 items-center rounded-md bg-inset p-0.5 text-[12px] leading-4">
-              <button
-                type="button"
-                aria-pressed={viewMode === "rendered"}
-                onClick={() => setViewMode("rendered")}
-                className={cn(
-                  "rounded-md px-2 py-0.5 transition-colors duration-[120ms] motion-reduce:transition-none",
-                  viewMode === "rendered" ? "bg-app font-medium text-ink" : "text-ink-secondary hover:text-ink",
-                )}
-              >
-                {renderedLabel}
+        {compact && more && (
+          <div className="flex flex-wrap items-center gap-1 border-t border-hairline px-2 py-1.5">
+            <span dir="ltr" className="w-full break-all font-mono text-[12px] text-ink-secondary">{displayPath || fullPathForCopy}</span>
+            {actions}
+          </div>
+        )}
+      </header>
+      {saveError && (
+        <div role="alert" className="max-h-[40%] shrink-0 overflow-auto break-words border-b border-hairline bg-danger/10 px-3 py-2 text-[12px] text-danger">
+          {saveError.message}
+          {saveError.conflict && (
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              <button type="button" className="ui-button ui-button-sm" disabled={!draft?.trim()} onClick={copy}>
+                {copyState === "copied" ? t("code.copied") : copyState === "failed" ? t("common.copyFailed") : t("herdr.document.copyEdits")}
               </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === "source"}
-                onClick={() => setViewMode("source")}
-                className={cn(
-                  "rounded-md px-2 py-0.5 transition-colors duration-[120ms] motion-reduce:transition-none",
-                  viewMode === "source" ? "bg-app font-medium text-ink" : "text-ink-secondary hover:text-ink",
-                )}
-              >
-                {sourceLabel}
-              </button>
+              <button type="button" className="ui-button ui-button-sm" onClick={reloadFromDisk}>{t("herdr.document.reload")}</button>
             </div>
           )}
-
-          {saveError && (
-            <span role="alert" title={saveError} className="me-1 max-w-[320px] truncate text-[12px] leading-4 text-danger">{saveError}</span>
-          )}
-          {dirty && (
-            <button
-              type="button"
-              data-testid="herdr-doc-save"
-              disabled={saving}
-              onClick={() => void saveDraft()}
-              title={isZh ? "保存 (Ctrl+S)" : "Save (Ctrl+S)"}
-              className="ui-button ui-button-sm me-1 h-6 gap-1 px-2 text-[12px]"
-            >
-              <Save size={12} aria-hidden="true" />
-              {saving ? (isZh ? "保存中" : "Saving") : (isZh ? "保存" : "Save")}
-            </button>
-          )}
-
-          {headerActions}
-
-          {!mediaPreview && (
-            <button
-              type="button"
-              disabled={!(draft ?? content) || isUnhandledBinary}
-              onClick={copy}
-              aria-label={copyState === "copied" ? t("code.copied") : t("code.copy")}
-              title={copyState === "copied" ? t("code.copied") : t("code.copy")}
-              className="ui-icon-button size-6 min-h-0 rounded-md p-1"
-            >
-              {copyState === "copied" ? (
-                <Check size={13} aria-hidden="true" className="text-success" />
-              ) : (
-                <Copy size={13} aria-hidden="true" />
-              )}
-            </button>
-          )}
-
-          <button
-            type="button"
-            data-testid="herdr-doc-copy-path"
-            onClick={copyPath}
-            aria-label={copyPathState === "copied" ? (isZh ? "已复制路径" : "Path copied") : (isZh ? "复制路径" : "Copy path")}
-            title={copyPathState === "copied" ? (isZh ? "已复制路径" : "Path copied") : (isZh ? "复制路径" : "Copy path")}
-            className="ui-icon-button size-6 min-h-0 rounded-md p-1"
-          >
-            {copyPathState === "copied" ? (
-              <Check size={13} aria-hidden="true" className="text-success" />
-            ) : (
-              <Link2 size={13} aria-hidden="true" />
-            )}
-          </button>
-
-          {canReveal && (
-            <button
-              type="button"
-              data-testid="herdr-doc-reveal-explorer"
-              onClick={handleRevealDocInExplorer}
-              aria-label={isZh ? "在文件资源管理器中打开" : "Show in File Explorer"}
-              title={isZh ? "在文件资源管理器中打开" : "Show in File Explorer"}
-              className="ui-icon-button size-6 min-h-0 rounded-md p-1"
-            >
-              <FolderOpen size={13} aria-hidden="true" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={reloadFromDisk}
-            aria-label={t("common.checkAgain")}
-            title={t("common.checkAgain")}
-            className="ui-icon-button size-6 min-h-0 rounded-md p-1"
-          >
-            <RefreshCw size={13} aria-hidden="true" className={cn(loading && "animate-spin motion-reduce:animate-none")} />
-          </button>
-
-          {onToggleSplitBeside && (
-            <button
-              type="button"
-              aria-pressed={splitBeside}
-              onClick={onToggleSplitBeside}
-              aria-label={splitLabel}
-              title={splitLabel}
-              className={cn("ui-icon-button size-6 min-h-0 rounded-md p-1", splitBeside && "bg-raised text-ink")}
-            >
-              <Columns2 size={13} aria-hidden="true" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t("common.close")}
-            title={t("common.close")}
-            className="ui-icon-button size-6 min-h-0 rounded-md p-1"
-          >
-            <X size={13} aria-hidden="true" />
-          </button>
         </div>
-      </header>
+      )}
+      {leave && (
+        <ConfirmDialog
+          open layer="z-[120]" tone="neutral" pending={saving}
+          title={t("externalAgents.doc.unsaved")} body={t("herdr.document.savePrompt", { name: doc.title })}
+          cancelLabel={t("herdr.document.keepEditing")} onCancel={leave.cancel}
+          alternative={{ label: t("herdr.document.discard"), onClick: () => { discardDocDraft(doc.id); leave.confirm(); } }}
+          confirmLabel={t("herdr.document.saveClose")}
+          onConfirm={async () => {
+            await saveDraft();
+            if (hasDocDraft(doc.id)) leave.cancel();
+            else leave.confirm();
+          }}
+        />
+      )}
 
       {payload?.truncated && !mediaPreview && !isUnhandledBinary && (
         <div role="status" className="shrink-0 border-b border-hairline bg-warning/10 px-3.5 py-1.5 text-[12px] leading-4 text-ink-secondary">
@@ -629,11 +698,12 @@ function DocumentView({
             byteSize={payload?.size}
           />
         ) : editable ? (
-          <Suspense fallback={null}><HerdrTextEditor value={draft ?? editorText} label={doc.title || doc.path} onChange={handleEdit} onSave={() => void saveDraft()} /></Suspense>
+          <Suspense fallback={null}><HerdrTextEditor location={doc.location} value={draft ?? editorText} label={doc.title || doc.path} onChange={handleEdit} onSave={() => void saveDraft()} /></Suspense>
         ) : (
           <div dir="ltr" data-testid="herdr-doc-source" className="min-w-fit py-3 font-mono text-[13px] leading-5">
             {sourceLines.map((line, idx) => (
-              <div key={idx} className="flex whitespace-pre hover:bg-ink/[0.03]">
+              <div key={idx} ref={idx + 1 === doc.location?.line ? scrollToLine : undefined}
+                className={cn("flex whitespace-pre hover:bg-ink/[0.03]", doc.location && idx + 1 >= doc.location.line && idx + 1 <= (doc.location.endLine ?? doc.location.line) && "bg-accent/15")}>
                 <span className="w-12 shrink-0 select-none ps-3 pe-4 text-end tabular-nums text-ink-tertiary">
                   {idx + 1}
                 </span>

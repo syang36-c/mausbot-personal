@@ -180,3 +180,8 @@ describe("mention row description", () => {
     expect(mentionRowDescription({ kind: "everyone" })).toBe("Notify everyone in this room");
   });
 });
+
+it("skips the peer list for ordinary Chinese text without an at sign", () => {
+  const peer = { get name(): string { throw new Error("unexpected peer scan"); } };
+  expect(mentionRanges("连续拼音输入", [peer])).toEqual([]);
+});

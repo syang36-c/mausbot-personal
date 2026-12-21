@@ -91,7 +91,7 @@ export const WRAP_ONE_LINE_OVER = 80;
 
 /** A single line longer than a bubble starts wrapped; several lines keep their layout. */
 export function startsWrapped(code?: string | null): boolean {
-  return Boolean(code) && countLines(code) === 1 && code!.length > WRAP_ONE_LINE_OVER;
+  return !!code && code.length > WRAP_ONE_LINE_OVER && !/[\r\n]/.test(code);
 }
 
 export function countLines(code?: string | null): number {

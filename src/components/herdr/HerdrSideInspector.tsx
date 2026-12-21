@@ -215,6 +215,12 @@ export function statusBadgeTone(status: HerdrGitChangeStatus): string {
   return "text-warning";
 }
 
+interface DirectoryListing {
+  entries?: HerdrFileEntry[];
+  clipped?: boolean;
+  state: "ready" | "failed" | symbol;
+}
+
 export interface HerdrSideInspectorProps {
   mode: HerdrInspectorMode; cwd?: string | null; spaceName?: string | null; machine?: ExternalAgentMachine | string | null;
   activeFilePath?: string | null;
@@ -245,10 +251,8 @@ export function HerdrSideInspector({
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<HerdrGitChangeGroup>>(() => new Set());
   /** `<group>:<folder path>` of folders opened in the Changes tree; an agent's run can change hundreds of files, so they start closed. */
   const [expandedChangeDirs, setExpandedChangeDirs] = useState<ReadonlySet<string>>(() => new Set());
-  const [dirMap, setDirMap] = useState<Record<string, HerdrFileEntry[]>>({});
-  /** Folders whose listing the server cut short. */
-  const [clippedDirs, setClippedDirs] = useState<ReadonlySet<string>>(() => new Set());
-  const [loadingTree, setLoadingTree] = useState(false);
+  const [dirMap, setDirMap] = useState(() => new Map<string, DirectoryListing>());
+  const loadingTree = [...dirMap.values()].some((dir) => typeof dir.state === "symbol");
   const [treeError, setTreeError] = useState<string | null>(null);
   const [gitStatus, setGitStatus] = useState<HerdrGitStatusResponse>({ isRepo: true, changes: [] });
   const [loadingGit, setLoadingGit] = useState(mode === "changes");
@@ -296,30 +300,28 @@ export function HerdrSideInspector({
 
   const loadDir = useCallback(async (dirPath: string) => {
     if (!rootPath) return;
+    const request = Symbol();
+    setDirMap((prev) => new Map(prev).set(dirPath, { ...prev.get(dirPath), state: request }));
     const query = buildFsTreeSearchParams(rootPath, dirPath, machineParam);
-    const raw = fetchTreeImpl
-      ? await fetchTreeImpl({ cwd: rootPath, path: dirPath, machine: machineParam })
-      : await api(`/api/external-agents/fs/tree?${query.toString()}`, { background: true });
-    if (rootPathRef.current !== rootPath) return;
-    setDirMap((prev) => ({ ...prev, [dirPath]: normalizeFileEntries(raw, dirPath) }));
-    setClippedDirs((prev) => {
-      const next = new Set(prev);
-      if ((raw as { truncated?: unknown } | null)?.truncated === true) next.add(dirPath); else next.delete(dirPath);
-      return next;
-    });
+    try {
+      const raw = fetchTreeImpl
+        ? await fetchTreeImpl({ cwd: rootPath, path: dirPath, machine: machineParam })
+        : await api(`/api/external-agents/fs/tree?${query.toString()}`, { background: true });
+      const entries = normalizeFileEntries(raw, dirPath);
+      const clipped = (raw as { truncated?: unknown } | null)?.truncated === true;
+      setDirMap((prev) => prev.get(dirPath)?.state === request
+        ? new Map(prev).set(dirPath, { entries, clipped, state: "ready" }) : prev);
+    } catch {
+      setDirMap((prev) => prev.get(dirPath)?.state === request
+        ? new Map(prev).set(dirPath, { ...prev.get(dirPath), state: "failed" }) : prev);
+    }
   }, [rootPath, machineParam, fetchTreeImpl]);
 
-  const refreshRootTree = useCallback(async (openDirs: Iterable<string> = []) => {
-    if (!rootPath) return;
-    setLoadingTree(true);
+  const refreshRootTree = useCallback((openDirs: Iterable<string> = []) => {
     setTreeError(null);
-    try {
-      await loadDir("");
-      await Promise.allSettled([...openDirs].map(loadDir));
-    }
-    catch (err) { setTreeError(err instanceof Error ? err.message : t("files.failed")); }
-    finally { setLoadingTree(false); }
-  }, [rootPath, loadDir]);
+    void loadDir("");
+    for (const dir of openDirs) void loadDir(dir);
+  }, [loadDir]);
 
   const refreshGitChanges = useCallback(async () => {
     if (!rootPath) return;
@@ -337,22 +339,20 @@ export function HerdrSideInspector({
 
   useEffect(() => {
     setExpandedDirs(new Set());
-    setDirMap({});
-    setClippedDirs(new Set());
+    setDirMap(new Map());
     setGitStatus({ isRepo: true, changes: [] });
     setChangesFilter("");
     if (!rootPath) return;
-    if (mode === "files") void refreshRootTree();
+    if (mode === "files") refreshRootTree();
     else void refreshGitChanges();
   }, [rootPath, machineParam, mode, refreshRootTree, refreshGitChanges]);
 
-  const toggleDirectory = async (entry: HerdrFileEntry) => {
+  const toggleDirectory = (entry: HerdrFileEntry) => {
     const next = new Set(expandedDirs);
     if (next.has(entry.path)) { next.delete(entry.path); setExpandedDirs(next); return; }
     next.add(entry.path);
     setExpandedDirs(next);
-    try { await loadDir(entry.path); }
-    catch (err) { setTreeError(err instanceof Error ? err.message : t("files.failed")); }
+    void loadDir(entry.path);
   };
 
   const handleSubmitWorktree = async (e: FormEvent) => {
@@ -370,10 +370,21 @@ export function HerdrSideInspector({
   const changesNeedle = changesFilter.trim().toLowerCase();
   const filteredChanges = changesNeedle ? gitStatus.changes.filter((c) => c.path.toLowerCase().includes(changesNeedle)) : gitStatus.changes;
 
-  const shownEntries = (dirPath: string) => (dirMap[dirPath] ?? []).filter((entry) => {
-    if (!showHidden && (entry.hidden || entry.name.startsWith("."))) return false;
-    return !needle || entry.name.toLowerCase().includes(needle) || entry.isDir;
-  });
+  const filtered = new Map<string, HerdrFileEntry[]>();
+  const shownEntries = (dirPath: string): HerdrFileEntry[] => {
+    const cached = filtered.get(dirPath);
+    if (cached) return cached;
+    const entries = (dirMap.get(dirPath)?.entries ?? []).filter((entry) => {
+      if (!showHidden && (entry.hidden || entry.name.startsWith("."))) return false;
+      if (!needle) return true;
+      if (!entry.isDir) return entry.name.toLowerCase().includes(needle);
+      if (!expandedDirs.has(entry.path)) return false;
+      const child = dirMap.get(entry.path);
+      return child?.state !== "ready" || child.clipped || shownEntries(entry.path).length > 0;
+    });
+    filtered.set(dirPath, entries);
+    return entries;
+  };
   const shownFiles = (dirPath: string): string[] => shownEntries(dirPath).flatMap((entry) =>
     entry.isDir ? (expandedDirs.has(entry.path) ? shownFiles(entry.path) : []) : [entry.path]);
   const pickFile = (e: ReactMouseEvent, path: string): boolean => {
@@ -387,7 +398,7 @@ export function HerdrSideInspector({
     return false;
   };
 
-  const renderTreeNodes = (dirPath: string, depth: number) => {
+  const renderTreeNodes = (dirPath: string, depth: number): ReactNode => {
     const entries = shownEntries(dirPath);
 
     const rows = entries.map((entry) => {
@@ -401,7 +412,7 @@ export function HerdrSideInspector({
             selected={!entry.isDir && activeFilePath === entry.path} picked={entry.isDir ? undefined : picked.includes(entry.path)} title={entry.path}
             onClick={(e) => {
               if (e.ctrlKey || e.metaKey) { e.preventDefault(); openInDefaultApp(entry.path); return; }
-              if (entry.isDir) void toggleDirectory(entry);
+              if (entry.isDir) toggleDirectory(entry);
               else if (!pickFile(e, entry.path)) onOpenFile?.(entry);
             }}
             onContextMenu={(e) => {
@@ -414,9 +425,25 @@ export function HerdrSideInspector({
         </div>
       );
     });
-    return clippedDirs.has(dirPath)
-      ? [...rows, <p key="clipped" role="status" style={{ paddingInlineStart: `${treeIndent(depth)}px` }} className="py-1 pe-3 text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.inspector.filesTruncated")}</p>]
-      : rows;
+    const dir = dirMap.get(dirPath);
+    const indent = { paddingInlineStart: `${treeIndent(depth) + 16}px` };
+    const message = !dir || typeof dir.state === "symbol" ? t("externalAgents.inspector.reading")
+      : dir.state === "failed" ? t(dir.entries ? "externalAgents.inspector.notUpdated" : "externalAgents.inspector.readFailed")
+      : entries.length ? null
+      : needle ? t("externalAgents.inspector.noExpandedMatches")
+      : dir.entries?.length ? t("externalAgents.inspector.noMatches") : t("externalAgents.inspector.emptyFolder");
+    return (
+      <>
+        {message && (
+          <p role={dir?.state === "failed" ? "alert" : "status"} style={indent} className="py-1 pe-3 text-[12px] text-ink-secondary">
+            {message}
+            {dir?.state === "failed" && <> · <button type="button" onClick={() => void loadDir(dirPath)} className="text-accent underline underline-offset-2">{t("chat.retry")}</button></>}
+          </p>
+        )}
+        {rows}
+        {dir?.clipped && <p role="status" style={indent} className="py-1 pe-3 text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.inspector.filesTruncated")}</p>}
+      </>
+    );
   };
 
   const renderChangeNodes = (group: HerdrGitChangeGroup, nodes: GitChangeTreeNode[], depth: number): ReactNode => nodes.map((node) => {
@@ -474,7 +501,7 @@ export function HerdrSideInspector({
           {headerSubLabel && <span dir="auto" className="min-w-0 truncate text-[12px] leading-4 text-ink-tertiary">{headerSubLabel}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <button type="button" onClick={() => (mode === "files" ? void refreshRootTree(expandedDirs) : void refreshGitChanges())} aria-label={t("common.checkAgain")} title={t("common.checkAgain")} className="ui-icon-button size-7 min-h-0 rounded-md p-1">
+          <button type="button" onClick={() => (mode === "files" ? refreshRootTree(expandedDirs) : void refreshGitChanges())} aria-label={t("common.checkAgain")} title={t("common.checkAgain")} className="ui-icon-button size-7 min-h-0 rounded-md p-1">
             <RefreshCw size={14} aria-hidden="true" className={cn((loadingTree || loadingGit) && "animate-spin motion-reduce:animate-none")} />
           </button>
           {onClose && (

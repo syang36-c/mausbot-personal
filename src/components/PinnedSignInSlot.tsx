@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { isHandoff, signInCardWaits } from "../../shared/sign-in-request";
 import type { Bot, Message } from "@/state/store";
 import { SignInRequestCard } from "./SignInRequestCard";
@@ -17,13 +18,15 @@ export type PinnedSignInCard = {
   threadId: string;
 };
 
-export function PinnedSignInSlot({ cards }: { cards: readonly PinnedSignInCard[] }) {
+export function PinnedSignInSlot({ cards, ref }: { cards: readonly PinnedSignInCard[]; ref?: Ref<HTMLDivElement> }) {
   if (cards.length === 0) return null;
   return (
-    <div data-pinned-sign-in-slot className="px-4 pb-3">
+    <div ref={ref} data-pinned-sign-in-slot className="px-4 pb-3">
       <div className="chat-column flex flex-col gap-3">
         {cards.map((card) => (
-          <SignInRequestCard key={card.message.id} botId={card.botId} botName={card.botName} color={card.color} threadId={card.threadId} message={card.message} stays={false} />
+          <div key={card.message.id} className="contents" data-mid={card.message.id}>
+            <SignInRequestCard botId={card.botId} botName={card.botName} color={card.color} threadId={card.threadId} message={card.message} stays={false} />
+          </div>
         ))}
       </div>
     </div>

@@ -39,7 +39,7 @@ const WIDE_ONLY = "flex @max-[30rem]/chathead:hidden";
 
 /** At the top right of a team bot's chat header: who it is shared with, then Share. Each mark opens the Share dialog.
  * On a narrow header the faces fold into one count and that mark stands in for Share, so the bot's name keeps its room. */
-export function HeaderShare({ bot }: { bot: Bot }) {
+export function HeaderShare({ bot, desktopAdvanced }: { bot: Bot; desktopAdvanced?: boolean }) {
   const teamName = useTeamName();
   const team = useTeamPeople();
   if (!teamName || bot.defaultBot?.person) return null;
@@ -52,7 +52,7 @@ export function HeaderShare({ bot }: { bot: Bot }) {
   );
   return (
     <span data-header-share={shared?.kind ?? "private"} className="flex shrink-0 items-center gap-1.5">
-      <ShareBotButton bot={bot} headerMenu={<ExportMore key={bot.threadId} bot={bot} />} className={cn("size-9 items-center justify-center rounded-full text-ink-secondary hover:text-ink", ELEVATED_FLOAT, ELEVATED_HOVER, shared ? WIDE_ONLY : "flex")}
+      <ShareBotButton bot={bot} headerMenu={<ExportMore key={bot.threadId} bot={bot} desktopAdvanced={desktopAdvanced} />} className={cn("size-9 items-center justify-center rounded-full text-ink-secondary hover:text-ink", ELEVATED_FLOAT, ELEVATED_HOVER, shared ? WIDE_ONLY : "flex")}
         leading={(open) => shared?.kind === "everyone" ? marker(t("teamSettings.everyone", { team: teamName }), "bg-accent/15 text-accent", open)
           : shared?.kind === "department" ? marker(t("botAccess.department", { department: shared.name }), "bg-accent/15 text-accent", open)
           : shared?.kind === "added" ? marker(t("botAccess.onlyAdded"), "bg-ink/[0.08] text-ink-secondary", open)

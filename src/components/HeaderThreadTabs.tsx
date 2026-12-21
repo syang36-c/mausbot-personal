@@ -1,21 +1,21 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type WheelEvent as ReactWheelEvent } from "react";
-import { Pin, Plus, X } from "lucide-react";
+import { Archive, LoaderCircle, Pin, Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { sameDrawnBot } from "@/lib/drawn-bots";
 import { useActiveLocale } from "@/lib/use-active-locale";
-import { nextRename } from "@/lib/rename";
-import { localizedTaskTitle } from "@/lib/task-title";
+import { readAheadIntent } from "@/state/use-thread-prefetch";
+import { RenameTitle } from "./RenameTitle";
 import { useFeature } from "@/lib/use-feature";
 import type { Bot } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { BotAvatar } from "./Avatar";
 import { reducedMotion } from "./MenuMotion";
-import { botShowsTabs, neighbourOf, openTabId, sameTabs, stripTabs, type ThreadTab } from "./thread-tabs";
+import { botShowsTabs, neighbourOf, openTabId, pendingTabId, sameTabs, stripTabs, tabTitle, type ThreadTab } from "./thread-tabs";
 import { useSlidingIndicator, useTabMotion } from "./thread-tab-motion";
 import { UndoToast, useUndoToast } from "./UndoToast";
 
-const TAB = "thread-tab group/tab relative z-[1] flex h-8.5 min-w-24 max-w-42 shrink items-center rounded-t-lg ps-3 pe-1 pb-0.5 text-[13px] leading-[18px] outline-none transition-colors duration-[120ms] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none";
+const TAB = "thread-tab group/tab relative z-[1] flex h-8.5 min-w-24 max-w-42 shrink items-center rounded-t-lg ps-3 pe-1 pb-0.5 text-[13px] leading-[18px] outline-none transition-colors duration-[120ms] focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-focus motion-reduce:transition-none";
 const CLOSE = "pointer-events-none ms-1 flex size-5 shrink-0 items-center justify-center rounded-full text-ink-tertiary opacity-0 transition-opacity duration-[120ms] hover:bg-ink/[0.08] hover:text-ink group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 touch:pointer-events-auto touch:opacity-100 motion-reduce:transition-none";
 const FADE = 24;
 
@@ -32,11 +32,11 @@ export function useBotHasThreads(botId: string): boolean {
 }
 
 /** A bot's threads as tabs in the chat header, with a + for a new one, once Thread tabs is on. */
-export function HeaderThreadTabs({ bot }: { bot: Bot }) {
+export function HeaderThreadTabs({ bot, panelBeside, desktopAdvanced = false }: { bot: Bot; panelBeside?: boolean; desktopAdvanced?: boolean }) {
   const on = useFeature("threadTabs");
   if (!on) return null;
   // One strip per bot: another bot's tabs are not this one's closing and opening, so they must not fold away and widen in.
-  return <Strip key={bot.id} bot={bot} tabs={stripTabs(bot)} active={openTabId(bot)} />;
+  return <Strip key={bot.id} bot={bot} desktopAdvanced={desktopAdvanced} tabs={stripTabs(bot, desktopAdvanced)} active={desktopAdvanced ? bot.threadId : openTabId(bot)} panelBeside={panelBeside} />;
 }
 
 /** The mask that fades a sideways-scrolling row's edges where more of it is hidden, none when it all fits. */
@@ -50,51 +50,66 @@ export function edgeFade(element: HTMLElement, fade = FADE): string | undefined 
   return `linear-gradient(to right, ${left}, ${right})`;
 }
 
-type StripProps = { bot: Bot; tabs: ThreadTab[]; active: string };
+type StripProps = { bot: Bot; tabs: ThreadTab[]; active: string; desktopAdvanced: boolean; panelBeside?: boolean };
 
-const sameStrip = (a: StripProps, b: StripProps) => a.active === b.active && sameTabs(a.tabs, b.tabs)
+const sameStrip = (a: StripProps, b: StripProps) => a.active === b.active && a.desktopAdvanced === b.desktopAdvanced
+  && pendingTabId(a.bot) === pendingTabId(b.bot) && a.panelBeside === b.panelBeside && sameTabs(a.tabs, b.tabs)
   && a.bot.id === b.bot.id && a.bot.yourAccess === b.bot.yourAccess && sameDrawnBot(a.bot, b.bot);
 
-const Strip = memo(function Strip({ bot, tabs, active }: StripProps) {
+const Strip = memo(function Strip({ bot, tabs, active, desktopAdvanced, panelBeside: docked }: StripProps) {
   useActiveLocale();
   const dispatch = useStoreDispatch();
   const panelOpen = useStoreSelector((state) => state.settingsOpen);
-  const panelBeside = useStoreSelector((state) => state.settingsOpen || state.computerOpen || state.inspectorOpen);
+  const panelBeside = useStoreSelector((state) => docked ?? (state.settingsOpen || state.computerOpen || state.inspectorOpen));
   const scroller = useRef<HTMLDivElement>(null);
   const { shown, entering } = useTabMotion(tabs, scroller);
   const indicator = useSlidingIndicator(scroller, active);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-  const finishing = useRef(false);
+  const pending = desktopAdvanced ? pendingTabId(bot) : undefined;
   const [toast, setToast] = useUndoToast();
   const [fade, setFade] = useState<string | undefined>();
   const canWrite = bot.yourAccess !== "view";
+  const editable = canWrite && !pending;
+  if (renaming && (!editable || !tabs.some((tab) => tab.threadId === renaming && tab.renamable))) setRenaming(null);
   const behindDraft = useStoreSelector((state) => state.bots.find((each) => each.id === bot.id)?.threadId);
 
-  const measure = useCallback(() => {
+  const follow = useRef(true);
+  const measure = useCallback((scroll = false) => {
     const element = scroller.current;
-    if (element) setFade(edgeFade(element));
-  }, []);
-  useLayoutEffect(measure);
+    if (!element) return;
+    const selected = element.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (desktopAdvanced && selected && element.clientWidth) {
+      const start = selected.offsetLeft - element.scrollLeft;
+      const end = start + selected.offsetWidth - element.clientWidth;
+      if (scroll) follow.current = start >= -1 && end <= 1;
+      else if (follow.current && (start < -1 || end > 1)) element.scrollLeft += start < 0 ? start : end;
+    }
+    setFade(edgeFade(element));
+  }, [desktopAdvanced]);
+  useLayoutEffect(() => {
+    follow.current = true;
+    const element = scroller.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    element?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+  }, [active]);
+  useLayoutEffect(() => { measure(); });
   useEffect(() => {
     const element = scroller.current;
     if (!element || typeof ResizeObserver !== "function") return;
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => measure());
     observer.observe(element);
     return () => observer.disconnect();
   }, [measure]);
-  useEffect(() => {
-    const element = scroller.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(active)}"]`);
-    element?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
-  }, [active]);
 
   const open = (tab: ThreadTab) => {
-    if (tab.threadId !== active) dispatch({ type: "switchTask", botId: bot.id, threadId: tab.threadId });
+    if (tab.threadId !== active || pending) dispatch({ type: "switchTask", botId: bot.id, threadId: tab.threadId });
   };
   const close = (tab: ThreadTab) => {
-    if (!tab.closable) return;
+    if (!editable || !tab.closable) return;
     if (tab.draft) {
-      if (behindDraft) dispatch({ type: "switchTask", botId: bot.id, threadId: behindDraft });
+      if (behindDraft) {
+        dispatch({ type: "switchTask", botId: bot.id, threadId: behindDraft });
+        if (desktopAdvanced) focusTab(behindDraft);
+      }
       return;
     }
     if (tab.threadId === active) {
@@ -102,23 +117,15 @@ const Strip = memo(function Strip({ bot, tabs, active }: StripProps) {
       if (next) dispatch({ type: "switchTask", botId: bot.id, threadId: next });
     }
     dispatch({ type: "updateTask", botId: bot.id, threadId: tab.threadId, patch: { archivedAt: Date.now() } });
-    setToast({ text: t("task.archived"), undo: () => dispatch({ type: "updateTask", botId: bot.id, threadId: tab.threadId, patch: { archivedAt: null } }) });
+    setToast({ text: desktopAdvanced ? t("task.archivedTitle", { title: tabTitle(tab) }) : t("task.archived"), undo: () => {
+      dispatch({ type: "updateTask", botId: bot.id, threadId: tab.threadId, patch: { archivedAt: null } });
+      if (desktopAdvanced && tab.threadId === active) dispatch({ type: "switchTask", botId: bot.id, threadId: tab.threadId });
+    } });
   };
   const focusTab = (threadId: string) =>
     requestAnimationFrame(() => scroller.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(threadId)}"]`)?.focus());
   const startRename = (tab: ThreadTab) => {
-    if (!tab.renamable || !canWrite) return;
-    finishing.current = false;
-    setDraft(tab.title);
-    setRenaming(tab.threadId);
-  };
-  const finishRename = (tab: ThreadTab, save: boolean, refocus: boolean) => {
-    if (finishing.current) return;
-    finishing.current = true;
-    const title = save ? nextRename(tab.title, draft) : null;
-    setRenaming(null);
-    if (title) dispatch({ type: "renameTask", botId: bot.id, threadId: tab.threadId, title });
-    if (refocus) focusTab(tab.threadId);
+    if (tab.renamable && editable) setRenaming(tab.threadId);
   };
   const onKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (renaming || event.target instanceof HTMLInputElement) return;
@@ -130,11 +137,11 @@ const Strip = memo(function Strip({ bot, tabs, active }: StripProps) {
     if (to !== null) { event.preventDefault(); focusTab(tabs[to].threadId); return; }
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(tabs[at]); return; }
     if (event.key === "F2") { event.preventDefault(); startRename(tabs[at]); return; }
-    if (event.key === "Delete" && canWrite) {
+    if (event.key === "Delete" && editable && tabs[at].closable) {
       event.preventDefault();
       const next = neighbourOf(tabs, tabs[at].threadId);
       close(tabs[at]);
-      if (next) focusTab(next);
+      if (next && !(desktopAdvanced && tabs[at].draft)) focusTab(next);
     }
   };
   const scrollSideways = (event: ReactWheelEvent<HTMLDivElement>) => {
@@ -155,34 +162,35 @@ const Strip = memo(function Strip({ bot, tabs, active }: StripProps) {
         <BotAvatar bot={bot} size={20} />
         <span dir="auto" className="min-w-0 truncate">{bot.name}</span>
       </button>
-      <div ref={scroller} role="tablist" aria-label={t("task.namedList", { name: bot.name })} onKeyDown={onKey} onScroll={measure} onWheel={scrollSideways}
+      <div ref={scroller} role="tablist" aria-label={t("task.namedList", { name: bot.name })} onKeyDown={onKey} onScroll={() => measure(true)} onWheel={scrollSideways}
         style={{ maskImage: fade, WebkitMaskImage: fade }}
         className="relative flex h-full min-w-0 items-end gap-0.5 overflow-x-auto overflow-y-hidden px-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {indicator.box && <span aria-hidden="true" data-tab-indicator data-glide={indicator.glide ? "" : undefined} className="thread-tab-indicator"
           style={{ transform: `translateX(${indicator.box.left}px)`, width: indicator.box.width }} />}
         {shown.map((tab) => {
           const selected = tab.threadId === active && !tab.leaving;
-          const title = tab.draft ? t("task.newShort") : localizedTaskTitle(tab.title);
+          const title = tabTitle(tab);
+          const switching = tab.threadId === pending;
           const closeLabel = tab.draft ? t("common.close") : t("task.archiveAria", { title });
-          const closable = tab.closable && canWrite && !tab.leaving;
+          const closable = tab.closable && editable && !tab.leaving;
           return (
-            <div key={tab.threadId} role="tab" data-tab-id={tab.threadId} aria-selected={selected} tabIndex={selected ? 0 : -1} title={title}
+            <div key={tab.threadId} role="tab" data-tab-id={tab.threadId} aria-selected={selected} tabIndex={selected ? 0 : -1} title={switching ? title + " · " + t("chat.switchingThread") : title}
+              {...(desktopAdvanced && !tab.draft && !tab.leaving ? readAheadIntent(bot.id, tab.threadId) : {})}
               data-entering={entering.has(tab.threadId) ? "" : undefined} data-leaving={tab.leaving ? "" : undefined} aria-hidden={tab.leaving || undefined}
               onClick={() => { if (renaming !== tab.threadId) open(tab); }} onDoubleClick={() => startRename(tab)}
               onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }} onAuxClick={(event) => onAuxClick(event, tab)}
               className={cn(TAB, selected ? "font-medium text-ink" : "cursor-default text-ink-secondary hover:text-ink")}>
               {renaming === tab.threadId ? (
-                <input autoFocus dir="auto" value={draft} maxLength={80} aria-label={t("task.renameAria")}
-                  onFocus={(event) => event.currentTarget.select()} onChange={(event) => setDraft(event.target.value)}
-                  onBlur={() => finishRename(tab, true, false)} onClick={(event) => event.stopPropagation()}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); finishRename(tab, true, true); }
-                    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finishRename(tab, false, true); }
-                  }}
-                  className="-ms-1.5 h-6 w-32 min-w-0 rounded-md border border-focus bg-transparent px-1.5 text-[13px] text-ink outline-none" />
+                <RenameTitle thread startEditing value={desktopAdvanced ? title : tab.title}
+                  onEditingChange={() => setRenaming(null)}
+                  onCommit={(title) => dispatch({ type: "renameTask", botId: bot.id, threadId: tab.threadId, title })}
+                  inputClassName="-ms-1.5 h-6 w-32 min-w-0 rounded-md border border-focus bg-transparent px-1.5 text-[13px] text-ink outline-none" />
               ) : (
                 <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                  {tab.working ? <span role="img" aria-label={t("chat.activity.working")} className="size-1.5 shrink-0 animate-pulse rounded-full bg-success motion-reduce:animate-none" />
+                  {switching ? <span role="status" className="shrink-0">
+                    <LoaderCircle size={12} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                    <span className="sr-only">{t("chat.switchingThread")}</span>
+                  </span> : tab.working ? <span role="img" aria-label={t("chat.activity.working")} className="size-1.5 shrink-0 animate-pulse rounded-full bg-success motion-reduce:animate-none" />
                     : tab.pinned ? <Pin size={10} role="img" aria-label={t("task.pinned")} className="shrink-0 text-ink-tertiary" /> : null}
                   <span data-tab-label className="grid min-w-0">
                     <span dir="auto" className="col-start-1 row-start-1 truncate">{title}</span>
@@ -193,8 +201,8 @@ const Strip = memo(function Strip({ bot, tabs, active }: StripProps) {
               {renaming === tab.threadId ? null : !closable ? <span aria-hidden="true" className="ms-1 size-5 shrink-0" /> : (
                 <button type="button" tabIndex={-1} aria-label={closeLabel} title={closeLabel}
                   onClick={(event) => { event.stopPropagation(); close(tab); }} onDoubleClick={(event) => event.stopPropagation()}
-                  className={cn(CLOSE, selected && "pointer-events-auto opacity-100")}>
-                  <X size={12} aria-hidden="true" />
+                  className={cn(CLOSE, desktopAdvanced && "size-6", selected && "pointer-events-auto opacity-100")}>
+                  {desktopAdvanced && !tab.draft ? <Archive size={14} aria-hidden="true" /> : <X size={12} aria-hidden="true" />}
                 </button>
               )}
             </div>

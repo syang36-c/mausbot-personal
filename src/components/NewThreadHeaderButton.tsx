@@ -3,14 +3,15 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
 import { useStoreDispatch } from "@/state/store-select";
 import { useAdvancedMode } from "@/lib/interface-mode";
+import type { Bot } from "@/state/store";
 import { useBotHasThreads, useThreadTabsShown } from "./HeaderThreadTabs";
 
-export function NewThreadHeaderButton({ botId }: { botId: string }) {
+export function NewThreadHeaderButton({ botId, desktopAdvanced, yourAccess }: { botId: string; desktopAdvanced?: boolean; yourAccess?: Bot["yourAccess"] }) {
   const dispatch = useStoreDispatch();
   const tabs = useThreadTabsShown();
   const simplePill = !useAdvancedMode() && window.ogb?.remoteClient?.active !== true;
   const pillHasIt = useBotHasThreads(botId) && simplePill;
-  if (pillHasIt) return null;
+  if (pillHasIt || (desktopAdvanced && yourAccess === "view")) return null;
   return (
     <button
       type="button"

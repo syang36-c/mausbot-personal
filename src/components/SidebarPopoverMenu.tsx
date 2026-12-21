@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { createPortal } from "react-dom";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { useAdvancedMode } from "@/lib/interface-mode";
 import { MENU_ENTER, useMenuMotion } from "./MenuMotion";
 import { returnMenuFocus, useMenuPress } from "./menu-press";
 import { popoverClosesOnKey, usePopoverDismiss } from "@/hooks/use-popover-dismiss";
@@ -82,6 +83,55 @@ export function submenuPosition(menu: Box, row: Box, submenu: Size, viewport: Si
 
 const isRtl = (element: Element | null) =>
   typeof getComputedStyle === "function" && element ? getComputedStyle(element).direction === "rtl" : false;
+
+export function focusPaneOpener(opener: HTMLElement | null, botId?: string) {
+  if (opener?.isConnected && opener !== document.body && !opener.closest("[hidden], [inert]")) {
+    opener.focus({ preventScroll: true });
+    if (document.activeElement === opener) return;
+  }
+  const target = document.querySelector<HTMLElement>('button[aria-controls="bot-threads-pane"][aria-expanded="false"]')
+    ?? (botId ? document.querySelector<HTMLElement>(`[data-sidebar-bot-row="${CSS.escape(botId)}"]`) : null)
+    ?? document.querySelector<HTMLElement>('[data-sidebar-bot-row][aria-current="page"]')
+    ?? document.querySelector<HTMLElement>("[data-sidebar-root]");
+  target?.focus({ preventScroll: true });
+}
+
+export function watchPaneMenu(trigger: HTMLElement, sheet: HTMLElement, menu: { left: number; top: number; anchored?: boolean }, dismiss: () => void) {
+  const pane = trigger.closest<HTMLElement>("[data-bot-threads-pane]");
+  const scroll = trigger.closest("[data-bot-threads-scroll]");
+  const place = () => {
+    const width = sheet.offsetWidth || 220;
+    const { left, top } = menu.anchored ? anchoredMenuPosition(trigger.getBoundingClientRect(),
+      { width, height: sheet.offsetHeight }, { width: window.innerWidth, height: window.innerHeight },
+      isRtl(trigger), "end") : {
+        left: Math.max(8, Math.min(menu.left, window.innerWidth - width - 8)),
+        top: Math.max(8, Math.min(menu.top, window.innerHeight - sheet.offsetHeight - 8)),
+      };
+    sheet.style.left = `${left}px`;
+    sheet.style.top = `${top}px`;
+  };
+  const hide = () => {
+    if (sheet.contains(document.activeElement)) focusPaneOpener(trigger);
+    dismiss();
+  };
+  place();
+  const width = pane?.offsetWidth;
+  const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+    if (pane?.offsetWidth !== width) hide();
+    else place();
+  });
+  if (pane) observer?.observe(pane);
+  observer?.observe(sheet);
+  scroll?.addEventListener("scroll", dismiss);
+  window.addEventListener("resize", place);
+  pane?.addEventListener("threadspanehide", hide);
+  return () => {
+    observer?.disconnect();
+    scroll?.removeEventListener("scroll", dismiss);
+    window.removeEventListener("resize", place);
+    pane?.removeEventListener("threadspanehide", hide);
+  };
+}
 
 const menuItems = (menu: HTMLElement | null) =>
   menu ? [...menu.querySelectorAll<HTMLElement>(':scope > div > [role^="menuitem"]:not(:disabled)')] : [];
@@ -235,6 +285,7 @@ export function SidebarPopoverMenu({
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const menuId = useId();
+  const advanced = useAdvancedMode();
   const motion = useMenuMotion(open);
   const anchored = placement === "above";
   // The mouse opens the menu on the press; a tap, Enter and Space on the click (menu-press.ts).
@@ -281,6 +332,17 @@ export function SidebarPopoverMenu({
     setEngaged(false);
     if (refocus) returnMenuFocus(triggerRef.current, pressRef.current.last.current, menuRef.current);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const pane = triggerRef.current?.closest("[data-bot-threads-pane]");
+    const hide = () => {
+      if (menuRef.current?.contains(document.activeElement)) focusPaneOpener(null);
+      close();
+    };
+    pane?.addEventListener("threadspanehide", hide);
+    return () => pane?.removeEventListener("threadspanehide", hide);
+  }, [open, close]);
 
   const insideRef = useRef({
     contains: (target: unknown) =>
@@ -401,6 +463,7 @@ export function SidebarPopoverMenu({
       ref={menuRef}
       id={menuId}
       role="menu"
+      data-advanced-menu={advanced || undefined}
       aria-label={ariaLabel}
       data-sidebar-popover-menu={anchored ? "anchored" : undefined}
       {...motion.exitProps}
@@ -434,6 +497,7 @@ export function SidebarPopoverMenu({
     <div
       ref={subRef}
       role="menu"
+      data-advanced-menu={advanced || undefined}
       aria-label={openItem.label}
       data-sidebar-popover-submenu
       onKeyDown={(event) => onMenuKey(event, true)}

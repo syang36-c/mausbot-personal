@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Action, AppState } from "@/state/store";
+import { useAdvancedMode } from "@/lib/interface-mode";
 
 /** Per device: the right-side panel (the bot's screen or the bot info panel) last left open in the chat view. */
 export type RememberedSidePanel = "computer" | "inspector";
@@ -24,7 +25,7 @@ export function rememberSidePanel(panel: RememberedSidePanel | null): void {
   }
 }
 
-export type SidePanelPlace = Pick<AppState, "activeView" | "computerOpen" | "inspectorOpen" | "appSettingsOpen">;
+export type SidePanelPlace = Pick<AppState, "activeView" | "computerOpen" | "inspectorOpen" | "appSettingsOpen"> & { previewBeside: boolean };
 
 /**
  * Keeps the bot's screen or bot info panel open across restarts and views that close it (routines,
@@ -36,8 +37,9 @@ export function useRememberedSidePanel(
   dispatch: (action: Action) => void,
   options: { enabled: boolean; inspector: boolean },
 ): void {
-  const { activeView, computerOpen, inspectorOpen, appSettingsOpen } = place;
+  const { activeView, computerOpen, inspectorOpen, appSettingsOpen, previewBeside } = place;
   const { enabled, inspector } = options;
+  const advanced = useAdvancedMode();
   const wasShown = useRef(false);
   const lastOpen = useRef<RememberedSidePanel | null>(null);
   useEffect(() => {
@@ -49,7 +51,7 @@ export function useRememberedSidePanel(
       lastOpen.current = null;
       return;
     }
-    if (arrived && !open) {
+    if (arrived && !open && !(advanced && previewBeside)) {
       const panel = rememberedSidePanel();
       if (panel === "computer") dispatch({ type: "toggleComputer", open: true });
       else if (panel === "inspector" && inspector) dispatch({ type: "toggleInspector", open: true });
@@ -58,5 +60,5 @@ export function useRememberedSidePanel(
     if (open) rememberSidePanel(open);
     else if (lastOpen.current) rememberSidePanel(null);
     lastOpen.current = open;
-  }, [activeView, computerOpen, inspectorOpen, appSettingsOpen, enabled, inspector, dispatch]);
+  }, [activeView, computerOpen, inspectorOpen, appSettingsOpen, advanced, previewBeside, enabled, inspector, dispatch]);
 }

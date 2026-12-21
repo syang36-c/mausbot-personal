@@ -74,6 +74,7 @@ const store = vi.hoisted(() => ({
   state: {
     focusMessage: null as null | { threadId: string; messageId: string; nonce: number; consumed: boolean },
     loadingOlder: {} as Record<string, true>,
+    failedOlder: {} as Record<string, true>,
   },
   dispatch: (() => {}) as (action: unknown) => void,
 }));
@@ -84,12 +85,12 @@ vi.mock("@/lib/focus-message", () => ({ useFocusMessage: () => {} }));
 
 import { useTranscriptViewport } from "./use-transcript-viewport";
 import { TRANSCRIPT_WINDOW_MAX, TRANSCRIPT_WINDOW_STEP } from "@/lib/transcript-window";
-import { forgetTranscriptPositions } from "@/lib/transcript-follow";
+import { forgetTranscriptPositions, readTranscriptPosition, rememberTranscriptPosition } from "@/lib/transcript-follow";
 import { noteLiveReplyEvent, resetLiveReplies } from "@/state/live-reply";
 import { keepReadingPlaceFor } from "@/lib/drafts";
 import type { RuntimeEvent } from "../../shared/runtime-events";
 
-type Row = { id: string; role?: "user" | "bot" };
+type Row = { id: string; role?: "user" | "bot"; kind?: string; text?: string; turnId?: string; turnTerminal?: boolean };
 const rows = (count: number, from = 0): Row[] => Array.from({ length: count }, (_, index) => ({ id: `m${from + index}` }));
 
 const ROW = 50;
@@ -199,6 +200,7 @@ beforeEach(() => {
   resetLiveReplies();
   store.state.focusMessage = null;
   store.state.loadingOlder = {};
+  store.state.failedOlder = {};
   store.dispatch = (action) => dispatched.push(action);
   vi.stubGlobal("window", {
     addEventListener: (_: string, listener: (event: Partial<KeyboardEvent>) => void) => keyListeners.add(listener),
@@ -1104,5 +1106,203 @@ describe("a switch draws the newest rows first", () => {
     store.state.focusMessage = { threadId: "third", messageId: "m700", nonce: 7, consumed: false };
     view.rerender({ threadId: "third", messages: rows(80, 700) });
     expect(view.current.drawFrom).toBeUndefined();
+  });
+});
+
+describe("desktop advanced transcript", () => {
+  const desktop = (props: Partial<Props> = {}) => mount({ ...props, desktopAdvanced: true });
+  const pageUp = (view: ReturnType<typeof mount>, selector = "", inside = true) => {
+    const preventDefault = vi.fn();
+    view.act(() => view.current.scrollHandlers.onKeyDown({
+      key: "PageUp", preventDefault, currentTarget: { contains: () => inside },
+      target: { closest: (query: string) => selector && query.includes(selector) },
+    } as never));
+    return preventDefault;
+  };
+
+  it("hands scrolling to the transcript only at the inner boundary in that direction", () => {
+    const view = desktop({ hasMore: true });
+    const inner = { scrollHeight: 500, clientHeight: 100, scrollTop: 400, parentElement: scroller };
+    const target = { parentElement: inner };
+    vi.stubGlobal("getComputedStyle", () => ({ overflowY: "auto" }));
+    const wheel = (deltaY: number) => view.act(() => view.current.scrollHandlers.onWheel({ deltaY, target, currentTarget: scroller } as never));
+    wheel(-20);
+    expect(view.current.following).toBe(true);
+    expect(dispatched).toEqual([]);
+    inner.scrollTop = 0;
+    wheel(-20);
+    expect(view.current.following).toBe(false);
+    expect(dispatched).toEqual([{ type: "loadOlderMessages", threadId: "thread" }]);
+    wheel(20);
+    expect(view.current.following).toBe(false);
+    inner.scrollTop = 400;
+    wheel(20);
+    expect(view.current.following).toBe(true);
+  });
+
+  it("limits PageUp to the focused transcript and leaves editors and widgets alone", () => {
+    const view = desktop();
+    view.act(() => press("PageUp"));
+    pageUp(view, "", false);
+    for (const selector of ["textarea", "input", "[contenteditable]", '[role="menu"]', '[role="textbox"]']) pageUp(view, selector);
+    expect(view.current.following).toBe(true);
+    pageUp(view);
+    expect(view.current.following).toBe(false);
+  });
+
+  it("leaves PageUp inside a scrolling tool until it reaches its top", () => {
+    const view = desktop();
+    const root = { contains: () => true };
+    const target = { scrollHeight: 800, clientHeight: 200, scrollTop: 50, closest: () => null, parentElement: root };
+    vi.stubGlobal("getComputedStyle", () => ({ overflowY: "auto" }));
+    const pressPage = () => view.act(() => view.current.scrollHandlers.onKeyDown({ key: "PageUp", target, currentTarget: root } as never));
+    pressPage();
+    expect(view.current.following).toBe(true);
+    target.scrollTop = 0;
+    pressPage();
+    expect(view.current.following).toBe(false);
+  });
+
+  it("uses PageUp to reveal a short local window then fetches only one hidden server page", () => {
+    heightOf = () => 0;
+    const view = desktop({ messages: rows(130), hasMore: true });
+    expect(view.current.shortTranscript).toBe(true);
+    expect(pageUp(view)).toHaveBeenCalled();
+    expect(view.current.hiddenCount).toBe(0);
+    expect(dispatched).toEqual([]);
+    expect(pageUp(view)).toHaveBeenCalled();
+    view.act(() => intersections.at(-1)!([{ isIntersecting: true }]));
+    expect(dispatched).toEqual([{ type: "loadOlderMessages", threadId: "thread" }]);
+    scroller.extra = 500;
+    view.act(() => resized.at(-1)!());
+    expect(view.current.shortTranscript).toBe(false);
+  });
+
+  it("delays page status and offers a thread-local retry without moving the reading row", () => {
+    vi.useFakeTimers();
+    try {
+      const view = desktop({ messages: rows(30, 30), hasMore: true });
+      scroller.scrollTop = 75;
+      view.act(view.current.loadOlder);
+      store.state.loadingOlder = { thread: true };
+      view.rerender({});
+      view.act(() => void vi.advanceTimersByTime(149));
+      expect(view.current.showOlderLoading).toBe(false);
+      view.act(() => void vi.advanceTimersByTime(1));
+      expect(view.current.showOlderLoading).toBe(true);
+      store.state.loadingOlder = {};
+      store.state.failedOlder = { thread: true };
+      view.rerender({});
+      expect(view.current.showOlderLoading).toBe(false);
+      expect(view.current.olderFailed).toBe(true);
+      view.act(() => intersections.at(-1)!([{ isIntersecting: true }]));
+      expect(dispatched).toHaveLength(1);
+      expect(scroller.scrollTop).toBe(75);
+      view.act(view.current.loadOlder);
+      expect(dispatched).toHaveLength(2);
+      store.state.loadingOlder = { thread: true };
+      view.rerender({});
+      expect(view.current.olderFailed).toBe(false);
+      expect(scroller.scrollTop).toBe(75);
+      store.state.loadingOlder = {};
+      store.state.failedOlder = { other: true };
+      view.rerender({ messages: rows(60) });
+      expect(view.current.olderFailed).toBe(false);
+      expect(scroller.scrollTop).toBe(75 + TRANSCRIPT_WINDOW_STEP * ROW);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("holds a user expansion before resize and returns an offscreen heading below the header on collapse", () => {
+    const view = desktop({ messages: rows(30) });
+    const at = scroller.scrollTop;
+    vi.stubGlobal("getComputedStyle", () => ({ scrollPaddingTop: "60px" }));
+    const toggle = (expanded: boolean, top: number) => {
+      const button = { getAttribute: () => String(expanded), closest: () => ({ getBoundingClientRect: () => ({ top }) }) };
+      view.act(() => view.current.scrollHandlers.onClickCapture({
+        target: { closest: () => button }, currentTarget: Object.assign(scroller, { contains: () => true }),
+      } as never));
+    };
+    toggle(false, 110);
+    scroller.extra += 900;
+    view.act(() => resized.at(-1)!());
+    expect(view.current.following).toBe(false);
+    expect(scroller.scrollTop).toBe(at);
+    toggle(true, -100);
+    expect(scroller.scrollTop).toBe(at - 100 - 60 - 12);
+    view.act(view.current.jumpToLatest);
+    expect(view.current.following).toBe(true);
+    expect(scroller.scrollTop).toBe(scroller.bottom);
+  });
+
+  it("flags only a new saved answer while away and clears it upon return", () => {
+    const answer = { id: "answer", role: "bot", kind: "text", text: "saved" } as const;
+    const view = desktop({ messages: [...rows(30), answer] });
+    view.act(() => {
+      view.current.scrollHandlers.onWheel({ deltaY: -20 } as never);
+      scroller.scrollTop = 450;
+      view.current.scrollHandlers.onScroll();
+    });
+    const held: Row[] = [{ ...answer, id: "older" }, ...rows(30), { ...answer, text: "edited" },
+      { ...answer, id: "tool", kind: "activity" }, { ...answer, id: "live:1" }, { ...answer, id: "narration", turnId: "t" }];
+    view.rerender({ messages: held });
+    expect(view.current.hasNewReply).toBe(false);
+    view.rerender({ messages: [...held, { ...answer, id: "new", turnId: "t", turnTerminal: true }] });
+    expect(view.current.hasNewReply).toBe(true);
+    view.act(() => { scroller.scrollTop = scroller.bottom; view.current.scrollHandlers.onScroll(); });
+    expect(view.current.hasNewReply).toBe(false);
+  });
+
+  it("does not badge a prepended reply when the original window has only tools", () => {
+    const tail = rows(30);
+    const view = desktop({ messages: tail });
+    pageUp(view);
+    view.rerender({ messages: [{ id: "old", role: "bot", kind: "text" }, ...tail] });
+    expect(view.current.hasNewReply).toBe(false);
+  });
+
+  it("scopes open steps and the new reply marker to this visit", () => {
+    const answer = { id: "a", role: "bot", kind: "text" } as const;
+    const view = desktop({ messages: [...rows(30), answer] });
+    view.current.stepDetails!.openTools.set("tool", 90);
+    pageUp(view);
+    view.rerender({ messages: [...rows(30), answer, { ...answer, id: "b" }] });
+    expect(view.current.hasNewReply).toBe(true);
+    expect(view.current.stepDetails!.openTools.get("tool")).toBe(90);
+    view.rerender({ threadId: "other", messages: [answer] });
+    expect(view.current.hasNewReply).toBe(false);
+    expect(view.current.stepDetails!.openTools.size).toBe(0);
+    view.rerender({ desktopAdvanced: false });
+    expect(view.current.stepDetails).toBeNull();
+  });
+
+  const prefetched = () => {
+    rememberTranscriptPosition("bot:thread", { atEnd: false, rowId: "m20", offsetWithinRow: 17, windowStart: 0 });
+    return desktop({ opening: true, messages: rows(20, 380) });
+  };
+
+  it("restores the missing reading anchor when the official switch page arrives", () => {
+    const view = prefetched();
+    view.act(view.current.scrollHandlers.onScroll);
+    expect(readTranscriptPosition("bot:thread")?.rowId).toBe("m20");
+    view.rerender({ opening: false, messages: rows(400) });
+    expect(view.current.windowedMessages[20]?.id).toBe("m20");
+    expect(scroller.scrollTop).toBe(20 * ROW + 17);
+    expect(view.current.following).toBe(false);
+  });
+
+  it("cancels a pending reading restore on user navigation", () => {
+    const view = prefetched();
+    pageUp(view);
+    view.act(() => { scroller.scrollTop = 333; view.current.scrollHandlers.onScroll(); });
+    view.rerender({ opening: false, messages: rows(400) });
+    expect(view.current.windowedMessages[Math.floor(scroller.scrollTop / ROW)]?.id).toBe("m386");
+    expect(scroller.scrollTop % ROW).toBe(33);
+  });
+
+  it("follows the latest if the final switch page also misses the anchor", () => {
+    const view = prefetched();
+    view.rerender({ opening: false, messages: rows(200, 200) });
+    expect(view.current.following).toBe(true);
+    expect(scroller.scrollTop).toBe(scroller.bottom);
   });
 });

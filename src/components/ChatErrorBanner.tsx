@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { cloudWorkNow, cloudWorkTitle, noteCloudUnanswered, onCloudWork, type CloudWork } from "@/lib/cloud-work";
 import { t } from "@/lib/i18n";
+import { useAdvancedMode } from "@/lib/interface-mode";
 import { plainErrorLine } from "@/lib/plain-error";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import type { AppState } from "@/state/store";
 import { useTeamPeople } from "@/state/team-people";
 
@@ -24,7 +26,7 @@ export function ChatNotice({ notice }: { notice: AppState["notice"] }) {
 }
 
 /** A send that failed because the Cloud didn't answer: while an operation of ours has it down, that is expected, not an error. */
-const NOT_ANSWERED = /Failed to fetch|NetworkError|Load failed|fetch failed|ECONN(?:RESET|REFUSED|ABORTED)|socket hang up|\b50[234]\b|bad gateway|service unavailable|timed? ?out/i;
+export const NOT_ANSWERED = /Failed to fetch|NetworkError|Load failed|fetch failed|ECONN(?:RESET|REFUSED|ABORTED)|socket hang up|\b50[234]\b|bad gateway|service unavailable|timed? ?out/i;
 
 /**
  * What the chat's error line is for `message`: `calm` while an operation of ours has the Cloud down and the send just didn't
@@ -39,11 +41,12 @@ export function chatErrorShape(message: string | null, work: CloudWork | null, c
 
 export function ChatErrorBanner({ message, onDismiss }: { message: string | null; onDismiss: () => void }) {
   const member = useTeamPeople()?.admin === false;
+  const advanced = useAdvancedMode(), phone = useMediaQuery(PHONE_LAYOUT);
   const [work, setWork] = useState(cloudWorkNow);
   const [calmFor, setCalmFor] = useState<string | null>(null);
   // Follows the window's word on an operation of ours (lib/cloud-work.ts), which lives outside React.
   useEffect(() => onCloudWork(setWork), []);
-  const shape = chatErrorShape(message, work, calmFor);
+  const shape = advanced && !phone ? "error" : chatErrorShape(message, work, calmFor);
   // A send that didn't reach the Cloud: the page asks what has it down now (once per message, not on every render).
   useEffect(() => {
     if (message && NOT_ANSWERED.test(message)) noteCloudUnanswered();

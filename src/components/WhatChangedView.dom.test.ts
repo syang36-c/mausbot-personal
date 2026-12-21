@@ -57,9 +57,15 @@ describe("What changed view", () => {
     expect(host.textContent).toContain("3 unchanged paragraphs");
     expect(host.textContent).not.toContain("Two.");
 
+    const next = vi.spyOn(host.querySelector<HTMLElement>('[data-change="0"]')!, "scrollIntoView");
+    const previous = vi.spyOn(host.querySelector<HTMLElement>('[data-change="1"]')!, "scrollIntoView");
+    document.documentElement.dataset.reducedMotion = "true";
     await act(async () => (host.querySelector("[aria-label='Next change']") as HTMLButtonElement).click());
+    delete document.documentElement.dataset.reducedMotion;
+    expect(next).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
     expect(host.textContent).toContain("1 of 2");
     await act(async () => (host.querySelector("[aria-label='Previous change']") as HTMLButtonElement).click());
+    expect(previous).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
     expect(host.textContent).toContain("2 of 2");
   });
 

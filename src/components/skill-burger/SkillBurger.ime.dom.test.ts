@@ -211,3 +211,73 @@ describe("skill-burger IME composition guards", () => {
     expect(fixture.renameBurger).toHaveBeenCalledWith(SKILL, "weekly-sales");
   });
 });
+
+describe("desktop command names and saved runs", () => {
+  const show = (id: string, busy = false) => act(async () => root.render(createElement(SkillBurgerSlot, {
+    botId: "scout", threadId: id, busy, canWrite: true,
+    messages: [ask, step("m1", "GOOGLESHEETS_BATCH_GET"), step("m2", "GMAIL_SEND_EMAIL")],
+    liveTools: new Set<string>(), transcriptKey: `scout:${id}`,
+  })));
+  const save = () => host.querySelector<HTMLButtonElement>('[aria-label="Save as skill"]');
+  const pill = () => host.querySelector<HTMLElement>("[data-burger-pill]")!;
+  const action = () => pill().querySelector<HTMLButtonElement>(".burger-action")!;
+
+  it("preserves Chinese IME text, validates the command name and saves the description verbatim", async () => {
+    fixture.api.mockResolvedValue({ skill: SKILL });
+    await show("name", true);
+    expect(pill().textContent).toContain("Running · 2 steps");
+    expect(save()?.disabled).toBe(true);
+    await show("name");
+    expect(save()?.title).toBe("Save as skill");
+    await act(async () => pill().querySelector("button")!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>(".burger-bun-top button")!.click());
+    const summary = host.querySelector<HTMLInputElement>('[aria-label="Edit what this skill does"]')!;
+    const name = host.querySelector<HTMLInputElement>('[aria-label="Command name (optional)"]')!;
+    await act(async () => setInputValue(summary, "每周整理报告"));
+    await act(async () => {
+      name.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      setInputValue(name, "每周整理");
+      name.dispatchEvent(composingKeyEvent("Enter", { isComposing: true }));
+    });
+    expect(name.value).toBe("每周整理");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => { name.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toContain("weekly-review");
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(save()?.disabled).toBe(true);
+    await act(async () => { name.dispatchEvent(composingKeyEvent("Enter", {})); save()!.click(); });
+    expect(name.isConnected).toBe(true);
+    expect(fixture.api.mock.calls.some(([path]) => path === "/api/skill-burgers")).toBe(false);
+    await act(async () => setInputValue(name, "weekly-review"));
+    expect(name.hasAttribute("aria-invalid")).toBe(false);
+    await act(async () => save()!.click());
+    expect(fixture.api).toHaveBeenCalledWith("/api/skill-burgers", {
+      method: "POST", body: JSON.stringify({ botId: "scout", threadId: "name", summary: "每周整理报告", name: "weekly-review" }),
+    });
+  });
+
+  it("keeps a folded save during undo, across remount and through a failed delete until retry succeeds", async () => {
+    const pending = Promise.withResolvers<unknown>();
+    fixture.api.mockImplementation(async (_path, init) => init?.method === "DELETE" ? pending.promise : { skill: SKILL });
+    await show("undo");
+    await act(async () => save()!.click());
+    expect(pill().textContent).toContain("Saved · Undo");
+    await act(async () => action().click());
+    expect(action().disabled).toBe(true);
+    await act(async () => root.render(null));
+    await show("undo");
+    expect(action().disabled).toBe(true);
+    await act(async () => action().click());
+    expect(fixture.api.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+    await act(async () => pending.reject(new Error("offline")));
+    expect(save()).toBeNull();
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Undo failed. Your skill is still saved.");
+    expect(action().textContent).toBe("Retry undo");
+    expect(host.querySelector('[data-skill-burger="saved"]')).not.toBeNull();
+    fixture.api.mockResolvedValue({ removed: true });
+    await act(async () => action().click());
+    expect(fixture.api).toHaveBeenLastCalledWith(`/api/skill-burgers/${SKILL.name}?sha256=${SKILL.sha256}`, { method: "DELETE" });
+    expect(host.querySelector('[data-skill-burger="saved"]')).toBeNull();
+    expect(save()?.disabled).toBe(false);
+  });
+});

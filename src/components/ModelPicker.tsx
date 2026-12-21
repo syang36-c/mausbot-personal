@@ -196,7 +196,7 @@ export const SIMPLE_POPOVER_WIDTH = 324;
 const MENU_ITSELF = ":scope";
 
 export function ModelPicker({
-  bot: shown,
+  bot: shown, readOnly = false,
   threadId,
   className,
   contained = false,
@@ -204,6 +204,7 @@ export function ModelPicker({
   size = "md", quiet = false, folded = false, setsBotModel = false, plain = false,
 }: {
   bot: Bot;
+  readOnly?: boolean;
   threadId?: string;
   className?: string;
   contained?: boolean;
@@ -215,13 +216,13 @@ export function ModelPicker({
   const usedInstances = useStoreSelector(usedInstanceIds, sameIds);
   const [open, setOpen] = useState(false);
   const { bot, dispatch } = useAiSwitch({ bot: shown, threadId, contained, dispatch: storeDispatch, setOpen: (next) => (next ? openMenu() : setOpen(false)) });
-  const locked = lockedWhileBusy(state, bot, contained, threadId);
+  const locked = readOnly || lockedWhileBusy(state, bot, contained, threadId);
   const motion = useMenuMotion(open && !locked);
   const [railId, setRailId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [loadingInstances, setLoadingInstances] = useState(false);
-  const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const [refreshes, setRefreshes] = useState<Record<string, { status: "pending" | "failed"; models?: InstanceInfo["models"] }>>({});
   const [probing, setProbing] = useState<ReadonlySet<string>>(() => new Set());
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const advanced = useAdvancedMode();
@@ -237,7 +238,7 @@ export function ModelPicker({
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const refreshingRef = useRef(false);
+  const refreshingRef = useRef(new Set<string>());
   const lastClaudeIdRef = useRef<string | null>(null);
   const lastOpenaiIdRef = useRef<string | null>(null);
   const focusOnPlace = useRef<string | null>(null);
@@ -287,7 +288,10 @@ export function ModelPicker({
 
   const selection = bot.modelSelection;
   const refocusAfterPick = useRefocusAfterPick(menuRef, open, selection, query);
-  const instances = withTypedModels(state.instances, selection, query);
+  const instances = withTypedModels(state.instances.map((instance) => {
+    const models = refreshes[instance.instanceId]?.models;
+    return models && instance.models !== models ? { ...instance, models } : instance;
+  }), selection, query);
   const active = instances.find((instance) => instance.instanceId === selection.instanceId);
   const remote = window.ogb?.remoteClient?.active === true;
   const pickerInstances = configuredModelInstances(instances, selection.instanceId);
@@ -313,47 +317,56 @@ export function ModelPicker({
   const glmSetup = railId === GLM_SETUP_ID;
   const railInstance = glmSetup ? undefined : pickerInstances.find((instance) => instance.instanceId === (railId ?? selection.instanceId)) ?? pickerInstances[0];
   const displayedInstanceId = railInstance?.instanceId;
+  const refreshState = displayedInstanceId && refreshes[displayedInstanceId]?.status;
+  const refreshingId = advanced ? (refreshState === "pending" ? displayedInstanceId! : null) : Object.keys(refreshes)[0] ?? null;
+  const refreshing = refreshingId !== null || (!advanced && loadingInstances);
   // A plan account discovers its allowed models only after sign-in: an empty catalog must still lead to cloud sign-in,
   // never local models.
   const hasOfficialModels = Boolean(isGlmInstance(railInstance) || railInstance?.snapshot.chatgptPlan || railInstance?.models.options.some((option) => !option.custom));
   const customOnly = isCustomOnly(railInstance);
   const { pane, setPane, loading: loadingList } = usePickerPane({ instanceId: displayedInstanceId, railId, hasOfficialModels, customOnly: customOnly && !hasOfficialModels,
-    reading: open && (loadingInstances || refreshingId !== null),
+    reading: open && refreshing,
     selectedIsCustom: Boolean(railInstance?.models.options.some((option) => option.id === selection.model && option.custom)) }, () => resetList());
 
   const refreshLocalInstances = useCallback(() => {
-    if (refreshingRef.current) return;
-    refreshingRef.current = true;
     setLoadingInstances(true);
-    void refreshInstances({ cached: true })
-      .catch(() => {})
-      .finally(() => {
-        refreshingRef.current = false;
-        setLoadingInstances(false);
-      });
+    void refreshInstances({ cached: true }).catch(() => {}).finally(() => setLoadingInstances(false));
   }, [refreshInstances]);
 
-  const refreshModels = (instanceId: string | undefined) => {
-    if (refreshingRef.current || !instanceId) return;
-    refreshingRef.current = true;
-    setRefreshingId(instanceId);
-    void refreshInstances()
-      .then(() => refreshInstanceModels(instanceId))
-      .catch(() => {})
-      .finally(() => {
-        refreshingRef.current = false;
-        setRefreshingId(null);
+  const refreshModels = (id: string | undefined, manual = true) => {
+    if (!id || refreshingRef.current.has(id) || (!advanced && (loadingInstances || refreshingRef.current.size))) return;
+    refreshingRef.current.add(id);
+    const report = manual && advanced;
+    const models = report ? refreshes[id]?.models ?? state.instances.find((instance) => instance.instanceId === id)?.models : undefined;
+    setRefreshes((previous) => ({ ...previous, [id]: { status: "pending", models } }));
+    const finish = (failed: boolean) => {
+      refreshingRef.current.delete(id);
+      setRefreshes((previous) => {
+        const next = { ...previous };
+        if (failed && report) next[id] = { status: "failed", models };
+        else delete next[id];
+        return next;
       });
+    };
+    void refreshInstances(report ? { reportErrors: true } : undefined)
+      .then(() => refreshInstanceModels(id))
+      .then(() => finish(false), () => finish(true));
   };
+
+  useEffect(() => {
+    setRefreshes((previous) => Object.values(previous).some((value) => value.status === "failed")
+      ? Object.fromEntries(Object.entries(previous).filter(([, value]) => value.status !== "failed")) : previous);
+  }, [displayedInstanceId]);
 
   // An engine with no models listed yet, or only a list it never confirmed, is asked for them, then they are shown.
   useEffect(() => {
-    if (open) ((hasOfficialModels || customOnly) && !modelsAwaitEngine(railInstance) ? refreshLocalInstances : () => refreshModels(displayedInstanceId))();
+    if (open) ((hasOfficialModels || customOnly) && !modelsAwaitEngine(railInstance) ? refreshLocalInstances : () => refreshModels(displayedInstanceId, false))();
   }, [open, refreshLocalInstances]);
 
   useEffect(() => {
-    if (bot.busy) setOpen(false);
-  }, [bot.busy]);
+    if (bot.busy || readOnly) setOpen(false);
+    if (readOnly) setPendingSwitch(null);
+  }, [bot.busy, readOnly]);
 
   usePopoverDismiss(open, inside, () => setOpen(false));
 
@@ -615,24 +628,27 @@ export function ModelPicker({
     title: `${summary}${followLine}${attentionLine}${busyLine}`,
   };
 
-  const trigger = advanced ? (
-    <button
-      {...triggerProps}
+  const Trigger = readOnly ? "span" : "button";
+  const readOnlyHeader = readOnly && !quiet && !contained;
+  const trigger = advanced || readOnly ? (
+    <Trigger
+      {...(readOnly ? { title: summary, "data-model-readonly": "" } : triggerProps)}
+      {...(readOnlyHeader && { role: "img", "aria-label": summary })}
       className={cn(
         cn("group flex items-center gap-1.5 rounded-full pl-2 pr-2.5 text-[13px] text-ink disabled:cursor-not-allowed", contained || quiet ? "py-1" : "h-9"),
-        contained || quiet
+        !readOnly && (contained || quiet
           ? "hover:bg-ink/[0.06] aria-expanded:bg-ink/[0.08] disabled:opacity-50 disabled:hover:bg-transparent"
-          : cn(ELEVATED_FLOAT, ELEVATED_HOVER, "disabled:text-ink-tertiary disabled:hover:bg-composer"),
-        !contained && active && !showActiveAccount && cn(COMPACT_SQUARE, USAGE_WARN_WIDENS),
+          : cn(ELEVATED_FLOAT, ELEVATED_HOVER, "disabled:text-ink-tertiary disabled:hover:bg-composer")),
+        !readOnly && !contained && active && !showActiveAccount && cn(COMPACT_SQUARE, USAGE_WARN_WIDENS),
       )}
     >
       {active && (contained
         ? <InstanceProviderMark instance={active} size={14} subtle />
         : <span className="flex shrink-0 group-disabled:opacity-50"><InstanceProviderMark instance={active} size={14} subtle /></span>)}
-      {!contained && active && showActiveAccount && (
+      {!readOnly && !contained && active && showActiveAccount && (
         <span data-model-account-compact className="hidden max-w-20 truncate @max-4xl/chathead:inline">{engineDisplayName(active)}</span>
       )}
-      <span className={cn("flex min-w-0 items-center gap-1", !contained && active && "@max-4xl/chathead:hidden")}>
+      <span data-model-pill-rest={readOnlyHeader && active ? "" : undefined} className={cn("flex min-w-0 items-center gap-1", !readOnly && !contained && active && "@max-4xl/chathead:hidden")}>
         <span className="max-w-[160px] truncate">
           {active && showActiveAccount && (
             <span data-model-account className="text-ink-secondary">{engineDisplayName(active)} · </span>
@@ -650,16 +666,17 @@ export function ModelPicker({
           </span>
         )}
       </span>
-      <UsageBars engine={selection.instanceId} compact={!contained} />
+      {(!readOnly || quiet) && <UsageBars engine={selection.instanceId} compact={!contained} />}
       <ChevronDown
         size={12}
         className={cn(
           "text-ink-tertiary transition-transform",
           open && "rotate-180",
+          readOnly && "invisible",
           !contained && active && "@max-4xl/chathead:hidden",
         )}
       />
-    </button>
+    </Trigger>
   ) : <SimpleModelTrigger {...triggerProps} active={active} selection={selection} attention={attention} contained={contained} size={size} folded={folded} plain={plain} summary={summary} />;
 
   const simpleMenu = simpleView ? simpleModelMenu({
@@ -701,17 +718,17 @@ export function ModelPicker({
                     <button
                       type="button"
                       data-model-refresh
-                      disabled={loadingInstances || refreshingId !== null}
+                      disabled={refreshing}
                       onClick={() => refreshModels(railInstance.instanceId)}
                       aria-label={
-                        loadingInstances || refreshingId !== null
+                        refreshing
                           ? t("model.refreshing", { name: engineDisplayName(railInstance) })
                           : t("model.refresh", { name: engineDisplayName(railInstance) })
                       }
                       title={t("model.refreshTitle")}
                       className="flex size-7 items-center justify-center rounded-full text-ink-tertiary hover:bg-ink/[0.06] hover:text-ink disabled:cursor-wait"
                     >
-                      {loadingInstances || refreshingId !== null ? (
+                      {refreshing ? (
                         <Loader2 size={14} className="animate-spin" aria-hidden="true" />
                       ) : (
                         <RefreshCw size={14} aria-hidden="true" />
@@ -727,6 +744,10 @@ export function ModelPicker({
                     </span>
                   </div>
                 </div>
+                {refreshState === "failed" && <p role="alert" className="mt-1 text-[12px] leading-4 text-danger">
+                  {t("model.refreshError", { name: engineDisplayName(railInstance) })}{" "}
+                  <button type="button" className="underline" onClick={() => refreshModels(railInstance.instanceId)}>{t("settings.profile.retry")}</button>
+                </p>}
                 {isClaudeAccount(railInstance) && claudeAccounts.length > 1 && (
                   <ClaudeAccountSelect accounts={claudeAccounts} selectedId={railInstance.instanceId} onSelect={selectRail} />
                 )}
@@ -850,13 +871,15 @@ export function ModelPicker({
                 </>
               )}
 
-              {!contained && (
+              {!contained && advanced && railInstance.instanceId !== selection.instanceId ? (
+                <p className="shrink-0 border-t-[0.5px] border-ink/10 px-3.5 py-2 text-[12px] text-ink-secondary">{t("model.pickForEffort")}</p>
+              ) : !contained && (
                 <EffortRow
                   compact
                   bot={shown}
                   threadId={threadId}
                   className="shrink-0 border-t-[0.5px] border-ink/10 px-3.5 py-[5px]"
-                  label={<span className="text-[13px] leading-[18px] text-ink">{active?.capabilities?.modelVariants ? t("model.simple.reasoning") : t("model.section.effort")}</span>}
+                  label={<span className="min-w-0 truncate text-[13px] leading-[18px] text-ink">{advanced ? t("model.currentModel", { name: modelLabel(active, selection.model) }) : active?.capabilities?.modelVariants ? t("model.simple.reasoning") : t("model.section.effort")}</span>}
                 />
               )}
 
@@ -905,7 +928,7 @@ export function ModelPicker({
     </>
   );
 
-  const menu = motion.shown && (
+  const menu = !readOnly && motion.shown && (
     <div
       ref={menuRef}
       id={menuId}
@@ -975,7 +998,7 @@ export function ModelPicker({
       )}
       {menu && floating ? createPortal(menu, document.body) : menu}
       <ConfirmDialog
-        open={pendingSwitch !== null}
+        open={!readOnly && pendingSwitch !== null}
         title={t("model.providerSwitch.title")}
         body={t(pendingSwitch?.updateBotDefault ? "model.providerSwitch.botBody" : "model.providerSwitch.threadBody", {
           model: pendingSwitch?.name ?? "",

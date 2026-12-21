@@ -9,7 +9,7 @@ import { t } from "@/lib/i18n";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { api } from "@/state/api";
 import type { HerdrRevealResponse } from "../../../shared/herdr-workspace-types";
-import { HerdrDocumentViewer, type WorkspaceDocItem } from "./HerdrDocumentViewer";
+import { hasDocDraft, HerdrDocumentViewer, type WorkspaceDocItem } from "./HerdrDocumentViewer";
 import { canRevealOnHostClient } from "./HerdrSideInspector";
 
 export interface ResolvedWorkspaceFile {
@@ -238,11 +238,13 @@ interface UniversalPreviewState {
   resolvedPath: string | null;
   onOpenInWorkbench?: (doc: WorkspaceDocItem) => void;
   resolving: boolean;
+  leave?: { confirm: () => void; cancel: () => void };
   toast: string | null;
   menu: { x: number; y: number; rawRef: string; ctx?: WorkspaceFileContextValue } | null;
 }
 
 let state: UniversalPreviewState = { doc: null, resolvedPath: null, resolving: false, toast: null, menu: null };
+let request = 0;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
@@ -269,33 +271,52 @@ export async function resolveWorkspaceFileReference(rawRef: string, ctx?: Worksp
   }
 }
 
+type PreviewTarget = Pick<UniversalPreviewState, "doc" | "resolvedPath" | "onOpenInWorkbench">;
+
+function changePreview(target: PreviewTarget): void {
+  const previous = state.doc;
+  const show = () => setPreviewState({ ...target, menu: null, resolving: false, leave: undefined });
+  if (!previous || previous.id === target.doc?.id || !hasDocDraft(previous.id)) return show();
+  const leave = {
+    confirm: () => { if (state.leave === leave) show(); },
+    cancel: () => { if (state.leave === leave) setPreviewState({ leave: undefined }); },
+  };
+  setPreviewState({ leave, menu: null, resolving: false });
+}
+
+const closed = { doc: null, resolvedPath: null, onOpenInWorkbench: undefined };
+
 export function closeUniversalFilePreview(): void {
-  setPreviewState({ doc: null, resolvedPath: null, onOpenInWorkbench: undefined, menu: null });
+  request++;
+  changePreview(closed);
 }
 
 export function closeFileReferenceMenu(): void {
   if (state.menu) setPreviewState({ menu: null });
 }
 
-export async function openFileReferencePreview(rawRef: string, ctx?: WorkspaceFileContextValue): Promise<void> {
+async function openReference(rawRef: string, ctx: WorkspaceFileContextValue | undefined, action: "preview" | "reveal" | "open"): Promise<void> {
   const trimmed = rawRef.trim();
-  if (!trimmed) return;
-  setPreviewState({ menu: null, resolving: true });
+  if (!trimmed || state.leave) return;
+  const current = ++request;
+  setPreviewState({ menu: null, resolving: true, toast: null });
   const res = await resolveWorkspaceFileReference(trimmed, ctx);
+  if (current !== request) return;
   setPreviewState({ resolving: false });
+  if (!res) return flashPreviewToast(t("fileLink.resolveFailed"));
+  if (!res.found) return flashPreviewToast(t("fileLink.notFound", { path: stripFileReferenceAnchor(trimmed) }));
 
-  if (!res || !res.found) {
-    flashPreviewToast(t("fileLink.notFound", { path: stripFileReferenceAnchor(trimmed) }));
-    return;
-  }
-  if (res.isDir) {
-    if (canRevealOnHostClient()) {
-      await api("/api/external-agents/fs/reveal", {
-        method: "POST", body: JSON.stringify({ machine: res.machine, cwd: res.cwd, path: res.path }),
-      }).catch(() => {});
-      flashPreviewToast(t("fileLink.revealed", { name: res.title || res.absolutePath }));
-    } else {
-      flashPreviewToast(res.absolutePath);
+  if (res.isDir || action !== "preview") {
+    if (!canRevealOnHostClient()) return flashPreviewToast(res.absolutePath);
+    const name = res.title || res.absolutePath;
+    const open = action === "open";
+    try {
+      const out = await api<HerdrRevealResponse>("/api/external-agents/fs/reveal", {
+        method: "POST", body: JSON.stringify({ machine: res.machine, cwd: res.cwd, path: res.path, ...(open ? { open: true } : {}) }),
+      });
+      if (current === request) flashPreviewToast(t(!open || res.isDir ? "fileLink.revealed" : out.opened ? "fileLink.opened" : "fileLink.executable", { name }));
+    } catch {
+      if (current === request) flashPreviewToast(t("fileLink.openFailed", { name }));
     }
     return;
   }
@@ -308,46 +329,21 @@ export async function openFileReferencePreview(rawRef: string, ctx?: WorkspaceFi
     title: res.title || res.absolutePath.split(/[\\/]/).pop() || trimmed,
     cwd: res.cwd || "",
     machine: res.machine,
+    ...(res.line ? { location: { line: res.line, endLine: res.endLine } } : {}),
   };
-  setPreviewState({ doc, resolvedPath: res.hostPath || res.absolutePath, onOpenInWorkbench: inWorkspace ? ctx.onOpenInWorkbench : undefined });
+  changePreview({ doc, resolvedPath: res.hostPath || res.absolutePath, onOpenInWorkbench: inWorkspace ? ctx.onOpenInWorkbench : undefined });
 }
 
-export async function revealFileReferenceInExplorer(rawRef: string, ctx?: WorkspaceFileContextValue): Promise<void> {
-  setPreviewState({ menu: null });
-  if (!canRevealOnHostClient()) return;
-  const trimmed = rawRef.trim();
-  if (!trimmed) return;
-  const res = await resolveWorkspaceFileReference(trimmed, ctx);
-  try {
-    const body = res?.found
-      ? { machine: res.machine, cwd: res.cwd, path: res.path }
-      : { ...(ctx?.machine ? { machine: ctx.machine } : {}), cwd: ctx?.cwd ?? "", path: stripFileReferenceAnchor(trimmed) };
-    await api("/api/external-agents/fs/reveal", { method: "POST", body: JSON.stringify(body) });
-    flashPreviewToast(t("fileLink.revealed", { name: res?.title || trimmed }));
-  } catch {
-    flashPreviewToast(t("fileLink.openFailed", { name: stripFileReferenceAnchor(trimmed) }));
-  }
+export function openFileReferencePreview(rawRef: string, ctx?: WorkspaceFileContextValue): Promise<void> {
+  return openReference(rawRef, ctx, "preview");
 }
 
-export async function openFileReferenceInDefaultApp(rawRef: string, ctx?: WorkspaceFileContextValue): Promise<void> {
-  setPreviewState({ menu: null });
-  const trimmed = rawRef.trim();
-  if (!trimmed) return;
-  if (!canRevealOnHostClient()) return openFileReferencePreview(trimmed, ctx);
-  const res = await resolveWorkspaceFileReference(trimmed, ctx);
-  if (!res?.found) {
-    flashPreviewToast(t("fileLink.notFound", { path: stripFileReferenceAnchor(trimmed) }));
-    return;
-  }
-  const name = res.title || res.absolutePath;
-  try {
-    const out = await api<HerdrRevealResponse>("/api/external-agents/fs/reveal", {
-      method: "POST", body: JSON.stringify({ machine: res.machine, cwd: res.cwd, path: res.path, open: true }),
-    });
-    flashPreviewToast(t(res.isDir ? "fileLink.revealed" : out.opened ? "fileLink.opened" : "fileLink.executable", { name }));
-  } catch {
-    flashPreviewToast(t("fileLink.openFailed", { name }));
-  }
+export function revealFileReferenceInExplorer(rawRef: string, ctx?: WorkspaceFileContextValue): Promise<void> {
+  return openReference(rawRef, ctx, "reveal");
+}
+
+export function openFileReferenceInDefaultApp(rawRef: string, ctx?: WorkspaceFileContextValue): Promise<void> {
+  return openReference(rawRef, ctx, canRevealOnHostClient() ? "open" : "preview");
 }
 
 /** A click on a file reference previews it in the app; Ctrl/Cmd+click opens it in its default program. */
@@ -400,14 +396,14 @@ export function InlineFileCodeChip({ children }: { children?: ReactNode }) {
 }
 
 /** File link renderer for transcripts without a message-attachment scope (e.g. AGY/CLI `file:///...` links). */
-export function WorkspaceLocalFileLink({ shownPath, legacyTitle, children }: { shownPath: string; legacyTitle: string; children?: ReactNode }) {
+export function WorkspaceLocalFileLink({ shownPath, rawRef, legacyTitle, children }: { shownPath: string; rawRef: string; legacyTitle: string; children?: ReactNode }) {
   const ctx = useWorkspaceFileContext();
   if (!ctx.enabled) {
     return (
       <span
         title={legacyTitle}
-        onClick={(e) => { if (selectingText()) return; e.preventDefault(); void openFileReferenceOnClick(shownPath, ctx, e); }}
-        onContextMenu={(e) => { e.preventDefault(); openFileReferenceMenu(e.clientX, e.clientY, shownPath, ctx); }}
+        onClick={(e) => { if (selectingText()) return; e.preventDefault(); void openFileReferenceOnClick(rawRef, ctx, e); }}
+        onContextMenu={(e) => { e.preventDefault(); openFileReferenceMenu(e.clientX, e.clientY, rawRef, ctx); }}
         className="cursor-pointer break-words text-ink-secondary"
       >
         {children}
@@ -419,8 +415,8 @@ export function WorkspaceLocalFileLink({ shownPath, legacyTitle, children }: { s
     <span dir="ltr" className="inline-flex flex-wrap items-center gap-1 [unicode-bidi:isolate]">
       <button
         type="button" data-workspace-file-link={shownPath} title={`${t("fileLink.hint")} · ${shownPath}`}
-        onClick={(e) => { e.preventDefault(); void openFileReferenceOnClick(shownPath, ctx, e); }}
-        onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openFileReferenceMenu(e.clientX, e.clientY, shownPath, ctx); }}
+        onClick={(e) => { e.preventDefault(); void openFileReferenceOnClick(rawRef, ctx, e); }}
+        onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openFileReferenceMenu(e.clientX, e.clientY, rawRef, ctx); }}
         className="inline-flex items-center gap-1 break-words text-start text-accent underline decoration-accent/40 hover:decoration-accent"
       >
         <FileText size={12} className="shrink-0" aria-hidden="true" />
@@ -429,7 +425,7 @@ export function WorkspaceLocalFileLink({ shownPath, legacyTitle, children }: { s
       {canRevealOnHostClient() && (
         <button
           type="button" title={t("attach.showInFolder")} aria-label={t("attach.showInFolder")}
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); void revealFileReferenceInExplorer(shownPath, ctx); }}
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); void revealFileReferenceInExplorer(rawRef, ctx); }}
           className="inline-flex size-5 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
         >
           <FolderOpen size={12} aria-hidden="true" />
@@ -440,9 +436,12 @@ export function WorkspaceLocalFileLink({ shownPath, legacyTitle, children }: { s
 }
 
 /** Keeps Tab inside the preview and gives focus back to what opened it when it closes. */
-function PreviewDialog(props: ComponentProps<"div">) {
+function PreviewDialog({ docId, ...props }: ComponentProps<"div"> & { docId: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useModalDialog(ref, () => (getSnapshot().menu ? closeFileReferenceMenu() : closeUniversalFilePreview()));
+  useEffect(() => {
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
+  }, [docId]);
   return <div ref={ref} tabIndex={-1} {...props} />;
 }
 
@@ -451,17 +450,17 @@ export function UniversalFilePreviewHost() {
   const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   useEffect(() => {
-    if (!snap.menu && !snap.doc) return;
+    if (snap.leave || (!snap.menu && !snap.doc && !snap.resolving)) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
       if (snap.menu) { e.preventDefault(); closeFileReferenceMenu(); }
-      else if (snap.doc) { e.preventDefault(); closeUniversalFilePreview(); }
+      else if (snap.doc || snap.resolving) { e.preventDefault(); closeUniversalFilePreview(); }
     };
     const onMouseDown = () => { if (snap.menu) closeFileReferenceMenu(); };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("mousedown", onMouseDown);
     return () => { window.removeEventListener("keydown", onKeyDown); window.removeEventListener("mousedown", onMouseDown); };
-  }, [snap.menu, snap.doc]);
+  }, [snap.menu, snap.doc, snap.resolving, snap.leave]);
 
   if (typeof document === "undefined") return null;
   if (!snap.doc && !snap.menu && !snap.toast && !snap.resolving) return null;
@@ -471,6 +470,7 @@ export function UniversalFilePreviewHost() {
     <>
       {snap.doc && (
         <PreviewDialog
+          docId={snap.doc.id}
           data-testid="universal-file-preview-modal" role="dialog" aria-modal="true" aria-label={snap.doc.title}
           onMouseDown={(e) => { if (e.target === e.currentTarget) closeUniversalFilePreview(); }}
           className="fixed inset-0 z-[100] flex items-center justify-center bg-ink/35 p-4 backdrop-blur-[2px] max-md:p-2"
@@ -478,6 +478,7 @@ export function UniversalFilePreviewHost() {
           <div onMouseDown={(e) => e.stopPropagation()} className="flex h-[min(86vh,860px)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-edge bg-app shadow-2xl">
             <HerdrDocumentViewer
               doc={snap.doc}
+              leave={snap.leave}
               displayPath={snap.resolvedPath ?? undefined}
               headerActions={
                 snap.onOpenInWorkbench ? (
@@ -487,7 +488,8 @@ export function UniversalFilePreviewHost() {
                     onClick={() => {
                       const doc = snap.doc!;
                       const openBench = snap.onOpenInWorkbench!;
-                      closeUniversalFilePreview();
+                      request++;
+                      setPreviewState({ ...closed, menu: null, resolving: false });
                       openBench(doc);
                     }}
                     className="me-1 rounded-md bg-card px-2 py-0.5 text-[12px] font-medium text-ink ring-1 ring-hairline transition-colors hover:bg-raised"

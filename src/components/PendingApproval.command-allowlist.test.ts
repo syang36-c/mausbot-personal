@@ -10,6 +10,7 @@ vi.mock("@/state/store-select", async (original) => ({
 }));
 // The answers are read as a plain tree here, outside a render, so their in-flight state is held still.
 vi.mock("react", async (original) => ({ ...await original<typeof import("react")>(), useState: (initial: unknown) => [initial, () => {}] }));
+vi.mock("@/state/approval-decisions", () => ({ useApprovalDecision: () => undefined, changeApprovalDecision: () => true }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => fixture.admin }));
 
 import { pendingApprovals, PendingApprovalActions, PendingApprovalPanel } from "./PendingApproval";

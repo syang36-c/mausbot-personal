@@ -6,7 +6,8 @@ import type { ComposerSlashCommand } from "@/lib/composer-commands";
 import type { MenuMotion } from "./MenuMotion";
 
 /** The composer's / list: room commands like /goal, then the bot's skills. */
-export function SlashCommandMenu({ listRef, motion, commands, highlight, onPick, onHighlight }: {
+export function SlashCommandMenu({ listId, listRef, motion, commands, highlight, onPick, onHighlight }: {
+  listId: string;
   listRef: RefObject<HTMLDivElement | null>;
   motion: MenuMotion;
   commands: ComposerSlashCommand[];
@@ -17,7 +18,7 @@ export function SlashCommandMenu({ listRef, motion, commands, highlight, onPick,
   if (!motion.shown) return null;
   return (
     <div
-      ref={listRef}
+      id={listId} ref={listRef}
       role="listbox"
       aria-label={t("composer.commands.aria")}
       className={cn("absolute bottom-full left-2 z-20 mb-2 max-h-80 w-80 max-w-[calc(100%-1rem)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl border border-hairline/40 bg-raised shadow-lg", motion.className)} {...motion.exitProps}
@@ -28,7 +29,7 @@ export function SlashCommandMenu({ listRef, motion, commands, highlight, onPick,
       {commands.map((command, index) => (
         <button
           key={`${command.kind}:${command.id}`}
-          data-command-index={index}
+          id={`${listId}-${index}`} data-command-index={index}
           type="button"
           role="option"
           aria-selected={index === highlight}

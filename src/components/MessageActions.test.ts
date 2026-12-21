@@ -26,6 +26,12 @@ const render = (props: Partial<Omit<Props, "children">> = {}) =>
   );
 
 describe("MessageActions", () => {
+  it("distinguishes keyboard focus from hover in the menu and outlines only a focused advanced textarea", () => {
+    const css = readFileSync(join(here, "../styles.css"), "utf8").replace(/\s+/g, " ");
+    expect(css).toContain('.message-actions[data-advanced] [role="menu"] [role="menuitem"]:focus-visible, [role="menu"][data-advanced-menu] [role^="menuitem"]:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }');
+    expect(css).toContain("[data-advanced-composer]:has(textarea:focus-visible) { outline: 1px solid color-mix(in srgb, var(--color-ink) 30%, transparent); outline-offset: 0; }");
+  });
+
   it("keeps reply and copy out until the message is hovered or focused, holding their room", () => {
     const html = render({ menu: [pin] });
     expect(html).not.toContain(">reply<");

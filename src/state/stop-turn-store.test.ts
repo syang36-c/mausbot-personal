@@ -104,3 +104,12 @@ describe("Stop in the store", () => {
     expect(stops().at(-1)).toEqual({ threadId: "thread", turnId: "turn-3" });
   });
 });
+
+it("coalesces simultaneous group stops and includes the live turn", async () => {
+  await send({ kind: "runtime", event: { eventId: "g1", provider: "fake", threadId: "room-thread", turnId: "room-turn", createdAt: "", type: "turn.started" } } satisfies ServerFrame);
+  const action = { type: "interruptGroup", groupId: "room", threadId: "room-thread" } as const;
+  dispatch(action);
+  dispatch(action);
+  await settle();
+  expect(requests.filter(req => req.path === "/api/groups/room/interrupt").map(req => req.body)).toEqual([{ threadId: "room-thread", turnId: "room-turn" }]);
+});

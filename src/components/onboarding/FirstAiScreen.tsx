@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BotAvatar, MausAvatar } from "@/components/Avatar";
 import { engineReady } from "@/components/EngineLibrary";
 import { brand, productName } from "@/lib/brand";
@@ -60,6 +60,11 @@ export function FirstAiScreen({ onConnected, onLater }: {
   const shown = free ? [free, ...first.filter((entry) => entry !== free)] : first.length ? first : [{ kind: "claude" as const, instance: lead }];
   const [dialog, setDialog] = useState<{ service?: string } | null>(null);
 
+  const opener = useRef<HTMLElement | null>(null);
+  const connect = (button: HTMLElement, service?: string) => {
+    opener.current = button;
+    setDialog({ service });
+  };
   const logo = brand().logo;
   const failure = shown.map(({ kind }) => pills[kind].error).find(Boolean)
     ?? (tested?.state === "failed" ? tested.error ?? t("onboarding.engines.noAnswer", { name: tested.instance.displayName }) : null);
@@ -86,17 +91,17 @@ export function FirstAiScreen({ onConnected, onLater }: {
               setUp={kind === "chatgpt" && instance?.snapshot.state !== "available"}
               waiting={(testing !== null && instance?.instanceId === testing) || settling(instance)}
               retryFree={Boolean(instance && freeFallback(instance) && failed(instance))}
-              onDialog={() => setDialog({ service: instance?.instanceId })}
+              onDialog={(button) => connect(button, instance?.instanceId)}
               onPick={instance && (() => choose(instance.instanceId))} />
           ))}
         </div>
         <p className="mt-3 text-[13px] leading-[18px] text-ink-secondary">
-          <button type="button" onClick={() => setDialog({})} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.otherWays")}</button>
+          <button type="button" onClick={(e) => connect(e.currentTarget)} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.otherWays")}</button>
           <span aria-hidden="true"> · </span>
           <button type="button" data-welcome-later="" onClick={() => { step("later"); onLater(); }} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.setupLater")}</button>
         </p>
         {failure && <p role="alert" className="mt-2 max-w-[420px] text-[13px] leading-[18px] text-danger">{failure}</p>}
-        {dialog && <ConnectAiDialog tested={tested} service={dialog.service} onChoose={choose} onClose={() => setDialog(null)} />}
+        {dialog && <ConnectAiDialog tested={tested} service={dialog.service} onChoose={choose} onClose={() => { setDialog(null); opener.current?.focus(); }} />}
       </div>
     </ConnectAiPlaceContext.Provider>
   );

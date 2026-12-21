@@ -3509,7 +3509,7 @@ describe("notifications feed", () => {
     state = reducer(state, { type: "notificationsCleared", before: 3 });
     state = reducer(state, { type: "notificationsHydrated", notifications: all });
     expect(state.notifications).toEqual([]);
-    state = reducer(state, { type: "notificationsClearSettled" });
+    state = reducer(state, { type: "notificationsClearSettled", before: 3 });
     state = reducer(state, { type: "notificationsHydrated", notifications: all });
     expect(state.notifications.map((n) => n.id)).toEqual(["n2", "n1"]);
   });

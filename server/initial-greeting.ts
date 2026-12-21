@@ -1,4 +1,5 @@
 import { byLanguage } from "./language.ts";
+import { redactSecretsInText } from "./redact.ts";
 import { greetingName } from "../shared/greeting-name.ts";
 
 type Greeting = (name: string, person?: string) => string;
@@ -67,5 +68,8 @@ export function setupRequestLine(language?: string): string {
 export function initialGreetingMessage(name: string, language: string | (() => string), offerSetup = false, person?: string) {
   const spoken = typeof language === "function" ? language() : language;
   const text = initialGreeting(name, spoken, person);
-  return { role: "bot", kind: "text", text, ...(offerSetup ? { setupOffer: true as const, setupChoices: setupChoices(spoken) } : {}) } as const;
+  const fixed = setupChoices(spoken);
+  return { role: "bot", kind: "text", text, ...(offerSetup ? {
+    setupOffer: true as const, setupChoices: fixed, setupSeed: { name: redactSecretsInText(name), person: redactSecretsInText(greetingName(person)), fixed },
+  } : {}) } as const;
 }

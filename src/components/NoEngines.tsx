@@ -16,10 +16,15 @@ export function NoEngines() {
   const { refreshInstances } = useStoreActions();
   const remoteClient = window.ogb?.remoteClient?.active === true;
   const [rechecking, setRechecking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const failure = failed && <p role="alert" className="mt-2 text-[13px] text-danger">{t("noEngines.checkError")}</p>;
   const recheck = async () => {
+    setFailed(false);
     setRechecking(true);
     try {
-      await refreshInstances();
+      await refreshInstances({ reportErrors: true });
+    } catch {
+      setFailed(true);
     } finally {
       setRechecking(false);
     }
@@ -34,6 +39,7 @@ export function NoEngines() {
           <p className="mt-2 text-[14px] leading-relaxed text-ink-secondary">
             {t("noEngines.remote.body", { app: productName() })}
           </p>
+          {failure}
           <button onClick={() => void recheck()} disabled={rechecking} className="mt-5 rounded-lg bg-raised px-3 py-2 text-[13px] text-ink hover:bg-raised-hover disabled:opacity-60">
             {t(rechecking ? "common.checking" : "common.checkAgain")}
           </button>
@@ -101,6 +107,7 @@ export function NoEngines() {
           })()}
         </div>
 
+        {failure}
         <button
           onClick={recheck}
           disabled={rechecking}

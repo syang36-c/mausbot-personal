@@ -26,6 +26,8 @@ import { approvalRow, INBOX_NOW, inboxView, messageRow, questionRow, reportRow, 
 import { menuOptions, openSelect, pickOption, selectTrigger } from "@/testing/select";
 import type { InboxRow, InboxView } from "../../../shared/inbox";
 import { InboxCardSlot } from "./InboxCard";
+import { settleApproval } from "@/state/approval-decisions";
+import { asMessage } from "./inbox-answer";
 import { InboxPanel } from "./InboxPanel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -48,6 +50,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  settleApproval("inbox", asMessage({ ...approvalRow, card: { ...approvalRow.card!, answered: "allow" } }));
   closeInbox();
   setInboxView(null);
   document.body.innerHTML = "";
@@ -292,6 +295,19 @@ describe("answer buttons in the asking bot's colour", () => {
     expect(button.style.getPropertyValue("--bot-button")).toBe(botButtonTone("orange").fill);
     expect(button.style.getPropertyValue("--bot-button-ink")).toBe(botButtonTone("orange").ink);
   };
+
+  it("shares an inbox row submission with the chat's copy and unlocks both on failure", async () => {
+    shown({ ...inboxView(), anchor: questionRow.id });
+    await mount(createElement(InboxCardSlot, { threadId: "inbox", messageId: questionRow.id }), [reporter]);
+    const quick = `[data-inbox-row="${approvalRow.id}"] [data-inbox-action="allow"]`;
+    const deny = answer('[data-inbox-card] [data-inbox-action="deny"]') as HTMLButtonElement;
+    await click(quick);
+    expect(deny.disabled).toBe(true);
+    expect(document.querySelector(quick)).toBeNull();
+    await act(async () => dispatch.mock.calls.find(([action]) => action.type === "decideRequest")![0].onError("offline"));
+    expect(deny.disabled).toBe(false);
+    expect(document.querySelector(quick)).not.toBeNull();
+  });
 
   it("paints Allow on the chat's card and in the panel in the colour of the bot the line is from", async () => {
     shown({ ...inboxView(), anchor: questionRow.id });

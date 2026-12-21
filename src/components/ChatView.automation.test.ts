@@ -86,8 +86,8 @@ describe("an automation's line in the chat", () => {
       ]);
       await draw(messages);
       const button = (name: string) => [...document.querySelectorAll("button")].find((item) => item.textContent?.trim() === name)!;
-      flushSync(() => button(t("chat.automation.activity")).click());
-      flushSync(() => document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="' + t("chat.automation.showInChat") + '"]')!.click());
+      flushSync(() => button(t("chat.automation.routines")).click());
+      flushSync(() => document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="' + t("chat.automation.showUpdates") + '"]')!.click());
       expect(document.querySelector('[data-mid="routine"]')).toBeNull();
       expect(document.querySelector('[data-mid="approval"]')?.textContent).toContain("Please confirm.");
       expect(document.querySelector('[data-mid="m2"]')?.textContent).toContain("Here is the draft.");
@@ -99,9 +99,10 @@ describe("an automation's line in the chat", () => {
       await draw(messages);
       expect(document.querySelector('[data-mid="resolved-tool"]')).not.toBeNull();
       dispatch.mockClear();
-      flushSync(() => button(t("chat.automation.openLogs")).click());
+      flushSync(() => button(t("chat.automation.history")).click());
       expect(dispatch).toHaveBeenCalledWith({ type: "showRoutines", section: "logs", botId: "pepper" });
-      flushSync(() => document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="' + t("chat.automation.showInChat") + '"]')!.click());
+      flushSync(() => document.querySelector<HTMLButtonElement>("[data-routine-trigger]")!.click());
+      flushSync(() => document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="' + t("chat.automation.showUpdates") + '"]')!.click());
       expect(document.querySelector('[data-mid="routine"]')?.textContent).toContain("No new calls.");
     } finally {
       localStorage.removeItem("omb-advanced-mode");

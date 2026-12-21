@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import * as mode from "@/lib/interface-mode";
 import { initialState, StoreContext, type AppState } from "@/state/store";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
 import { UnifiedTranscriptView } from "./UnifiedTranscriptView";
@@ -34,6 +35,24 @@ const type = (text: string) => act(() => {
   box().dispatchEvent(new Event("input", { bubbles: true }));
 });
 const enter = () => act(() => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+
+it.each([["true", "auto"], ["false", "smooth"]])("uses the chat column and respects reduced motion %s on jump to latest", (reduced, behavior) => {
+  const advanced = vi.spyOn(mode, "useAdvancedMode").mockReturnValue(true);
+  document.documentElement.dataset.reducedMotion = reduced;
+  try {
+    show("agent-text");
+    expect(box().closest("[data-advanced-composer]")).not.toBeNull();
+    const scroller = host.querySelector(".chat-column.w-full")!.parentElement!;
+    Object.defineProperty(scroller, "scrollHeight", { value: 1200 });
+    const scroll = vi.spyOn(scroller, "scrollTo");
+    act(() => { scroller.dispatchEvent(new Event("scroll")); });
+    act(() => host.querySelector<HTMLButtonElement>("button.-top-10")!.click());
+    expect(scroll).toHaveBeenCalledWith({ top: 1200, behavior });
+  } finally {
+    delete document.documentElement.dataset.reducedMotion;
+    advanced.mockRestore();
+  }
+});
 
 it("keeps an unsent draft with its own agent when the pane shows another one", () => {
   show("a");

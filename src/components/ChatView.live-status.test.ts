@@ -2,6 +2,7 @@
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { t } from "@/lib/i18n";
 import type { Bot, InstanceInfo, Message } from "@/state/store";
 import type { RuntimeEvent } from "../../shared/runtime-events";
 import type { ApprovalModeSelector } from "./ApprovalModeSelector";
@@ -13,7 +14,7 @@ const dispatch = vi.hoisted(() => vi.fn());
 vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
   return { ...original, useStore: () => ({
-    state: { ...original.initialState, config: null, instances: [{ instanceId: "test", driverKind: "claudeAgent", displayName: "Test" } as InstanceInfo] },
+    state: { ...original.initialState, progressStale: mode.stale, config: null, instances: [{ instanceId: "test", driverKind: "claudeAgent", displayName: "Test" } as InstanceInfo] },
     dispatch,
   }) };
 });
@@ -26,7 +27,7 @@ vi.mock("@/lib/thread-preferences", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/thread-preferences")>(),
   useShowThreads: () => true,
 }));
-const mode = vi.hoisted(() => ({ advanced: true }));
+const mode = vi.hoisted(() => ({ advanced: true, stale: false }));
 vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => mode.advanced, setAdvancedMode: vi.fn() }));
 vi.mock("./SidebarPopoverMenu", async (importOriginal) => ({
   ...await importOriginal<typeof import("./SidebarPopoverMenu")>(),
@@ -250,6 +251,27 @@ describe("what the bot is doing right now", () => {
     tool: { name: "Bash", itemId: "b1", step: { activity: "command", target: "scrape.py", detail: "python3 scrape.py --pages 40" } } };
   const toggle = () => host.querySelector<HTMLButtonElement>(".turn-presence button[aria-expanded]");
   const steps = () => [...host.querySelectorAll("[data-now-step]")].map((step) => `${step.getAttribute("data-now-step")}: ${step.querySelector("[dir=auto]")?.textContent}`);
+
+  it("resets the steps on a thread switch and replaces stale progress with the connection status", () => {
+    engine({ type: "turn.started" });
+    engine({ type: "item.started", itemType: "tool", itemId: "b1", title: "Bash" } as Partial<RuntimeEvent>);
+    const current = busyBot([ask, search, bash]);
+    render(current);
+    act(() => toggle()!.click());
+    expect(host.querySelector("[data-now-card]")).not.toBeNull();
+    const previous = mascot();
+    render({ ...current, threadId: "second" });
+    expect(mascot()).not.toBe(previous);
+    expect(host.querySelector("[data-now-card]")).toBeNull();
+    mode.stale = true;
+    try {
+      render({ ...current });
+      expect(statusLine()).toContain(t("liveConnection.staleProgress"));
+      expect(toggle()).toBeNull();
+    } finally {
+      mode.stale = false;
+    }
+  });
 
   it("names the step, says how it is doing, and unfolds the ask's steps with a way into the Activity panel at this run", () => {
     engine({ type: "turn.started" });

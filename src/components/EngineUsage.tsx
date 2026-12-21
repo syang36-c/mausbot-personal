@@ -20,19 +20,23 @@ import { threadUpdatedLabel } from "./SidebarThreadRow";
 
 /** The stopped turn's "Continue at 3:40 PM when your limit resets": one click sets up a one-time automation in this
  * conversation that picks up where it stopped. Undefined when there is nothing to offer. */
-export function useLimitResetContinue(botId: string | undefined, threadId: string | undefined, resetsAt: number | undefined) {
+export function useLimitResetContinue(botId: string | undefined, threadId: string | undefined, resetsAt: number | undefined, desktopAdvanced = false) {
   const dispatch = useStoreDispatch();
-  const [state, setState] = useState<"idle" | "working" | "set">("idle");
-  if (!botId || !threadId || !resetsAt || resetsAt <= Date.now() || state === "set") return undefined;
+  const [state, setState] = useState<"idle" | "working" | "scheduled" | "pending">("idle");
+  const done = state === "scheduled" || state === "pending";
+  if (!botId || !threadId || !resetsAt || resetsAt <= Date.now() || (!desktopAdvanced && done)) return undefined;
   return {
-    label: t("chat.limit.continueAt", { time: resetTime(resetsAt) }),
+    label: desktopAdvanced && state === "working" ? t("chat.limit.scheduling") : t(desktopAdvanced ? "chat.limit.autoContinue" : "chat.limit.continueAt", { time: resetTime(resetsAt) }),
+    busy: desktopAdvanced && state === "working",
+    status: done ? t(state === "scheduled" ? "chat.limit.scheduled" : "chat.limit.pending") : undefined,
     onClick: () => {
-      if (state === "working") return;
+      if (state !== "idle") return;
       setState("working");
-      void api<{ routine?: Routine }>("/api/limit-resets/continue", { method: "POST", body: JSON.stringify({ botId, threadId }) })
+      void api<{ routine?: Routine; messageId?: string }>("/api/limit-resets/continue", { method: "POST", body: JSON.stringify({ botId, threadId }) })
         .then((response) => {
           if (response.routine) dispatch({ type: "routinePatched", routine: response.routine });
-          setState("set");
+          else if (desktopAdvanced && !response.messageId) throw new Error(t("chat.limit.unconfirmed"));
+          setState(response.routine ? "scheduled" : "pending");
         })
         .catch((cause) => {
           setState("idle");

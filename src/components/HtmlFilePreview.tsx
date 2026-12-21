@@ -82,7 +82,7 @@ export function htmlBrowserBridge(): ((source: string, name: string) => Promise<
 /** The preview for an HTML, Markdown or PDF file in a message, opened by the eye button or by the file's name: beside the chat
  * when the window has room for it, else in a dialog. plainText: a plain text file opens it too. code: a code file opens
  * it (false where a link to one keeps Show in folder, like a text file outside the chat's folder). */
-export function useHtmlPreview(path: string, name: string, message?: MessageAttachmentContext, shownPath = path, plainText = false, code = true) {
+export function useHtmlPreview(path: string, name: string, message?: MessageAttachmentContext, shownPath = path, plainText = false, code = true, location?: FilePreview["location"]) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const beside = useFileBesideChat();
@@ -95,24 +95,25 @@ export function useHtmlPreview(path: string, name: string, message?: MessageAtta
           : code && isCodeFile(path) ? "code"
             : isWordFile(name) || isWordFile(path) ? "word"
               : isSheetFile(name) || isSheetFile(path) ? "sheet" : null;
+  const target = kind === "code" ? location : undefined;
   return {
     opens: kind !== null,
     label: t(kind === "html" ? "html.preview" : "markdown.preview", { name }),
     show: (event: { currentTarget: HTMLElement }) => {
       opener.current = event.currentTarget;
-      if (kind && message && beside({ kind, path, shownPath, name, message, opener: event.currentTarget })) return;
+      if (kind && message && beside({ kind, path, shownPath, name, message, location: target, opener: event.currentTarget })) return;
       setOpen(true);
     },
     dialog: kind && open && message
       ? <TableDialog title={name} returnFocus={opener.current} onClose={() => setOpen(false)}>
-        <FilePreviewContent kind={kind} path={path} shownPath={shownPath} name={name} message={message} />
+        <FilePreviewContent kind={kind} path={path} shownPath={shownPath} name={name} message={message} location={target} />
       </TableDialog>
       : null,
   };
 }
 
 /** A file's preview, in the dialog or in the pane beside the chat, which it fills. */
-export function FilePreviewContent({ kind, path, shownPath = path, name, message, original, fill = false }: Pick<FilePreview, "kind" | "path" | "shownPath" | "name" | "message" | "original"> & { fill?: boolean }) {
+export function FilePreviewContent({ kind, path, shownPath = path, name, message, original, location, fill = false }: Pick<FilePreview, "kind" | "path" | "shownPath" | "name" | "message" | "original" | "location"> & { fill?: boolean }) {
   const key = `${message.threadId}:${message.messageId}:${path}`;
   if (kind === "changes") return original ? <MarkdownPreviewBoundary><Suspense fallback={<div role="status" className="flex items-center justify-center gap-2 p-12 text-sm text-ink-secondary"><LoaderCircle size={16} className="animate-spin" />{t("changes.loading")}</div>}><WhatChangedContent key={`${key}:${original.path}`} edited={{ path, name, message }} original={{ path: original.path, name: original.name, message: { threadId: message.threadId, messageId: original.messageId } }} fill={fill} /></Suspense></MarkdownPreviewBoundary> : null;
   if (kind === "html") return <HtmlFileContent key={key} path={path} shownPath={shownPath} name={name} message={message} fill={fill} />;
@@ -122,7 +123,7 @@ export function FilePreviewContent({ kind, path, shownPath = path, name, message
     const delimiter = tableDelimiter(name) ?? tableDelimiter(path);
     return delimiter && <TableFileContent key={key} path={path} shownPath={shownPath} name={name} message={message} delimiter={delimiter} />;
   }
-  return <MarkdownPreviewBoundary><Suspense fallback={<div role="status" className="flex items-center justify-center gap-2 p-12 text-sm text-ink-secondary"><LoaderCircle size={16} className="animate-spin" />{t("markdown.loading")}</div>}><MarkdownFileContent key={key} path={path} shownPath={shownPath} name={name} message={message} fill={fill} plain={kind === "text" || kind === "code"} code={kind === "code"} /></Suspense></MarkdownPreviewBoundary>;
+  return <MarkdownPreviewBoundary><Suspense fallback={<div role="status" className="flex items-center justify-center gap-2 p-12 text-sm text-ink-secondary"><LoaderCircle size={16} className="animate-spin" />{t("markdown.loading")}</div>}><MarkdownFileContent key={key} path={path} shownPath={shownPath} name={name} message={message} location={location} fill={fill} plain={kind === "text" || kind === "code"} code={kind === "code"} /></Suspense></MarkdownPreviewBoundary>;
 }
 
 export function HtmlFileButton({ path, shownPath, name, message }: { path: string; shownPath?: string; name: string; message: MessageAttachmentContext }) {

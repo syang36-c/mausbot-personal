@@ -24,6 +24,7 @@ export interface ConfirmDialogProps {
   /** The confirm button waits for a choice the body asks for. */
   confirmDisabled?: boolean;
   returnFocusRef?: RefObject<HTMLElement | null>;
+  returnFocus?: (opener: HTMLElement | null) => void;
   /** Where it sits among open dialogs, when another one above the usual layer asked it. */
   layer?: string;
 }
@@ -33,7 +34,7 @@ export interface ConfirmDialogProps {
  * below md can't become the containing block, and above the modal that opened it, which then leaves Escape to it.
  */
 export function ConfirmDialog(props: ConfirmDialogProps) {
-  const { open, onCancel, returnFocusRef } = props;
+  const { open, onCancel, returnFocusRef, returnFocus } = props;
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const cancelAction = useRef(onCancel);
@@ -66,9 +67,10 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
     return () => {
       window.removeEventListener("keydown", onKey);
       const target = opener?.isConnected && opener !== document.body ? opener : returnFocusRef?.current;
-      target?.focus();
+      if (returnFocus) returnFocus(target ?? null);
+      else target?.focus();
     };
-  }, [open, returnFocusRef]);
+  }, [open, returnFocusRef, returnFocus]);
 
   // Capture the opener above before moving focus on open or pending changes.
   useEffect(() => {

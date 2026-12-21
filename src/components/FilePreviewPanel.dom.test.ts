@@ -216,6 +216,17 @@ describe("a text file a bot links in a reply", () => {
     )));
   }
 
+  it("keeps a code range in the message preview docked beside the chat", async () => {
+    const fetch = vi.fn(async () => new Response("one\ntwo\nthree\nfour"));
+    vi.stubGlobal("fetch", fetch);
+    await renderReply("[code](/work/a.ts#L2-L3)");
+    await act(async () => host.querySelector<HTMLButtonElement>("main button[title='Preview: a.ts']")!.click());
+    await vi.waitFor(() => expect(pane()?.querySelector("[data-code-file]")?.textContent).toContain("four"));
+    const marked = [...pane()!.querySelectorAll("[data-code-target]")];
+    expect(marked.map(line => line.textContent?.trim())).toEqual(["two", "three"]);
+    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/threads\/t1\/messages\/m1\/file$/), expect.objectContaining({ body: JSON.stringify({ path: "/work/a.ts" }) }));
+  });
+
   it("opens beside the conversation from its name, as the file's own text", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(NOTES)));
     await renderReply("I wrote the notes: [notes.txt](notes.txt)");
@@ -246,4 +257,31 @@ describe("a text file a bot links in a reply", () => {
     expect(host.querySelector("main button[aria-label='Save a copy of notes.txt']")).not.toBeNull();
     expect(host.querySelector("main button[aria-label='Preview: notes.txt']")).toBeNull();
   });
+});
+
+it("uses the file pane's own width on a wide chat", async () => {
+  localStorage.setItem("omb-computer-panel-width", "720");
+  localStorage.setItem("omb-file-preview-panel-width", "510");
+  try {
+    await render();
+    await openFile();
+    expect(pane()?.style.width).toBe("510px");
+  } finally {
+    localStorage.removeItem("omb-computer-panel-width");
+    localStorage.removeItem("omb-file-preview-panel-width");
+  }
+});
+
+it("opens a wide chat attachment over the fork and leaves no pane behind", async () => {
+  Object.assign(fixture.state, { forkPanel: { threadId: "fork" } });
+  await render();
+  nameButton().focus();
+  await openFile();
+  expect(dialog()?.textContent).toContain("Bring a red flashlight.");
+  expect(fixture.dispatched).toEqual([]);
+  await act(async () => dialog()!.querySelector("button")!.click());
+  expect(document.activeElement).toBe(nameButton());
+  Object.assign(fixture.state, { forkPanel: null });
+  await render();
+  expect(pane()).toBeNull();
 });

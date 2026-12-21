@@ -1,3 +1,7 @@
+import { Loader2 } from "lucide-react";
+import { t } from "@/lib/i18n";
+import { imeComposing } from "@/lib/send-key";
+import { trapTab } from "./trap-tab";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { setEmailGateDone, track } from "@/lib/analytics";
 import { firstReplyPending } from "@/lib/corner-popup";
@@ -6,7 +10,7 @@ import { skipWhatsNew } from "@/lib/notices";
 import { firstRunPatch, markWelcomeFinished, showWelcome } from "@/lib/onboarding";
 import type { ConfigStatus } from "@/state/config-status";
 import { api } from "@/state/store";
-import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { sameFields, useStoreActions, useStoreSelector } from "@/state/store-select";
 import { aiReadyForChat, FirstAiScreen } from "./FirstAiScreen";
 import { localDesktopPage } from "./welcome-viewer";
 
@@ -24,24 +28,6 @@ async function nameFromComputer(config: ConfigStatus | null, done: (config: Conf
   }
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-/** Tab and Shift+Tab stay inside `root`, the way a modal dialog keeps them. */
-function trapTab(event: ReactKeyboardEvent<HTMLElement>, root: HTMLElement | null): void {
-  if (event.key !== "Tab" || !root) return;
-  const focusable = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.getClientRects().length > 0);
-  if (!focusable.length) return;
-  const first = focusable[0]!;
-  const last = focusable[focusable.length - 1]!;
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
 /** The first run lands in the chat with MausBot, the person's Chief of Staff, whose greeting arrives there. Only a
  * computer with no AI working yet first shows one screen to connect one (FirstAiScreen). A hosted place's admin goes
  * straight to the chat: their organization provides the AI. `onDone` gets the bot to open. */
@@ -51,15 +37,17 @@ export function WelcomeFlow({ onDone, embedded = false, hosted = false }: {
   hosted?: boolean;
 }) {
   const state = useStoreSelector((s) => ({
-    bots: s.bots, instances: s.instances, config: s.config, hydrated: s.hydrated === true, firstReply: firstReplyPending(s),
+    bots: s.bots, instances: s.instances, loaded: s.instancesLoaded, config: s.config, hydrated: s.hydrated === true, firstReply: firstReplyPending(s),
   }), sameFields);
-  const dispatch = useStoreDispatch();
+  const { dispatch, refreshInstances } = useStoreActions();
   const viewer = useViewerEmail();
   const root = useRef<HTMLDivElement>(null);
   const finishing = useRef(false);
   const [screen, setScreen] = useState<"chat" | "connect" | null>(null);
-  const settled = state.hydrated && viewer !== undefined && (hosted || state.instances.length > 0);
-  if (settled && screen === null) setScreen(hosted || state.instances.some(aiReadyForChat) ? "chat" : "connect");
+  const [check, setCheck] = useState<"idle" | "checking" | "failed">("idle");
+  const settled = state.hydrated && viewer !== undefined && (hosted || state.loaded || state.instances.length > 0);
+  const empty = !hosted && !state.instances.length && settled;
+  if (settled && !empty && screen === null) setScreen(hosted || state.instances.some(aiReadyForChat) ? "chat" : "connect");
 
   // A Cloud sheet opened over the welcome never switches the window away from it (CloudAddDialog).
   useEffect(() => (embedded ? undefined : showWelcome()), [embedded]);
@@ -95,14 +83,15 @@ export function WelcomeFlow({ onDone, embedded = false, hosted = false }: {
     if (screen === "chat") finish("completed");
   }, [screen, finish]);
   useEffect(() => {
-    if (screen === "connect") root.current?.focus({ preventScroll: true });
-  }, [screen]);
+    if (screen === "connect" || empty) root.current?.focus({ preventScroll: true });
+  }, [screen, empty]);
   const connected = useCallback(() => finish("completed"), [finish]);
   const later = useCallback(() => finish("skipped"), [finish]);
 
   // Escape sets up later; Enter on the screen itself presses its first sign-in.
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (screen !== "connect") return;
+    if (event.defaultPrevented || imeComposing(event.nativeEvent)) return;
+    if (screen !== "connect" && !empty) return;
     if (event.key === "Escape") {
       event.preventDefault();
       later();
@@ -119,15 +108,25 @@ export function WelcomeFlow({ onDone, embedded = false, hosted = false }: {
   return (
     <div
       ref={root}
-      role={screen === "connect" ? "dialog" : undefined}
-      aria-modal={screen === "connect" ? true : undefined}
-      aria-labelledby={screen === "connect" ? "welcome-title" : undefined}
+      role={screen === "connect" || empty ? "dialog" : undefined}
+      aria-modal={screen === "connect" || empty ? true : undefined}
+      aria-labelledby={screen === "connect" || empty ? "welcome-title" : undefined}
       tabIndex={-1}
       onKeyDown={onKeyDown}
       data-welcome={screen ?? "waiting"}
       className={embedded ? "relative h-full w-full overflow-y-auto bg-app outline-none" : "welcome-screen fixed inset-0 z-50 overflow-y-auto bg-app outline-none"}
     >
-      {screen === "connect" && <FirstAiScreen onConnected={connected} onLater={later} />}
+      {empty ? <div className="flex min-h-full flex-col items-center justify-center gap-3 px-4 text-[14px]">
+        <h1 id="welcome-title">{t("onboarding.meet.noAi")}</h1>
+        <button type="button" className="ui-button" data-primary="" disabled={check === "checking"} onClick={() => {
+          setCheck("checking");
+          void refreshInstances({ reportErrors: true }).then(() => setCheck("idle"), () => setCheck("failed"));
+        }}>{check === "checking" ? t("common.checking") : t("onboarding.meet.retryCheck")}</button>
+        {check === "failed" && <p role="alert" className="text-danger">{t("noEngines.checkError")}</p>}
+        <button type="button" className="ui-button" data-welcome-later="" onClick={later}>{t("onboarding.meet.setupLater")}</button>
+      </div> : screen === null ? <div role="status" className="flex min-h-full items-center justify-center gap-2 text-[14px] text-ink-secondary">
+        <Loader2 size={16} aria-hidden="true" className="animate-spin" />{t("onboarding.meet.checkingAi")}
+      </div> : screen === "connect" && <FirstAiScreen onConnected={connected} onLater={later} />}
     </div>
   );
 }

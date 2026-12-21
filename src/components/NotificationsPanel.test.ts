@@ -22,7 +22,7 @@ describe("a row in the bell", () => {
       walk(child.props.children);
     });
     const state = { ...initialState, notificationsOpen: true, bots: [scout], notifications: [entry(threadId)] };
-    function Capture() { walk(NotificationsPanel()); return null; }
+    function Capture() { walk(NotificationsPanel({})); return null; }
     renderToStaticMarkup(createElement(StoreContext.Provider, { value: { state, dispatch } as never }, createElement(Capture)));
     rows[0]!.props.onOpen();
     return dispatch.mock.calls.map(([action]) => action);

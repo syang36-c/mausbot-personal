@@ -19,19 +19,24 @@ import { useActivityFocus } from "@/lib/activity-focus";
 import { localizedTaskTitle } from "@/lib/task-title";
 import { t } from "@/lib/i18n";
 import { serverFetch } from "@/lib/relay-server";
+import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 
 const LIMIT = 300;
 
-const TONE_CLASS: Record<ChipTone, string> = {
-  ok: "bg-accent/12 text-accent",
-  danger: "bg-danger/15 text-danger",
-  accent: "bg-accent/12 text-accent",
-  warn: "bg-warning/15 text-warning",
+const TONE_CLASS: Record<ChipTone, { desktop: string; compact: string }> = {
+  ok: { desktop: "bg-success/12", compact: "bg-accent/12 text-accent" },
+  danger: { desktop: "bg-danger/15", compact: "bg-danger/15 text-danger" },
+  accent: { desktop: "bg-accent/12", compact: "bg-accent/12 text-accent" },
+  warn: { desktop: "bg-warning/15", compact: "bg-warning/15 text-warning" },
 };
 
-export function ActivityPanel({ bot }: { bot: Bot }) {
+export function ActivityPanel({ bot, overlay }: { bot: Bot; overlay?: boolean }) {
   const dispatch = useStoreDispatch();
   const { dragProps } = useCaptionChrome();
+  const advanced = useAdvancedMode(), phone = useMediaQuery(PHONE_LAYOUT);
+  const desktopAdvanced = advanced && !phone;
+  const headerButton = desktopAdvanced ? "ui-icon-button ui-button-ghost" : "rounded-md p-1 text-ink-secondary hover:bg-raised hover:text-ink";
   const [rows, setRows] = useState<ActivityRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const loadAbort = useRef<AbortController | null>(null);
@@ -93,16 +98,21 @@ export function ActivityPanel({ bot }: { bot: Bot }) {
 
   const days = useMemo(() => (rows ? groupActivityByDay(rows, new Date()) : []), [rows]);
   const focus = useActivityFocus(bot.id);
+  const scrolled = useRef<typeof focus>(null);
   const list = useRef<HTMLDivElement>(null);
   const focused = (row: ActivityRow) => Boolean(focus?.turnId && row.turnId === focus.turnId && row.threadId === focus.threadId);
   useEffect(() => {
-    list.current?.querySelector("[data-activity-focused]")?.scrollIntoView({ block: "nearest" });
-  }, [rows, focus]);
+    if (!focus || (desktopAdvanced && focus === scrolled.current)) return;
+    const target = list.current?.querySelector("[data-activity-focused]");
+    if (!target) return;
+    target.scrollIntoView({ block: "nearest" });
+    scrolled.current = focus;
+  }, [rows, focus, desktopAdvanced]);
 
   const targets = new Map(bot.tasks?.filter(task => task.threadId !== bot.threadId).map(task => [task.threadId, localizedTaskTitle(task.title)]));
 
   return (
-    <aside aria-label={t("activity.panel.aria", { name: bot.name })} className="animate-panel-in flex h-full w-[400px] max-w-full shrink-0 flex-col border-l border-hairline/40 bg-panel max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30">
+    <aside aria-label={t("activity.panel.aria", { name: bot.name })} className={cn("animate-panel-in flex h-full w-[400px] max-w-full shrink-0 flex-col border-l border-hairline/40 bg-panel max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30", overlay && "absolute inset-y-0 right-0 z-30")}>
       <div {...dragProps} className="flex items-center justify-between px-4 py-3">
         <span className="flex items-center gap-2 text-[15px] font-semibold text-ink">
           <ListChecks size={16} className="text-ink-secondary" /> {t("activity.panel.title")}
@@ -110,19 +120,19 @@ export function ActivityPanel({ bot }: { bot: Bot }) {
         <span className="flex items-center gap-1">
           <button
             onClick={() => void load()}
-            className="rounded-md p-1 text-ink-secondary hover:bg-raised hover:text-ink"
+            className={headerButton}
             title={t("activity.panel.reload")}
             aria-label={t("activity.panel.reload")}
           >
-            <RefreshCw size={14} />
+            <RefreshCw size={desktopAdvanced ? 16 : 14} />
           </button>
           <button
             onClick={() => dispatch({ type: "toggleActivity", open: false })}
             aria-label={t("activity.panel.close")}
             title={t("activity.panel.close")}
-            className="rounded-md p-1 text-ink-secondary hover:bg-raised hover:text-ink"
+            className={headerButton}
           >
-            <X size={18} />
+            <X size={desktopAdvanced ? 16 : 18} />
           </button>
         </span>
       </div>
@@ -146,7 +156,7 @@ export function ActivityPanel({ bot }: { bot: Bot }) {
             </h3>
             {day.rows.map((row) => (
               <ActivityLine key={`${row.threadId}:${row.at}:${row.tool}:${row.requestId ?? ""}`} row={row}
-                target={targets.get(row.threadId)} focused={focused(row)}
+                desktopAdvanced={desktopAdvanced} target={targets.get(row.threadId)} focused={focused(row)}
                 onJump={() => dispatch({ type: "switchTask", botId: bot.id, threadId: row.threadId })} />
             ))}
           </section>
@@ -156,8 +166,9 @@ export function ActivityPanel({ bot }: { bot: Bot }) {
   );
 }
 
-function ActivityLine({ row, target, focused, onJump }: { row: ActivityRow; target?: string; focused: boolean; onJump: () => void }) {
+function ActivityLine({ row, target, focused, onJump, desktopAdvanced }: { row: ActivityRow; target?: string; focused: boolean; onJump: () => void; desktopAdvanced: boolean }) {
   const chip = outcomeChip(row.outcome);
+  const size = desktopAdvanced ? "text-[12px] leading-4" : "text-[11px]";
   const Tag = target ? "button" : "div";
   return (
     <Tag
@@ -165,10 +176,10 @@ function ActivityLine({ row, target, focused, onJump }: { row: ActivityRow; targ
       onClick={target ? onJump : undefined}
       aria-current={focused || undefined}
       data-activity-focused={focused ? "" : undefined}
-      className={cn("flex w-full items-start gap-3 border-b border-hairline/20 px-4 py-2 text-left", target && "hover:bg-raised/60", focused && "bg-raised/60")}
+      className={cn("flex w-full items-start gap-3 border-b border-hairline/20 px-4 py-2 text-left", target && "hover:bg-raised/60", focused && "bg-raised/60", focused && desktopAdvanced && "scroll-mt-8")}
       title={row.tool}
     >
-      <span className="mt-[2px] shrink-0 tabular-nums text-[11px] text-ink-secondary">{formatActivityTime(row.at)}</span>
+      <time dateTime={row.at} className={cn("mt-[2px] shrink-0 tabular-nums text-ink-secondary", size, desktopAdvanced && "font-medium")}>{formatActivityTime(row.at)}</time>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 text-[13px] text-ink">
           {row.app && <span className="font-medium">{activityApp(row)}</span>}
@@ -176,11 +187,12 @@ function ActivityLine({ row, target, focused, onJump }: { row: ActivityRow; targ
           <span className="min-w-0 break-words">{activityLabel(row)}</span>
         </span>
         {row.summary && (
-          <span className="mt-0.5 block whitespace-pre-wrap break-words font-mono text-[11px] text-ink-secondary">{routineLineText(row.summaryCode, row.summary, row.summaryParams)}</span>
+          <span className={cn("mt-0.5 block whitespace-pre-wrap break-words font-mono text-ink-secondary", size)}>{routineLineText(row.summaryCode, row.summary, row.summaryParams)}</span>
         )}
         {target && <span className="mt-1 block break-words text-xs text-accent">{t("activity.panel.openOtherTask", { name: target })}</span>}
       </span>
-      <span className={cn("mt-[2px] shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium", TONE_CLASS[chip.tone])}>
+      <span className={cn("mt-[2px] shrink-0 rounded px-1.5 py-0.5 font-medium", size,
+        desktopAdvanced ? ["text-ink", TONE_CLASS[chip.tone].desktop] : TONE_CLASS[chip.tone].compact)}>
         {chip.text}
       </span>
     </Tag>

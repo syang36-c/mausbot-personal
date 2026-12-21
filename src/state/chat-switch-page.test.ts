@@ -5,7 +5,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { initialState, StoreProvider, useStore, type Action, type AppState, type Bot, type Message } from "./store";
 import { visibleMessages } from "./snapshot-navigation";
-import { openBotRow } from "./thread-navigation";
+import { openBotRow, openThread } from "./thread-navigation";
+import { forgetTranscriptPositions, rememberTranscriptPosition } from "@/lib/transcript-follow";
+import { setAdvancedMode } from "@/lib/interface-mode";
+import { t } from "@/lib/i18n";
+import { readComputerPanelView } from "@/lib/computer-panel-view";
+import { archiveThreadsInBulk } from "@/components/BulkSelectBar";
 
 const profile: Bot = {
   id: "B", name: "B", threadId: "B-old", title: "", description: "", color: "green", unread: false, notifications: true,
@@ -41,6 +46,8 @@ beforeEach(() => {
   flushSync(() => root.render(createElement(StoreProvider, null, createElement(Probe))));
 });
 afterEach(() => {
+  forgetTranscriptPositions();
+  setAdvancedMode(false);
   flushSync(() => root.unmount());
   host.remove();
   Object.assign(initialState, original);
@@ -65,6 +72,93 @@ const destinationQuestion: Message = {
   id: "destination-question", at: 2, role: "bot", kind: "options",
   card: { title: "Which report?", subtitle: "", options: ["Weekly"], requestId: "request" },
 };
+
+function answerTasks(answer: (path: string) => Response | Promise<Response>) {
+  requests.mockImplementation(async path => typeof path === "string" && path.startsWith("/api/bots/B/tasks/") ? answer(path) : new Promise(() => {}));
+}
+
+it("keeps both bulk archives when the older bot snapshot arrives last", async () => {
+  const first = Promise.withResolvers<Response>();
+  const tasks = profile.tasks!.map((task, index) => ({ ...task, archivedAt: index + 1 }));
+  answerTasks(path => path === "/api/bots/B/tasks/B-old" ? first.promise : Response.json({ bot: { ...profile, tasks } }));
+  const writes = archiveThreadsInBulk("B", ["B-old", "B-other"], dispatch);
+  await vi.waitFor(() => expect(state.bots[0]!.tasks![1]!.archivedAt).toBe(2));
+  first.resolve(Response.json({ bot: { ...profile, tasks: [tasks[0], profile.tasks![1]] } }));
+  expect(await writes).toEqual(["B-old", "B-other"]);
+  await vi.waitFor(() => expect(state.bots[0]!.tasks![0]!.archivedAt).toBe(1));
+  expect(state.bots[0]!.tasks![1]!.archivedAt).toBe(2);
+});
+
+const offline = () => Response.json({ error: "offline" }, { status: 500 });
+function retrySwitch() {
+  const { message, ...target } = state.threadSwitchError!;
+  expect(message).toBe("offline");
+  expect(target).not.toHaveProperty("signal");
+  flushSync(() => dispatch({ type: "switchTask", ...target }));
+}
+
+it("reveals the actual conversation again and reports a failure outside another bot's pane", async () => {
+  host.dataset.botThreadsPane = "other";
+  answerTasks(() => offline());
+  flushSync(() => dispatch({ type: "switchTask", botId: "B", threadId: "B-other" }));
+  const nonce = state.revealThread!.nonce;
+  await vi.waitFor(() => expect(state.error).toBe("offline"));
+  expect(state.revealThread).toEqual({ threadId: "B-old", nonce: nonce + 1 });
+  expect(state.threadSwitchError).toBeFalsy();
+});
+
+it("retries a fork watch on the requested browser only after the target opens", async () => {
+  host.dataset.botThreadsPane = "B";
+  localStorage.removeItem("omb-computer-panel-view:B");
+  answerTasks(() => offline());
+  flushSync(() => dispatch({ type: "switchTask", botId: "B", threadId: "B-other", openPanel: "computer", computerView: "browser", through: "result", signal: new AbortController().signal }));
+  await vi.waitFor(() => expect(state.threadSwitchError).toBeTruthy());
+  expect(state.computerOpen).toBe(false);
+  expect(readComputerPanelView("B")).toBe("computer");
+  requests.mockClear();
+  answerTasks(() => Response.json({ bot: { ...profile, threadId: "B-other", messages: [{ ...destinationQuestion, id: "result" }] } }));
+  retrySwitch();
+  await vi.waitFor(() => expect(state.computerOpen).toBe(true));
+  expect(requests).toHaveBeenCalledWith("/api/bots/B/tasks/B-other?messages=80&through=result", expect.anything());
+  expect(readComputerPanelView("B")).toBe("browser");
+  localStorage.removeItem("omb-computer-panel-view:B");
+});
+
+it("retries the whole notification page and focuses its waiting question", async () => {
+  host.dataset.botThreadsPane = "B";
+  const bot: Bot = { ...profile, threadId: "B-other", tasks: profile.tasks?.map(task => ({ ...task, activity: "waiting-on-you" })) };
+  answerTasks(path => path === "/api/bots/B/tasks/B-other" ? offline() : Response.json({ bot: { ...bot, hasMore: true } }));
+  flushSync(() => dispatch({ type: "switchTask", botId: "B", threadId: "B-other", focusWait: true }));
+  await vi.waitFor(() => expect(state.threadSwitchError).toBeTruthy());
+  requests.mockClear();
+  answerTasks(() => Response.json({ bot: { ...bot, messages: [destinationQuestion] } }));
+  retrySwitch();
+  await vi.waitFor(() => expect(state.focusMessage?.messageId).toBe(destinationQuestion.id));
+  expect(requests).toHaveBeenCalledWith("/api/bots/B/tasks/B-other", expect.anything());
+});
+
+it("routes a room sign-in to the responder's active computer without switching the bot to a room thread", () => {
+  flushSync(() => dispatch({ type: "groupPatched", group: { id: "room", threadId: "room-thread", memberIds: ["B"] } }));
+  flushSync(() => dispatch({ type: "openSignIn", botId: "B", threadId: "room-thread", messageId: "card", site: "", url: "", place: "cloud" }));
+  expect(state.signInFocus).toMatchObject({ botId: "B", threadId: "B-old", consumed: false });
+  expect(state.computerOpen).toBe(true);
+  expect(state.bots[0]?.switchingTo).toBeUndefined();
+});
+
+it("delivers the fork sign-in only after a failed switch succeeds on retry", async () => {
+  host.dataset.botThreadsPane = "B";
+  const signIn = { botId: "B", threadId: "B-other", messageId: "card", site: "Example", url: "https://example.com", place: "browser", expand: true } as const;
+  answerTasks(() => offline());
+  flushSync(() => dispatch({ type: "openSignIn", ...signIn }));
+  expect(state.signInFocus).toBeNull();
+  await vi.waitFor(() => expect(state.threadSwitchError).toBeTruthy());
+  expect(state.computerOpen).toBe(false);
+  answerTasks(() => Response.json({ bot: { ...profile, threadId: "B-other" } }));
+  retrySwitch();
+  await vi.waitFor(() => expect(state.signInFocus).toMatchObject({ ...signIn, consumed: false }));
+  expect(state.bots[0]?.threadId).toBe("B-other");
+  expect(state.computerOpen).toBe(true);
+});
 
 it.each([
   { name: "a different thread", threadId: "B-other", resolved: false, moved: false, focus: true },
@@ -185,4 +279,93 @@ it("tells a send's caller when it is settled, answered or refused, and not while
   flushSync(() => dispatch({ type: "send", botId: "B", text: "Draft the plan", sendId: "retrying", onSettled: retried }));
   await vi.waitFor(() => expect(requests.mock.calls.filter(([path]) => path === "/api/bots/B/messages").length).toBeGreaterThanOrEqual(3));
   expect(retried).not.toHaveBeenCalled();
+});
+
+it.each(["found", "deleted", "other branch", "unavailable"])("restores a previous reading row across a normal switch when %s", async (outcome) => {
+  flushSync(() => setAdvancedMode(true));
+  rememberTranscriptPosition("B:B-other", { atEnd: false, rowId: "saved", offsetWithinRow: 13 });
+  const tail: Message = { id: "tail", parentId: outcome === "other branch" ? "root" : "saved", at: 3, role: "bot", kind: "text" };
+  const saved: Message = { ...tail, id: "saved", at: 2, parentId: "root" };
+  const page = { ...profile, threadId: "B-other", messages: [tail], activeLeafId: "tail", hasMore: true };
+  requests.mockImplementation(async path => {
+    if (path === "/api/bots/B/tasks/B-other?messages=80&through=saved") return Response.json({ bot: page });
+    if (path === "/api/threads/B-other/messages?limit=200&before=tail&through=saved") {
+      if (outcome === "unavailable") throw new Error("offline");
+      return Response.json({ messages: outcome === "deleted" ? [] : [saved], hasMore: false });
+    }
+    return new Promise(() => {});
+  });
+  flushSync(() => dispatch({ type: "switchTask", botId: "B", threadId: "B-other" }));
+  await vi.waitFor(() => expect(state.bots[0]).toMatchObject({ threadId: "B-other", switchingTo: undefined }));
+  expect(visibleMessages(state.bots[0]!).map(m => m.id)).toEqual(outcome === "found" ? ["saved", "tail"] : ["tail"]);
+  expect(state.error).toBeNull();
+});
+
+it.each(["end", "search", "wait", "simple"])("does not request an old reading row for %s", async (kind) => {
+  flushSync(() => setAdvancedMode(kind !== "simple"));
+  rememberTranscriptPosition("B:B-other", { atEnd: kind === "end", rowId: "saved" });
+  flushSync(() => dispatch({ type: "switchTask", botId: "B", threadId: "B-other", through: kind === "search" ? "hit" : undefined, focusWait: kind === "wait" ? true : undefined }));
+  await vi.waitFor(() => expect(requests).toHaveBeenCalledWith("/api/bots/B/tasks/B-other?messages=80" + (kind === "search" ? "&through=hit" : ""), expect.objectContaining({ method: "POST" })));
+});
+
+it.each(["computer", "inspector"] as const)("opens the %s panel on the loaded target and removes an existing fork", async (panel) => {
+  const response = Promise.withResolvers<Response>();
+  requests.mockImplementation(path => String(path).includes("/tasks/B-other") ? response.promise : new Promise(() => {}));
+  flushSync(() => dispatch({ type: "switchTask", botId: "B", threadId: "B-other", openPanel: panel }));
+  expect(state.computerOpen || state.inspectorOpen).toBe(false);
+  response.resolve(Response.json({ bot: { ...profile, threadId: "B-other" } }));
+  await vi.waitFor(() => expect(panel === "computer" ? state.computerOpen : state.inspectorOpen).toBe(true));
+  flushSync(() => dispatch({ type: "openForkPanel", ownerId: "B", kind: "bot", threadId: "B-old" }));
+  expect(state.forkPanel?.threadId).toBe("B-old");
+  flushSync(() => dispatch({ type: panel === "computer" ? "toggleComputer" : "toggleInspector", open: true }));
+  expect(state.forkPanel).toBeNull();
+});
+
+it.each(["failed", "navigated", "fork"])("does not open the requested panel after the switch is %s", async kind => {
+  const response = Promise.withResolvers<Response>();
+  requests.mockImplementation(path => String(path).includes("/tasks/B-other") ? response.promise : new Promise(() => {}));
+  flushSync(() => dispatch({ type: "switchTask", botId: "B", threadId: "B-other", openPanel: "inspector" }));
+  if (kind === "navigated") flushSync(() => dispatch({ type: "showFiles" }));
+  if (kind === "fork") flushSync(() => dispatch({ type: "openForkPanel", ownerId: "B", kind: "bot", threadId: "fork" }));
+  response.resolve(kind === "failed" ? Response.json({ error: "busy" }, { status: 409 }) : Response.json({ bot: { ...profile, threadId: "B-other" } }));
+  await vi.waitFor(() => expect(state.bots[0]?.switchingTo).toBeUndefined());
+  expect(state.inspectorOpen).toBe(false);
+  if (kind === "fork") expect(state.forkPanel?.threadId).toBe("fork");
+});
+
+it("finds a notification's waiting question beyond the initial page", async () => {
+  const bot: Bot = { ...profile, tasks: profile.tasks?.map(task => ({ ...task, activity: "waiting-on-you" })) };
+  const destination = { ...bot, threadId: "B-other" };
+  const tail: Message = { id: "tail", at: 3, role: "bot", kind: "text", text: "Still checking." };
+  requests.mockImplementation(async path => {
+    if (path === "/api/bots/B/tasks/B-other?messages=80") return Response.json({ bot: { ...destination, messages: [tail], hasMore: true } });
+    if (path === "/api/bots/B/tasks/B-other") return Response.json({ bot: { ...destination, messages: [destinationQuestion, tail] } });
+    return new Promise(() => {});
+  });
+  flushSync(() => dispatch({ type: "taskSwitched", bot }));
+  flushSync(() => { openThread(dispatch, { botId: "B", threadId: "B-other", kind: "question" }, state, true); });
+  await vi.waitFor(() => expect(state.focusMessage).toMatchObject({ threadId: "B-other", messageId: destinationQuestion.id }));
+});
+
+it("localizes a rejected image model and restores the server selection", async () => {
+  requests.mockImplementation(async path => {
+    if (path === "/api/bots/B") return Response.json({ error: "This image AI does not support this bot's approval level." }, { status: 400 });
+    if (path === "/api/bots/B?messages=200") return Response.json({ bot: { ...profile, imageModelSelection: profile.modelSelection } });
+    return new Promise(() => {});
+  });
+  flushSync(() => dispatch({ type: "updateBot", botId: "B", patch: { imageModelSelection: { instanceId: "fake", model: "unsupported" } } }));
+  await vi.waitFor(() => expect(state.error).toBe(t("model.imageRoute.approval")), { timeout: 2000 });
+  expect(state.bots[0]?.imageModelSelection).toEqual(profile.modelSelection);
+});
+
+it("skips extra history when the reader moved on the prefetched page", async () => {
+  flushSync(() => setAdvancedMode(true));
+  rememberTranscriptPosition("B:B-other", { atEnd: false, rowId: "saved" });
+  const response = Promise.withResolvers<Response>();
+  requests.mockImplementation(path => String(path).includes("messages=80&through=saved") ? response.promise : new Promise(() => {}));
+  flushSync(() => dispatch({ type: "switchTask", botId: "B", threadId: "B-other" }));
+  rememberTranscriptPosition("B:B-other", { atEnd: true });
+  response.resolve(Response.json({ bot: { ...profile, threadId: "B-other", messages: [destinationQuestion], hasMore: true } }));
+  await vi.waitFor(() => expect(state.bots[0]?.threadId).toBe("B-other"));
+  expect(requests.mock.calls.some(([path]) => String(path).includes("&before="))).toBe(false);
 });

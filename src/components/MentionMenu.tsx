@@ -1,4 +1,4 @@
-import { Fragment, type RefObject } from "react";
+import { Fragment, useId, type RefObject } from "react";
 import { Users } from "lucide-react";
 import type { Bot } from "@/state/store";
 import type { TeamPerson } from "@/state/team-people";
@@ -47,7 +47,8 @@ export function teammateChoices(people: readonly TeamPerson[]): MentionChoice[] 
 }
 
 /** The composer's @ list, shared by every composer that tags bots. `unmatched`: the name typed when nothing matches it. */
-export function MentionMenu({ listRef, motion, choices, highlight, onPick, onHighlight, className, unmatched }: {
+export function MentionMenu({ listId, listRef, motion, choices, highlight, onPick, onHighlight, className, unmatched }: {
+  listId?: string;
   listRef: RefObject<HTMLDivElement | null>;
   motion: MenuMotion;
   choices: MentionChoice[];
@@ -57,6 +58,8 @@ export function MentionMenu({ listRef, motion, choices, highlight, onPick, onHig
   className?: string;
   unmatched?: string | null;
 }) {
+  const ownId = useId();
+  const id = listId ?? ownId;
   if (!motion.shown) return null;
   const sheet = cn("absolute bottom-full start-2 z-20 mb-2 max-h-72 w-72 overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl border border-hairline/40 bg-raised shadow-lg", motion.className, className);
   if (!choices.length) {
@@ -67,7 +70,7 @@ export function MentionMenu({ listRef, motion, choices, highlight, onPick, onHig
   const headed = new Set(choices.map(sectionOf)).size > 1;
   return (
     <div
-      ref={listRef}
+      id={id} ref={listRef}
       role="listbox"
       aria-label={t("composer.mention.aria")}
       className={sheet} {...motion.exitProps}
@@ -81,7 +84,7 @@ export function MentionMenu({ listRef, motion, choices, highlight, onPick, onHig
           <Fragment key={choice.id}>
             {headed && (i === 0 || sectionOf(choices[i - 1]!) !== section) && <div role="presentation" data-mention-section={section} className={cn(MENU_LABEL, "px-3", i > 0 && "mt-1")}>{t(SECTION_LABELS[section])}</div>}
             <ComposerMenuRow
-              id={`composer-mention-${choice.id}`}
+              id={`${id}-${i}`}
               data-mention-index={i}
               role="option"
               aria-selected={i === highlight}

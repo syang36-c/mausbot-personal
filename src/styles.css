@@ -1445,7 +1445,7 @@
 
 /* A reply's long unbroken text (a URL, a run of letters) wraps inside its bubble instead of running past the window.
    Code blocks keep scrolling sideways; table cells keep their widths. */
-.chat-md :is(p, li, h1, h2, h3, h4, blockquote) { overflow-wrap: anywhere; }
+.chat-md :is(p, li, h1, h2, h3, h4, h5, h6, blockquote) { overflow-wrap: anywhere; }
 
 .chat-text,
 .chat-md {
@@ -2497,6 +2497,45 @@ body {
     --chat-bubble-inset: 4%;
   }
 }
+[data-chat-actions] {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+[data-chat-actions]::before {
+  content: "";
+  order: 1;
+  flex-basis: 100%;
+}
+[data-chat-actions] > .message-actions {
+  position: relative;
+  inset: auto;
+  height: 28px;
+}
+[data-chat-actions] > :is(.message-actions, span) {
+  order: 2;
+  align-self: center;
+  margin-block: 0;
+  padding-block: 0;
+}
+/* On the row under the text the time leads, so hidden actions do not push it away from the bubble's edge. */
+[data-chat-actions="inline"] > .message-actions { order: 3; }
+@container chat-column (width <= 640px) {
+  [data-look="message-user"] [data-chat-actions="inline"] > .message-actions { order: 2; }
+  [data-look="message-user"] [data-chat-actions="inline"] > [data-message-time] { order: 3; }
+}
+@container chat-column (width > 640px) {
+  [data-chat-actions="inline"]::before { content: none; }
+  [data-chat-actions="inline"] > :is(.message-actions, span) {
+    order: 0;
+    align-self: end;
+  }
+  [data-chat-actions="inline"] > [data-message-time] {
+    flex-basis: 100%;
+    margin-top: 2px;
+  }
+  [data-look="message-user"] [data-chat-actions="inline"] > [data-message-time] { text-align: end; }
+  [data-look="message-user"] [data-chat-actions="inline"] > span:not([data-message-time]) { order: -1; }
+}
 .chat-column-dock {
   margin-inline: auto;
   max-width: calc(var(--chat-column-max) + 2rem);
@@ -2559,10 +2598,21 @@ body {
   outline: 2px solid var(--color-focus);
   outline-offset: 0;
 }
-/* A menu row shows keyboard focus as its hover fill. */
 [role="menu"] :is(button, [role^="menuitem"]):focus-visible {
   outline: none;
   background-color: var(--color-menu-hover);
+}
+@media (min-width: 768px) {
+  .message-actions[data-advanced] [role="menu"] [role="menuitem"]:focus-visible,
+  [role="menu"][data-advanced-menu] [role^="menuitem"]:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: -2px;
+  }
+  /* The composer holds focus almost all the time; a quiet edge marks it instead of a focus ring. */
+  [data-advanced-composer]:has(textarea:focus-visible) {
+    outline: 1px solid color-mix(in srgb, var(--color-ink) 30%, transparent);
+    outline-offset: 0;
+  }
 }
 
 /* Text fields already sit in a bordered card (the composer pill especially).
@@ -3531,6 +3581,15 @@ html[data-cloud-intent-morph] [data-tour="composer"] { view-transition-name: clo
   color: var(--color-bubble-user-ink);
 }
 
+@media (min-width: 768px) {
+  @scope ([data-skin="midnight"]) to ([data-skin]) {
+    .bg-bubble-user[data-chat-bubble=""]:not(.user-bubble-colored) {
+      --color-ink-secondary: color-mix(in srgb, var(--color-ink) 90%, var(--color-bubble-user));
+      --color-ink-tertiary: color-mix(in srgb, var(--color-ink) 85%, var(--color-bubble-user));
+    }
+  }
+}
+
 /* Daylight's inverted bubble is a dark surface, including its editor,
    quoted replies and attachment controls. Keep their normal semantic tokens
    together; overriding only the parent's color leaves explicit child ink dark.
@@ -4093,6 +4152,7 @@ button:disabled.bg-danger {
    (electron/chrome-rail.mjs); a drag region of this page under that view
    takes its clicks, so the room is cut out and the tabs' page draws its own. */
 [data-window-drag] :has(> :is(select, input)),
+[data-thread-overlay][role="group"],
 [data-window-drag] :is(button, a[href], input, select, textarea, label, summary, [role="button"], [role="link"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="combobox"], [role="slider"], [role="separator"], [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])),
 :is([role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], [role="tooltip"]),
 .fixed:has(> :is([role="dialog"], [role="alertdialog"], [aria-modal="true"])),
@@ -4371,12 +4431,27 @@ button:disabled.bg-danger {
   :root:not([data-chat-tabs-frame]) [data-sidebar]:has(~ [data-window-card]) { border-right-width: 0; }
   :root[data-chat-tabs-frame] [data-window-card] { border-bottom-left-radius: 0; }
   :root:is([data-skin="midnight"], [data-skin="classic-midnight"])[data-chat-tabs-frame] { --color-frame: #0a0a0a; }
-  :root:is([data-skin="midnight"], [data-skin="classic-midnight"])[data-chat-tabs-frame] :is([data-sidebar], [data-places-rail], [data-chathead-tabs]) { --color-panel: var(--color-frame); }
+  :root:is([data-skin="midnight"], [data-skin="classic-midnight"])[data-chat-tabs-frame] :is([data-sidebar], [data-places-rail], [data-chathead-tabs], [data-bot-threads-pane]) { --color-panel: var(--color-frame); }
+  [data-sidebar]:has(~ [data-threads-pane]) { transition-property: none; }
+  :root:not([data-chat-tabs-frame]) [data-sidebar]:has(~ [data-threads-pane="open"]) { border-right: 0.5px solid var(--color-edge); border-image: none; }
+  :root[data-chat-tabs-frame="advanced"] [data-sidebar]:has(~ [data-threads-pane="open"]) { border-image: linear-gradient(to bottom, transparent 42px, var(--color-edge) 42px) 1; }
+  :root[data-chat-tabs-frame="advanced"] [data-bot-threads-pane] { border-image: linear-gradient(to bottom, transparent 54px, var(--color-edge) 54px) 1; }
+  :root:not([data-chat-tabs-frame]) [data-sidebar]:has(~ :is([data-threads-pane="open"], [data-threads-pane="collapsed"])) [data-sidebar-top-row].h-12 { height: 64px; }
+  :is([data-threads-pane="open"], [data-threads-pane="collapsed"]) [data-bot-chat-area] [data-look="chat-header"]:not([data-chathead-tabs]) { min-height: 64px; display: flex; flex-direction: column; justify-content: center; }
+  [data-bot-chat-area="advanced"] ~ aside:is(.border-l, .border-s):not(.shadow-2xl, .md\:shadow-2xl) { border-left: 0; border-inline-start: 0.5px solid var(--color-edge); }
+  [data-bot-chat-area="advanced"] ~ aside.animate-panel-in.border-l:not(.shadow-2xl) > :is(div.flex.items-center:first-child, [role="separator"] + div:has([data-tour="computer-tabs"])) { min-height: 64px; align-content: center; }
+  :root[data-chat-tabs-frame="advanced"] [data-bot-chat-area="advanced"] ~ aside.animate-panel-in.border-l:not(.shadow-2xl) > :is(div.flex.items-center:first-child, [role="separator"] + div:has([data-tour="computer-tabs"])) { min-height: 42px; padding-block: 6px 0; }
   :root[data-chat-tabs-frame="simple"] [data-sidebar-top-row="simple"] { padding-top: 14px; }
   :root[data-chat-tabs-frame="simple"] [data-sidebar-top-row="simple"] :is([data-rail-toggle], [data-sidebar-top-buttons] button.size-9) { width: 32px; height: 32px; }
   [data-chathead-tabs] [data-chathead-row] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; height: 100%; }
-  [data-chathead-tabs] [data-chathead-identity] { grid-column: 2; justify-self: stretch; align-self: stretch; -webkit-app-region: drag !important; }
-  [data-chathead-tabs] [data-chathead-identity] > :not([data-thread-tabs], [data-chathead-status]) { display: none; }
+  [data-chathead-tabs] [data-chathead-identity] { grid-column: 2; justify-self: stretch; align-self: stretch; }
+  [data-chathead-tabs][data-window-drag] [data-chathead-identity] { -webkit-app-region: drag !important; }
+  [data-chathead-tabs]:not([data-advanced-header]) [data-chathead-identity] > :not([data-chathead-primary], [data-thread-tabs], [data-chathead-status]),
+  [data-chathead-tabs]:not([data-advanced-header]) [data-chathead-pill] { display: none; }
+  [data-chathead-tabs][data-advanced-header] [data-chathead-primary] {
+    display: flex; flex: 1; min-width: 0; height: 100%; align-items: center; container: thread-strip / inline-size;
+  }
+  [data-chathead-tabs][data-advanced-header] [data-chathead-identity] > :is([data-chathead-role], [data-chathead-back], span[title]:not([data-chathead-audience]), [role="status"]:not([data-chathead-status])) { display: none; }
   [data-chathead-tabs="advanced"] [data-chathead-identity] { margin-inline-start: 8px; }
   [data-chathead-tabs] [data-chathead-controls] { grid-column: 3; margin-inline-start: 8px; gap: 10px; }
   [data-chathead-tabs="simple"] { height: 48px; padding-inline-end: 16px; }
@@ -4384,6 +4459,66 @@ button:disabled.bg-danger {
   [data-chathead-tabs] [data-chathead-controls] :is(.size-9, .h-9, [data-model-pill]) { height: 32px; }
   [data-chathead-tabs] [data-chathead-controls] .size-9 { width: 32px; }
   [data-chathead-tabs] [data-chathead-controls] .min-w-9 { min-width: 32px; }
+}
+@container thread-strip (width < 308px) {
+  [data-thread-tabs-bot] { width: 32px; padding-inline: 6px; }
+  [data-thread-tabs-bot] > span[dir="auto"] { display: none; }
+}
+@container thread-strip (width >= 180px) {
+  [data-chathead-pill] { display: none; }
+}
+@container thread-strip (width < 180px) {
+  [data-thread-tabs] { flex: none; order: 1; align-items: center; }
+  [data-thread-tabs-bot], [data-thread-tabs] [role="tablist"] { display: none; }
+  [data-thread-tabs-new] { margin: 0; }
+  [data-chathead-pill], [data-chathead-pill] [aria-haspopup="menu"] { height: 32px; }
+}
+@container thread-strip (width < 124px) {
+  [data-chathead-pill] > [data-chathead-avatar] { display: none; }
+}
+@container thread-title (width < 92px) {
+  [data-chathead-pill] > [data-chathead-avatar] { display: none; }
+}
+[data-advanced-header] [data-chathead-pill] { min-width: 0; }
+[data-advanced-header] [data-chathead-audience] { min-width: 12px; }
+[data-advanced-header] [data-memory-limit] { width: 32px; height: 32px; }
+[data-advanced-header][data-window-drag] .popover-surface { -webkit-app-region: no-drag; }
+[data-advanced-header][data-chathead-tabs] [data-chathead-audience] > span {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+@container chathead (width < 54rem) {
+  [data-header-context] > [role="status"] { display: none; }
+  [data-header-context] > button { display: block; }
+}
+@container chathead (width >= 54rem) {
+  [data-header-context] > div { display: none; }
+}
+@container chathead (width < 36rem) {
+  [data-advanced-header] [data-chathead-row] { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; }
+  [data-advanced-header]:not([data-chathead-tabs]) [data-chathead-primary] {
+    display: flex; flex: 1; min-width: 0; justify-content: center; container: thread-title / inline-size;
+  }
+  [data-advanced-header] :is([data-chathead-controls], [data-chathead-identity]) { margin-inline-start: 0; gap: 4px; }
+  [data-advanced-header] [data-chathead-controls] .size-9,
+  [data-advanced-header] [data-routine-trigger],
+  [data-advanced-header] [data-model-pill],
+  [data-advanced-header] [data-model-readonly] { width: 32px; height: 32px; min-width: 32px; padding-inline: 0; justify-content: center; }
+  [data-advanced-header] [data-model-pill-mark] { margin-inline-end: 0; }
+  [data-advanced-header] :is([data-chathead-role], [data-chathead-working], [data-chathead-back], [data-thread-presence]),
+  [data-advanced-header] [data-chathead-identity] > span[title]:not([data-chathead-audience]),
+  [data-routine-trigger] > span { display: none; }
+  [data-routine-trigger] > [data-routine-filtered] {
+    display: block; position: absolute; top: 3px; inset-inline-end: 3px; width: 6px; height: 6px; overflow: hidden; font-size: 0; border-radius: 50%; background: var(--color-accent);
+  }
+  [data-advanced-header] [data-chathead-audience] > span, [data-advanced-header] [data-model-pill-rest] {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  [data-advanced-header] [data-chathead-pill] [aria-haspopup="menu"] { gap: 4px; padding-inline: 2px 6px; }
+  [data-advanced-header] [data-chathead-pill] [aria-haspopup="menu"]:has([data-chathead-conversation]) > :is(span:first-child, [data-chathead-divider]) { display: none; }
+  [data-advanced-header] [data-chathead-pill] [aria-haspopup="menu"] > span:first-child { min-width: 0; }
+}
+@container chathead (width < 26rem) {
+  [data-advanced-header] [data-chathead-controls]:has([data-testid="chat-more"]) > [data-tour="computer"] { display: none; }
 }
 .thread-tab-indicator {
   --tab-foot: 10px;

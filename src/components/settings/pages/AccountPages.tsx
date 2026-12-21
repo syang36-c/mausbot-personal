@@ -38,7 +38,8 @@ export function AccountPage() {
       <SettingsRows>
         {elsewhere && computer.open
           ? <SettingsLinkRow title={t("settings.account.nameRow")} badge={computerBadge} value={t("settings.account.onPlace", { place: computer.name })} external onClick={computer.open} data={{ "data-account-name-row": "" }} />
-          : <SettingsLinkRow title={t("settings.account.nameRow")} badge={<PlaceBadge place={place} size={14} />} value={profileLabel(profile)} onClick={() => go("bots", "about-you")} data={{ "data-account-name-row": "" }} />}
+          : <SettingsLinkRow title={t(ctx.desktop && ctx.advanced && !ctx.plan ? "settings.profile.title" : "settings.account.nameRow")}
+            subtitle={ctx.desktop && ctx.advanced && !ctx.plan ? t("settings.account.profileHere", { place: place.name }) : undefined} badge={<PlaceBadge place={place} size={14} />} value={profileLabel(profile)} onClick={() => go("bots", "about-you")} data={{ "data-account-name-row": "" }} />}
       </SettingsRows>
     </SettingsGroup>
     {elsewhere && (

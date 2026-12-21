@@ -2,8 +2,9 @@
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import * as mode from "@/lib/interface-mode";
 import type { Message } from "@/state/store";
 import { CallRecordRow } from "./CallRecordRow";
 
@@ -35,7 +36,7 @@ describe("CallSheet", () => {
     expect(button).not.toBeNull();
     flushSync(() => button!.click());
   };
-  afterEach(() => flushSync(() => root.render(null)));
+  afterEach(() => { flushSync(() => root.render(null)); vi.restoreAllMocks(); });
 
   it("is closed until the row is clicked, and the row says it opens a dialog", () => {
     draw();
@@ -75,11 +76,16 @@ describe("CallSheet", () => {
   });
 
   it("shows what the bot said aloud among the rest, and says it keeps it", () => {
+    vi.spyOn(mode, "useAdvancedMode").mockReturnValue(true);
     const withSpoken = msg("row", { ...record, call: { ...record.call!, spoken: [{ at: at - 1, text: "Sure, let me check." }, { at: at + 1, text: "That's all, bye!" }] } });
     const list = [...transcript.slice(0, -1), withSpoken];
     flushSync(() => root.render(createElement(CallRecordRow, { message: withSpoken, transcript: list, botName: "Kiwi", threadId: "t", busy: false, hasMore: false })));
     openSheet();
     const text = sheet()!.textContent ?? "";
+    const column = sheet()!.querySelector(".chat-column.w-full")!;
+    expect(column.querySelectorAll(".chat-text.text-\\[15px\\]")).toHaveLength(4);
+    expect(column.querySelector(".chat-md")?.textContent).toContain("MOCA-295");
+    expect(column.querySelector("ul")?.className).toContain("text-[13px]");
     const first = text.indexOf("Sure, let me check.");
     const asked = text.indexOf("Hey Kiwi, what are the two issues I should pick up");
     const answered = text.indexOf("MOCA-295 and MOCA-341.");

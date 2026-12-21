@@ -4,6 +4,8 @@ import { api, ApiError, StoreContext, type Bot, type InstanceInfo, type Message,
 import { modelLabel } from "@/lib/model-label";
 import { shareLearnedSkillsMode } from "@/lib/feature-flags";
 import { cn } from "@/lib/cn";
+import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { activeLocale, t, tFromServer } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
 import { SkillRequestPreview } from "@/components/SkillRequestPreview";
@@ -467,6 +469,12 @@ export function CloudGuestApprovalNote({ guest, className }: { guest?: boolean; 
   return <p data-cloud-guest-note className={cn("text-[13px] text-ink-secondary", className)}>{t("chat.cloudGuest.ownerApproves")}</p>;
 }
 
+export function deletionWords(card: OptionCardData | undefined) {
+  const request = card?.teamSetupRequest;
+  if (!request?.deletion) return;
+  return { line: t("approval.deleteTitle", { name: request.deletion.name }), summary: t("approval.deleteScope"), note: request.reason };
+}
+
 export function ApprovalCard({
   bot,
   message,
@@ -477,6 +485,8 @@ export function ApprovalCard({
   threadId?: string;
 }) {
   const card = message.card;
+  const advanced = useAdvancedMode(), phone = useMediaQuery(PHONE_LAYOUT);
+  const deletion = advanced && !phone ? deletionWords(card) : undefined;
   if (!card) return null;
   if (cardAutomation(card)) return <TriggerCard card={card} threadId={threadId} />;
   const applied = card.autoApplied === true && card.answered === "allow" && !card.held
@@ -561,7 +571,7 @@ export function ApprovalCard({
     >
       <div className="flex items-baseline justify-between gap-3">
         <div className="text-[15px] font-semibold text-ink">
-          {titled ? card.title : outbound ? outbound.headline : profileHeader ?? (
+          {deletion ? deletion.line : titled ? card.title : outbound ? outbound.headline : profileHeader ?? (
             <>
               {bot
                 ? t("approval.card.namedWantsTo", { name: bot.name, action: toolLabel(displayTool) })
@@ -573,7 +583,12 @@ export function ApprovalCard({
       </div>
       {outbound?.summary && <div className="mt-0.5 text-[13px] text-ink-secondary">{outbound.summary}</div>}
 
-      <pre
+      {deletion ? (
+        <div className="mt-2 break-words text-[14px] text-ink">
+          <p>{deletion.summary}</p>
+          {deletion.note && <p dir="auto" className="mt-1 whitespace-pre-wrap text-ink-secondary">{deletion.note}</p>}
+        </div>
+      ) : <pre
         tabIndex={0}
         aria-label={
           isRoutineRequest
@@ -587,7 +602,7 @@ export function ApprovalCard({
         className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-inset px-3 py-2 font-mono text-[13px] leading-relaxed text-ink"
       >
         {approvalDetailText(card)}
-      </pre>
+      </pre>}
 
       {card.skillRequest && <SkillRequestPreview request={card.skillRequest} />}
       {card.skillBatch && <SkillBatchPreview batch={card.skillBatch} />}

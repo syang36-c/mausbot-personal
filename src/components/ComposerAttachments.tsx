@@ -6,7 +6,7 @@ import {
   attachmentImageUrl,
   dataTransferFiles,
   dataTransferHasFiles,
-  intakeFiles,
+  discardUnplacedAttachments,
   imageBytesLeft,
   imageSlotsLeft,
   type Attachment,
@@ -17,7 +17,7 @@ import { FileTypeIcon } from "./FileTypeIcon";
 import { CitationBadge } from "./CitationUI";
 import type { CitationAttachment } from "@/lib/citations";
 import { t } from "@/lib/i18n";
-import { attachNoticeText, pasteSummaryText, sizeText } from "@/lib/attach-notice";
+import { intakeFilesWithNotice, pasteSummaryText, sizeText } from "@/lib/attach-notice";
 
 /** Electron 32 removed File.path — only the preload can name a file. */
 export function pathForFile(file: File): string {
@@ -59,29 +59,50 @@ export function localPathForFile(file: File): string {
   return window.ogb?.remoteClient?.active === true ? "" : pathForFile(file);
 }
 
-export function ComposerAttachments({
-  items,
-  onAdd,
-  onRemove,
-  onChangeCitation,
-  onDisplayInChatBox,
-  allowImages = true,
-  notice,
-  onNotice,
-  onPendingChange,
-  uploadImage,
-}: {
+type FileTarget = {
   items: Attachment[];
+  allowImages?: boolean;
+  filesUnavailable?: () => void;
   onAdd: (attachments: Attachment[]) => void;
+  onNotice: (notice: string | null) => void;
+  onPendingChange?: (pending: boolean) => void;
+  onIncomplete?: () => void;
+  uploadImage: (file: File) => Promise<Attachment | null>;
+};
+
+export async function pickFiles(target: FileTarget, files: readonly File[], keep?: (attachment: Attachment) => boolean): Promise<Attachment[]> {
+  if (target.filesUnavailable) {
+    target.filesUnavailable();
+    return [];
+  }
+  target.onPendingChange?.(true);
+  let complete = false;
+  try {
+    const { attachments, notice } = await intakeFilesWithNotice(files, {
+      allowImages: target.allowImages ?? true, getPath: pathForFile, localPath: localPathForFile, uploadImage: target.uploadImage,
+      imageSlots: imageSlotsLeft(target.items), imageBytes: imageBytesLeft(target.items),
+    });
+    const added = keep ? attachments.filter(keep) : attachments;
+    if (keep) discardUnplacedAttachments(attachments.filter((each) => !added.includes(each)));
+    if (added.length) target.onAdd(added);
+    if (notice) target.onNotice(notice);
+    complete = !notice && added.length === attachments.length;
+    return added;
+  } finally {
+    if (!complete) target.onIncomplete?.();
+    target.onPendingChange?.(false);
+  }
+}
+
+export function ComposerAttachments(props: FileTarget & {
   onRemove: (id: string) => void;
   onChangeCitation: (citation: CitationAttachment) => void;
   onDisplayInChatBox: (attachment: PasteAttachment) => void;
-  allowImages?: boolean;
   notice: string | null;
-  onNotice: (notice: string | null) => void;
-  onPendingChange?: (pending: boolean) => void;
-  uploadImage: (file: File) => Promise<Attachment | null>;
+  stacked?: boolean;
 }) {
+  const { items, onRemove, onChangeCitation, onDisplayInChatBox, notice, onNotice, stacked } = props;
+  const display = t(stacked ? "composer.chip.append" : "composer.chip.display");
   const [dragging, setDragging] = useState(false);
   // Live queue by id so a failed upload drops its revoked blob instead of leaving it arrowable.
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -97,11 +118,8 @@ export function ComposerAttachments({
   }, [previewId, previewIndex]);
   // dragenter/dragleave fire once per element crossed, so the overlay tracks depth.
   const depth = useRef(0);
-  // A drop past the images the message can still take is left out with a notice.
-  const imageSlots = imageSlotsLeft(items);
-  const imageBytes = imageBytesLeft(items);
-  const callbacks = useRef({ onAdd, onNotice, onPendingChange, allowImages, imageSlots, imageBytes, uploadImage });
-  callbacks.current = { onAdd, onNotice, onPendingChange, allowImages, imageSlots, imageBytes, uploadImage };
+  const callbacks = useRef(props);
+  callbacks.current = props;
   // Marks which pane this composer sits in, so a drop is taken only by the composer under it.
   const anchor = useRef<HTMLSpanElement>(null);
 
@@ -122,7 +140,7 @@ export function ComposerAttachments({
     const onOver = (e: DragEvent) => {
       if (carriesFiles(e)) e.preventDefault();
     };
-    const onDrop = async (e: DragEvent) => {
+    const onDrop = (e: DragEvent) => {
       const hasFiles = carriesFiles(e);
       const wasDragging = depth.current > 0;
       depth.current = 0;
@@ -135,24 +153,7 @@ export function ComposerAttachments({
         callbacks.current.onNotice(t("attach.dropUnavailable"));
         return;
       }
-      // The draft it was dropped on: the composer may show another thread's by the time the upload ends.
-      const dropped = callbacks.current;
-      dropped.onPendingChange?.(true);
-      try {
-        const { attachments, problems } = await intakeFiles(files, {
-          allowImages: dropped.allowImages,
-          getPath: pathForFile,
-          localPath: localPathForFile,
-          uploadImage: dropped.uploadImage,
-          imageSlots: dropped.imageSlots,
-          imageBytes: dropped.imageBytes,
-        });
-        if (attachments.length) dropped.onAdd(attachments);
-        const message = attachNoticeText(problems);
-        if (message) dropped.onNotice(message);
-      } finally {
-        dropped.onPendingChange?.(false);
-      }
+      void pickFiles(callbacks.current, files);
     };
 
     window.addEventListener("dragenter", onEnter);
@@ -180,7 +181,7 @@ export function ComposerAttachments({
 
       {notice && (
         <div className="mb-2 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[12px] text-warning">
-          <span className="min-w-0 flex-1">{notice}</span>
+          <span role="status" className="min-w-0 flex-1">{notice}</span>
           <button
             onClick={() => onNotice(null)}
             aria-label={t("composer.notice.dismiss")}
@@ -192,7 +193,7 @@ export function ComposerAttachments({
       )}
 
       {items.length > 0 && (
-        <div className="mb-2 flex flex-wrap gap-2">
+        <div className={cn("mb-2 flex flex-wrap gap-2", stacked && "p-2")}>
           {items.map((a) =>
             a.kind === "citation" ? (
               <CitationBadge
@@ -220,11 +221,11 @@ export function ComposerAttachments({
                   type="button"
                   onClick={() => onDisplayInChatBox(a)}
                   className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-accent/25 bg-accent/5 px-2 py-1.5 text-[11px] font-medium text-accent-text transition-colors hover:border-accent/50 hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60"
-                  aria-label={t("composer.chip.displayLabel")}
-                  title={t("composer.chip.display")}
+                  aria-label={stacked ? display : t("composer.chip.displayLabel")}
+                  title={display}
                 >
                   <MessageSquareText size={12} aria-hidden="true" />
-                  <span>{t("composer.chip.display")}</span>
+                  <span>{display}</span>
                 </button>
               </Chip>
             ) : a.kind === "image" ? (

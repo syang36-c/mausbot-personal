@@ -34,14 +34,15 @@ export function ErrorRow({
   message,
   headline: plainHeadline,
   onRetry,
-  action, control, quiet, calm,
+  action, control, quiet, calm, readOnly,
   setupInstance,
   claudeUpdateInstance,
 }: {
   message: string;
   headline?: string;
   onRetry?: () => void;
-  action?: { label: string; onClick: () => void } | null; /** a setting's own control that fixes this failure, below the row's action */ control?: ReactNode; /** a later message came after this failure: it is history, so it reads as a note, not an alarm */ quiet?: boolean;
+  readOnly?: boolean;
+  action?: { label: string; onClick: () => void; busy?: boolean; status?: string } | null; /** a setting's own control that fixes this failure, below the row's action */ control?: ReactNode; /** a later message came after this failure: it is history, so it reads as a note, not an alarm */ quiet?: boolean;
   /** an AI's usage limit, which waiting or another AI gets past: it reads as a note while it is still the current failure */
   calm?: boolean;
   setupInstance?: InstanceInfo;
@@ -50,7 +51,7 @@ export function ErrorRow({
   const { capabilities, ready } = useDesktopCapabilities();
   const failedPermissions = missingMacCuaPermissions(message);
   const currentPermissions = missingMacCuaPermissions(capabilities.localComputer.message);
-  const macCuaReason = ready && capabilities.host.platform === "darwin" &&
+  const macCuaReason = !readOnly && ready && capabilities.host.platform === "darwin" &&
     capabilities.localComputer.available === false && capabilities.localComputer.reasonCode !== "remote-server" &&
     message.startsWith(THIS_COMPUTER_NOT_READY) &&
     failedPermissions.length > 0 && failedPermissions.join(",") === currentPermissions.join(",")
@@ -70,7 +71,7 @@ export function ErrorRow({
         {headline !== message && <details className="mt-2 text-[12px] text-ink-secondary"><summary className="cursor-pointer">{macCuaReason ? t("computer.mac.permission.driverDetail") : t("chat.error.details")}</summary><p className="mt-1 break-words">{message}</p></details>}
         {macCuaReason &&
           <MacCuaRecoveryActions reason={message} />}
-        {usageUrl ? (
+        {readOnly ? null : usageUrl ? (
           <ManageUsageLink href={usageUrl} className="ui-button ui-button-md mt-2 border-transparent bg-ink text-app hover:brightness-110" />
         ) : claudeUpdateInstance ? (
           <ClaudeUpdatePrompt instance={claudeUpdateInstance} onRetry={onRetry} />
@@ -83,9 +84,8 @@ export function ErrorRow({
         !(setupInstance.snapshot.state === "available" && setupInstance.snapshot.authenticated !== false) ? (
           <EngineSetup instance={setupInstance} className="mt-2 text-ink-secondary" />
         ) : action !== undefined ? (
-          action && (
-            <button type="button" onClick={action.onClick} className={button}>{action.label}</button>
-          )
+          action && (action.status ? <p role="status" className="mt-1.5">{action.status}</p> :
+            <button type="button" disabled={action.busy} aria-busy={action.busy} onClick={action.onClick} className={button}>{action.label}</button>)
         ) : (
           onRetry && (
             <button onClick={onRetry} className={button}><RefreshCw size={12} /> {t("chat.retry")}</button>
@@ -150,8 +150,23 @@ function PlacedSignInRow({ tool, botId, text, quiet }: { tool: NonNullable<Messa
   return <ErrorRow message={text} headline={headline} quiet={quiet} action={{ label, onClick: () => openPlacedBotThere(botId) }} calm={usageLimitRow(tool)} />;
 }
 
-export function FailedTurnRow({ tool, engine, onRetry, botId, threadId, messageAt, quiet }: { tool: NonNullable<Message["tool"]>; engine: InstanceInfo | undefined; onRetry?: () => void; quiet?: boolean; botId?: string; threadId?: string; messageAt?: number }) {
-  const resume = useLimitResetContinue(botId, threadId, tool.limitResetsAt), fix = useFailedTurnFix(tool, botId, threadId);
+type FailureProps = { tool: NonNullable<Message["tool"]>; engine: InstanceInfo | undefined; onRetry?: () => void; quiet?: boolean; botId?: string; threadId?: string; messageAt?: number; desktopAdvanced?: boolean };
+
+export function FailedTurnRow(props: FailureProps) {
+  if (props.desktopAdvanced && props.quiet) {
+    const { tool } = props;
+    const { cause, notice } = failedTurnNotice(tool);
+    if (tool.partial) return <PartlyDoneRow cause={notice ?? cause} />;
+    const credit = trialCreditKind(cause);
+    const headline = credit ? t(credit === "used_up" ? "engines.trialCreditUsedUp" : credit === "ended" ? "engines.trialCreditEnded" : TRIAL_CREDIT_LINE[credit])
+      : notice ?? plainErrorLine(cause);
+    return <ErrorRow quiet readOnly message={cause} headline={headline} calm={usageLimitRow(tool)} />;
+  }
+  return <ActiveFailure {...props} />;
+}
+
+function ActiveFailure({ tool, engine, onRetry, botId, threadId, messageAt, quiet, desktopAdvanced }: FailureProps) {
+  const resume = useLimitResetContinue(botId, threadId, tool.limitResetsAt, desktopAdvanced), fix = useFailedTurnFix(tool, botId, threadId);
   const past = usePastLimitNotice(tool, messageAt);
   if (tool.place && botId) return <PlaceFailedRow place={tool.place} botId={botId} threadId={threadId} onRetry={onRetry} quiet={quiet} />;
   const credit = trialCreditKind(failedTurnCause(tool.name) ?? "");

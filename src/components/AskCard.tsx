@@ -2,6 +2,8 @@ import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from "re
 import { ArrowUp, Check, Clock3, LoaderCircle, Square, X } from "lucide-react";
 import { botButton, type BotButton } from "@/lib/bot-button";
 import { cn } from "@/lib/cn";
+import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { t } from "@/lib/i18n";
 import type { MausColor } from "@/lib/mascot";
 import { imeComposing } from "@/lib/send-key";
@@ -127,7 +129,7 @@ export function AskCard({
 }
 
 /** A command, a link or a quoted message beside the question: a quiet block that folds after three lines. */
-export function AskDetail({ text, mono = false, label }: { text: string; mono?: boolean; label?: string }) {
+export function AskDetail({ text, mono = false, label, scrollable }: { text: string; mono?: boolean; label?: string; scrollable?: boolean }) {
   const [open, setOpen] = useState(false);
   const long = text.length > 180 || text.split("\n").length > 3;
   return (
@@ -135,6 +137,7 @@ export function AskDetail({ text, mono = false, label }: { text: string; mono?: 
       <div
         dir="auto"
         aria-label={label}
+        tabIndex={scrollable && open ? 0 : undefined}
         className={cn("rounded-xl bg-ink/[0.045] px-3 py-2 text-ink-secondary [overflow-wrap:anywhere]",
           mono ? "font-mono text-[12px] leading-[18px] whitespace-pre-wrap" : "whitespace-pre-wrap text-[13px] leading-5",
           long && !open && "line-clamp-3")}
@@ -142,7 +145,7 @@ export function AskDetail({ text, mono = false, label }: { text: string; mono?: 
         {text}
       </div>
       {long && (
-        <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className={cn(ASK_QUIET_BUTTON, "mt-1 -ms-2")}>
+        <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className={cn(ASK_QUIET_BUTTON, "mt-1 -ms-2", scrollable && open && "sticky bottom-0 bg-panel")}>
           {open ? t("question.showLess") : t("ask.detail.more")}
         </button>
       )}
@@ -218,8 +221,10 @@ export function AskReply({ label, placeholder, color, onSend, sending = false, v
     if (ready) onSend(value.trim());
   };
   const button = askPrimary(color, ASK_ICON_SHAPE);
+  const advanced = useAdvancedMode(), phone = useMediaQuery(PHONE_LAYOUT);
   return (
-    <form onSubmit={send} className="flex items-end gap-2 rounded-[16px] bg-ink/[0.045] py-1 pe-1 ps-3 ring-[0.5px] ring-ink/[0.14] focus-within:ring-ink/30">
+    <form onSubmit={send} className={cn("flex items-end gap-2 rounded-[16px] bg-ink/[0.045] py-1 pe-1 ps-3 ring-[0.5px] ring-ink/[0.14]",
+      advanced && !phone ? "has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-focus" : "focus-within:ring-ink/30")}>
       <textarea
         dir="auto"
         rows={1}

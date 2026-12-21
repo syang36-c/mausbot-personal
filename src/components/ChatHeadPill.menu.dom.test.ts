@@ -22,10 +22,10 @@ const THREADS = [task("sales", "Weekly sales", 5, { busy: true }), task("launch"
 let root: Root | null = null;
 const onToggle = vi.fn();
 /** Simple mode's header pill, with the app's Ctrl+Tab keys listening as they do in the app. */
-let onRename: ((name: string) => void) | undefined;
+let desktopAdvanced = false;
 function Header({ bot }: { bot: Bot }) {
   useThreadCycleKeys();
-  return createElement(ChatHeadPill, { bot, avatar: {} as never, privacy: null, onToggle, switcher: true, onRename });
+  return createElement(ChatHeadPill, { bot, avatar: {} as never, privacy: null, onToggle, switcher: true, desktopAdvanced });
 }
 const render = (bot: Bot, settingsOpen = false) => {
   store.state = { settingsOpen, pendingQueued: {}, bots: [bot], selectedId: bot.id, activeView: "chat", shortcutsOpen: false, newChat: null };
@@ -39,7 +39,7 @@ const sent = () => dispatch.mock.calls.map(([action]) => action as Action);
 const nextFrame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 const press = (key: string) => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
 
-beforeEach(() => { dispatch.mockClear(); onToggle.mockClear(); onRename = undefined; });
+beforeEach(() => { dispatch.mockClear(); onToggle.mockClear(); desktopAdvanced = false; });
 afterEach(() => { act(() => root?.unmount()); root = null; document.body.innerHTML = ""; });
 
 describe("the pill's conversations menu", () => {
@@ -91,6 +91,18 @@ describe("the pill's conversations menu", () => {
     expect(keys.slice(-3), "Archive for the open thread, New conversation and About, after every folder").toEqual(["archive-thread", "new-thread", "about"]);
     act(() => rows()[0]!.click());
     expect(sent()).toEqual([{ type: "switchTask", botId: "pepper", threadId: "loose" }]);
+  });
+
+  it("lists the main conversation outside its folder in desktop Advanced and restores it when the main changes", () => {
+    desktopAdvanced = true;
+    const bot = pepper([task("sales", "Weekly sales", 1, { projectId: "work" }), task("trip", "Berlin trip", 2)], "sales");
+    bot.projects = [{ id: "work", name: "Work" }];
+    render(bot);
+    act(() => trigger().click());
+    const groups = () => rows().map((row) => [row.previousElementSibling?.textContent, row.title]);
+    expect(groups()).toEqual([["Conversations", "Berlin trip"], [undefined, "Weekly sales"]]);
+    render({ ...bot, mainThreadId: "trip" });
+    expect(groups()).toEqual([["Conversations", "Berlin trip"], ["Work", "Weekly sales"]]);
   });
 
   it("keeps the plain list under one heading when no thread here is in a folder", () => {
@@ -308,35 +320,54 @@ describe("the pill's conversations menu", () => {
     leave.mockRestore();
   });
 
-  it("renames the bot in place from the pencil beside the pill (Advanced), then gives the menu back", () => {
-    onRename = vi.fn();
-    render(pepper(THREADS, "launch"));
-    const pencil = () => q<HTMLButtonElement>("[data-chathead-rename]");
-    expect(pencil()!.getAttribute("aria-label")).toBe("Rename Pepper");
-    expect(q("[data-chathead-pill]")!.contains(pencil())).toBe(false);
-    // Started with the menu open: the field takes the menu button's place, so the menu goes with it.
-    act(() => trigger().click());
-    expect(q("[role=menu]")).not.toBeNull();
-    act(() => pencil()!.click());
-    const field = q<HTMLInputElement>("[data-chathead-pill] input")!;
-    expect(field.value).toBe("Pepper");
+  it("renames only the displayed conversation, keeps IME keys and restores title focus on Enter and Escape", async () => {
+    desktopAdvanced = true;
+    render(pepper(THREADS, "sales"));
+    const start = () => {
+      act(() => trigger().click());
+      act(() => q('[data-menu-key="rename-thread"]')!.click());
+      return q<HTMLInputElement>("[data-chathead-pill] input")!;
+    };
+    const field = start();
+    expect(field.value).toBe("Weekly sales");
     expect(document.activeElement).toBe(field);
-    expect(q("[data-chathead-pill] [aria-haspopup=menu]")).toBeNull();
-    expect(pencil(), "no pencil while the name is a field").toBeNull();
+    for (const key of ["Escape", "Enter"]) {
+      act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key, isComposing: true, bubbles: true })); });
+      expect(document.activeElement).toBe(field);
+    }
     act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "Peppa");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "月度销售");
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
-    expect(onRename).toHaveBeenCalledWith("Peppa");
-    expect(q("[data-chathead-pill] input")).toBeNull();
-    expect(trigger()).not.toBeNull();
-    expect(pencil()).not.toBeNull();
-    // Escape keeps the name.
-    act(() => pencil()!.click());
-    act(() => { q("[data-chathead-pill] input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
-    expect(onRename).toHaveBeenCalledOnce();
-    expect(q("[data-chathead-pill] input")).toBeNull();
+    press("Enter");
+    await nextFrame();
+    expect(sent()).toEqual([{ type: "renameTask", botId: "pepper", threadId: "sales", title: "月度销售" }]);
+    expect(document.activeElement).toBe(trigger());
+    start();
+    press("Escape");
+    await nextFrame();
+    expect(document.activeElement).toBe(trigger());
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("checks the visible conversation and locks its actions until the target is drawn", () => {
+    desktopAdvanced = true;
+    const bot = { ...pepper(THREADS, "launch"), switchingTo: "trip" };
+    render(bot);
+    act(() => trigger().click());
+    expect(rows()[0].getAttribute("aria-checked")).toBe("true");
+    expect(rows()[2].textContent).toContain("Switching");
+    for (const key of ["rename-thread", "pin-thread", "archive-thread"]) expect(q('[data-menu-key="' + key + '"]')).toBeNull();
+    render({ ...bot, threadId: "trip", awaitingThreadSnapshot: true });
+    expect(trigger().querySelector('[role="status"]')?.textContent).toBe("Switching");
+    expect(q('[data-menu-key="rename-thread"]')).toBeNull();
+    render({ ...bot, threadId: "trip" });
+    expect(rows()[2].getAttribute("aria-checked")).toBe("true");
+    expect(rows()[2].textContent).not.toContain("Switching");
+    expect(q('[data-menu-key="rename-thread"]')).not.toBeNull();
+    render({ ...bot, threadId: "trip", yourAccess: "view" });
+    expect(q('[data-menu-key="rename-thread"]')).toBeNull();
+    expect(q('[data-menu-key="new-thread"]')).toBeNull();
   });
 
   it("has no pencil where the bot is not renamed from the header (Simple)", () => {

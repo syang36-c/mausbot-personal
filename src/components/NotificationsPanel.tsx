@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertTriangle, AtSign, Bell, CheckCircle2, CircleHelp, HandHelping, Info, KeyRound, LogIn, Newspaper, Pin, RotateCcw, Trash2, Wallet, X, type LucideIcon } from "lucide-react";
 import { api, openThread, type Action } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
+import { rememberNotificationEntry, takeNotificationEntry } from "@/hooks/use-panel-keys";
+import { useCaptionChrome } from "./DesktopCapabilities";
 import { setNotificationTrayPinned } from "@/lib/notification-preferences";
 import { useShowThreads } from "@/lib/thread-preferences";
 import type { LocaleKey } from "@/locales";
@@ -81,7 +85,10 @@ export function NotificationBell({ bar }: { bar?: string }) {
     <button
       type="button"
       data-notification-bell
-      onClick={() => dispatch({ type: "toggleNotifications" })}
+      onClick={(event) => {
+        if (!state.notificationsOpen) rememberNotificationEntry(event.currentTarget, event.detail === 0);
+        dispatch({ type: "toggleNotifications" });
+      }}
       aria-label={unread > 0 ? t("notifications.railUnread", { count: unread }) : t("notifications.title")}
       title={t("notifications.title")}
       aria-pressed={state.notificationsOpen}
@@ -116,23 +123,26 @@ export async function postNotificationRead(path: string, dispatch: (action: Acti
   } catch {
     // The resync below shows what the server kept.
   }
-  return resyncNotifications(dispatch);
+  await resyncNotifications(dispatch);
 }
 
-async function resyncNotifications(dispatch: (action: Action) => void): Promise<void> {
+async function resyncNotifications(dispatch: (action: Action) => void): Promise<boolean> {
   try {
     const { notifications } = await api<{ notifications?: unknown }>("/api/notifications");
-    if (Array.isArray(notifications)) dispatch({ type: "notificationsHydrated", notifications });
+    if (!Array.isArray(notifications)) return false;
+    dispatch({ type: "notificationsHydrated", notifications });
+    return true;
   } catch {
-    // Offline: the next hydration corrects the badge.
+    return false;
   }
 }
 
 /** Mounted while the tray is on, open or not, so a Clear's Undo outlives closing the panel. */
-export function NotificationsPanel() {
+export function NotificationsPanel({ overlay }: { overlay?: boolean }) {
   const state = useStoreSelector((s) => ({
     open: s.notificationsOpen,
     loaded: s.notificationsLoaded,
+    failed: s.notificationsLoadFailed,
     notifications: s.notifications,
     notificationsPinned: s.notificationsPinned,
     bots: s.bots,
@@ -140,15 +150,61 @@ export function NotificationsPanel() {
   }), sameFields);
   const store = useStoreRef();
   const dispatch = useStoreDispatch();
+  const advanced = useAdvancedMode(), phone = useMediaQuery(PHONE_LAYOUT);
+  const desktopAdvanced = advanced && !phone;
+  const { dragProps, noDragStyle } = useCaptionChrome();
+  const filter = useRef<HTMLSelectElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    const entry = takeNotificationEntry();
+    if (!desktopAdvanced) return;
+    if (state.open) {
+      if (!entry) return;
+      opener.current = entry.opener;
+      if (entry.keyboard) filter.current?.focus({ preventScroll: true });
+    } else {
+      if (restoreFocus.current || entry?.keyboard) {
+        const toggle = document.querySelector<HTMLElement>('[data-threads-pane-toggle][aria-expanded="false"]');
+        for (const target of [opener.current, toggle, ...document.querySelectorAll<HTMLElement>("[data-notification-bell]")]) {
+          if (!target?.isConnected || target === document.body || target.closest("[hidden], [inert]")) continue;
+          target.focus({ preventScroll: true });
+          if (document.activeElement === target) break;
+        }
+      }
+      opener.current = null;
+      restoreFocus.current = false;
+    }
+  }, [state.open, desktopAdvanced]);
+  const close = () => {
+    restoreFocus.current = true;
+    dispatch({ type: "toggleNotifications", open: false });
+  };
   const [toast, setToast] = useUndoToast();
-  const pendingClear = useRef<number | null>(null);
-  const commitClear = useCallback(() => {
-    const before = pendingClear.current;
-    if (before === null) return;
-    pendingClear.current = null;
-    const settle = () => dispatch({ type: "notificationsClearSettled" });
-    void api(`/api/notifications/clear?before=${before}`, { method: "POST" }).then(settle, () => { settle(); return resyncNotifications(dispatch); });
+  const latestClear = useRef<{ before: number; phase: "undoable" | "sending" | "failed" | "done" } | null>(null);
+  const [clearUnknown, setClearUnknown] = useState(false);
+  const verifyClear = useCallback(async () => {
+    const batch = latestClear.current;
+    if (batch?.phase !== "failed") return;
+    const synced = await resyncNotifications(action => {
+      if (latestClear.current === batch) dispatch(action);
+    });
+    if (latestClear.current !== batch) return;
+    if (synced) batch.phase = "done";
+    setClearUnknown(!synced);
   }, [dispatch]);
+  const commitClear = useCallback(() => {
+    const batch = latestClear.current;
+    if (batch?.phase !== "undoable") return;
+    batch.phase = "sending";
+    const settle = (phase: "done" | "failed") => {
+      batch.phase = phase;
+      if (latestClear.current !== batch) return;
+      dispatch({ type: "notificationsClearSettled", before: batch.before });
+      if (phase === "failed") void verifyClear();
+    };
+    void api(`/api/notifications/clear?before=${batch.before}`, { method: "POST" }).then(() => settle("done"), () => settle("failed"));
+  }, [dispatch, verifyClear]);
   useEffect(() => {
     if (!toast) commitClear();
   }, [toast, commitClear]);
@@ -160,7 +216,7 @@ export function NotificationsPanel() {
   const bots = notificationBots(state.notifications);
   const activeFilter = botFilter === ALL_BOTS || bots.some((bot) => bot.id === botFilter) ? botFilter : ALL_BOTS;
   const visible = filterNotifications(state.notifications, activeFilter);
-  const unreadCount = state.notifications.reduce((count, n) => count + (n.read ? 0 : 1), 0);
+  const unreadCount = (desktopAdvanced ? visible : state.notifications).reduce((count, n) => count + (n.read ? 0 : 1), 0);
   useEffect(() => {
     const tick = () => { if (typeof document === "undefined" || document.visibilityState !== "hidden") setNow(Date.now()); };
     const timer = setInterval(tick, 30_000);
@@ -177,7 +233,7 @@ export function NotificationsPanel() {
       dispatch({ type: "notificationRead", id: entry.id });
       void postNotificationRead(`/api/notifications/${entry.id}/read`, dispatch);
     }
-    openThread(dispatch, { botId: entry.botId, threadId: entry.threadId }, store.state(), showThreads);
+    openThread(dispatch, desktopAdvanced ? entry : { botId: entry.botId, threadId: entry.threadId }, store.state(), showThreads);
     if (!state.notificationsPinned) dispatch({ type: "toggleNotifications", open: false });
   };
 
@@ -196,37 +252,60 @@ export function NotificationsPanel() {
     const cleared = state.notifications;
     if (cleared.length === 0) return;
     commitClear();
+    const previous = latestClear.current;
     const before = Math.max(...cleared.map((entry) => entry.at)) + 1;
-    pendingClear.current = before;
+    latestClear.current = { before, phase: "undoable" };
+    setClearUnknown(false);
     dispatch({ type: "notificationsCleared", before });
     setToast({
       text: t("notifications.cleared"),
       undo: () => {
-        pendingClear.current = null;
-        dispatch({ type: "notificationsClearSettled" });
+        latestClear.current = previous;
+        dispatch({ type: "notificationsClearSettled", before });
+        if (previous?.phase === "sending") dispatch({ type: "notificationsCleared", before: previous.before });
         dispatch({ type: "notificationsHydrated", notifications: cleared });
+        if (previous?.phase === "failed") void verifyClear();
       },
     });
   };
 
   const undo = <UndoToast toast={toast} onDone={() => setToast(null)} />;
-  if (!state.open) return undo;
+  const failed = desktopAdvanced && (clearUnknown || state.failed);
+  const warning = failed && (
+    <div role="alert" className={cn("flex items-center gap-2 bg-warning/10 px-3.5 py-2 text-[13px] text-ink",
+      !state.open && "fixed bottom-4 end-4 z-[60] max-w-[340px] rounded-xl border border-hairline bg-panel shadow-xl")}>
+      <span className="min-w-0 flex-1">{t(clearUnknown ? "notifications.clearUnknown" : state.loaded || state.notifications.length ? "notifications.updateFailed" : "notifications.loadFailed")}</span>
+      <button type="button" className="shrink-0 text-accent-text hover:underline"
+        onClick={() => clearUnknown ? void verifyClear() : dispatch({ type: "retryNotifications" })}>
+        {t(clearUnknown ? "notifications.resync" : "notifications.retryNow")}
+      </button>
+    </div>
+  );
+  if (!state.open) return <>{undo}{clearUnknown && warning}</>;
   return (
     <aside
       aria-label={t("notifications.title")}
-      className="animate-panel-in flex h-full w-[300px] max-w-full shrink-0 flex-col border-l border-hairline/40 bg-panel max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30"
+      onKeyDown={(event) => {
+        if (!desktopAdvanced || event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing ||
+          event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.currentTarget.querySelector('[aria-expanded="true"]')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
+      className={cn("animate-panel-in flex h-full w-[300px] max-w-full shrink-0 flex-col border-l border-hairline/40 bg-panel max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30", overlay && "absolute inset-y-0 right-0 z-30")}
     >
-      <div className="flex items-center gap-1.5 border-b border-hairline/40 px-3.5 py-2.5">
+      <header {...(desktopAdvanced && dragProps)} className="flex items-center gap-1.5 border-b border-hairline/40 px-3.5 py-2.5">
         <span className="flex-1 text-[13px] font-medium text-ink">
           {t("notifications.title")}
           {unreadCount > 0 && <span className="ml-1.5 text-[12px] font-normal text-accent">· {t("notifications.unread", { count: unreadCount })}</span>}
         </span>
         {activeFilter === ALL_BOTS && state.notifications.length > 0 && <>
-          <button type="button" onClick={markAllRead} className="shrink-0 whitespace-nowrap text-[12px] text-accent hover:underline">
+          {(!desktopAdvanced || unreadCount > 0) && <button type="button" onClick={markAllRead} style={desktopAdvanced ? noDragStyle : undefined} className="shrink-0 whitespace-nowrap text-[12px] text-accent hover:underline">
             {t("notifications.markAllRead")}
-          </button>
+          </button>}
           <button
             type="button"
+            style={desktopAdvanced ? noDragStyle : undefined}
             onClick={clearAll}
             aria-label={t("notifications.clearAll")}
             title={t("notifications.clearAll")}
@@ -237,6 +316,7 @@ export function NotificationsPanel() {
         </>}
         <button
           type="button"
+          style={desktopAdvanced ? noDragStyle : undefined}
           onClick={togglePinned}
           aria-label={state.notificationsPinned ? t("notifications.unpin") : t("notifications.pin")}
           aria-pressed={state.notificationsPinned}
@@ -250,16 +330,17 @@ export function NotificationsPanel() {
         </button>
         <button
           type="button"
-          onClick={() => dispatch({ type: "toggleNotifications", open: false })}
+          style={desktopAdvanced ? noDragStyle : undefined}
+          onClick={close}
           aria-label={t("notifications.close")}
           title={t("notifications.close")}
           className="flex size-[26px] shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink"
         >
           <X size={14} />
         </button>
-      </div>
+      </header>
       <div className="border-b border-hairline/40 px-3.5 py-2">
-        <Select size="sm" className="w-full"
+        <Select ref={filter} size="sm" className="w-full"
           aria-label={t("notifications.filter")}
           value={activeFilter}
           onChange={(event) => setBotFilter(event.target.value)}
@@ -270,8 +351,9 @@ export function NotificationsPanel() {
           ))}
         </Select>
       </div>
+      {warning}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {visible.length === 0 && (
+        {visible.length === 0 && !failed && (
           <div className="px-3.5 py-6 text-[13px] text-ink-secondary">{!state.loaded && state.notifications.length === 0 ? t("notifications.loading") : state.notifications.length === 0 ? t("notifications.empty") : t("notifications.emptyForBot")}</div>
         )}
         {visible.map((entry) => (
@@ -306,6 +388,7 @@ function NotificationRow({ entry, title, now, bot, threadName, onOpen }: { entry
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-1.5 text-[13px] font-medium text-ink">
           {!entry.read && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />}
+          {!entry.read && <span className="sr-only">{t("task.unread")}</span>}
           {threadName ? (
             <>
               <span className="shrink-0 max-w-[45%] truncate">{entry.botName}</span>

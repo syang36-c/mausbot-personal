@@ -156,61 +156,73 @@ function ProfilePhoto({ initials }: { initials: string }) {
   );
 }
 
-export function ProfileFields() {
-  const state = useStoreSelector((s) => ({ config: s.config }), sameFields), dispatch = useStoreDispatch();
-  const [name, setName] = useState(state.config?.profile?.name ?? "");
-  const [email, setEmail] = useState(state.config?.profile?.email ?? "");
-  useEffect(() => {
-    setName(state.config?.profile?.name ?? "");
-    setEmail(state.config?.profile?.email ?? "");
-  }, [state.config?.profile?.name, state.config?.profile?.email]);
-
-  const own = Boolean(state.config?.team) || state.config?.ownProfile === true;
-  // A member of a self-hosted server: their name goes to PUT /api/me, which keeps it to DISPLAY_NAME_MAX characters
-  // (server/host/person-names.ts). The route counts code points, so the field trims by code point rather than with
-  // maxLength, which counts UTF-16 units and would cut an emoji name short. A team's own limit and the owner's are the
-  // ones they already had.
-  const member = !state.config?.team && state.config?.ownProfile === true;
-  const [failed, setFailed] = useState(false);
+function useProfileField(field: "name" | "email", confirmed: string, own: boolean, member: boolean) {
+  const dispatch = useStoreDispatch();
+  const [draft, setDraft] = useState<string>();
+  const [status, setStatus] = useState<"idle" | "invalid" | "saving" | "saved" | "error">("idle");
+  const input = useRef<HTMLInputElement>(null);
+  const queue = useRef(Promise.resolve());
+  const revision = useRef(0);
+  const value = draft ?? confirmed;
   const save = () => {
-    if (own) {
-      setFailed(false);
-      void saveTeamProfile({ name: name.trim() })
-        .then((profile) => dispatch({ type: "profileSaved", profile: { name: profile.name, email: profile.email } }))
-        .catch(() => { if (member) setFailed(true); });
+    const id = ++revision.current;
+    if (field === "email" && value && !input.current?.validity.valid) {
+      setStatus("invalid");
       return;
     }
-    void serverFetch("/api/config", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ profile: { name: name.trim(), email: email.trim().toLowerCase() } }),
-    })
-      .then((r) => { if (!r.ok) throw new Error("Profile save failed"); return r.json(); })
-      .then((config: ConfigStatus) => {
-        if (config.profile) dispatch({ type: "profileSaved", profile: { name: config.profile.name, email: config.profile.email } });
-      })
-      .catch(() => {});
+    const sent = field === "name" ? value.trim() : value.trim().toLowerCase();
+    setStatus("saving");
+    queue.current = queue.current.then(async () => {
+      if (own) {
+        const profile = await saveTeamProfile({ name: sent });
+        dispatch({ type: "profileSaved", profile: { name: profile.name, email: profile.email } });
+      } else {
+        const response = await serverFetch("/api/config", {
+          method: "PUT", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ profile: { [field]: sent } }), signal: AbortSignal.timeout(10_000),
+        });
+        if (!response.ok) throw new Error("Profile save failed");
+        const { profile }: ConfigStatus = await response.json();
+        if (!profile) throw new Error("Profile missing");
+        dispatch({ type: "profileSaved", profile: { [field]: profile[field] } });
+      }
+      if (revision.current === id) { setDraft(undefined); setStatus("saved"); }
+    }).catch(() => { if (revision.current === id) setStatus("error"); });
   };
+  const label = t(field === "name" ? "settings.profile.name" : "phone.signIn.email");
+  const message = `profile-${field}-status`;
+  const readOnly = own && field === "email";
+  return { value, control: <SettingsField label={label}>
+    <input id={`profile-${field}`} ref={input} type={field === "email" ? "email" : "text"} aria-label={label} value={value}
+      aria-invalid={status === "invalid"} aria-describedby={message} readOnly={readOnly}
+      onChange={(event) => {
+        revision.current++;
+        setDraft(member ? [...event.target.value].slice(0, MEMBER_NAME_MAX).join("") : event.target.value);
+        setStatus("idle");
+      }}
+      onBlur={readOnly ? undefined : save} placeholder={field === "name" ? label : t("common.emailPlaceholder")} className={SETTINGS_INPUT} />
+    <div id={message} role="status" className="text-[12px] leading-4 empty:hidden">
+      {status === "invalid" && <span role="alert" className="text-danger">{t("settings.profile.emailInvalid")}</span>}
+      {status === "saving" && <span className="text-ink-secondary">{t("settings.profile.saving")}</span>}
+      {status === "saved" && <span className="text-success">{t("settings.profile.saved")}</span>}
+      {status === "error" && <span className="text-danger">
+        {member ? <span role="alert">{t("settings.profile.displayNameError")}</span> : t("settings.profile.saveError")}{" "}
+        <button type="button" className="underline" onClick={save}>{t("settings.profile.retry")}</button>
+      </span>}
+    </div>
+  </SettingsField> };
+}
 
+export function ProfileFields() {
+  const config = useStoreSelector((s) => s.config);
+  const own = Boolean(config?.team) || config?.ownProfile === true;
+  const name = useProfileField("name", config?.profile?.name ?? "", own, own && !config?.team);
+  const email = useProfileField("email", config?.profile?.email ?? "", own, false);
   return (
     <div className="flex flex-col gap-4">
-      <ProfilePhoto initials={profileInitials({ name, email })} />
-      <SettingsField label={t("settings.profile.name")}>
-        <input id="profile-name" aria-label={t("settings.profile.name")} value={name} onChange={(e) => setName(member ? [...e.target.value].slice(0, MEMBER_NAME_MAX).join("") : e.target.value)} onBlur={save} placeholder={t("settings.profile.name")} className={SETTINGS_INPUT} />
-        {failed && <div role="alert" className="text-[12px] text-danger">{t("settings.profile.displayNameError")}</div>}
-      </SettingsField>
-      <SettingsField label={t("phone.signIn.email")}>
-        <input
-          type="email"
-          aria-label={t("phone.signIn.email")}
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          onBlur={own ? undefined : save}
-          readOnly={own}
-          placeholder={t("common.emailPlaceholder")}
-          className={SETTINGS_INPUT}
-        />
-      </SettingsField>
+      <ProfilePhoto initials={profileInitials({ name: name.value, email: email.value })} />
+      {name.control}
+      {email.control}
       <AboutMeSettings />
       <EveryBotRules />
     </div>

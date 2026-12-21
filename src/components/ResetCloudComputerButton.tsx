@@ -3,6 +3,9 @@ import { Loader2, RotateCcw } from "lucide-react";
 import { api } from "@/state/store";
 import { busyBoatView } from "@/lib/local-computer";
 import { t } from "@/lib/i18n";
+import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 export interface CloudResetView {
   computer: string | null | undefined;
@@ -34,31 +37,37 @@ export function ResetCloudComputerButton({ botId, botName, view, onReset }: {
   view: CloudResetView;
   onReset: () => void;
 }) {
-  const [resetting, setResetting] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const advanced = useAdvancedMode(), phone = useMediaQuery(PHONE_LAYOUT);
+  const desktopAdvanced = advanced && !phone;
+  const [dialog, setDialog] = useState<"confirm" | "resetting" | { problem: string } | null>(null);
+  const resetting = dialog === "resetting";
+  const problem = dialog && typeof dialog === "object" && <span role="alert" className="mt-2 block text-danger">{dialog.problem}</span>;
   const [note, setNote] = useState<string | null>(null);
   // The note outlives the button: after a reset the panel goes back to checking, which hides the button.
   const offered = cloudComputerResettable(view);
-  if (!offered && !note) return null;
+  if (!offered && dialog === "confirm") setDialog(null);
+  if (!offered && !note && !dialog) return null;
   const reset = () => {
-    if (resetting || !window.confirm(t("computer.reset.confirm", { name: botName }))) return;
-    setResetting(true);
-    setProblem(null);
+    if (!offered || resetting) return;
+    setDialog("resetting");
     setNote(null);
     api(`/api/bots/${botId}/computer/remove`, { method: "POST", body: "{}" })
       .then((result) => {
         const key = resetNoteKey(result);
+        setDialog(null);
         setNote(key && t(key, { name: botName }));
         onReset();
       })
-      .catch((error) => setProblem(error instanceof Error ? error.message : String(error)))
-      .finally(() => setResetting(false));
+      .catch((error) => setDialog({ problem: error instanceof Error ? error.message : String(error) }));
   };
   return (
     <>
       {offered && <button
         type="button"
-        onClick={reset}
+        onClick={() => {
+          if (desktopAdvanced) setDialog("confirm");
+          else if (window.confirm(t("computer.reset.confirm", { name: botName }))) reset();
+        }}
         disabled={resetting}
         aria-busy={resetting}
         className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-control px-3 py-1.5 text-[12px] text-ink hover:bg-raised-hover disabled:opacity-60"
@@ -67,7 +76,17 @@ export function ResetCloudComputerButton({ botId, botName, view, onReset }: {
         {t("computer.reset.button")}
       </button>}
       {note && <p role="status" className="text-[12px] text-ink-secondary">{note}</p>}
-      {problem && <p role="alert" className="text-[12px] text-danger">{problem}</p>}
+      {desktopAdvanced ? <ConfirmDialog
+        open={dialog !== null}
+        tone="danger"
+        title={t("computer.reset.title", { name: botName })}
+        body={<>{t("computer.reset.body", { name: botName })}{problem}</>}
+        confirmLabel={t(resetting ? "computer.reset.resetting" : "computer.reset.delete")}
+        pending={resetting}
+        confirmDisabled={!offered}
+        onCancel={() => { if (!resetting) setDialog(null); }}
+        onConfirm={reset}
+      /> : problem}
     </>
   );
 }

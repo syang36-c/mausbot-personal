@@ -2,11 +2,13 @@ import { Check, CornerUpLeft, ExternalLink, Split, X, type LucideIcon } from "lu
 import type { InboxRow } from "../../../shared/inbox";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { useApprovalDecision } from "@/state/approval-decisions";
+import { useInboxView } from "@/state/inbox";
 import type { LocaleKey } from "@/locales";
 import { InboxSender } from "../InboxLine";
 import { threadUpdatedLabel } from "../SidebarThreadRow";
 import { choicesLine, headlineOf } from "./inbox-answer";
-import { placeOf, quickActions, reasonOf, senderLabel, textOf, type QuickAction } from "./inbox-view";
+import { answerThread, placeOf, quickActions, reasonOf, senderLabel, textOf, type QuickAction } from "./inbox-view";
 import { askContextIntent } from "./use-ask-context";
 
 const ACTION_LOOK: Record<QuickAction, { Icon: LucideIcon; label: LocaleKey }> = {
@@ -31,7 +33,8 @@ export function InboxRowItem({ row, now, onOpen, onAction, inCard = false, curre
   current?: boolean;
 }) {
   const reason = reasonOf(row);
-  const actions = quickActions(row);
+  const decision = useApprovalDecision(answerThread(useInboxView(), row), row.card?.requestId);
+  const actions = quickActions(row).filter(action => !decision || decision.status === "failed" || (action !== "allow" && action !== "deny"));
   const sender = senderLabel(row);
   const place = placeOf(row);
   const headline = inCard ? "" : headlineOf(row);

@@ -25,6 +25,12 @@ const PEOPLE = {
 };
 
 describe("the pages", () => {
+  it("takes Chinese profile and defaults searches to the corresponding bot settings blocks", () => {
+    setLocale("zh");
+    for (const label of ["头像", "照片", "名字", "邮箱", "个人资料", "关于我"]) expect(first(label), label).toMatchObject({ page: "bots", anchor: "about-you" });
+    for (const label of ["新机器人的默认值", "默认模型", "默认权限"]) expect(first(label), label).toMatchObject({ page: "bots", anchor: "new-bots" });
+  });
+
   it("takes connector searches to Apps and offers task links only where they work", () => {
     const phone = fullContext({ desktop: false, here: false });
     expect(first("connector", phone)).toMatchObject({ id: "apps", jump: "apps" });

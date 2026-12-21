@@ -13,6 +13,10 @@ const rows = [
   { threadId: "b", title: "Other chat" },
 ];
 const noop = vi.fn();
+const bulk: ReturnType<typeof useBulkSelect> = {
+  active: true, start: noop, finish: noop, forRows: () => new Set<string>(), setSelected: noop, toggle: noop,
+  busy: false, operation: null, setOperation: noop, remove: noop,
+};
 
 describe("select mode rows", () => {
   const row = (extra: Record<string, unknown>) => renderToStaticMarkup(createElement(SidebarThreadRow, {
@@ -46,15 +50,15 @@ describe("select mode controls", () => {
     for (const label of ["Select all", "Older than 30 days", "Archived", "Clear", "Done"]) expect(markup).toContain(label);
   });
   it("disables Delete with nothing selected and shows the count", () => {
-    const markup = renderToStaticMarkup(createElement(BulkSelectBar, { rows, selected: new Set<string>(), freshConversation: true, onChange: noop, onDelete: noop }));
+    const markup = renderToStaticMarkup(createElement(BulkSelectBar, { rows, selected: new Set<string>(), freshConversation: true, bulk, onDelete: noop }));
     expect(markup).toContain("0 selected");
     expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>Delete 0</);
   });
   it("enables Delete for a selection and warns when a channel would lose every thread", () => {
-    const ok = renderToStaticMarkup(createElement(BulkSelectBar, { rows, selected: new Set(["b"]), maxDeletable: 1, freshConversation: false, onChange: noop, onDelete: noop }));
+    const ok = renderToStaticMarkup(createElement(BulkSelectBar, { rows, selected: new Set(["b"]), maxDeletable: 1, freshConversation: false, bulk, onDelete: noop }));
     expect(ok).toContain("1 selected");
     expect(ok).not.toMatch(/<button[^>]*disabled=""[^>]*>Delete 1</);
-    const over = renderToStaticMarkup(createElement(BulkSelectBar, { rows, selected: new Set(["a", "b"]), maxDeletable: 1, freshConversation: false, onChange: noop, onDelete: noop }));
+    const over = renderToStaticMarkup(createElement(BulkSelectBar, { rows, selected: new Set(["a", "b"]), maxDeletable: 1, freshConversation: false, bulk, onDelete: noop }));
     expect(over).toMatch(/<button[^>]*disabled=""[^>]*>Delete 2</);
     expect(over).toContain("A channel keeps at least one thread");
   });
@@ -62,7 +66,7 @@ describe("select mode controls", () => {
 
 describe("thread list footer", () => {
   const footer = (active: boolean, extra: Record<string, unknown>) => renderToStaticMarkup(createElement(ThreadListFooter, {
-    bulk: { active, start: noop, finish: noop, forRows: () => new Set<string>(), setSelected: noop, toggle: noop } as ReturnType<typeof useBulkSelect>,
+    bulk: { ...bulk, active },
     rows, selected: new Set<string>(), total: 5, canSelect: false, freshConversation: true, onDelete: noop, ...extra,
   }));
   it("offers Show all and Select threads outside select mode", () => {
@@ -112,7 +116,7 @@ describe("deleting in chunks", () => {
 
 describe("naming threads by content", () => {
   it("offers the button only where the list can name threads", () => {
-    const bar = (onRetitle?: () => Promise<never>) => renderToStaticMarkup(createElement(BulkSelectBar, { rows, selected: new Set(["b"]), freshConversation: false, onChange: noop, onDelete: noop, onRetitle }));
+    const bar = (onRetitle?: () => Promise<never>) => renderToStaticMarkup(createElement(BulkSelectBar, { rows, selected: new Set(["b"]), freshConversation: false, bulk, onDelete: noop, onRetitle }));
     expect(bar(vi.fn())).toContain("Name by content");
     expect(bar()).not.toContain("Name by content");
   });

@@ -434,3 +434,35 @@ describe("the calendar", () => {
     expect(onCreate).not.toHaveBeenCalled();
   });
 });
+
+it.each(["scheduled", "pending", "invalid"])("shows a one-time automatic continuation as %s", async outcome => {
+  setLocale("zh");
+  const reply = Promise.withResolvers<unknown>();
+  fixture.api.mockImplementation(async path => path === "/api/limit-resets/continue" ? reply.promise : { checkedAt: NOW, engines: [] });
+  const tool = failedTurnTool("limit", { limitResetsAt: RESET });
+  const container = mount(createElement(FailedTurnRow, { tool, engine: undefined, desktopAdvanced: true, botId: "scout", threadId: "t-1" }));
+  const schedule = container.querySelector("button")!;
+  expect(schedule.textContent).toMatch(/^在 .+ 额度重置后自动继续一次$/);
+  flushSync(() => schedule.click());
+  expect(schedule.disabled).toBe(true);
+  expect(schedule.textContent).toBe("正在安排…");
+  schedule.click();
+  expect(fixture.api.mock.calls.filter(([path]) => path === "/api/limit-resets/continue")).toHaveLength(1);
+  reply.resolve(outcome === "scheduled" ? { routine: routine("resume", RESET), messageId: "m1" } : outcome === "pending" ? { messageId: "m1" } : {});
+  if (outcome === "invalid") {
+    await vi.waitFor(() => expect(schedule.disabled).toBe(false));
+    expect(fixture.dispatch).toHaveBeenCalledWith({ type: "error", message: "未能确认自动继续是否已安排。" });
+  } else {
+    await vi.waitFor(() => expect(container.querySelector('[role="status"]')?.textContent).toContain(outcome === "scheduled" ? "已安排" : "待确认"));
+    expect(container.textContent).not.toContain("正在安排");
+  }
+});
+
+it.each(["limit", "login", "update"])("renders a historical %s without any live recovery control", kind => {
+  const tool = failedTurnTool("Your Claude usage limit is used up.", { limitResetsAt: RESET });
+  const container = mount(createElement(FailedTurnRow, { tool: { ...tool, setup: kind === "login", claudeUpdate: kind === "update" },
+    engine: { instanceId: "claude", driverKind: "claudeAgent", snapshot: { authenticated: false } } as InstanceInfo,
+    quiet: true, desktopAdvanced: true, botId: "scout", threadId: "t-1", onRetry: vi.fn() }));
+  expect(container.querySelector('[data-error-row="past"]')?.textContent).toContain("Your Claude usage limit");
+  expect(container.querySelector("button, a, [data-failed-turn-fix]")).toBeNull();
+});

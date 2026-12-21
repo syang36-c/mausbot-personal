@@ -19,7 +19,7 @@ export interface FollowUpMenu {
 
 /** The composer's round Send button. While a one-to-one bot works, a click does what Enter does and a Ctrl/⌘-click the
  * other one; the chevron beside it lists every way this message can meet the running turn. */
-export function ComposerSendButton({ compact, waits, label, title, look, disabled, onSend, menu, onChoose }: {
+export function ComposerSendButton({ compact, waits, label, title, look, disabled, disabledTitle, onSend, menu, onChoose }: {
   compact: boolean;
   /** The message will wait for the running turn: a clock on a quiet button instead of the bot's colour. */
   waits: boolean;
@@ -27,6 +27,7 @@ export function ComposerSendButton({ compact, waits, label, title, look, disable
   title: string;
   look: { className: string; style?: CSSProperties };
   disabled: boolean;
+  disabledTitle?: string;
   onSend: (alternate: boolean) => void;
   menu?: FollowUpMenu;
   onChoose: (followUp: FollowUp) => void;
@@ -37,10 +38,11 @@ export function ComposerSendButton({ compact, waits, label, title, look, disable
       onClick={(event) => { tapHaptic(); onSend(event.metaKey || event.ctrlKey); }} data-composer-send=""
       disabled={disabled}
       aria-label={label}
-      title={menu && alternate ? t("composer.followUp.buttonTitle", { title, key: menu.alternateKey, alternate: t(`composer.followUp.${alternate}`) }) : title}
+      title={disabledTitle ?? (menu && alternate ? t("composer.followUp.buttonTitle", { title, key: menu.alternateKey, alternate: t(`composer.followUp.${alternate}`) }) : title)}
       style={waits ? undefined : look.style}
       className={cn(
         "flex shrink-0 items-center justify-center rounded-full disabled:cursor-default",
+        disabledTitle && "disabled:opacity-40",
         compact ? "size-7 animate-[slot-fade-in_120ms_ease-out]" : "size-8",
         waits ? "bg-raised text-ink-secondary hover:bg-raised-hover" : look.className,
       )}

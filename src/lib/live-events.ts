@@ -10,6 +10,7 @@ import { forgetLiveReplies, noteLiveReplyEvent, noteLiveReplyMessage } from "@/s
 
 export const LIVE_EVENTS_PATH = "/api/events";
 export const LIVE_EVENTS_STALE_MS = 40_000;
+export const RECONNECTING_AFTER_MS = 4_000;
 export const LIVE_EVENTS_RETRY_MIN_MS = 500;
 export const LIVE_EVENTS_RETRY_MAX_MS = 10_000;
 const RETRY_LIVE_EVENTS = "omb:retry-live-events";
@@ -56,7 +57,9 @@ export interface LiveEventsHandlers {
   onFrame: (frame: LiveFrame) => void;
   /** The transport commits the new cursor only after this resolves true. */
   onSnapshotRequired: () => Promise<boolean>;
+  onOpening?: () => void;
   onOpen?: () => void;
+  onReady?: () => void;
   onError?: () => void;
   /** Where the first connection resumes: the cursor of a snapshot already applied (`cursor` in GET /api/bots). The
    * server then sends what changed since, or asks for a new snapshot through onSnapshotRequired. */
@@ -363,6 +366,7 @@ export function openLiveEvents(
     }
 
     source = current;
+    handlers.onOpening?.();
     updateHelloDeadline();
     lastHeardAt = platform.now();
     current.onopen = () => {
@@ -388,6 +392,7 @@ export function openLiveEvents(
       }
 
       if (frame.kind === "hello") {
+        if (!sourceIsSocket) helloReceived = true;
         if (sourceIsSocket && !helloReceived) {
           if (typeof frame.resumed !== "boolean" || typeof frame.cursor !== "string") return;
           helloReceived = true;
@@ -430,9 +435,10 @@ export function openLiveEvents(
             }
             cursor = pending.newestFrameCursor ?? pending.boundaryCursor;
             pendingSnapshot = null;
+            handlers.onReady?.();
             onScreenWish();
           })();
-        }
+        } else if (!pendingSnapshot) handlers.onReady?.();
       } else if (event.lastEventId) {
         if (pendingSnapshot?.source === current) {
           pendingSnapshot.newestFrameCursor = event.lastEventId;
@@ -487,6 +493,7 @@ export function openLiveEvents(
     if (platform.isVisible()) recover();
   };
   const onRetry = () => {
+    if (source && (!helloReceived || pendingSnapshot)) return;
     if (platform.isVisible() && !cloudAsleep()) reconnectNow(true);
   };
 

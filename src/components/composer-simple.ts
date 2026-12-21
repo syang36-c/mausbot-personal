@@ -23,7 +23,7 @@ export function slotColors(color: Bot["color"] | undefined, room: boolean): { fi
   return { fill: tone.fill, ink: tone.ink, button: { className: BOT_BUTTON, style: botButtonStyle(own) } };
 }
 
-export function composerPlaceholder({ simple, approval, attaching, listening, replying, busy, canSteer, queued, busyName, sendLabel, group, members, jevOn, goal, botName, setupHint, startsThread = false, welcome = false }: {
+export function composerPlaceholder({ simple, approval, attaching, listening, replying, busy, canSteer, busyName, sendLabel, group, members, jevOn, goal, botName, setupHint, startsThread = false, welcome = false }: {
   simple: boolean;
   approval: boolean;
   attaching: boolean;
@@ -31,7 +31,6 @@ export function composerPlaceholder({ simple, approval, attaching, listening, re
   replying: boolean;
   busy: boolean;
   canSteer: boolean;
-  queued: boolean;
   busyName: string;
   sendLabel: string;
   group?: Group;
@@ -59,11 +58,7 @@ export function composerPlaceholder({ simple, approval, attaching, listening, re
     if (welcome && !group) return t("composer.placeholder.ask", { name: botName });
     return t("composer.placeholder.bot", { name: group ? groupDisplayName(group) : botName });
   }
-  if (busy && canSteer) {
-    return queued
-      ? t("composer.placeholder.steerQueued", { name: busyName, key: sendLabel })
-      : t("composer.placeholder.steer", { name: busyName, key: sendLabel });
-  }
+  if (busy && canSteer) return t("composer.placeholder.steer", { name: busyName, key: sendLabel });
   if (busy) {
     return group
       ? t("composer.placeholder.queueGroup", { name: busyName, key: sendLabel })

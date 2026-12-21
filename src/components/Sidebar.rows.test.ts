@@ -77,7 +77,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 async function draw() {
   const value = { state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
   // The threads pane beside the sidebar stays open on Atlas, whose threads these count.
-  const children = [createElement(Sidebar, { key: "sidebar", open: true, onClose: () => {}, threadsPane: true }), createElement(BotThreadsPane, { key: "pane", bot: bot("atlas") })];
+  const children = [createElement(Sidebar, { key: "sidebar", open: true, onClose: () => {}, threadsPane: "open" }), createElement(BotThreadsPane, { key: "pane", bot: bot("atlas") })];
   flushSync(() => root.render(createElement(BotEditorStore, { value, children })));
   await settle();
 }

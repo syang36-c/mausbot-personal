@@ -4,6 +4,7 @@ import { cancelGroupQueued, editGroupQueued, steerGroupQueued } from "./group-qu
 import { capHeldInBackground, loadOlderPage, messagesThrough, MESSAGE_PAGE_SIZE, olderThanHeld, reduceOlderMessages, reduceTrimHeldMessages } from "./message-history"; import { EMPTY_DEPARTMENT_META, type DepartmentMetaSnapshot } from "../../shared/departments";
 import { loadSnapshotBoundary, normalizeSnapshotFailure, readChatSnapshot } from "./chat-snapshot";
 import { openAfterFirstSnapshot } from "./first-snapshot";
+import { settleApproval, settleApprovals } from "./approval-decisions";
 import { appendPeripheralUpdate, peripheralUpdate } from "./peripheral-snapshot";
 import { followHeldTails, noteAppPagePatch } from "./held-tails";
 export { MESSAGE_PAGE_SIZE } from "./message-history";
@@ -57,8 +58,9 @@ import { applyWindowPref } from "@/lib/window-prefs"; import { applyThemeFrame }
 import { placeUnreadDivider, threadOpensUnread, threadReadCursor, unreadDividerFor, type UnreadDivider } from "@/lib/unread-divider";
 import type { ComputerStart } from "@/lib/computer-start";
 import { parseComputerHelp } from "@/lib/computer-control";
+import { askComputerPanelView } from "@/lib/computer-panel-focus";
 import { dismissResponse, skillAnswerResponse, skillDecisionFields, type SkillDecisions } from "@/lib/card-answer";
-import { forgetLiveTurns, liveTurnOf, noteRuntimeTurn, sendStop } from "@/lib/stop-turn";
+import { forgetLiveTurns, noteRuntimeTurn, sendStop } from "@/lib/stop-turn";
 import { readLastConversation, rememberConversation } from "@/lib/last-conversation";
 import { readLastBotSection, rememberBotSection } from "@/lib/last-bot-section";
 import { showNotification } from "@/lib/notify"; import { showCaptureNotification } from "@/lib/kb-capture-notice";
@@ -66,11 +68,14 @@ import { randomUuid } from "@/lib/random-uuid";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { speechOwner, spokenReplyStream } from "@/lib/spoken-reply-stream";
 import { t } from "@/lib/i18n";
+import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
+import { readTranscriptPosition } from "@/lib/transcript-follow";
 export { formatTime } from "@/lib/clock-time";
 import { createBotPatchQueue, flushWhenLeaving, keepaliveFits, type BotUpdatePatch } from "./bot-patch-queue"; import { createNewTaskOnce } from "./new-task-once"; import { createNewChat, reduceNewChat, type NewChatAction, type NewChat } from "./new-chat";
 import { liveCallFromFrame, nextLiveCallLookup } from "./live-call";
 import { isNoAiRefusal, useChatErrorClear } from "./chat-error";
-import { openLiveEvents, placeFrames, publishLiveFrame, publishMissedFrames, withoutScreenPixels } from "@/lib/live-events"; import { isPlaceId, keptPlaceBots } from "@/lib/place-chat";
+import { RECONNECTING_AFTER_MS, openLiveEvents, placeFrames, publishLiveFrame, publishMissedFrames, withoutScreenPixels } from "@/lib/live-events"; import { isPlaceId, keptPlaceBots } from "@/lib/place-chat";
 import { unlessRefused } from "@/lib/admin-scope";
 import { ROUTINE_RUNS_WINDOW_MS, trimRoutineRuns, withOlderRoutineRuns } from "./routine-runs";
 import { reconcileSnapshotQueues, rememberConsumedQueueId, replaceBotQueues } from "./queue-receipts";
@@ -499,6 +504,12 @@ export interface ModelVariantSession {
   variants?: { options: ModelVariantOption[]; currentValue?: string };
 }
 
+type SignInTarget = { messageId: string; url: string; site: string; place: import("../../shared/wire").Surface; expand?: boolean };
+type SwitchTarget = {
+  botId: string; threadId: string; whole?: true; through?: string; auto?: true; focusWait?: true;
+  openPanel?: "computer" | "inspector"; computerView?: "browser" | "computer"; signIn?: SignInTarget;
+};
+
 export interface AppState {
   bots: Bot[];
   groups: Group[];
@@ -535,6 +546,7 @@ export interface AppState {
   notifications: NotificationLogEntry[];
   /** The server's notification list has arrived at least once; until then an empty `notifications` says nothing. */
   notificationsLoaded: boolean;
+  notificationsLoadFailed: boolean;
   notificationsClearedBefore: number | null;
   appSettingsOpen: boolean;
   appSettingsSection: AppSettingsSection;
@@ -555,15 +567,18 @@ export interface AppState {
   dataSheets: Record<string, DataSheet>;
   dataTables: Record<string, DataTable[]>;
   dataResultFocus: { botId: string; id: string; requestId: number; consumed: boolean } | null;
-  signInFocus: { botId: string; messageId: string; url: string; site: string; place: import("../../shared/wire").Surface; expand?: boolean; threadId?: string; requestId: number; consumed: boolean } | null;
+  signInFocus: SignInTarget & { botId: string; threadId: string; requestId: number; consumed: boolean } | null;
   dataView: import("@/lib/composer-attachments").DataViewContext | null;
   focusMessage: { threadId: string; messageId: string; matchText?: string; nonce: number; consumed: boolean } | null;
   unreadDivider: UnreadDivider | null;
   connected: boolean;
+  liveStage?: "opening" | "syncing";
+  progressStale?: boolean;
   hydrated?: true;
   error: string | null;
   notice: { kind: "thread-gone" | "bot-gone" | "steer-images" | "note"; botName: string | null; text?: string; threadId?: string } | null;
   revealThread: { threadId: string; nonce: number } | null;
+  threadSwitchError?: SwitchTarget & { message: string } | null;
   newChat?: NewChat | null;
   mascotMotion: {
     botId: string;
@@ -574,6 +589,7 @@ export interface AppState {
   consumedQueueIds: Record<string, true>;
   backgroundThreadEvents: Record<string, Array<Extract<Action, { type: "messageAdded" | "messagePatched" | "threadActive" | "optimisticMessageRemoved" }>>>;
   loadingOlder: Record<string, true>;
+  failedOlder?: Record<string, true>;
   /** Bumped when a transcript is replaced or its branch moves, never on append; stale scrollback pages are dropped. */
   transcriptGeneration: Record<string, number>;
 }
@@ -688,10 +704,11 @@ export type Action =
   | { type: "switchBranch"; botId: string; messageId: string; threadId?: string }
   | { type: "threadActive"; threadId: string; activeLeafId: string }
   | { type: "loadOlderMessages"; threadId: string } | { type: "trimHeldMessages"; threadId: string; keepFromId?: string }
-  | { type: "olderMessages"; threadId: string; generation: number; before?: string; messages: Message[]; hasMore: boolean }
+  | { type: "olderMessages"; failed?: true; threadId: string; generation: number; before?: string; messages: Message[]; hasMore: boolean }
   | ({ type: "answerCard"; botId: string; messageId: string; answer: string; threadId?: string; groupId?: string } & SkillDecisions)
   | { type: "answerCardFailed"; botId: string; messageId: string; answer: string; threadId?: string; groupId?: string }
   | { type: "dismissCard"; botId: string; messageId: string; threadId?: string; groupId?: string }
+  | { type: "approvalGrantSaved"; botId: string; key: string }
   | ({
       type: "decideRequest";
       threadId: string;
@@ -702,18 +719,19 @@ export type Action =
       alwaysAllow?: { botId: string; key: string };
       always?: boolean;
       rememberCommand?: boolean;
+      onDecisionFailure?: (message: string, grantSaved: boolean) => void;
       onError?: (message: string) => void;
     } & SkillDecisions)
   | { type: "newTask"; botId: string; projectId?: string; cwd?: string; onCreated?: () => void; onError?: (message: string) => void; blankChat?: number }
-  | { type: "switchTask"; botId: string; threadId: string; whole?: true; through?: string; signal?: AbortSignal; auto?: true; focusWait?: true }
-  | { type: "switchTaskFailed"; botId: string; threadId: string }
+  | ({ type: "switchTask"; signal?: AbortSignal } & SwitchTarget)
+  | ({ type: "switchTaskFailed"; current?: boolean; message?: string } & SwitchTarget)
   | { type: "taskSwitched"; bot: Bot; taskAtStart?: Task }
   | { type: "renameTask"; botId: string; threadId: string; title: string }
   | { type: "regenerateTaskTitle"; botId: string; threadId: string; onSettled?: (ok: boolean) => void }
   | { type: "deleteTask"; botId: string; threadId: string }
   | { type: "newBot"; section?: string; preserveSelection?: boolean; onCreated?: (bot: Bot) => void; onError?: (message: string) => void }
   | { type: "botCreationPending"; on: boolean }
-  | { type: "updateTask"; botId: string; threadId: string; patch: TaskUpdatePatch }
+  | { type: "updateTask"; botId: string; threadId: string; patch: TaskUpdatePatch; onSettled?: (ok: boolean) => void }
   | { type: "refreshTaskPermissions"; botId: string; threadId: string; acknowledgeLocalAuto?: boolean }
   | { type: "followBotModel"; botId: string; onSettled?: (result: { busy: number }) => void }
   | { type: "createProject"; botId: string; name: string; emoji?: string | null; onCreated?: (project: BotProject) => void; onError?: (message: string) => void }
@@ -737,7 +755,9 @@ export type Action =
   | { type: "modelVariantRuntime"; event: RuntimeEvent }
   | { type: "setModel"; botId: string; selection: ModelSelection; threadId?: string; updateBotDefault?: boolean; resetApprovalToAsk?: boolean; orChatAlone?: ChatAlone }
   | { type: "interrupt"; botId: string; threadId?: string; onError?: () => void }
-  | { type: "connected"; value: boolean }
+  | { type: "connected"; value: boolean; stage?: AppState["liveStage"] }
+  | { type: "progressStale" }
+  | { type: "notificationsLoadFailed" } | { type: "retryNotifications" }
   | { type: "error"; message: string | null }
   | { type: "notice"; notice: AppState["notice"] }
   | { type: "revealThread"; threadId: string }
@@ -746,7 +766,7 @@ export type Action =
   | { type: "toggleComputer"; open?: boolean; botId?: string }
   | { type: "openDataResult"; botId: string; cardId: string }
   | { type: "dataResultFocusConsumed"; requestId: number }
-  | { type: "openSignIn"; botId: string; messageId: string; url: string; site: string; place: import("../../shared/wire").Surface; expand?: boolean; threadId?: string }
+  | ({ type: "openSignIn"; botId: string; threadId: string } & SignInTarget)
   | { type: "signInFocusConsumed"; requestId: number }
   | { type: "toggleInspector"; open?: boolean }
   | { type: "toggleActivity"; open?: boolean }
@@ -880,8 +900,10 @@ function keepBackgroundFrame(state: AppState, action: Extract<Action, { type: "m
 }
 
 export const CLOUD_LINK_SETTINGS = { type: "toggleAppSettings", open: true, section: "cloudAccount", cloudLink: true } as const satisfies Action;
+const changesSelection = new Set<Action["type"]>(["select", "newTask", "switchTask", "newGroupTask", "switchGroupTask", "showChat", "showRoutines", "showTeamMap", "showFiles", "showWebPanel", "showPublishedApps", "showSkillBurgers", "showTeamFiles", "showAnnouncements", "showSkills", "showKb"]);
 export function reducer(state: AppState, action: Action): AppState { return olderThanHeld(state, action) ? state : capHeldInBackground(reduceApp(state, action), action); }
 function reduceApp(state: AppState, action: Action): AppState {
+  if (state.threadSwitchError && (changesSelection.has(action.type) || (action.type === "taskSwitched" && action.bot.id === state.threadSwitchError.botId))) state = { ...state, threadSwitchError: null };
   const [newChatState, newChatOnly] = reduceNewChat(state, action); if (newChatOnly) return newChatState; state = newChatState;
   if (action.type === "optimisticMessageRemoved") state = removeForkOptimistic(state, action);
   if (action.type === "messageAdded" || action.type === "messagePatched" || action.type === "threadActive" || action.type === "optimisticMessageRemoved") {
@@ -898,7 +920,7 @@ function reduceApp(state: AppState, action: Action): AppState {
     }
   }
   if (isNotificationFeedAction(action)) {
-    return { ...state, notifications: reduceNotificationFeed(state.notifications, action, state.notificationsClearedBefore), notificationsClearedBefore: clearedBeforeAfter(state.notificationsClearedBefore, action), ...(action.type === "notificationsHydrated" ? { notificationsLoaded: true } : {}) };
+    return { ...state, notifications: reduceNotificationFeed(state.notifications, action, state.notificationsClearedBefore), notificationsClearedBefore: clearedBeforeAfter(state.notificationsClearedBefore, action), ...(action.type === "notificationsHydrated" ? { notificationsLoaded: true, notificationsLoadFailed: false } : {}) };
   }
   switch (action.type) {
     case "hydrate": {
@@ -923,7 +945,7 @@ function reduceApp(state: AppState, action: Action): AppState {
         selectedId,
         hydrated: true as const,
         backgroundThreadEvents: {},
-        loadingOlder: {},
+        loadingOlder: {}, failedOlder: {},
         transcriptGeneration: {},
         modelVariantSessions: {},
       };
@@ -1117,6 +1139,9 @@ function reduceApp(state: AppState, action: Action): AppState {
       return patchThreadCard(state, action, { dismissed: true });
     case "decideRequest":
       return state;
+    case "approvalGrantSaved":
+      return updateBot(state, action.botId, bot => bot.alwaysAllow?.includes(action.key) ? bot
+        : { ...bot, alwaysAllow: [...(bot.alwaysAllow ?? []), action.key] });
     case "botAdded":
       return withMascotMotion({
         ...(action.preserveSelection || action.bot.id === state.selectedId ? state : closeUnpinnedTray(state)),
@@ -1391,7 +1416,13 @@ function reduceApp(state: AppState, action: Action): AppState {
       })));
     }
     case "connected":
-      return { ...state, connected: action.value };
+      return { ...state, connected: action.value, liveStage: action.stage, progressStale: !action.value && state.progressStale };
+    case "progressStale":
+      return state.connected ? state : { ...state, progressStale: true };
+    case "notificationsLoadFailed":
+      return { ...state, notificationsLoadFailed: true };
+    case "retryNotifications":
+      return state;
     case "error":
       return {
         ...(action.message && state.selectedId
@@ -1457,7 +1488,7 @@ function reduceApp(state: AppState, action: Action): AppState {
       return state.dataResultFocus?.requestId === action.requestId
         ? { ...state, dataResultFocus: { ...state.dataResultFocus, consumed: true } } : state;
     case "openSignIn": {
-      if (!state.bots.some((bot) => bot.id === action.botId)) return state;
+      if (!state.bots.some((bot) => bot.id === action.botId && bot.threadId === action.threadId && !bot.switchingTo)) return state;
       const selected = reducer(reducer(state, { type: "select", id: action.botId }), { type: "toggleComputer", open: true });
       const { type: _, ...request } = action;
       return { ...selected, signInFocus: { ...request, requestId: (state.signInFocus?.requestId ?? 0) + 1, consumed: false } };
@@ -1469,7 +1500,7 @@ function reduceApp(state: AppState, action: Action): AppState {
       const open = action.open ?? !state.computerOpen;
       return {
         ...state, selectedId: action.botId !== undefined && state.bots.some((bot) => bot.id === action.botId) ? action.botId : state.selectedId,
-        computerOpen: open,
+        computerOpen: open, forkPanel: open ? null : state.forkPanel,
         settingsOpen: open ? false : state.settingsOpen,
         inspectorOpen: open ? false : state.inspectorOpen,
         activityOpen: open ? false : state.activityOpen,
@@ -1481,7 +1512,7 @@ function reduceApp(state: AppState, action: Action): AppState {
       const open = action.open ?? !state.inspectorOpen;
       return {
         ...state,
-        inspectorOpen: open,
+        inspectorOpen: open, forkPanel: open ? null : state.forkPanel,
         settingsOpen: open ? false : state.settingsOpen,
         computerOpen: open ? false : state.computerOpen,
         activityOpen: open ? false : state.activityOpen,
@@ -1716,8 +1747,14 @@ function reduceApp(state: AppState, action: Action): AppState {
       return updateBot({ ...state, backgroundThreadEvents, selectedId: action.botId, forkPanel: null, activeView: "chat", revealThread: { threadId: action.threadId, nonce: (state.revealThread?.nonce ?? 0) + 1 } }, action.botId,
         (bot) => ({ ...bot, switchingTo: action.threadId }));
     }
-    case "switchTaskFailed":
-      return dropPendingSwitch(state, action.botId, action.threadId);
+    case "switchTaskFailed": {
+      const { type: _, current, message, ...target } = action;
+      const cleared = dropPendingSwitch(state, target.botId, target.threadId);
+      const shown = current && cleared.bots.find(bot => bot.id === target.botId);
+      if (!shown) return cleared;
+      return { ...cleared, revealThread: { threadId: shown.threadId, nonce: (state.revealThread?.nonce ?? 0) + 1 },
+        threadSwitchError: message === undefined ? null : { ...target, message } };
+    }
     case "renameTask":
       return updateBot(state, action.botId, (bot) => ({
         ...bot,
@@ -1854,7 +1891,7 @@ export const initialState: AppState = {
   notificationsOpen: false,
   notificationsPinned: false,
   notifications: [],
-  notificationsLoaded: false,
+  notificationsLoaded: false, notificationsLoadFailed: false,
   notificationsClearedBefore: null,
   appSettingsOpen: false,
   appSettingsSection: "overview",
@@ -2050,7 +2087,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   });
   const [store] = useState(() => createAppStore<AppState, Action, ServerFrame>(reducer, withRememberedTrayPin(restoreBotSettingsSection(initialState))));
   const rawDispatch = store.dispatch, state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
+  const advanced = useAdvancedMode(), phone = useMediaQuery(PHONE_LAYOUT);
+  const desktopAdvanced = useRef(false);
+  desktopAdvanced.current = advanced && !phone;
+  const retryNotifications = useRef<() => void>(undefined);
   const stateRef = useRef(state), selectionRevision = useRef(0);
+  useEffect(() => {
+    if (state.connected || !state.hydrated || !advanced || phone) return;
+    const timer = setTimeout(() => rawDispatch({ type: "progressStale" }), RECONNECTING_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [state.connected, state.hydrated, advanced, phone]);
   stateRef.current = state;
   const showThreads = useShowThreads();
   const showThreadsRef = useRef(showThreads);
@@ -2075,7 +2121,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           rawDispatch({ type: "botPatched", bot: withTaskWrites({ ...bot, ...optimisticOverlay }) });
         },
         onError: (error) => {
-          rawDispatch({ type: "error", message: error.message });
+          rawDispatch({ type: "error", message: error.message === "This image AI does not support this bot's approval level."
+            ? t("model.imageRoute.approval") : error.message });
         },
       }),
     [],
@@ -2144,7 +2191,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (threadId) await taskWrites.get(threadId)?.execution;
     };
 
-    const persistTaskPatch = (botId: string, threadId: string, patch: TaskUpdatePatch) => {
+    const persistTaskPatch = (botId: string, threadId: string, patch: TaskUpdatePatch, onSettled?: (ok: boolean) => void, archivedBefore?: number) => {
       const previous = taskWrites.get(threadId);
       const defaults = patch.updateBotDefault || patch.approvalMode !== undefined
         ? [...taskWrites.values()].filter((write) => write.botId === botId) : [];
@@ -2158,15 +2205,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       void execution.catch(() => {});
       const pending = { botId, updatesDefault: Boolean(patch.updateBotDefault || previous?.updatesDefault), patch: { ...previous?.patch, ...patch }, promise, execution };
       taskWrites.set(threadId, pending);
+      if (onSettled) void promise.then((bot) => onSettled(Boolean(bot)), () => onSettled(false));
       void pending.promise.then((bot) => {
         if (taskWrites.get(threadId) !== pending) return;
         taskWrites.delete(threadId);
-        if (bot) rawDispatch({ type: "botPatched", bot: withTaskWrites(bot) });
+        if (!bot) return;
+        if (onSettled && patch.archivedAt !== undefined) {
+          const task = bot.tasks?.find(task => task.threadId === threadId);
+          if (task) rawDispatch({ type: "updateTask", botId, threadId, patch: { archivedAt: task.archivedAt ?? null } });
+        } else rawDispatch({ type: "botPatched", bot: withTaskWrites(bot) });
       }).catch((error) => {
         showError(error);
         // Keep blocking sends while reconciliation fails (it is asked again) or a newer write owns this lane.
         if (taskWrites.get(threadId) === pending) {
           pending.patch = {};
+          if (onSettled && patch.archivedAt !== undefined) {
+            rawDispatch({ type: "updateTask", botId, threadId, patch: { archivedAt: archivedBefore ?? null } });
+          }
           retryRequest(() => taskWrites.get(threadId) === pending, () => readOneBot(botId, MESSAGE_PAGE_SIZE).then((read) => {
             const bot = taskWrites.get(threadId) === pending ? read : null;
             if (bot) {
@@ -2196,10 +2251,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
 
     const wrapped: React.Dispatch<Action> = (action) => {
-      store.flushFrames(); if (["select", "newTask", "switchTask", "newGroupTask", "switchGroupTask", "showChat", "showRoutines", "showTeamMap", "showFiles", "showWebPanel", "showPublishedApps", "showSkillBurgers", "showTeamFiles", "showAnnouncements", "showSkills", "showKb"].includes(action.type)) selectionRevision.current++;
+      store.flushFrames();
+      if (action.type === "openSignIn") {
+        const { type: _, botId, threadId, ...signIn } = action;
+        const { bots, groups } = store.getState();
+        const bot = bots.find(b => b.id === botId);
+        if (!bot) return;
+        const room = groups.some(g => g.threadId === threadId || g.tasks?.some(task => task.threadId === threadId));
+        const target = room ? bot.threadId : threadId;
+        if (bot.threadId !== target || bot.switchingTo) action = { type: "switchTask", botId, threadId: target, signIn };
+        else if (room) action = { ...action, threadId: target };
+      }
+      if (changesSelection.has(action.type)) selectionRevision.current++;
       // Pin before any await or optimistic state change.
       action = pinBotThreadAction(action, stateRef.current.bots); action = launchTagged(action); holdMarkedUnread(action, stateRef.current); const fed = feedThreadAction(action, stateRef.current); if (!fed) return; action = fed;
       if (runNewChat(action)) return;
+      if (action.type === "messagePatched") settleApproval(action.threadId, action.message);
+      if (action.type === "taskSwitched") settleApprovals(action.bot);
       if (action.type === "taskSwitched") action = { ...action, bot: withTaskWrites(action.bot) as Bot };
       if (action.type === "botPatched") action = { ...action, bot: withTaskWrites(action.bot) };
       if (action.type === "openForkPanel" && !action.loadId) action = { ...action, loadId: randomUuid() };
@@ -2249,7 +2317,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (action.type !== "send") return undefined;
         return botBeforeSend ? openOnboardingCard(botBeforeSend) : undefined;
       })();
-      const threadOf = (s: AppState) => { const bot = s.bots.find((b) => b.id === s.selectedId); return s.groups.find((g) => g.id === s.selectedId)?.threadId ?? bot?.switchingTo ?? bot?.threadId; }, previousOpened = threadOf(store.getState());
+      const before = store.getState();
+      const threadOf = (s: AppState) => { const bot = s.bots.find((b) => b.id === s.selectedId); return s.groups.find((g) => g.id === s.selectedId)?.threadId ?? bot?.switchingTo ?? bot?.threadId; }, previousOpened = threadOf(before);
       if (action.type === "notice" && action.notice?.threadId !== undefined && action.notice.threadId !== previousOpened) return;
       if (
         action.type !== "cancelQueued" &&
@@ -2259,6 +2328,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const cur = store.getState(), opened = threadOf(cur);
       if (previousOpened !== opened && cur.notice?.threadId && opened && cur.notice.threadId !== opened) rawDispatch({ type: "notice", notice: null });
       switch (action.type) {
+        case "retryNotifications":
+          retryNotifications.current?.();
+          break;
         case "loadOlderMessages": {
           loadOlderPage(action, store.getState(), olderPagesInFlight, rawDispatch, showError);
           break;
@@ -2418,6 +2490,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           });
           break;
         case "decideRequest": {
+          let grantSaved = false;
           const respond = () =>
             api(`/api/threads/${action.threadId}/respond`, {
               method: "POST",
@@ -2443,16 +2516,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   method: owner ? "POST" : "PATCH",
                   body: JSON.stringify(owner ? { threadId: action.threadId, allowKey: action.alwaysAllow.key } : { alwaysAllow: next }),
                 });
+                grantSaved = true;
+                rawDispatch({ type: "approvalGrantSaved", ...action.alwaysAllow });
               }
               const response = await respond();
               if (response?.settlementPending && typeof response.message === "string") {
+                if (action.onDecisionFailure) return action.onDecisionFailure(response.message, grantSaved);
                 showError(new Error(response.message));
               }
             })
             .catch((error) => {
-              // A failed settings flush or grant save stops the response so work never resumes under a stale approval level.
+              const message = error instanceof Error ? error.message : String(error);
+              if (action.onDecisionFailure) return action.onDecisionFailure(message, grantSaved);
               showError(error);
-              action.onError?.(error instanceof Error ? error.message : String(error));
+              action.onError?.(message);
             });
           break;
         }
@@ -2673,7 +2750,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
           break;
         case "updateTask":
-          persistTaskPatch(action.botId, action.threadId, action.patch);
+          persistTaskPatch(action.botId, action.threadId, action.patch, action.onSettled, action.onSettled
+            ? before.bots.find((bot) => bot.id === action.botId)?.tasks?.find((task) => task.threadId === action.threadId)?.archivedAt : undefined);
           break;
         case "refreshTaskPermissions": {
           const bot = stateRef.current.bots.find((candidate) => candidate.id === action.botId);
@@ -2740,10 +2818,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           navigation.set(action.botId, revision);
           const selectedAtStart = selectionRevision.current;
           const taskAtStart = action.type === "switchTask" ? cur.bots.find((bot) => bot.id === action.botId)?.tasks?.find((task) => task.threadId === action.threadId) : undefined;
+          const position = action.type === "switchTask" && !action.auto && !action.whole && !action.focusWait && !action.through && desktopAdvanced.current
+            ? readTranscriptPosition(`${action.botId}:${action.threadId}`) : undefined;
+          const anchor = position?.atEnd ? undefined : position?.rowId;
+          const target = action.type === "switchTask" ? action.through ?? anchor : undefined;
           const ready = action.type === "newTask" ? botPatchQueue.flush(action.botId) : Promise.resolve();
           void ready.then(() => api<{ bot: Bot }>(action.type === "newTask"
             ? `/api/bots/${action.botId}/tasks`
-            : `/api/bots/${action.botId}/tasks/${action.threadId}${action.whole ? (action.auto ? "?seen=0" : "") : `?messages=${SWITCH_MESSAGE_COUNT}${action.through ? `&through=${encodeURIComponent(action.through)}` : ""}${action.auto ? "&seen=0" : ""}`}`, { method: "POST", body: JSON.stringify(action.type === "newTask" ? { projectId: action.projectId, cwd: action.cwd } : {}) }))
+            : `/api/bots/${action.botId}/tasks/${action.threadId}${action.whole ? (action.auto ? "?seen=0" : "") : `?messages=${SWITCH_MESSAGE_COUNT}${target ? `&through=${encodeURIComponent(target)}` : ""}${action.auto ? "&seen=0" : ""}`}`, { method: "POST", body: JSON.stringify(action.type === "newTask" ? { projectId: action.projectId, cwd: action.cwd } : {}) }))
             .then(async (r) => {
               if (action.type === "newTask") { settle(null); action.onCreated?.(); }
               if (navigation.get(action.botId) !== revision) return;
@@ -2753,22 +2835,47 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               // A page of the other version would be read as the whole branch: reach back to the selected leaf.
               const leafOutside = r.bot.hasMore && r.bot.activeLeafId && !r.bot.messages?.some((message) => message.id === r.bot.activeLeafId) ? r.bot.activeLeafId : undefined;
               const through = action.type === "switchTask" ? action.through ?? leafOutside : undefined;
-              const bot = through && action.type === "switchTask" ? await messagesThrough(r.bot, through, action.signal) : r.bot;
+              let bot = through && action.type === "switchTask" ? await messagesThrough(r.bot, through, action.signal) : r.bot;
+              if (anchor && bot.hasMore && !bot.messages.some(message => message.id === anchor)
+                && readTranscriptPosition(`${bot.id}:${bot.threadId}`)?.rowId === anchor) {
+                bot = await messagesThrough(bot, anchor, action.type === "switchTask" ? action.signal : undefined).catch(() => bot);
+              }
               if (navigation.get(action.botId) !== revision) return;
               dispatch({ type: "taskSwitched", bot, taskAtStart });
+              if (action.type === "switchTask" && (action.openPanel || action.signIn) && selectionRevision.current === selectedAtStart) {
+                const current = store.getState();
+                if (current.selectedId === action.botId && current.activeView === "chat" && !current.forkPanel
+                  && current.bots.some(b => b.id === action.botId && b.threadId === action.threadId && !b.switchingTo)) {
+                  if (action.signIn) rawDispatch({ type: "openSignIn", botId: action.botId, threadId: action.threadId, ...action.signIn });
+                  else {
+                    if (action.computerView) askComputerPanelView(action.botId, action.computerView);
+                    dispatch({ type: action.openPanel === "computer" ? "toggleComputer" : "toggleInspector", open: true });
+                  }
+                }
+              }
               if (selectsAfterCreation) rawDispatch({ type: "select", id: action.botId });
               else if (action.type === "switchTask" && action.focusWait && selectionRevision.current === selectedAtStart)
                 focusSwitchedWait(rawDispatch, store.getState(), action.botId, action.threadId, action.whole ? undefined : dispatch);
             })
             .catch((error) => {
-              if (action.type === "switchTask" && navigation.get(action.botId) === revision) {
-                rawDispatch({ type: "switchTaskFailed", botId: action.botId, threadId: action.threadId });
-              }
-              if (action.type === "switchTask" && action.signal?.aborted) return;
               const message = error instanceof Error ? error.message : String(error);
+              if (action.type === "switchTask") {
+                const { botId } = action;
+                if (navigation.get(botId) !== revision) return;
+                const { selectedId, activeView } = store.getState();
+                const current = !action.signal?.aborted && selectionRevision.current === selectedAtStart && selectedId === botId && activeView === "chat";
+                const gone = error instanceof ApiError && error.status === 404;
+                const inline = current && !gone && typeof document !== "undefined" && document.querySelector<HTMLElement>("[data-bot-threads-pane]:not([hidden])")?.dataset.botThreadsPane === botId;
+                const { type: _, signal: _signal, ...target } = action;
+                rawDispatch({ type: "switchTaskFailed", ...target, current, message: inline ? message : undefined });
+                if (!current || inline) return;
+                if (gone) rawDispatch({ type: "notice", notice: { kind: "thread-gone", botName: null } });
+                else showError(error);
+                return;
+              }
               settle(message);
-              if (action.type === "newTask" && action.onError) action.onError(message);
-              else if (action.type === "switchTask" && error instanceof ApiError && error.status === 404) rawDispatch({ type: "notice", notice: { kind: "thread-gone", botName: null } }); else showError(error);
+              if (action.onError) action.onError(message);
+              else showError(error);
             });
           break;
         }
@@ -2831,13 +2938,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .catch(showError);
           break;
         case "interruptGroup":
-          api(`/api/groups/${action.groupId}/interrupt`, {
-            method: "POST",
-            body: action.threadId ? JSON.stringify({ threadId: action.threadId, turnId: liveTurnOf(action.threadId) }) : undefined,
-          }).catch((error) => {
-            showError(error);
-            action.onError?.();
-          });
+          sendStop(api, action, showError);
           break;
         case "updateBot": {
           if (botBeforeUpdate) {
@@ -2914,8 +3015,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       {
         key: "notifications",
         request: async () => {
-          const { notifications } = await api("/api/notifications");
-          return updates => applyPeripheralSnapshot({ type: "notificationsHydrated", notifications: Array.isArray(notifications) ? notifications : [] }, updates);
+          const { notifications } = snapshotArrays(await api("/api/notifications"), "notifications");
+          return updates => applyPeripheralSnapshot({ type: "notificationsHydrated", notifications }, updates);
         },
       },
       ...(window.ogb?.remoteClient?.active ? [] : [{
@@ -2933,6 +3034,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (refresh.timer) return;
       if (error !== undefined) {
         if (part.key === "routines") rawDispatch({ type: "routinesLoadFailed" });
+        if (part.key === "notifications") rawDispatch({ type: "notificationsLoadFailed" });
         console.warn(`snapshot: ${part.key} refresh failed; retrying`, error);
       }
       const delay = Math.min(30_000, 1_000 * 2 ** Math.min(refresh.attempt, 5));
@@ -2973,6 +3075,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (refresh.generation === generation) refresh.updates = null;
       }
     };
+    retryNotifications.current = () => {
+      const part = partByKey.get("notifications")!;
+      if (refreshState(part.key).updates === null) void loadPeripheral(part).catch(error => schedulePeripheralRetry(part, error));
+    };
     const loadAll = async (): Promise<boolean> => {
       const navigationAtStart = selectionRevision.current;
       const navigationSince = stateRef.current.transcriptGeneration;
@@ -2988,6 +3094,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const chat = () =>
         readChatSnapshot(store.getState, readLastConversation() ?? undefined).then(({ bots, groups, sections, departmentMeta, computerControl, botQueuedMessages }) => {
           if (!alive) return;
+          bots.forEach(settleApprovals);
+          groups?.forEach(settleApprovals);
           rawDispatch({
             type: "hydrate",
             bots,
@@ -3093,6 +3201,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           break;
         }
         case "message.patch":
+          settleApproval(frame.threadId, frame.message as Message);
           rawDispatch({ type: "messagePatched", threadId: frame.threadId, message: frame.message as Message });
           rawDispatch({ type: "forkPanelMessage", threadId: frame.threadId, message: frame.message as Message, patch: true });
           noteAppPagePatch(frame.threadId, frame.message as Message);
@@ -3195,9 +3304,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (since === null) hydrationFallback = setTimeout(hydrate, 1_000);
       stopLive = openLiveEvents({
         ...(since === null ? {} : { since }),
-        onOpen: () => { forgetSharedSession(); rawDispatch({ type: "connected", value: true }); },
+        onOpening: () => {
+          if (!store.getState().connected) rawDispatch({ type: "connected", value: false, stage: "opening" });
+        },
+        onOpen: () => {
+          forgetSharedSession();
+          if (!desktopAdvanced.current) rawDispatch({ type: "connected", value: true });
+        },
+        onReady: () => rawDispatch({ type: "connected", value: true }),
         onError: () => { forgetSharedSession(); rawDispatch({ type: "connected", value: false }); },
         onSnapshotRequired: () => {
+          if (desktopAdvanced.current) rawDispatch({ type: "connected", value: false, stage: "syncing" });
           forgetSharedSession(); store.flushFrames(); // the old stream's waiting frames go first, so forgetLiveTurns() below has the last word
           clearTimeout(hydrationFallback);
           publishMissedFrames();
@@ -3226,6 +3343,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (refresh.timer) clearTimeout(refresh.timer);
         refresh.updates = null;
       }
+      retryNotifications.current = undefined;
       stopLive(); stopFrames();
     };
   }, []);

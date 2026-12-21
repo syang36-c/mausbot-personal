@@ -7,7 +7,7 @@ const session = vi.hoisted(() => ({ noteRefusedRequest: vi.fn() }));
 vi.mock("@/lib/session-ended", () => ({ noteRefusedRequest: session.noteRefusedRequest }));
 
 import { LiveConnectionStrip, RECONNECTING_AFTER_MS, CONNECTION_HELP_AFTER_MS } from "./LiveConnectionStrip";
-import { t } from "@/lib/i18n";
+import { loadLocale, setLocale, t } from "@/lib/i18n";
 import { markCloudAsleep, resetCloudPowerForTests } from "@/lib/cloud-power";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -23,10 +23,18 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  setLocale("en");
   resetCloudPowerForTests();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+it("keeps prolonged desktop outage help and retry in Traditional Chinese", async () => {
+  await loadLocale("zh-tw");
+  act(() => root.render(createElement(LiveConnectionStrip, { connected: false, hydrated: true, desktopAdvanced: true })));
+  await act(async () => { await vi.advanceTimersByTimeAsync(CONNECTION_HELP_AFTER_MS); });
+  expect(container.textContent).toContain("仍然無法連線。連線恢復後就會顯示新的回覆。");
+  expect(container.querySelector("button")?.textContent).toBe("立即重試");
 });
 const draw = (connected: boolean, hydrated = true) => act(() => root.render(createElement(LiveConnectionStrip, { connected, hydrated })));
 
@@ -114,5 +122,27 @@ it("cancels delayed help when an initial connection recovers", async () => {
   expect(container.textContent).toBe("");
   draw(true);
   await act(async () => { await vi.advanceTimersByTimeAsync(CONNECTION_HELP_AFTER_MS); });
+  expect(container.textContent).toBe("");
+});
+
+it("keeps a desktop outage visible through handshake and sync and disables retry while opening", async () => {
+  const stage = (value?: "opening" | "syncing") => act(() => root.render(createElement(LiveConnectionStrip, { connected: false, hydrated: true, desktopAdvanced: true, stage: value })));
+  stage();
+  await act(async () => { await vi.advanceTimersByTimeAsync(CONNECTION_HELP_AFTER_MS); });
+  const retry = container.querySelector("button")!;
+  expect(retry.textContent).toBe(t("liveConnection.retryNow"));
+  const sent = vi.spyOn(window, "dispatchEvent");
+  act(() => retry.click());
+  stage("opening");
+  expect(retry.disabled).toBe(true);
+  expect(retry.textContent).toBe(t("liveConnection.opening"));
+  act(() => retry.click());
+  expect(sent.mock.calls.filter(([event]) => event.type === "omb:retry-live-events")).toHaveLength(1);
+  stage();
+  expect(retry.disabled).toBe(false);
+  stage("syncing");
+  expect(container.querySelector("button")).toBeNull();
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(t("liveConnection.syncing"));
+  draw(true);
   expect(container.textContent).toBe("");
 });

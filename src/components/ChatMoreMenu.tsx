@@ -1,8 +1,9 @@
-import { useMemo, useState, type JSX } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { Bug, Copy, Download, Gauge, GraduationCap, List, ListChecks, Monitor, MoreHorizontal, Pin, PinOff, RotateCcw, Search, SquarePen, Star, UserPlus, UserRound, Users } from "lucide-react";
 import { currentTaskBot, openBotThread, visibleMessages, type Bot } from "@/state/store";
 import { skillReviewEnabled } from "@/lib/feature-flags";
 import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { requestChatFind, useChatFindOpen } from "@/lib/chat-find";
@@ -16,6 +17,7 @@ import { conversationTranscript } from "@/lib/conversation-transcript";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { localizedTaskTitle } from "@/lib/task-title";
+import { pendingTabId } from "./thread-tabs";
 import { useContextAction } from "./ContextWarning";
 import { ELEVATED_CONTROL, ELEVATED_HOVER, ELEVATED_OPEN } from "./elevated";
 import { ShortcutHint } from "./ShortcutHint";
@@ -34,14 +36,36 @@ import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-se
 
 /** One item list for the chat's ⋯ menu wherever it sits; it lists the threads whenever the sidebar hides them. The
  * Simple bot panel draws the same items as rows, and its Share button holds Publish and the two that export. */
-export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: SidebarMenuItem[]; on: boolean } {
+function useChatMoreItems(profile: Bot, { phoneHeader, desktopAdvanced = false, inForkPanel = false, opening = false }: {
+  phoneHeader?: boolean; desktopAdvanced?: boolean; inForkPanel?: boolean; opening?: boolean;
+} = {}) {
   const bot = useMemo(() => currentTaskBot(profile), [profile]);
   const messages = useMemo(() => visibleMessages(bot), [bot]);
-  const state = useStoreSelector((s) => ({ activityOpen: s.activityOpen, computerOpen: s.computerOpen, inspectorOpen: s.inspectorOpen, instances: s.instances }), sameFields), dispatch = useStoreDispatch();
+  const state = useStoreSelector((s) => ({
+    activityOpen: s.activityOpen, computerOpen: s.computerOpen && !(desktopAdvanced && s.forkPanel),
+    inspectorOpen: s.inspectorOpen && !(desktopAdvanced && s.forkPanel), instances: s.instances,
+  }), sameFields), dispatch = useStoreDispatch();
   const advanced = useAdvancedMode();
   const showThreads = useShowThreads();
   const findOpen = useChatFindOpen(bot.threadId);
-  const [copyStatus, setCopyStatus] = useState<"copied" | "failed" | null>(null);
+  const switching = desktopAdvanced && !!pendingTabId(bot);
+  const readOnly = desktopAdvanced && bot.yourAccess === "view";
+  const [copyStatus, setCopyStatus] = useState<"copying" | "copied" | "failed" | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const copyId = useRef(0);
+  const resetCopy = () => {
+    copyId.current++;
+    setCopyStatus((status) => status === "copying" ? status : null);
+  };
+  const onOpenChange = (open: boolean) => { if (!open && desktopAdvanced) resetCopy(); };
+  useEffect(() => {
+    if (desktopAdvanced) resetCopy();
+  }, [desktopAdvanced, bot.messages, bot.activeLeafId, switching]);
+  useEffect(() => {
+    if (!desktopAdvanced || !copyStatus || copyStatus === "copying") return;
+    const timer = setTimeout(resetCopy, 2500);
+    return () => clearTimeout(timer);
+  }, [copyStatus, desktopAdvanced]);
   const reviewOn = useStoreSelector((s) => skillReviewEnabled(s.config));
   const [review, setReview] = useState<{ state: "running" | "applied" | "nothing" | "queued" | "failed"; count?: number } | null>(null);
   const reviewNow = () => {
@@ -66,11 +90,11 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
   const transcript = () => conversationTranscript({ threadId: bot.threadId, hasMore: bot.hasMore, activeLeafId: bot.activeLeafId, title, messages, botName: bot.name, isGroup: false });
   const sharing = shareChoices(profile, openTask, Boolean(useTeamName()));
   const ownerOrAdmin = useOwnerOrAdmin();
-  const canSetMain = ownerOrAdmin === true && !remoteClient && openTask !== undefined
+  const canSetMain = !readOnly && !switching && ownerOrAdmin === true && !remoteClient && openTask !== undefined
     && !openTask.routineRunId && !openTask.private && !openTask.openedBy && !isArchived(openTask);
   const isMain = bot.threadId === profile.mainThreadId;
   const publishHere = usePublishItem(profile), publish = placed ? null : publishHere;
-  const shareItems: SidebarMenuItem[] = [
+  const shareItems: SidebarMenuItem[] = readOnly || switching ? [] : [
     ...(publish ? [publish] : []),
     ...(sharing.team ? [{ key: "share-team", label: t("conversationShare.withTeam"), icon: <Users size={16} />,
       onSelect: () => openConversationDialog({ kind: "team", botId: profile.id, threadId: bot.threadId }) }] : []),
@@ -101,11 +125,12 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
       label: t("chat.find"),
       icon: <Search size={16} />,
       active: findOpen,
+      disabled: switching,
       trailing: <ShortcutHint id="find-conversation" />,
       onSelect: () => requestChatFind(bot.threadId),
     },
     ...phoneScreen,
-    ...(titleSwitcher || showThreads || side === "team" ? [] : [{
+    ...(readOnly || titleSwitcher || showThreads || side === "team" ? [] : [{
       key: "new-thread",
       heading: t("task.list"),
       separatorBefore: true,
@@ -130,20 +155,20 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
       })),
       onSelect: () => {},
     } satisfies SidebarMenuItem]),
-    {
+    ...(readOnly ? [] : [{
       key: "start-fresh",
       label: t("chat.startFresh"),
       icon: <RotateCcw size={16} />,
-      disabled: bot.busy || contextAction.pending || !hasMessages || atFreshStart || Boolean(bot.switchingTo),
+      disabled: bot.busy || contextAction.pending || !hasMessages || atFreshStart || (desktopAdvanced ? switching : Boolean(bot.switchingTo)),
       title: t(bot.busy ? "contextWarning.busy" : "chat.startFresh.hint"),
       trailing: <ShortcutHint id="start-fresh" />,
       onSelect: () => contextAction.run(`/api/bots/${profile.id}/start-fresh`, { threadId: bot.threadId }),
-    },
-    ...(reviewOn && !placed ? [{
+    } satisfies SidebarMenuItem]),
+    ...(!readOnly && reviewOn && !placed ? [{
       key: "review-now",
       label: t("chat.reviewNow"),
       icon: <GraduationCap size={16} />,
-      disabled: !hasMessages || review?.state === "running",
+      disabled: switching || !hasMessages || review?.state === "running",
       title: t("chat.reviewNow.hint"),
       keepOpen: true,
       trailing: review && <span role="status" className="text-[11px] text-ink-secondary">{t(`chat.reviewNow.${review.state}`, { count: review.count ?? 0 })}</span>,
@@ -157,7 +182,7 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
       title: isMain ? t("sidebar.bot.simple.isMainThread") : undefined,
       onSelect: () => threadRowActions(profile.id, dispatch).onSetMain({ threadId: bot.threadId }),
     } satisfies SidebarMenuItem] : []),
-    ...(!titleSwitcher && openTask && !placed && !bot.switchingTo && profile.yourAccess !== "view" ? [{
+    ...(!titleSwitcher && openTask && !placed && !(desktopAdvanced ? switching : bot.switchingTo) && profile.yourAccess !== "view" ? [{
       key: "pin-thread",
       label: t(openTask.pinned === true ? "chat.unpinThread" : "chat.pinThread"),
       icon: openTask.pinned === true ? <PinOff size={16} /> : <Pin size={16} />,
@@ -166,25 +191,37 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
     ...shareItems,
     {
       key: "copy",
-      heading: t("chat.export.heading"),
+      heading: t(desktopAdvanced ? "chat.export.label" : "chat.export.heading"),
       separatorBefore: true,
       label: t("chat.export.copy"),
       icon: <Copy size={16} />,
-      disabled: !hasMessages,
+      disabled: !hasMessages || switching || copyStatus === "copying",
       keepOpen: true,
-      trailing: copyStatus && <span role="status" className="text-[11px] text-ink-secondary">{t(copyStatus === "copied" ? "chat.export.copied" : "chat.export.copyFailed")}</span>,
-      onSelect: () => { void copyTranscriptToClipboard(transcript()).then((ok) => setCopyStatus(ok ? "copied" : "failed")); },
+      trailing: copyStatus && <span role="status" className="text-[11px] text-ink-secondary">{t(copyStatus === "copying" ? "chat.export.copying" : copyStatus === "copied" ? "chat.export.copied" : "chat.export.copyFailed")}</span>,
+      onSelect: async () => {
+        const request = ++copyId.current;
+        if (desktopAdvanced) setCopyStatus("copying");
+        const ok = await copyTranscriptToClipboard(transcript()).catch(() => false);
+        setCopyStatus(request !== copyId.current ? null : ok ? "copied" : "failed");
+      },
     },
     {
       key: "download",
       label: t("chat.export.download"),
       icon: <Download size={16} />,
-      disabled: !hasMessages,
+      disabled: !hasMessages || switching || downloading,
+      keepOpen: desktopAdvanced && bot.hasMore,
+      trailing: downloading && <span role="status" className="text-[11px] text-ink-secondary">{t("chat.export.downloading")}</span>,
       onSelect: () => {
         const content = transcript();
         const save = (markdown: string) => downloadMarkdownTranscript(slugifyTranscriptFilename(title), markdown);
         if (typeof content === "string") save(content);
-        else void content.then(save).catch((cause) => dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) }));
+        else {
+          if (desktopAdvanced) setDownloading(true);
+          void content.then(save)
+            .catch((cause) => dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) }))
+            .finally(() => setDownloading(false));
+        }
       },
     },
     ...(usage ? [{
@@ -204,19 +241,23 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
       onSelect: () => dispatch({ type: "toggleActivity" }),
     } satisfies SidebarMenuItem, ...(placed ? [] : [{
       key: "inspector",
-      label: t("chat.inspector"),
+      label: t(inForkPanel ? "chat.openForkInspector" : "chat.inspector"),
+      wrap: inForkPanel,
+      disabled: switching || opening,
       icon: <Bug size={16} />,
-      active: state.inspectorOpen,
+      active: !inForkPanel && state.inspectorOpen,
       // Simple mode keeps Activity and Inspector together, as the panel's menu draws them.
       separatorBefore: advanced,
-      onSelect: () => dispatch({ type: "toggleInspector" }),
+      onSelect: () => dispatch(inForkPanel
+        ? { type: "switchTask", botId: bot.id, threadId: bot.threadId, openPanel: "inspector" }
+        : { type: "toggleInspector" }),
     } satisfies SidebarMenuItem])]),
   ];
-  return { items, on: findOpen || state.inspectorOpen || state.activityOpen };
+  return { items, onOpenChange, computerOpen: state.computerOpen, switching, on: findOpen || (!inForkPanel && (state.inspectorOpen || state.activityOpen)) };
 }
 
 function RoundChatMoreMenu({ bot, phoneHeader }: { bot: Bot; phoneHeader: boolean }) {
-  const { items, on } = useChatMoreItems(bot, phoneHeader);
+  const { items, on } = useChatMoreItems(bot, { phoneHeader });
   const advanced = useAdvancedMode();
   return (
     <SidebarPopoverMenu
@@ -261,26 +302,51 @@ const exportItems = (items: SidebarMenuItem[]): SidebarMenuItem[] => [
 ];
 
 /** The ⋯ in a team bot's Share dialog: Publish, and this conversation copied or downloaded. */
-export function ExportMore({ bot }: { bot: Bot }) {
-  const { items } = useChatMoreItems(bot);
+export function ExportMore({ bot, desktopAdvanced }: { bot: Bot; desktopAdvanced?: boolean }) {
+  const { items, onOpenChange } = useChatMoreItems(bot, { desktopAdvanced });
   return (
-    <SidebarPopoverMenu items={exportItems(items)} ariaLabel={t("chat.more")} align="end" triggerTitle={t("chat.more")}
+    <SidebarPopoverMenu items={exportItems(items)} onOpenChange={onOpenChange} ariaLabel={t("chat.more")} align="end" triggerTitle={t("chat.more")}
       triggerClassName="flex shrink-0 rounded-md p-1.5 text-ink-secondary hover:bg-ink/[0.06] hover:text-ink aria-expanded:bg-ink/[0.06]"
       renderTrigger={() => <MoreHorizontal size={16} aria-hidden="true" />} />
   );
 }
 
-/** The same menu as the chat header's plain ⋯ in Advanced mode, opening on hover below the header. */
-export function ChatHeaderMenu({ bot }: { bot: Bot }): JSX.Element {
-  const { items, on } = useChatMoreItems(bot);
+export function ChatHeaderMenu({ bot, inForkPanel = false, opening, onComputer, computerLabel }: {
+  bot: Bot;
+  inForkPanel?: boolean;
+  opening?: boolean;
+  onComputer?: (opener: HTMLElement, keyboard: boolean) => void;
+  computerLabel?: string;
+}): JSX.Element {
+  const phone = useMediaQuery(PHONE_LAYOUT);
+  const desktopAdvanced = useAdvancedMode() && !phone;
+  const { items, on, onOpenChange, computerOpen, switching } = useChatMoreItems(bot, { desktopAdvanced, opening, inForkPanel: desktopAdvanced && inForkPanel });
+  const trigger = useRef<HTMLSpanElement>(null);
+  const [compact, setCompact] = useState(false);
+  const hasComputer = Boolean(onComputer);
+  useEffect(() => {
+    if (!hasComputer) return;
+    const button = trigger.current?.closest("[data-chathead-controls]")?.querySelector<HTMLElement>('[data-tour="computer"]');
+    if (!button) return;
+    const observer = new ResizeObserver(() => setCompact(getComputedStyle(button).display === "none"));
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [hasComputer]);
+  if (compact && onComputer) {
+    items.splice(1, 0, {
+      key: "computer", label: computerLabel ?? t("chat.computer"), icon: <Monitor size={16} />,
+      active: !inForkPanel && computerOpen, disabled: switching, wrap: inForkPanel,
+      onSelect: () => onComputer(trigger.current!.closest("button")!, document.activeElement?.matches(":focus-visible") === true),
+    });
+  }
   return (
     <SidebarPopoverMenu
       items={items}
       ariaLabel={t("chat.more")}
-      openOnHover
-      placement="below"
+      onOpenChange={onOpenChange}
+      {...(desktopAdvanced ? { align: "end" as const } : { openOnHover: true, placement: "below" as const })}
       renderTrigger={({ open }) => (
-        <span
+        <span ref={trigger}
           data-testid="chat-more"
           className={cn(
             "flex size-9 items-center justify-center rounded-full transition-colors hover:bg-ink/[0.06]",

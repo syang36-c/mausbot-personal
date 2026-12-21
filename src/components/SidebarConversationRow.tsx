@@ -5,6 +5,7 @@ import { currentTaskBot, visibleMessages, type Bot, type InstanceInfo } from "@/
 import { useSidebarRecentMessages } from "./bot-panel/Conversations";
 import { lastLine } from "./sidebar-preview";
 import { SidebarThreadRow } from "./SidebarThreadRow";
+import { pendingTabId } from "./thread-tabs";
 
 type Props = ComponentProps<typeof SidebarThreadRow> & { bot: Bot; instances: InstanceInfo[]; generation: number };
 
@@ -19,7 +20,9 @@ export function SidebarConversationRow({ bot, instances, generation, ...props }:
 function PreviewedThreadRow({ bot, instances, generation, ...props }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const onScreen = useOnScreen(ref);
-  const messages = useSidebarRecentMessages(bot, props.task, onScreen, generation);
+  const { messages, loading } = useSidebarRecentMessages(bot, props.task, onScreen, generation);
   const preview = messages ? lastLine(currentTaskBot(bot, props.task.threadId), messages, instances, false) : undefined;
-  return <div ref={ref}><SidebarThreadRow {...props} preview={preview} subagentMessages={messages} defaultModel={bot.modelSelection} instances={instances} /></div>;
+  const switching = props.pane && pendingTabId(bot) === props.task.threadId;
+  return <div ref={ref}><SidebarThreadRow {...props} current={props.current && !switching} preview={preview} subagentMessages={messages} defaultModel={bot.modelSelection} instances={instances}
+    previewLoading={props.pane && loading} switching={switching} /></div>;
 }

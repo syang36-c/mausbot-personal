@@ -71,7 +71,7 @@ describe("the profile photo", () => {
       await act(async () => root.render(createElement(ProfileFields)));
       const name = host.querySelector<HTMLInputElement>('input[aria-label="Your name"]')!;
       await act(async () => name.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
-      expect(sent).toEqual([{ profile: { name: "Ada", email: "" } }]);
+      expect(sent).toEqual([{ profile: { name: "Ada" } }]);
     } finally {
       vi.unstubAllGlobals();
     }

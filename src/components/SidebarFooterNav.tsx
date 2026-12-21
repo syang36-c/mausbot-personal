@@ -12,6 +12,7 @@ import { isOwnerOrAdmin, type SessionState } from "@/lib/session";
 import { readSharedSessionState } from "@/lib/shared-session";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useFeature } from "@/lib/use-feature";
+import { SIDEBAR_INLINE, useMediaQuery } from "@/lib/use-media-query";
 import { useWebPanels } from "@/lib/web-panel-preferences";
 import { useSidebarToolsLayout, type SidebarDensity } from "@/lib/sidebar-preferences";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -27,6 +28,7 @@ function NavRow({
   active = false,
   attention = false,
   iconsOnly,
+  desktop,
   rail = false,
   tourId,
   onClick,
@@ -37,6 +39,7 @@ function NavRow({
   active?: boolean;
   attention?: boolean;
   iconsOnly: boolean;
+  desktop: boolean;
   rail?: boolean;
   tourId?: string;
   onClick: () => void;
@@ -48,17 +51,18 @@ function NavRow({
       data-sidebar-nav={id}
       onClick={onClick}
       aria-label={iconsOnly ? label : undefined}
-      title={iconsOnly ? label : undefined}
+      title={iconsOnly || desktop ? label : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
         "relative flex items-center rounded-xl transition-colors",
-        // A labelled row follows the bot rows: a 16px icon, a 10px gap, a regular 14/20 label and the ink hover.
         rail ? "size-9 shrink-0 justify-center" : iconsOnly ? "mx-auto size-[46px] shrink-0 justify-center" : "w-full min-h-9 gap-2.5 px-3 py-1.5 text-left",
-        active ? "bg-raised text-ink" : "text-ink hover:bg-ink/[0.06]",
+        desktop ? active ? "bg-ink/[0.06] font-medium text-ink" : "text-ink-secondary hover:bg-ink/[0.04] hover:text-ink"
+          : active ? "bg-raised text-ink" : "text-ink hover:bg-ink/[0.06]",
       )}
     >
       {icon(active)}
-      {!iconsOnly && <span className="flex-1 truncate text-[14px] leading-5">{label}</span>}
+      {desktop && active && <span aria-hidden className="absolute start-0 h-4 w-0.5 rounded-full bg-accent" />}
+      {!iconsOnly && <span className={desktop ? "flex-1 truncate text-[13px] leading-5" : "flex-1 truncate text-[14px] leading-5"}>{label}</span>}
       {attention && (
         <span
           data-testid="routines-attention"
@@ -132,11 +136,14 @@ export function SidebarFooterNav({
   const { activeView, pluginsOpen, hasTeam, webPanelId } = useStoreSelector((state) => ({ activeView: state.activeView, pluginsOpen: state.pluginsOpen, hasTeam: Boolean(state.config?.team), webPanelId: state.webPanelId }), sameFields);
   const dispatch = useStoreDispatch();
   const advanced = useAdvancedMode();
+  const desktop = useMediaQuery(SIDEBAR_INLINE) && advanced;
+  const scroll = desktop && "max-h-[min(30dvh,240px)] overflow-y-auto overscroll-contain [scrollbar-width:thin] [&>button]:shrink-0";
   const webPanels = useWebPanels();
   const skillBurger = useFeature("skillBurger");
   const iconsOnly = density === "icons";
   const toolsLayout = useSidebarToolsLayout();
   const toolbar = advanced && !iconsOnly && toolsLayout === "toolbar";
+  const presentation = { iconsOnly: iconsOnly || toolbar, desktop };
   // 16 in rows, toolbars and 36px buttons; the avatars-only column's 46px buttons keep 20.
   const iconSize = iconsOnly && !rail ? 20 : 16;
   const tone = (active: boolean) => (active ? "text-accent" : "text-ink-secondary");
@@ -145,7 +152,7 @@ export function SidebarFooterNav({
     id="automations"
     label={t("sidebar.nav.automations")}
     tourId="nav-automations"
-    iconsOnly={iconsOnly || toolbar}
+    {...presentation}
     active={activeView === "routines"}
     attention={automationsNeedYou}
     icon={(active) => <Zap size={iconSize} className={tone(active)} />}
@@ -154,7 +161,7 @@ export function SidebarFooterNav({
   const filesRow = useCloudFilesReady() && <NavRow
     id="files"
     label={t("sidebar.nav.files")}
-    iconsOnly={iconsOnly || toolbar}
+    {...presentation}
     rail={rail}
     active={activeView === "files"}
     icon={(active) => <FolderOpen size={iconSize} className={tone(active)} />}
@@ -169,7 +176,7 @@ export function SidebarFooterNav({
   const kbRow = Boolean(window.ogb) && isOwnerOrAdmin(session) && <NavRow
     id="kb"
     label={t("sidebar.nav.kb")}
-    iconsOnly={iconsOnly || toolbar}
+    {...presentation}
     rail={rail}
     active={activeView === "kb"}
     icon={(active) => <BookOpen size={iconSize} className={tone(active)} />}
@@ -180,7 +187,7 @@ export function SidebarFooterNav({
     id="apps"
     label={t("sidebar.nav.apps")}
     tourId="nav-apps"
-    iconsOnly={iconsOnly}
+    {...presentation}
     rail={rail}
     active={pluginsOpen}
     icon={(active) => <Blocks size={iconSize} className={tone(active)} />}
@@ -194,7 +201,7 @@ export function SidebarFooterNav({
       <NavRow
         id="skills"
         label={t("sidebar.nav.skills")}
-        iconsOnly={iconsOnly || toolbar}
+        {...presentation}
         active={activeView === "skills"}
         icon={(active) => <Sparkles size={iconSize} className={tone(active)} />}
         onClick={() => dispatch({ type: "showSkills" })}
@@ -205,7 +212,7 @@ export function SidebarFooterNav({
           id="team-map"
           label={t("sidebar.nav.teamMap")}
           tourId="team-tools"
-          iconsOnly={iconsOnly || toolbar}
+          {...presentation}
           active={activeView === "team-map"}
           icon={(active) => <UsersRound size={iconSize} className={tone(active)} />}
           onClick={() => dispatch({ type: "showTeamMap" })}
@@ -216,7 +223,7 @@ export function SidebarFooterNav({
       <NavRow
         id="published-apps"
         label={t("sidebar.nav.publishedApps")}
-        iconsOnly={iconsOnly || toolbar}
+        {...presentation}
         active={activeView === "published-apps"}
         icon={(active) => <Rocket size={iconSize} className={tone(active)} />}
         onClick={() => dispatch({ type: "showPublishedApps" })}
@@ -225,7 +232,7 @@ export function SidebarFooterNav({
         <NavRow
           id="skill-burgers"
           label={t("skillBurger.list.title")}
-          iconsOnly={iconsOnly || toolbar}
+          {...presentation}
           active={activeView === "skill-burgers"}
           icon={(active) => <Hamburger size={iconSize} className={tone(active)} />}
           onClick={() => dispatch({ type: "showSkillBurgers" })}
@@ -235,7 +242,7 @@ export function SidebarFooterNav({
         <NavRow
           id="team-files"
           label={t("sidebar.nav.teamFiles")}
-          iconsOnly={iconsOnly || toolbar}
+          {...presentation}
           active={activeView === "team-files"}
           icon={(active) => <FolderTree size={iconSize} className={tone(active)} />}
           onClick={() => dispatch({ type: "showTeamFiles" })}
@@ -246,7 +253,7 @@ export function SidebarFooterNav({
           key={panel.id}
           id={`web-panel-${panel.id}`}
           label={panel.name}
-          iconsOnly={iconsOnly || toolbar}
+          {...presentation}
           active={activeView === "web-panel" && webPanelId === panel.id}
           icon={(active) => (panel.page ? <AppWindow size={iconSize} className={tone(active)} /> : <Globe size={iconSize} className={tone(active)} />)}
           onClick={() => dispatch({ type: "showWebPanel", id: panel.id })}
@@ -257,7 +264,7 @@ export function SidebarFooterNav({
 
   if (iconsOnly) {
     if (collapsed) return null;
-    return <nav data-tour="tools" aria-label={t("sidebar.tools")} className="flex flex-col items-center gap-1">{rows}</nav>;
+    return <nav data-tour="tools" aria-label={t("sidebar.tools")} className={cn("flex flex-col items-center gap-1", scroll)}>{rows}</nav>;
   }
   return (
     <div data-tour="tools">
@@ -269,7 +276,7 @@ export function SidebarFooterNav({
         reorderable={false}
         dragging={false}
       />
-      {!collapsed && <nav aria-label={t("sidebar.tools")} className={toolbar ? "flex flex-row flex-wrap gap-1" : "flex flex-col gap-0.5"}>{rows}</nav>}
+      {!collapsed && <nav aria-label={t("sidebar.tools")} className={cn(toolbar ? "flex flex-row flex-wrap gap-1" : "flex flex-col gap-0.5", scroll)}>{rows}</nav>}
     </div>
   );
 }

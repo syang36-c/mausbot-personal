@@ -1,3 +1,4 @@
+import { imeComposing } from "@/lib/send-key";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { ArrowUpRight, ChevronRight, ChevronsUpDown, Laptop, Search, UserRound, X } from "lucide-react";
 import { cloudColor } from "@/lib/cloud-look";
@@ -163,6 +164,8 @@ export interface NavProps {
   onAdvanced?: (on: boolean) => void;
 }
 
+const NAV_BUTTONS = "button[data-settings-page], button[data-settings-hit], button[data-settings-key-result]";
+
 export function SettingsSearchField({ query, onQuery, onClose, onFirst }: { query: string; onQuery: (query: string) => void; onClose: () => void; onFirst: () => void }) {
   return (
     <div className="flex h-8 shrink-0 items-center gap-2 rounded-lg border-[0.5px] border-(--settings-edge) px-2 focus-within:border-ink/25">
@@ -172,6 +175,7 @@ export function SettingsSearchField({ query, onQuery, onClose, onFirst }: { quer
         value={query}
         onChange={(event) => onQuery(event.target.value)}
         onKeyDown={(event) => {
+          if (imeComposing(event.nativeEvent)) return;
           if (event.key === "ArrowDown") { event.preventDefault(); onFirst(); return; }
           if (event.key !== "Escape") return;
           event.stopPropagation();
@@ -194,8 +198,9 @@ export function SettingsSearchField({ query, onQuery, onClose, onFirst }: { quer
 }
 
 function moveFocus(event: ReactKeyboardEvent<HTMLElement>) {
+  if (imeComposing(event.nativeEvent)) return;
   if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-  const items = [...event.currentTarget.querySelectorAll<HTMLElement>("button[data-settings-page], button[data-settings-hit]")];
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>(NAV_BUTTONS)];
   const at = items.indexOf(document.activeElement as HTMLElement);
   if (at < 0 && event.key !== "Home" && event.key !== "End") return;
   event.preventDefault();
@@ -224,7 +229,7 @@ export function SettingsNav({ ctx, place, pages, current, query, hits, keyHits, 
     <nav aria-label={t("settings.title")} className={cn("flex min-h-0 flex-col", narrow ? "flex-1" : "w-[220px] shrink-0 shadow-[inset_-0.5px_0_0_var(--settings-edge)]")}>
       <div className={cn("shrink-0", narrow ? "px-4 pb-2" : "p-3 pb-0")}>
         <SettingsSearchField query={query} onQuery={onQuery} onClose={onClose}
-          onFirst={() => listRef.current?.querySelector<HTMLElement>("button[data-settings-hit], button[data-settings-page]")?.focus()} />
+          onFirst={() => listRef.current?.querySelector<HTMLElement>(NAV_BUTTONS)?.focus()} />
       </div>
       <div ref={listRef} onKeyDown={moveFocus} className={cn("settings-scroll flex min-h-0 flex-1 flex-col overflow-y-auto", narrow ? "px-2 pb-4 pt-1" : "px-3 pb-3 pt-3")}>
         {searching ? <SearchResults ctx={ctx} place={place} hits={hits} keyHits={keyHits} onKey={onKey} query={query} onHit={onHit} /> : OWNERS.map((owner, index) => {

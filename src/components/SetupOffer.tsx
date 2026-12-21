@@ -10,7 +10,7 @@ import { Sparkles, X } from "lucide-react";
 import { currentReactor, useReactor } from "@/lib/cloud-guest";
 import { cn } from "@/lib/cn";
 import { useAdvancedMode } from "@/lib/interface-mode";
-import { t } from "@/lib/i18n";
+import { activeLocale, t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
 import { api, type Bot, type InstanceInfo, type Message } from "@/state/store";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -29,6 +29,16 @@ function canSetUp(bot: Bot, threadId: string, instances: readonly InstanceInfo[]
 export function setupCardOpen(bot: Bot, threadId: string, instances: readonly InstanceInfo[], team: string | undefined, advanced: boolean): boolean {
   return Boolean(team && teamsBot(bot)) || (advanced && blank(bot) && canSetUp(bot, threadId, instances));
 }
+type SeededMessage = Message & { setupSeed?: { name: string; person: string; fixed: string[] } };
+
+export function localizedGreeting(message: SeededMessage, transcript: readonly Message[]): Message {
+  const seed = message.setupSeed;
+  if (!seed || !message.setupOffer || transcript.some((line) => line.role === "user")) return message;
+  if (!["en", "zh", "zh-tw"].includes(activeLocale())) return message;
+  const text = t(seed.person ? "chat.setupCard.greetingNamed" : "chat.setupCard.greeting", { name: seed.name, person: seed.person });
+  return text === message.text ? message : { ...message, text };
+}
+
 const LETTERS = "ABCDEFGH";
 const FALLBACK_CHOICES: LocaleKey[] = [
   "chat.setupCard.research", "chat.setupCard.watch", "chat.setupCard.inbox", "chat.setupCard.errands", "chat.setupCard.data",
@@ -42,7 +52,7 @@ const PLACEHOLDER_WIDTHS = ["62%", "48%", "56%", "44%", "58%", "30%"];
 /** The server closes the card once the bot is given instructions or the card is closed; the bot's own fields and the
  * transcript cover the moments before that reaches this screen. The conversation's AI must have the tools a bot sets
  * itself up with. */
-export function SetupOffer({ botId, threadId, message, transcript }: { botId: string; threadId: string; message: Message; transcript: Message[] }) {
+export function SetupOffer({ botId, threadId, message, transcript }: { botId: string; threadId: string; message: SeededMessage; transcript: Message[] }) {
   const state = useStoreSelector((s) => ({
     bot: s.bots.find((candidate) => candidate.id === botId),
     instances: s.instances,
@@ -58,7 +68,7 @@ export function SetupOffer({ botId, threadId, message, transcript }: { botId: st
   // A double click lands before the disabled buttons are drawn.
   const sending = useRef(false);
   // The list on screen changes only when a wait the card showed ends, so a letter key always picks a job on screen.
-  const shown = useRef<{ id: string; choices: string[] } | null>(null);
+  const shown = useRef<{ id: string; choices?: string[] } | null>(null);
   const showedWait = useRef(false);
   const waitedOnce = useRef(false);
   const waiting = message.setupChoicesPending === true && !waitedOut && Date.now() - message.at < STALE_WAIT_MS;
@@ -88,12 +98,16 @@ export function SetupOffer({ botId, threadId, message, transcript }: { botId: st
   const updating = rewriting && !settled;
   if (pending || updating) waitedOnce.current = true;
   if (shown.current?.id !== message.id || (showedWait.current && !pending && !updating)) {
-    shown.current = { id: message.id, choices: message.setupChoices?.length ? message.setupChoices : FALLBACK_CHOICES.map((key) => t(key)) };
+    const fixed = message.setupSeed?.fixed;
+    const choices = message.setupChoices;
+    const seeded = fixed && choices?.length === fixed.length && fixed.every((choice, index) => choices[index] === choice);
+    shown.current = { id: message.id, choices: choices?.length && !seeded ? choices : undefined };
   }
   showedWait.current = pending || updating;
   const quiet = settled || updating;
-  const choices = pending ? [] : shown.current!.choices;
-  const title = t("chat.setupCard.heading");
+  const choices = pending ? [] : shown.current!.choices ?? FALLBACK_CHOICES.map((key) => t(key));
+  const seeded = !settled && !!message.setupSeed;
+  const title = seeded ? t("chat.setupCard.startWith", { name: bot.name }) : t("chat.setupCard.heading");
 
   const ask = (text?: string) => {
     if (sending.current || settled) return;
@@ -133,7 +147,7 @@ export function SetupOffer({ botId, threadId, message, transcript }: { botId: st
       <div className="flex items-start justify-between gap-2 ps-3 pe-1">
         <div className="min-w-0">
           <h3 dir="auto" className="py-px text-[16px] font-semibold leading-[22px] text-ink">{title}</h3>
-          {!settled && <p dir="auto" className="text-[13px] leading-[18px] text-ink-tertiary">{t("chat.setupCard.hint", { name: bot.name })}</p>}
+          {!settled && <p dir="auto" className="text-[13px] leading-[18px] text-ink-tertiary">{seeded ? t("chat.setupCard.sendHint") : t("chat.setupCard.hint", { name: bot.name })}</p>}
         </div>
         {!settled && <button type="button" onClick={close} aria-label={t("common.close")} title={t("common.close")}
           className="-mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-ink-tertiary hover:bg-ink/[0.07] hover:text-ink-secondary">

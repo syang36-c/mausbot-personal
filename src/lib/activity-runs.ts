@@ -14,7 +14,7 @@ export type ActivityTranscriptItem =
 
 export type TranscriptItem =
   | ActivityTranscriptItem
-  | { kind: "turn"; id: string; turnId: string; label: string; messages: Message[] }
+  | { kind: "turn"; id: string; turnId: string; label: string; elapsed: number; messages: Message[] }
   | { kind: "files"; id: string; messages: Message[] };
 
 /** The index of the row holding a message, or -1. */
@@ -72,6 +72,15 @@ export function workedLabel(elapsed: number): string {
   return elapsed >= 1_000 ? t("chat.run.workedFor", { elapsed: formatElapsed(elapsed) }) : t("chat.run.worked");
 }
 
+export function turnStepsLabel(elapsed: number, count: number): string {
+  const seconds = Math.floor(elapsed / 1000);
+  const steps = count === 1 ? t("chat.run.single") : t("chat.run.count", { count });
+  if (!seconds) return steps;
+  const time = seconds < 60 ? t("chat.run.elapsed", { seconds }) :
+    t("chat.run.elapsedMinutes", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
+  return `${time} · ${steps}`;
+}
+
 /** How long each finished turn took, keyed by its answer's id: from its start to the answer. */
 export function turnDurations(messages: readonly Message[]): Map<string, number> {
   const firstIndex = new Map<string, number>();
@@ -107,8 +116,8 @@ function settledTurnFolds(messages: Message[], folded: (message: Message, turnId
 
     const firstIndex = before.findIndex((message) => message.turnId === turnId);
     const startedAt = turnStartedAt(messages, firstIndex, rows[0].at);
-    const label = workedLabel(Math.max(0, terminal.at - startedAt));
-    byAnchorId.set(rows[0].id, { kind: "turn", id: `turn:${turnId}`, turnId, label, messages: rows });
+    const elapsed = Math.max(0, terminal.at - startedAt);
+    byAnchorId.set(rows[0].id, { kind: "turn", id: `turn:${turnId}`, turnId, elapsed, label: workedLabel(elapsed), messages: rows });
     for (const message of rows) hiddenIds.add(message.id);
   });
 

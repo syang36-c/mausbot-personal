@@ -491,6 +491,7 @@ describe("a file being read while you carry on", () => {
     const write = later(fixture.saveMemoryDoc);
     await type(RIGHT);
     await clickLogRow();
+    await act(async () => document.querySelector<HTMLButtonElement>("[data-confirm-alternative]")!.click());
     await click(t("memory.save"));
     await read(logDoc(NEWER, "h5"));
     expect(textarea().value).toBe(RIGHT);
@@ -582,5 +583,42 @@ describe("a click while something else is still running", () => {
     await first.reply(index);
 
     expect(label()).toBe(t("memory.botMemory"));
+  });
+});
+
+describe("unsaved memory navigation", () => {
+  const answer = (label: string) => act(async () => [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")].find((button) => button.textContent === label)!.click());
+
+  it("keeps the original file on cancel, save failure or conflict and switches only after saving", async () => {
+    await type(RIGHT);
+    await click(t("memory.backToIndex"));
+    await answer(t("newBot.keepEditing"));
+    expect(textarea().value).toBe(RIGHT);
+    fixture.saveMemoryDoc.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(changed("other", "h2")).mockResolvedValueOnce(saved(RIGHT, "h3"));
+    for (const attempt of [1, 2, 3]) {
+      await click(t("memory.backToIndex"));
+      await answer(t("memory.saveSwitch"));
+      expect(fixture.saveMemoryDoc).toHaveBeenCalledTimes(attempt);
+      if (attempt < 3) expect(textarea().value).toBe(RIGHT);
+    }
+    expect(textarea().getAttribute("aria-label")).toBe(t("memory.botMemory"));
+  });
+
+  it("retains the topic name after a failed switch and clears it after an explicit discard succeeds", async () => {
+    await type(RIGHT);
+    const name = host.querySelector<HTMLInputElement>(`input[aria-label="${t("memory.newTopicLabel")}"]`)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "clients");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    fixture.fetchMemoryDoc.mockRejectedValueOnce(new Error("offline"));
+    await click(t("memory.newTopic"));
+    await answer(t("memory.discard"));
+    expect(name.value).toBe("clients");
+    expect(textarea().value).toBe(RIGHT);
+    await click(t("memory.newTopic"));
+    await answer(t("memory.discard"));
+    expect(name.value).toBe("");
+    expect(textarea().getAttribute("aria-label")).toBe(t("memory.fileLabel", { path: "memory/clients.md" }));
   });
 });

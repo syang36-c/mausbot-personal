@@ -65,7 +65,8 @@ beforeEach(() => {
     const panel = this.tagName === "ASIDE" ? this : this.parentElement?.querySelector<HTMLElement>(":scope > aside");
     const panelWidth = Number.parseFloat(panel?.style.width ?? "") || 0;
     if (this.tagName === "ASIDE") return panelWidth;
-    if (this.tagName === "MAIN") return Math.max(0, room - panelWidth);
+    if (this.tagName === "SECTION") return 80;
+    if (this.tagName === "MAIN" || this.hasAttribute("data-bot-chat-area")) return Math.max(0, room - panelWidth);
     return 0;
   });
   host = document.createElement("div");
@@ -80,6 +81,58 @@ afterEach(() => {
 });
 
 describe("the computer panel's resize edge", () => {
+  it("starts file and site previews at 400 and remembers their widths separately from the computer", () => {
+    stored.set("omb-computer-panel-width", "900");
+    const show = (widthKey?: string) => act(() => root.render(createElement(Panel, { widthKey })));
+    show("omb-app-preview-panel-width");
+    expect(width).toBe(400);
+    press("ArrowLeft");
+    show("omb-file-preview-panel-width");
+    expect(width).toBe(400);
+    press("ArrowRight");
+    show("omb-app-preview-panel-width");
+    expect(width).toBe(440);
+    show("omb-file-preview-panel-width");
+    expect(width).toBe(360);
+    show();
+    expect(width).toBe(900);
+  });
+
+  it("reserves 440 beside the combined advanced chat area even when a saved panel leaves zero room", async () => {
+    stored.set("omb-computer-panel-width", "2200");
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => room + 80);
+    const draw = (mode: string) => createElement("div", null, createElement("section"),
+      createElement("div", { "data-bot-chat-area": mode }, createElement("aside"), createElement("main")), createElement(Panel));
+    room = 960;
+    act(() => root.render(draw("advanced")));
+    expect(width).toBe(520);
+    expect(observers.some(({ target }) => target.hasAttribute("data-bot-chat-area"))).toBe(true);
+    resizeWindow(1000);
+    expect(width).toBe(560);
+    resizeWindow(760);
+    expect(width).toBe(360);
+    resizeWindow(2000);
+    expect(width).toBe(1560);
+    expect(stored.get("omb-computer-panel-width")).toBe("2200");
+    act(() => root.render(draw("")));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(width).toBe(2000 - CHAT_MIN_WIDTH);
+  });
+
+  it("deducts the rail but ignores overlays across unframed display contents wrappers", () => {
+    stored.set("omb-computer-panel-width", "960");
+    room = 800;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-frame") ? 880 : 0;
+    });
+    act(() => root.render(createElement("div", { "data-frame": "" }, createElement("section"),
+      createElement("div", { style: { display: "contents" } },
+        createElement("div", { "data-bot-chat-area": "advanced" }),
+        createElement("section", { style: { position: "absolute" } }), createElement(Panel)))));
+    expect(width).toBe(360);
+    expect(stored.get("omb-computer-panel-width")).toBe("960");
+  });
+
   it("widens with the arrow keys, stops at the maximum, and remembers the width", () => {
     localStorage.setItem("omb-computer-panel-width", String(PANEL_MAX_WIDTH - 40));
     act(() => root.render(createElement(Panel)));

@@ -6,6 +6,7 @@ export const PANEL_MIN_WIDTH = 360;
 export const PANEL_MAX_WIDTH = 960;
 /** The chat beside the panel never gets narrower than this. */
 export const CHAT_MIN_WIDTH = 360;
+export const ADVANCED_CHAT_MIN_WIDTH = 440;
 const PANEL_DEFAULT_WIDTH = 400;
 const PANEL_RESIZE_STEP = 40;
 
@@ -22,7 +23,21 @@ export function readPanelWidth(key: string, fallback: number): number {
  * panel can take everything but the chat's minimum width. */
 function measureMaxWidth(panel: HTMLElement, chat: HTMLElement | null, chatMin = CHAT_MIN_WIDTH): number {
   if (!chat) return PANEL_MAX_WIDTH;
-  return Math.max(PANEL_MIN_WIDTH, panel.offsetWidth + chat.offsetWidth - chatMin);
+  const minimum = chat.dataset.botChatArea === "advanced" ? ADVANCED_CHAT_MIN_WIDTH : chatMin;
+  let room = panel.offsetWidth + chat.offsetWidth;
+  if (!chat.offsetWidth) {
+    let occupied = 0;
+    for (let child = panel, row = panel.parentElement; row; child = row, row = row.parentElement) {
+      for (const other of row.children) {
+        if (!(other instanceof HTMLElement) || other === child || other === chat) continue;
+        const position = getComputedStyle(other).position;
+        if (position !== "absolute" && position !== "fixed") occupied += other.offsetWidth;
+      }
+      if (row.clientWidth) room = row.clientWidth - occupied;
+      if (getComputedStyle(row).display !== "contents") break;
+    }
+  }
+  return Math.max(PANEL_MIN_WIDTH, room - minimum);
 }
 
 /** The computer panel's drag edge: a pointer drag or the arrow keys resize the
@@ -77,10 +92,15 @@ export function useComputerPanelResize({ key = PANEL_WIDTH_KEY, defaultWidth = P
     if (!panel || !row) return;
     let chat: HTMLElement | null = null;
     const read = () => {
-      const current = row.querySelector<HTMLElement>(":scope > main");
+      const current = row.querySelector<HTMLElement>(":scope > [data-bot-chat-area], :scope > main");
       if (current !== chat) {
         if (chat) resizes.unobserve(chat);
-        if (current) resizes.observe(current);
+        swaps.disconnect();
+        swaps.observe(row, { childList: true });
+        if (current) {
+          resizes.observe(current);
+          swaps.observe(current, { attributeFilter: ["data-bot-chat-area"] });
+        }
         chat = current;
       }
       setSeparatorWidth(panel.offsetWidth);
@@ -88,6 +108,7 @@ export function useComputerPanelResize({ key = PANEL_WIDTH_KEY, defaultWidth = P
     };
     const resizes = new ResizeObserver(read);
     resizes.observe(panel);
+    resizes.observe(row);
     // A view change swaps the chat <main> beside the panel for a new element.
     const swaps = new MutationObserver(read);
     swaps.observe(row, { childList: true });

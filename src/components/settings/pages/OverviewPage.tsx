@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { preloadConnectedApps } from "@/lib/connected-apps";
 import { t } from "@/lib/i18n";
-import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { useStoreSelector } from "@/state/store-select";
 import { useTeamPeople } from "@/state/team-people";
 import { BotSandboxRow } from "../../BotSandboxRow";
 import { TeamPeopleCard } from "../../CloudAccountSettings";
@@ -19,7 +19,7 @@ import { useSettingsShell } from "../settings-shell";
 
 export function OverviewPage() {
   const { ctx, place, go } = useSettingsShell();
-  const team = useStoreSelector((state) => state.config?.team), dispatch = useStoreDispatch();
+  const team = useStoreSelector((state) => state.config?.team);
   const sandboxShown = useStoreSelector((state) => Boolean(state.config?.botSandbox));
   const engines = useStoreSelector((state) => state.instances.filter(engineReady).length);
   const phone = usePhonePlaceState(!ctx.client);
@@ -40,7 +40,7 @@ export function OverviewPage() {
         {/* Simple's sidebar footer has Connect apps right beside the avatar, so Simple's Overview leaves the jump out and
             stays one window tall at 900 px even while the grouped note shows. */}
         {ctx.advanced && <SettingsLinkRow title={t("settings.glance.apps")} external value={apps === null ? undefined : apps > 0 ? t("settings.glance.appsConnected", { count: apps }) : t("settings.glance.appsNone")}
-          onClick={() => { dispatch({ type: "toggleAppSettings", open: false }); dispatch({ type: "togglePlugins", open: true, surface: "apps" }); }} data={{ "data-glance": "apps" }} />}
+          onClick={() => go("apps")} data={{ "data-glance": "apps" }} />}
       </SettingsRows>
     </SettingsGroup>
     <SettingsGroup label={t("settings.overview.sidebar")} block="sidebar">

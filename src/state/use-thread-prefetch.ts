@@ -58,15 +58,16 @@ export function readAheadIntent(ownerId: string, threadId: string) {
  * The chat to draw while a switch to another conversation is answered: the conversation itself from its page read
  * ahead, if there is one, so the switch paints at once; the live answer then lands on the same rows.
  */
-export function usePrefetchedSwitch(bot: Bot | undefined): Bot | undefined {
-  const target = bot?.switchingTo !== undefined && bot.switchingTo !== bot.threadId ? bot.switchingTo : null;
+export function usePrefetchedSwitch(bot: Bot | undefined, desktopAdvanced: boolean): Bot | undefined {
+  const target = bot?.switchingTo !== undefined && bot.switchingTo !== bot.threadId ? bot.switchingTo
+    : desktopAdvanced && bot?.awaitingThreadSnapshot ? bot.threadId : null;
   const page = useSyncExternalStore(threadPrefetch.subscribe, () => (target ? threadPrefetch.peek(target) : undefined), () => undefined);
   useEffect(() => (target ? threadPrefetch.want(target) : undefined), [target]);
-  return useMemo(() => (bot && target && page
-    ? { ...bot, threadId: target, messages: page.messages, hasMore: Boolean(page.hasMore), activeLeafId: page.activeLeafId ?? null,
+  return useMemo(() => (bot && target && (page || desktopAdvanced)
+    ? { ...bot, threadId: target, awaitingThreadSnapshot: !page, messages: page?.messages ?? [], hasMore: Boolean(page?.hasMore), activeLeafId: page?.activeLeafId ?? null,
         // The page says nothing of the previous conversation's turn: draw the target idle, as newChatBot does.
         busy: false, activity: undefined, turnStartedAt: null, waitingForTeammates: false, pinnedMessageId: undefined }
-    : bot), [bot, target, page]);
+    : bot), [bot, target, page, desktopAdvanced]);
 }
 
 /** Hands the read-ahead the page's state, which a hover reads from outside React. */

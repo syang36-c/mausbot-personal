@@ -41,9 +41,9 @@ export function runningRoutineRuns(bot: Bot): Array<Task & { queued: boolean }> 
 
 /** `visible` is the bot's shown conversation: when it ended on an error (a turn that failed, or an engine that could not
  * start, both end on the failed-turn row), the bot is `failed` (red), kept apart from `waiting` (orange, it needs your answer). */
-export function sidebarBotStatus(bot: Bot, queued: Record<string, unknown[]>, visible?: Bot["messages"]) {
+export function sidebarBotStatus(bot: Bot, queued: Record<string, unknown[]>, visible?: Bot["messages"], compact = false) {
   const tasks = sidebarBotActivityTasks(bot, queued);
-  const { waiting, working } = sidebarBotAttention(bot);
+  const { waiting, working } = sidebarBotAttention(bot, compact);
   const failed = !waiting && !working && endedOnFailure(visible);
   const teammateWait = !waiting && !working && !failed && (Boolean(bot.waitingForTeammates) || tasks.some((task) => Boolean(task.waitingForTeammates)));
   return { waiting, working, failed, teammateWait, queued: tasks.some((task) => task.queued) };
@@ -272,9 +272,9 @@ export function AttentionThreadRows({ entries, onJump, inset = false, unreadDot 
 }
 
 /** runsOnly: the open thread tree already lists the rest, so only a running routine's row is added. */
-export function SidebarBotActivity({ bot, rowThreadId, density, pendingQueued, dispatch, waitingOnly = false, runsOnly = false }: { bot: Bot; rowThreadId: string; density: SidebarDensity; pendingQueued: AppState["pendingQueued"]; dispatch: Dispatch<Action>; waitingOnly?: boolean; runsOnly?: boolean }) {
+export function SidebarBotActivity({ bot, rowThreadId, density, pendingQueued, dispatch, waitingOnly = false, runsOnly = false, showingRun = true }: { bot: Bot; rowThreadId: string; density: SidebarDensity; pendingQueued: AppState["pendingQueued"]; dispatch: Dispatch<Action>; waitingOnly?: boolean; runsOnly?: boolean; showingRun?: boolean }) {
   const others = runsOnly ? [] : (waitingOnly ? threadsWaitingOnPerson : threadsWhenTreeHidden)(bot, pendingQueued);
-  const tasks = [...others, ...runningRoutineRuns(bot)].filter((task) => task.threadId !== rowThreadId);
+  const tasks = [...others, ...runningRoutineRuns(bot)].filter((task) => task.threadId !== rowThreadId || (task.routineRunId && !showingRun));
   if (!tasks.length) return null;
   const iconOnly = density === "icons";
   return <div data-sidebar-bot-activity={bot.id} className={cn("mb-1 space-y-0.5", !iconOnly && "ml-6")}>

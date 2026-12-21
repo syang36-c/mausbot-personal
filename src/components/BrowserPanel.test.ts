@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { t } from "@/lib/i18n";
+import { ADVANCED_MODE_KEY } from "@/lib/interface-mode";
 import type { Bot } from "@/state/store";
 import { BROWSER_HELD_ELSEWHERE } from "../../shared/browser-held";
 
@@ -59,6 +60,7 @@ let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  localStorage.setItem(ADVANCED_MODE_KEY, "1");
   observers = [];
   FakeSocket.instances = [];
   FixtureEventSource.instances = [];
@@ -76,6 +78,7 @@ beforeEach(() => {
   root = createRoot(host);
 });
 afterEach(() => {
+  localStorage.removeItem(ADVANCED_MODE_KEY);
   act(() => root.unmount());
   host.remove();
   vi.restoreAllMocks();
@@ -358,6 +361,47 @@ describe("who holds the browser", () => {
     await act(async () => { page.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", shiftKey: true, bubbles: true })); });
     expect(document.activeElement).toBe(host.querySelector('input[aria-label="Browser address"]'));
   });
+
+  it("leaves Escape to the stream and Shift+Escape to the address bar while maximized", async () => {
+    await streaming("you");
+    await act(async () => button("Maximize").click());
+    const page = host.querySelector("textarea")!;
+    page.focus();
+    for (const shiftKey of [false, true]) {
+      await act(async () => { page.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", shiftKey, bubbles: true })); });
+      expect(button("Restore size")).toBeTruthy();
+      expect(document.activeElement).toBe(shiftKey ? host.querySelector('input[aria-label="Browser address"]') : page);
+    }
+  });
+
+  it("leaves Escape to the typing dialog, open menus and composition before restoring the browser", async () => {
+    await streaming("you");
+    await act(async () => button("Maximize").click());
+    const escape = (init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init });
+      (document.activeElement ?? document.body).dispatchEvent(event);
+      return event;
+    };
+    const menu = host.querySelector<HTMLDetailsElement>('summary[aria-label="Browser menu"]')!.closest("details")!;
+    menu.open = true;
+    menu.querySelector("summary")!.focus();
+    await act(async () => { escape(); });
+    expect(menu.open).toBe(false);
+    expect(button("Restore size")).toBeTruthy();
+    menu.open = true;
+    await act(async () => button(t("browser.panel.typeTextMenu")).click());
+    const dialog = host.querySelector<HTMLDialogElement>("dialog[open]")!;
+    expect(dialog).toBeTruthy();
+    await act(async () => { expect(escape().defaultPrevented).toBe(false); dialog.close(); });
+    button("Restore size").focus();
+    await act(async () => {
+      expect(escape({ isComposing: true }).defaultPrevented).toBe(false);
+      expect(escape({ altKey: true }).defaultPrevented).toBe(false);
+    });
+    expect(button("Restore size")).toBeTruthy();
+    await act(async () => { escape(); });
+    expect(button("Maximize")).toBeTruthy();
+  });
 });
 
 describe("what the person does in the panel", () => {
@@ -401,7 +445,8 @@ describe("what the person does in the panel", () => {
   });
 
   it("takes the browser for a sign-in and opens its page on a blank tab", async () => {
-    await render({ signIn: { url: "https://accounts.example.com/login", site: "example.com", nonce: 1 } });
+    const onConsumed = vi.fn();
+    await render({ signIn: { url: "https://accounts.example.com/login", site: "example.com", nonce: 1 }, onConsumed });
     const socket = FakeSocket.instances.at(-1)!;
     await act(async () => {
       socket.open();
@@ -410,9 +455,29 @@ describe("what the person does in the panel", () => {
     });
     await flush();
     expect(socket.sent).toEqual([{ type: "takeControl" }]);
+    expect(onConsumed).toHaveBeenCalledExactlyOnceWith("signIn", 1);
     await act(async () => socket.control("you"));
     await flush();
     expect(socket.sent.at(-1)).toEqual({ type: "navigate", url: "https://accounts.example.com/login" });
+  });
+
+  it("does not reclaim a handed-back browser when the blank tab for an old sign-in arrives late", async () => {
+    await render({ signIn: { url: "https://accounts.example.org", site: "example.org", nonce: 9 } });
+    const socket = FakeSocket.instances.at(-1)!;
+    await act(async () => {
+      socket.open();
+      socket.message({ type: "viewport", width: 1600, height: 1000, zoom: 1, setting: { mode: "fill" } });
+      socket.control("unclaimed");
+    });
+    await act(async () => socket.control("you"));
+    await act(async () => pill().click());
+    await flush();
+    await act(async () => {
+      socket.control("agent");
+      socket.message({ type: "tabs", tabs: [{ tabId: "late", url: "about:blank", active: true }] });
+    });
+    await flush();
+    expect(socket.sent).toEqual([{ type: "takeControl" }, { type: "resize", width: 1600, height: 1000 }, { type: "releaseControl" }]);
   });
 
   it("wakes a browser that sat unused before taking it for a sign-in", async () => {
@@ -457,6 +522,44 @@ describe("what the person does in the panel", () => {
 describe("a published page's Open", () => {
   const PAGE = "https://abcdefghijklmnopqrstuvwxyz.mausbot.page/";
   const show = (page: { url: string; nonce: number }) => act(async () => root.render(createElement(LiveBrowser, { bot, page })));
+
+  it("keeps a failed wake spent across a remount but lets a new page wake the browser", async () => {
+    const wakeAttempts = { current: {} };
+    const mount = async () => {
+      await render({ page: { url: PAGE, nonce: 3 }, wakeAttempts });
+      const socket = FakeSocket.instances.at(-1)!;
+      await act(async () => { socket.open(); socket.control("unclaimed"); socket.message({ type: "asleep" }); });
+      return socket;
+    };
+    const first = await mount();
+    expect(first.sent).toEqual([{ type: "wake" }]);
+    await act(async () => first.message({ type: "asleep" }));
+    await act(async () => root.render(null));
+    const next = await mount();
+    expect(next.sent).toEqual([]);
+    await render({ page: { url: PAGE, nonce: 4 }, wakeAttempts });
+    expect(next.sent).toEqual([{ type: "wake" }]);
+  });
+
+  it("stops after one failed automatic wake, retries manually and consumes the page only once awake", async () => {
+    const onConsumed = vi.fn();
+    await render({ page: { url: PAGE, nonce: 11 }, onConsumed });
+    const socket = FakeSocket.instances.at(-1)!;
+    await act(async () => socket.open());
+    await act(async () => { socket.control("unclaimed"); socket.message({ type: "asleep" }); });
+    await act(async () => socket.message({ type: "asleep" }));
+    await act(async () => socket.message({ type: "asleep" }));
+    expect(socket.sent).toEqual([{ type: "wake" }]);
+    expect(host.textContent).toContain(t("browser.panel.wakeFailed"));
+    expect(onConsumed).not.toHaveBeenCalled();
+    await act(async () => button(t("browser.panel.wakeAgain")).click());
+    expect(socket.sent).toEqual([{ type: "wake" }, { type: "wake" }]);
+    await act(async () => socket.message({ type: "awake" }));
+    await act(async () => socket.control("you"));
+    await act(async () => socket.message({ type: "awake" }));
+    expect(socket.sent.filter(({ type }) => type === "tabNew")).toEqual([{ type: "tabNew", url: PAGE }]);
+    expect(onConsumed).toHaveBeenCalledExactlyOnceWith("page", 11);
+  });
 
   it("opens the page in a new tab, once, taking the browser first, so the bot's own tab stays as it was", async () => {
     const socket = await streaming("agent");

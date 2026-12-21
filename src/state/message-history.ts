@@ -17,6 +17,12 @@ type HeldOwner = { id: string; messages: Message[]; threadId: string; hasMore?: 
 export function reduceOlderMessages(state: AppState, action: OlderMessages): AppState {
   const { [action.threadId]: _done, ...loadingOlder } = state.loadingOlder;
   if ((state.transcriptGeneration[action.threadId] ?? 0) !== action.generation) return { ...state, loadingOlder };
+  const { [action.threadId]: _failure, ...failedOlder } = state.failedOlder ?? {};
+  if (action.failed) {
+    const owner = [...state.bots, ...state.groups].find((candidate) => candidate.threadId === action.threadId);
+    if (owner?.messages[0]?.id === action.before) failedOlder[action.threadId] = true;
+    return { ...state, loadingOlder, failedOlder };
+  }
   const prepend = <T extends HeldOwner>(owner: T): T => {
     // A page asked for before rows that have since been let go would leave a gap: the reader pages again instead.
     if (action.before !== undefined && owner.messages[0]?.id !== action.before) return owner;
@@ -32,7 +38,7 @@ export function reduceOlderMessages(state: AppState, action: OlderMessages): App
   const groups = state.groups.map((group) => (group.threadId === action.threadId ? prepend(group) : group));
   const owner = [...bots, ...groups].find((candidate) => candidate.threadId === action.threadId);
   const unreadDivider = placeUnreadDivider(state.unreadDivider, action.threadId, owner ? visibleMessages(owner) : [], action.hasMore);
-  return { ...state, loadingOlder, bots, groups, unreadDivider };
+  return { ...state, loadingOlder, failedOlder, bots, groups, unreadDivider };
 }
 
 /** Rows a conversation keeps once the reader has left it, and the most it keeps to put a reader's place back. */
@@ -128,7 +134,7 @@ export function loadOlderPage(action: LoadOlderMessages, current: AppState, inFl
   ).finally(() => inFlight.delete(action.threadId)).then((page) => dispatch({
     type: "olderMessages", threadId: action.threadId, generation, before, messages: page.messages ?? [], hasMore: Boolean(page.hasMore),
   })).catch((error) => {
-    dispatch({ type: "olderMessages", threadId: action.threadId, generation, before, messages: [], hasMore: true });
+    dispatch({ type: "olderMessages", threadId: action.threadId, generation, before, messages: [], hasMore: true, failed: true });
     showError(error);
   });
 }

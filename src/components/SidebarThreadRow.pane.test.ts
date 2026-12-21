@@ -5,13 +5,20 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { formatTime } from "@/lib/clock-time";
 import { intlLocale, setLocale } from "@/lib/i18n";
-import { formatUpdatedAt, HelperThreadGroup, SidebarThreadRow, stampClock, useRevealedThreadRow } from "./SidebarThreadRow";
+import { formatUpdatedAt, HelperThreadGroup, SidebarThreadRow, stampClock, threadRowActions, useRevealedThreadRow, visibleSidebarThreads } from "./SidebarThreadRow";
+import { folderUnreadThreadIds, markFolderRead } from "@/lib/folder-read";
+import { SidebarConversationRow } from "./SidebarConversationRow";
+import { useSidebarRecentMessages } from "./bot-panel/Conversations";
+import { useSidebarThreadDrag } from "./SidebarThreadDrag";
+import type { Bot } from "@/state/store";
 
 vi.mock("@/lib/interface-mode", async (original) => ({ ...await original<typeof import("@/lib/interface-mode")>(), useAdvancedMode: () => true }));
 
 type Props = ComponentProps<typeof SidebarThreadRow>;
 const now = new Date(2026, 11, 20, 0, 2).getTime();
 const task = { threadId: "notes", title: "Notes", updatedAt: now, openedBy: { botId: "pm", name: "Parker", at: 1 } };
+const bot: Bot = { id: "bot", name: "Maus", title: "", description: "", notifications: true, unread: false, color: "green",
+  threadId: "old", messages: [], modelSelection: { instanceId: "fake", model: "m" } };
 let host: HTMLDivElement;
 let root: Root;
 
@@ -24,6 +31,7 @@ beforeEach(() => {
 afterEach(() => {
   flushSync(() => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -94,14 +102,21 @@ it.each([
   expect(fallback.querySelector('[role="img"]')).toBeNull();
 });
 
-it("describes a pinned main thread on its pane star without adding a pin", () => {
+it("keeps the pane pin independent of the star and omits redundant main markers", () => {
   const props = { main: true, task: { ...task, pinned: true } };
   const row = draw(props);
   const star = row.querySelector("[data-main-thread-mark]")!;
   expect(star.getAttribute("aria-label")).toBe("Main thread");
-  expect(star.getAttribute("aria-description")).toBe("Pinned");
+  expect(star.hasAttribute("aria-description")).toBe(false);
+  expect(star.classList.contains("[&>svg]:fill-none")).toBe(true);
+  expect(row.querySelector('[aria-label="Pinned"]')?.getAttribute("width")).toBe("12");
   expect(row.title).toContain("Pinned");
-  expect(row.querySelectorAll("svg")).toHaveLength(1);
+  expect(row.querySelectorAll("svg")).toHaveLength(2);
+  const standard = draw({ ...props, task: { ...props.task, title: "Main" } });
+  expect(standard.querySelector("[data-main-thread-mark]")).toBeNull();
+  expect(standard.querySelectorAll("svg")).toHaveLength(1);
+  expect(standard.getAttribute("aria-label")).toBe("Main");
+  expect(document.getElementById(standard.getAttribute("aria-describedby")!)!.textContent!.match(/Pinned/g)).toHaveLength(1);
   const sidebar = draw({ ...props, pane: false });
   expect(sidebar.title).not.toContain("Pinned");
   expect(sidebar.querySelector("[data-main-thread-mark]")!.hasAttribute("aria-description")).toBe(false);
@@ -123,7 +138,9 @@ it("keeps a pane status line without a preview or byline", () => {
   const row = draw({ task: { threadId: "wait", title: "Decision", activity: "waiting-on-you" } });
   const [heading, detail] = row.firstElementChild!.children;
   expect(heading.textContent).toBe("Decision");
-  expect(detail.textContent).toBe("Waiting");
+  expect(detail.textContent).toBe("Needs you");
+  expect(draw({ task: { threadId: "team", title: "Review", waitingForTeammates: true, busy: true } }).textContent).toBe("ReviewWaiting on teammate");
+  expect(draw({ task: { threadId: "queue", title: "Later", queued: true } }).textContent).toBe("LaterQueued");
 });
 
 it("keeps the sidebar byline beside the title and the relative time and model outside the button", () => {
@@ -171,23 +188,28 @@ it.each([{ pane: true, title: "" }, { pane: false, title: "New thread" }])("name
   expect(document.querySelector("#confirm-dialog-body")?.textContent).toContain("“First”");
 });
 
-it.each([
-  { title: "New thread", height: "h-8" },
-  { title: "Notes", height: "h-12" },
-])("preserves the pane height $height while renaming", ({ title, height }) => {
+it.each(["New thread", "Notes"])("preserves pane height through preview loading and renaming %s", (title) => {
+  const loading = draw({ task: { threadId: "notes", title }, previewLoading: true });
+  expect(loading.classList.contains("min-h-12")).toBe(true);
+  expect(loading.querySelector(".h-2")).not.toBeNull();
   const row = draw({ task: { threadId: "notes", title }, preview: "Latest" });
+  expect(row).toBe(loading);
+  expect(row.classList.contains("min-h-12")).toBe(true);
+  expect(row.querySelector(".h-2")).toBeNull();
+  expect(host.querySelector("[aria-expanded]")!.classList.contains(title === "Notes" ? "top-1" : "top-1/2")).toBe(true);
   flushSync(() => row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
   const input = host.querySelector("input")!;
-  expect(input.parentElement!.classList.contains(height)).toBe(true);
+  expect(input.parentElement!.classList.contains("h-12")).toBe(true);
   expect(input.classList.contains("my-0")).toBe(true);
 });
 
 it.each(["Enter", "Escape", "blur"])("restores pane row focus only for keyboard rename completion via %s", async (end) => {
-  const row = draw({ task: { ...task, title: "New thread" }, preview: "First" }, { task: { threadId: "other", title: "Other" } });
+  const onRename = vi.fn();
+  const row = draw({ task: { ...task, title: "New thread" }, preview: "First", onRename }, { task: { threadId: "other", title: "Other" } });
   const other = host.querySelector<HTMLButtonElement>('[data-sidebar-thread-row="other"]')!;
   flushSync(() => row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
   const input = host.querySelector("input")!;
-  expect(input.value).toBe("New thread");
+  expect(input.value).toBe("Untitled chat");
   expect(input.parentElement!.querySelector("[aria-expanded]")).toBeNull();
   flushSync(() => {
     if (end === "blur") other.focus();
@@ -196,6 +218,19 @@ it.each(["Enter", "Escape", "blur"])("restores pane row focus only for keyboard 
   await new Promise(requestAnimationFrame);
   expect(host.querySelector("input")).toBeNull();
   expect(document.activeElement).toBe(end === "blur" ? other : host.querySelector('[data-sidebar-thread-row="notes"]'));
+  expect(onRename).not.toHaveBeenCalled();
+});
+
+it("starts F2 with the localized factory title without saving a translation or preview on blur", () => {
+  setLocale("zh");
+  const onRename = vi.fn();
+  const row = draw({ task: { ...task, title: "New thread" }, preview: "First", onRename });
+  flushSync(() => row.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true })));
+  const input = host.querySelector("input")!;
+  expect(input.value).toBe("未命名对话");
+  flushSync(() => input.blur());
+  expect(host.querySelector("input")).toBeNull();
+  expect(onRename).not.toHaveBeenCalled();
 });
 
 it.each([true, false])("returns focus after Enter removes a search row only if focus is on body=%s", async (onBody) => {
@@ -241,13 +276,294 @@ it("scopes reveal to its list and consumes a nonce only after scrolling a mounte
 
 it("uses the pane hover and count styles only for pane helper groups", () => {
   const row = draw({});
-  expect(row.parentElement!.classList.contains("hover:bg-raised/60")).toBe(true);
+  expect(row.parentElement!.classList.contains("hover:bg-ink/[0.04]")).toBe(true);
   for (const pane of [true, false]) {
     flushSync(() => root.render(createElement(HelperThreadGroup, { tasks: [task], pane, renderThread: () => null })));
     const toggle = host.querySelector("button")!;
-    expect(toggle.classList.contains("hover:bg-raised/60")).toBe(pane);
+    expect(toggle.classList.contains("hover:bg-ink/[0.04]")).toBe(pane);
     expect(toggle.classList.contains("rounded-lg")).toBe(pane);
     expect(toggle.lastElementChild!.classList.contains("text-ink-tertiary")).toBe(pane);
     expect(toggle.lastElementChild!.classList.contains("opacity-50")).toBe(!pane);
+    flushSync(() => toggle.click());
+    expect(host.querySelector('[role="group"]')?.classList.contains("ps-3")).toBe(pane);
+    expect(host.querySelector('[role="group"]')?.classList.contains("space-y-0.5")).toBe(pane);
+    flushSync(() => toggle.click());
   }
+});
+
+it("keeps the current bar when checked and describes unavailable running rows", () => {
+  const row = draw({ current: true });
+  expect(row.parentElement!.classList.contains("bg-ink/[0.06]")).toBe(true);
+  expect(row.classList.contains("focus-visible:-outline-offset-2!")).toBe(true);
+  draw({ current: true, selectMode: true, checked: true, task: { ...task, link: "https://example.org" } });
+  expect(row.parentElement!.classList.contains("bg-accent/10")).toBe(true);
+  expect(row.parentElement!.classList.contains("before:bg-accent")).toBe(true);
+  expect(host.querySelector("a")).toBeNull();
+  draw({ selectMode: true, task: { ...task, busy: true } });
+  expect(document.getElementById(row.getAttribute("aria-describedby")!)!.textContent).toContain("Running threads cannot be selected");
+});
+
+it("keeps archived unread titles prominent and shows archive alongside the closer", () => {
+  const title = "公众号编辑部".repeat(15);
+  const row = draw({ task: { ...task, title, archivedAt: 0, unread: true, pinned: true, closedBy: { name: "A", botId: "a", at: 1 } } });
+  const name = row.querySelector<HTMLElement>("[dir=auto]")!;
+  expect(name.title).toBe(title);
+  expect(name.classList.contains("font-[650]")).toBe(true);
+  expect(name.classList.contains("text-ink")).toBe(true);
+  expect(row.querySelector('[aria-label="Unread"]')?.classList.contains("size-2")).toBe(true);
+  expect(row.querySelector('[aria-label="Archived"]')).not.toBeNull();
+  expect(row.querySelector("time")?.classList.contains("text-[11px]")).toBe(true);
+  expect(row.querySelector("time")?.textContent).toMatch(/AM/);
+  const description = document.getElementById(row.getAttribute("aria-describedby")!)!.textContent!;
+  expect(description).toContain("Unread · Pinned · Archived · closed by A");
+  expect(description).toContain(formatUpdatedAt(now));
+});
+
+it("shows the live step with the previous preview in its tooltip and keeps other summaries", () => {
+  const row = draw({ task: { ...task, busy: true }, current: true, activityLabel: "Reading a file", preview: "Prior" },
+    { task: { ...task, threadId: "other", busy: true }, preview: "Other summary" });
+  expect(row.querySelector('[title="Prior"]')?.textContent).toBe("Reading a file");
+  expect(host.querySelector('[data-sidebar-thread-row="other"]')?.textContent).toContain("Other summary");
+});
+
+it("opens once before double-click rename and toggles once in bulk", () => {
+  const onSelect = vi.fn(), onToggleSelect = vi.fn();
+  const clickTwice = (row: HTMLElement) => flushSync(() => {
+    for (const detail of [1, 2]) row.dispatchEvent(new MouseEvent("click", { detail, bubbles: true }));
+    row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+  clickTwice(draw({ onSelect, onToggleSelect, selectMode: true }));
+  expect(onToggleSelect).toHaveBeenCalledOnce();
+  expect(host.querySelector("input")).toBeNull();
+  clickTwice(draw({ onSelect, onToggleSelect }));
+  expect(onSelect).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(host.querySelector("input"));
+});
+
+const key = (el: Element, key: string, shiftKey = false) => flushSync(() =>
+  el.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true })));
+const sheet = () => document.querySelector<HTMLElement>("[data-thread-overlay]")!;
+const action = () => host.querySelector<HTMLButtonElement>("[aria-expanded]")!;
+const pick = (text: string) => flushSync(() => [...sheet().querySelectorAll("button")].find(b => b.textContent === text)!.click());
+
+it("uses F2 without opening a thread and respects shared and read-only restrictions", () => {
+  const onSelect = vi.fn();
+  const row = draw({ task: { ...task, sharedChat: true }, onSelect });
+  key(row, "F2");
+  expect(host.querySelector("input")).toBeNull();
+  draw({ onSelect });
+  key(row, "F2");
+  expect(document.activeElement).toBe(host.querySelector("input"));
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+it("limits a read-only row to link copy and personal read without opening it", async () => {
+  const dispatch = vi.fn(), onSelect = vi.fn();
+  const fetch = vi.fn(async () => Response.json({ bot: { id: "bot" } }));
+  vi.stubGlobal("fetch", fetch);
+  const row = draw({ ...threadRowActions("bot", dispatch), task: { ...task, unread: true }, onSelect, readOnly: true, draggable: true });
+  expect(row.hasAttribute("draggable")).toBe(false);
+  key(row, "F2");
+  flushSync(() => row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+  expect(host.querySelector("input")).toBeNull();
+  flushSync(() => action().click());
+  expect([...sheet().querySelectorAll("button")].map(b => b.textContent)).toEqual(["Copy link", "Mark as read"]);
+  pick("Mark as read");
+  expect(document.activeElement).toBe(action());
+  await vi.waitFor(() => expect(dispatch).toHaveBeenCalledWith({ type: "botPatched", bot: { id: "bot" } }));
+  expect(fetch).toHaveBeenCalledWith("/api/bots/bot/read", expect.objectContaining({ method: "POST", body: '{"threadId":"notes"}' }));
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+it("excludes main and routine records from folder reads and folder-name search and only permits unfiling main", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  const folders = [{ id: "f", name: "Archive" }];
+  const filed = { ...task, createdAt: 1, projectId: "f", unread: true };
+  const tasks = [filed, { ...filed, threadId: "run", routineRunId: "r" }, { ...filed, threadId: "child" }];
+  const owner = { id: "bot", mainThreadId: task.threadId, threadId: "child", unread: true, tasks };
+  expect(folderUnreadThreadIds(owner, "f")).toEqual(["child"]);
+  expect(visibleSidebarThreads(tasks, "child", "archive", folders, true, [], task.threadId)).toEqual([tasks[2]]);
+  const request = vi.fn().mockResolvedValue({ bot: owner });
+  await markFolderRead(owner, "f", request, vi.fn());
+  expect(request).toHaveBeenCalledExactlyOnceWith("/api/bots/bot/read", { method: "POST", body: '{"threadId":"child"}' });
+  const onMove = vi.fn();
+  draw({ main: true, task: filed, folders, onMove });
+  flushSync(() => action().click());
+  expect(sheet().querySelector("select")).toBeNull();
+  pick("Remove from folder");
+  expect(onMove).toHaveBeenCalledExactlyOnceWith(filed, null);
+});
+
+it("aligns pane menus to the end, returns to their opener and dismisses only for owner scroll or hide", () => {
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  host.dataset.botThreadsPane = "";
+  host.dataset.botThreadsScroll = "";
+  const row = draw({});
+  const trigger = action();
+  vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(new DOMRect(300, 40, 24, 24));
+  flushSync(() => trigger.click());
+  expect(sheet().style.left).toBe("104px");
+  expect(sheet().style.top).toBe("70px");
+  const items = [...sheet().querySelectorAll("button")];
+  key(items[0]!, "ArrowDown");
+  expect(document.activeElement).toBe(items[1]);
+  key(items[1]!, "End");
+  expect(document.activeElement).toBe(items.at(-1));
+  key(items.at(-1)!, "Tab");
+  expect(sheet()).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  key(row, "F10", true);
+  key(sheet(), "Escape");
+  expect(document.activeElement).toBe(row);
+  flushSync(() => trigger.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 130, clientY: 170 })));
+  expect(sheet().style.left).toBe("130px");
+  expect(sheet().style.top).toBe("170px");
+  flushSync(() => sheet().dispatchEvent(new Event("scroll")));
+  expect(sheet()).not.toBeNull();
+  flushSync(() => host.dispatchEvent(new Event("scroll")));
+  expect(sheet()).toBeNull();
+  flushSync(() => trigger.click());
+  host.hidden = true;
+  flushSync(() => host.dispatchEvent(new Event("threadspanehide")));
+  expect(sheet()).toBeNull();
+});
+
+it("keeps a reopened menu when the old title request succeeds and follows the pinned row", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  host.dataset.botThreadsScroll = "";
+  const onRegenerateTitle = vi.fn(), onPin = vi.fn();
+  const row = draw({ onRegenerateTitle, onPin });
+  const scroll = vi.spyOn(row, "scrollIntoView");
+  flushSync(() => action().click());
+  pick("Regenerate title");
+  key(sheet(), "Escape");
+  flushSync(() => action().click());
+  flushSync(() => onRegenerateTitle.mock.calls[0]![1](true));
+  expect(sheet()).not.toBeNull();
+  pick("Pin");
+  await new Promise(requestAnimationFrame);
+  expect(onPin).toHaveBeenCalledWith(task, true);
+  expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+  expect(document.activeElement).toBe(row);
+});
+
+it("scrolls the current pane row on show and draft completion without replaying a reveal", () => {
+  host.dataset.botThreadsPane = "";
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  function List({ id }: { id: string | null }) {
+    const list = useRef<HTMLDivElement>(null);
+    useRevealedThreadRow({ threadId: "notes", nonce: 10 }, id, list);
+    return createElement("div", { ref: list }, createElement("button", { "data-sidebar-thread-row": id }));
+  }
+  const render = (id: string | null) => flushSync(() => root.render(createElement(List, { id })));
+  host.hidden = true;
+  render("notes");
+  expect(scroll).not.toHaveBeenCalled();
+  host.hidden = false;
+  host.dispatchEvent(new Event("threadspaneshow"));
+  render("notes");
+  expect(scroll).toHaveBeenCalledTimes(1);
+  render(null);
+  render("draft-sent");
+  render("draft-sent");
+  expect(scroll).toHaveBeenCalledTimes(2);
+  expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+});
+
+it("shows a neutral pending switch only before the destination becomes current", () => {
+  const render = (threadId: string) => {
+    flushSync(() => root.render(createElement(SidebarConversationRow, {
+      task, bot: { ...bot, threadId, switchingTo: "notes" }, instances: [], generation: 0, ownerId: bot.id, current: threadId === "notes", pane: true, locale: "en",
+      onSelect: vi.fn(), onDelete: vi.fn(), onRename: vi.fn(),
+    })));
+    return host.querySelector("[data-sidebar-thread-row]")!;
+  };
+  const row = render("old");
+  expect(row.getAttribute("aria-busy")).toBe("true");
+  expect(row.querySelector("time")).toBeNull();
+  expect(row.querySelector(".text-ink-tertiary.animate-spin")).not.toBeNull();
+  expect(render("notes").getAttribute("aria-busy")).toBeNull();
+  expect(row.getAttribute("aria-current")).toBe("page");
+  expect(row.querySelector("time")).not.toBeNull();
+});
+
+it("settles failed pane previews and retries on re-entry without retrying empty results", async () => {
+  const fetch = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(Response.json({ messages: [] }));
+  vi.stubGlobal("fetch", fetch);
+  function Preview({ visible }: { visible: boolean }) {
+    const line = useSidebarRecentMessages(bot, { threadId: "retry" }, visible, 0);
+    return line.loading ? "loading" : line.messages ? "empty" : "missing";
+  }
+  const render = (visible: boolean) => flushSync(() => root.render(createElement(Preview, { visible })));
+  render(true);
+  expect(host.textContent).toBe("loading");
+  await vi.waitFor(() => expect(host.textContent).toBe("missing"));
+  render(true);
+  expect(fetch).toHaveBeenCalledOnce();
+  render(false);
+  render(true);
+  await vi.waitFor(() => expect(host.textContent).toBe("empty"));
+  render(false);
+  render(true);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("offers a sticky unfile target only while dragging an enabled pane row", () => {
+  function List({ enabled }: { enabled: boolean }) {
+    const drag = useSidebarThreadDrag({ tasks: [{ threadId: "filed", projectId: "work" }], folderIds: ["work"], onMove: vi.fn(), pane: true });
+    return createElement("div", drag.zone, createElement("button", { "data-sidebar-thread-row": "filed", draggable: enabled }), drag.slot);
+  }
+  for (const enabled of [false, true]) {
+    flushSync(() => root.render(createElement(List, { enabled })));
+    const event = new MouseEvent("dragstart", { bubbles: true });
+    Object.defineProperty(event, "dataTransfer", { value: { setData: vi.fn() } });
+    flushSync(() => host.querySelector("button")!.dispatchEvent(event));
+    expect(Boolean(host.querySelector("[data-thread-drop-unfiled].sticky.bottom-2"))).toBe(enabled);
+  }
+});
+
+it("keeps focus through menu content resizes but closes when the pane changes width", () => {
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  let resize!: () => void;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { resize = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  host.dataset.botThreadsPane = "";
+  const width = vi.spyOn(host, "offsetWidth", "get").mockReturnValue(256);
+  draw({});
+  flushSync(() => action().click());
+  const buttons = sheet().querySelectorAll("button");
+  key(buttons[0]!, "ArrowDown");
+  vi.spyOn(sheet(), "offsetHeight", "get").mockReturnValue(window.innerHeight);
+  flushSync(() => resize());
+  expect(document.activeElement).toBe(buttons[1]);
+  expect(sheet().style.top).toBe("8px");
+  width.mockReturnValue(320);
+  flushSync(() => resize());
+  expect(sheet()).toBeNull();
+  expect(document.activeElement).toBe(action());
+});
+
+it("leaves folder choices to Select and follows a move into a collapsed folder", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  host.dataset.botThreadsScroll = "";
+  const onMove = vi.fn(() => root.render(createElement("button", { "data-sidebar-folder-label": "work", "aria-expanded": false })));
+  draw({ onMove, folders: [{ id: "work", name: "Work" }] });
+  flushSync(() => action().click());
+  const trigger = sheet().querySelector<HTMLButtonElement>("[data-select-trigger]")!;
+  trigger.focus();
+  key(trigger, "ArrowDown");
+  const list = document.querySelector('[role="listbox"]')!;
+  expect(list).not.toBeNull();
+  key(list, "End");
+  expect(sheet()).not.toBeNull();
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  key(list, "Enter");
+  await new Promise(requestAnimationFrame);
+  expect(onMove).toHaveBeenCalledExactlyOnceWith(task, "work");
+  expect(sheet()).toBeNull();
+  expect(document.activeElement).toBe(host.querySelector("[data-sidebar-folder-label]"));
+  expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
 });

@@ -1,5 +1,6 @@
 import type { Dispatch } from "react";
 import { noteNewChatLanding } from "@/lib/drafts";
+import { composerTakesFocusOnOpen } from "@/lib/composer-attachments";
 import { isBotLimitRefusal } from "@/lib/bot-limit";
 import { randomUuid } from "@/lib/random-uuid";
 import { isNoAiRefusal } from "./chat-error";
@@ -129,7 +130,15 @@ export function createNewChat(effects: Effects) {
     if (action.type === "newTask" && action.cwd === undefined) {
       effects.navigated(action.botId);
       effects.rawDispatch({ ...action, blankChat: ++sessions });
-      focusComposer();
+      const session = effects.state().newChat?.session;
+      if (session !== undefined && typeof requestAnimationFrame === "function" && !window.matchMedia?.("(hover: none) and (pointer: coarse)").matches) {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const { newChat, selectedId, activeView } = effects.state();
+          if (newChat?.session !== session || selectedId !== action.botId || activeView !== "chat" || document.querySelector('[aria-modal="true"]')) return;
+          const input = document.querySelector<HTMLTextAreaElement>('main[data-look="chat"] [data-tour="composer"] textarea:not([disabled])');
+          if (input && composerTakesFocusOnOpen(document.activeElement, input)) input.focus();
+        }));
+      }
       return true;
     }
     const state = effects.state(), open = state.newChat;
@@ -198,9 +207,4 @@ export function createNewChat(effects: Effects) {
     if (prepared.size || keys.size) queueMicrotask(leftBehind);
     return taken;
   };
-}
-
-function focusComposer() {
-  if (typeof requestAnimationFrame !== "function" || window.matchMedia?.("(hover: none) and (pointer: coarse)").matches) return;
-  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('main[data-look="chat"] textarea')?.focus()));
 }

@@ -2,13 +2,15 @@ import { Check, FileText, Globe, Monitor, Signpost, Sparkles, Terminal, Users, X
 import { useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent } from "react";
 
 import { appMeta, BARE_READ } from "../../../shared/skill-burger/apps";
+import { isSkillName, SKILL_NAME_MAX } from "../../../shared/skill-md";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { composedFor } from "../../../shared/skill-burger/draft-view";
 import type { BurgerLayer } from "../../../shared/skill-burger/layers";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { imeComposing } from "@/lib/send-key";
-import { rememberSavedRun, removeBurger, saveBurger, savedRun, type DraftView, type SavedWorkflow } from "@/lib/skill-burger";
+import { rememberSavedRun, removeBurger, saveBurger, useSavedRun, type DraftView } from "@/lib/skill-burger";
 import { ServiceIcon } from "../ServiceIcon";
 import { DraftInputs, DraftSteps, replayLine, type InputChoices } from "./DraftSteps";
 import { BurgerPill, PILL_ACTION, pillMarks, Sheen, WithCount } from "./BurgerPill";
@@ -56,7 +58,7 @@ const ICON_BUTTON =
   "flex size-7 shrink-0 items-center justify-center rounded-lg text-ink-secondary outline-none transition-colors hover:bg-ink/[0.06] hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/60 motion-reduce:transition-none";
 const FIELD = "w-full min-w-0 rounded-md border border-hairline/60 bg-card px-1.5 py-0.5 text-ink outline-none focus:border-accent";
 
-type Saving = { state: "idle" } | { state: "saving" } | { state: "saved"; skill: SavedWorkflow } | { state: "undone" } | { state: "error"; message: string };
+type Saving = { state: "idle" } | { state: "saving" } | { state: "undone" } | { state: "error"; message: string };
 
 export function SkillBurger({ run, layers, draft, summary: initialSummary, canSave, busy = false, botId, threadId, onDismiss }: {
   /** The run this card is for, so a save is remembered when the card comes back. */
@@ -80,8 +82,11 @@ export function SkillBurger({ run, layers, draft, summary: initialSummary, canSa
   const [own, setOwn] = useState<{ summary: string | null; name: string }>({ summary: null, name: "" });
   const [field, setField] = useState<{ summary: string; name: string } | null>(null);
   const advanced = useAdvancedMode();
-  const [saving, setSaving] = useState<Saving>(() => { const skill = savedRun(run); return skill ? { state: "saved", skill } : { state: "idle" }; });
-  useEffect(() => { rememberSavedRun(run, saving.state === "saved" ? saving.skill : null); }, [run, saving]);
+  const phone = useMediaQuery(PHONE_LAYOUT);
+  const desktop = advanced && !phone;
+  const [saving, setSaving] = useState<Saving>({ state: "idle" });
+  const saved = useSavedRun(run);
+  const [composing, setComposing] = useState(false);
   const summaryField = useRef<HTMLInputElement>(null);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const [inputs, setInputs] = useState<InputChoices>({});
@@ -89,7 +94,12 @@ export function SkillBurger({ run, layers, draft, summary: initialSummary, canSa
   const name = own.name;
   const editing = field !== null;
   const live = layers.some((layer) => layer.status === "running");
-  const saved = saving.state === "saved" ? saving.skill : null;
+  const commandName = desktop ? field?.name : field?.name.replace(/^-+|-+$/g, "");
+  const invalid = Boolean(desktop && commandName && !isSkillName(commandName));
+  const undoing = saved?.undo === "pending";
+  const undoFailed = saved?.undo === "failed";
+  const undoLabel = t(undoing ? "skillBurger.undoing" : undoFailed ? "skillBurger.retryUndo" : "common.undo");
+  const saveLabel = t(desktop ? "skillBurger.pill.add" : "skillBurger.add");
 
   useEffect(() => {
     if (editing) summaryField.current?.select();
@@ -99,7 +109,8 @@ export function SkillBurger({ run, layers, draft, summary: initialSummary, canSa
     if (!saved) setField({ summary, name });
   };
   const endEdit = (keep: boolean) => {
-    if (keep && field) setOwn({ summary: !field.summary.trim() ? own.summary : field.summary.trim() === initialSummary ? null : field.summary.trim(), name: field.name.replace(/^-+|-+$/g, "") });
+    if (keep && invalid) return;
+    if (keep && field) setOwn({ summary: !field.summary.trim() ? own.summary : field.summary.trim() === initialSummary ? null : field.summary.trim(), name: commandName ?? "" });
     setField(null);
   };
   const setSummary = (value: string) => setField((current) => current && { ...current, summary: value });
@@ -116,8 +127,8 @@ export function SkillBurger({ run, layers, draft, summary: initialSummary, canSa
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); endEdit(false); }
   };
   const save = async () => {
-    if (saving.state === "saving") return;
-    const words = field ? { summary: field.summary.trim() || summary, name: field.name.replace(/^-+|-+$/g, "") } : { summary, name };
+    if (saving.state === "saving" || invalid || composing) return;
+    const words = { summary: field?.summary.trim() || summary, name: commandName ?? name };
     setField(null);
     setSaving({ state: "saving" });
     try {
@@ -126,18 +137,21 @@ export function SkillBurger({ run, layers, draft, summary: initialSummary, canSa
         botId, threadId, summary: words.summary.trim() || undefined, name: words.name || undefined,
         ...(skipped.size ? { skip: [...skipped] } : {}), ...(Object.keys(changedInputs).length ? { inputs: changedInputs } : {}),
       });
-      setSaving({ state: "saved", skill });
+      rememberSavedRun(run, { skill, undo: "idle" });
+      setSaving({ state: "idle" });
     } catch (cause) {
       setSaving({ state: "error", message: cause instanceof Error && cause.message ? cause.message : t("skillBurger.saveFailed") });
     }
   };
   const undo = async () => {
-    if (!saved) return;
+    if (!saved || undoing) return;
+    rememberSavedRun(run, { skill: saved.skill, undo: "pending" });
     try {
-      await removeBurger(saved);
+      await removeBurger(saved.skill);
+      rememberSavedRun(run, null);
       setSaving({ state: "undone" });
-    } catch (cause) {
-      setSaving({ state: "error", message: cause instanceof Error && cause.message ? cause.message : t("skillBurger.undoFailed") });
+    } catch {
+      rememberSavedRun(run, { skill: saved.skill, undo: "failed" });
     }
   };
 
@@ -146,8 +160,9 @@ export function SkillBurger({ run, layers, draft, summary: initialSummary, canSa
   const count = [stepCount === 1 ? t("skillBurger.layersOne") : t("skillBurger.layersMany", { count: stepCount }), draft && !saved ? replayLine(draft.steps, skipped) : ""].filter(Boolean).join(" · ");
   const cooking = busy || live;
   const failed = !cooking && layers.some((layer) => layer.status === "failed");
+  const runningKey = desktop ? stepCount === 1 ? "skillBurger.runningOne" : "skillBurger.running" : "skillBurger.pill.cooking";
   const pillLabel = cooking
-    ? <Sheen text={t("skillBurger.pill.cooking", { count: stepCount })}><WithCount template={t("skillBurger.pill.cooking")} count={stepCount} /></Sheen>
+    ? <Sheen text={t(runningKey, { count: stepCount })}><WithCount template={t(runningKey)} count={stepCount} /></Sheen>
     : stepCount === 1 ? t("skillBurger.layersOne") : <WithCount template={t("skillBurger.layersMany")} count={stepCount} />;
   return (
     <section
@@ -176,14 +191,19 @@ export function SkillBurger({ run, layers, draft, summary: initialSummary, canSa
               {advanced && <input
                 dir="ltr"
                 value={field.name}
-                maxLength={64}
-                placeholder={t("skillBurger.namePlaceholder")}
-                aria-label={t("skillBurger.editName")}
-                onChange={(event) => setName(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))}
+                maxLength={SKILL_NAME_MAX}
+                placeholder={t(desktop ? "skillBurger.commandName" : "skillBurger.namePlaceholder")}
+                aria-label={t(desktop ? "skillBurger.commandName" : "skillBurger.editName")}
+                aria-invalid={invalid && !composing || undefined}
+                aria-describedby={invalid && !composing ? `${panelId}-name-error` : undefined}
+                onCompositionStart={() => setComposing(desktop)}
+                onCompositionEnd={() => setComposing(false)}
+                onChange={(event) => setName(desktop ? event.target.value : event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))}
                 onKeyDown={editKeys}
                 onBlur={leaveEdit}
                 className={cn(FIELD, "mt-1 font-mono text-[11px] text-ink-secondary")}
               />}
+              {invalid && !composing && <span id={`${panelId}-name-error`} role="alert" className="mt-1 text-[12px] text-danger">{t("skillBurger.invalidName")}</span>}
             </>
           ) : (
             <button
@@ -241,19 +261,20 @@ export function SkillBurger({ run, layers, draft, summary: initialSummary, canSa
       </ol>
       )}
 
-      {saved && (
+      {saved && (!desktop || !folded) && (
         <div className="burger-bun burger-bun-bottom flex min-h-10 items-center rounded-b-[18px] rounded-t-[8px] bg-raised shadow-sm">
           <div className="flex w-full items-center gap-2 px-3 text-[13px]">
             <Check size={14} aria-hidden="true" className="shrink-0 text-success" />
             <span className="min-w-0 flex-1 truncate">{t("skillBurger.saved")}</span>
-            <button type="button" onClick={() => void undo()} className="shrink-0 rounded-md px-1.5 py-0.5 font-medium text-accent-text outline-none hover:bg-ink/[0.06] focus-visible:ring-2 focus-visible:ring-accent/60">
-              {t("common.undo")}
+            <button type="button" disabled={undoing} onClick={() => void undo()} className="shrink-0 rounded-md px-1.5 py-0.5 font-medium text-accent-text outline-none hover:bg-ink/[0.06] focus-visible:ring-2 focus-visible:ring-accent/60">
+              {undoLabel}
             </button>
           </div>
         </div>
       )}
       </div>
       </div>
+      {undoFailed && <p role="alert" className="px-3 text-[12px] text-danger">{t("skillBurger.undoError")}</p>}
       {(saving.state === "error" || saving.state === "undone") && (
         <p role={saving.state === "error" ? "alert" : "status"} className={cn("px-3 text-[12px]", saving.state === "error" ? "text-danger" : "text-ink-secondary")}>
           {saving.state === "error" ? saving.message : t("skillBurger.undone")}
@@ -268,8 +289,10 @@ export function SkillBurger({ run, layers, draft, summary: initialSummary, canSa
         toggleLabel={toggleLabel}
         onToggle={() => setFolded((value) => !value)}
         action={saved
-          ? <span className="flex size-7 shrink-0 items-center justify-center text-success" title={t("skillBurger.saved")}><Check size={14} aria-label={t("skillBurger.saved")} /></span>
-          : <button type="button" onClick={() => void save()} disabled={!canSave || cooking || saving.state === "saving"} aria-label={t("skillBurger.add")} title={cooking ? t("skillBurger.waitForRun") : t("skillBurger.add")} className={PILL_ACTION}>{t("skillBurger.pill.add")}</button>}
+          ? desktop && folded
+            ? <span className="flex items-center gap-1 text-[12px] text-success"><span role="status">{t("skillBurger.savedShort")}</span> · <button type="button" onClick={() => void undo()} disabled={undoing} className={PILL_ACTION}>{undoLabel}</button></span>
+            : <span className="flex size-7 shrink-0 items-center justify-center text-success" title={t("skillBurger.saved")}><Check size={14} aria-label={t("skillBurger.saved")} /></span>
+          : <button type="button" onClick={() => void save()} disabled={!canSave || cooking || saving.state === "saving" || invalid || composing} aria-label={saveLabel} title={!desktop && cooking ? t("skillBurger.waitForRun") : saveLabel} className={PILL_ACTION}>{t("skillBurger.pill.add")}</button>}
       />
     </section>
   );

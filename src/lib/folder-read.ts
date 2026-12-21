@@ -1,6 +1,6 @@
 import type { Bot, BotAnnouncement, Group } from "@/state/store";
 
-type FolderBot = Pick<Bot, "id" | "threadId" | "unread" | "tasks">;
+type FolderBot = Pick<Bot, "id" | "threadId" | "mainThreadId" | "unread" | "tasks">;
 type DepartmentBot = FolderBot & Pick<Bot, "section" | "hidden">;
 type DepartmentGroup = Pick<Group, "id" | "threadId" | "unread" | "section" | "dm"> & {
   tasks?: Array<Pick<NonNullable<Group["tasks"]>[number], "threadId" | "unread">>;
@@ -15,7 +15,7 @@ export function botUnreadThreadIds(bot: FolderBot): string[] {
 
 export function folderUnreadThreadIds(bot: FolderBot, projectId: string): string[] {
   return (bot.tasks ?? [])
-    .filter((task) => task.projectId === projectId && (task.unread ?? (task.threadId === bot.threadId && bot.unread)))
+    .filter((task) => task.projectId === projectId && task.threadId !== bot.mainThreadId && !task.routineRunId && (task.unread ?? (task.threadId === bot.threadId && bot.unread)))
     .map((task) => task.threadId);
 }
 
@@ -36,7 +36,7 @@ export async function markBotRead(
   await markThreadsRead(bot.id, botUnreadThreadIds(bot), request, onRead);
 }
 
-async function markThreadsRead(
+export async function markThreadsRead(
   botId: string,
   threadIds: readonly string[],
   request: (path: string, init?: RequestInit) => Promise<{ bot: BotAnnouncement }>,

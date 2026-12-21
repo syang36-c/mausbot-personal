@@ -35,7 +35,7 @@ vi.mock("@/lib/product-events", () => ({ engineSignedIn: vi.fn() }));
 vi.mock("@/components/ClaudeSignIn", async () => {
   const { useStoreSelector } = await import("@/state/store-select");
   const { claudeSignInWay } = await import("@/lib/claude-sign-in");
-  return { claudeSignInLink: () => null, useClaudeSignInWay: () => useStoreSelector((state) => claudeSignInWay(state.claudeSignIn)) };
+  return { claudeSignInLink: (link: string) => link === "https://claude.ai/oauth" ? link : null, useClaudeSignInWay: () => useStoreSelector((state) => claudeSignInWay(state.claudeSignIn)) };
 });
 
 import { api } from "@/state/store";
@@ -235,4 +235,30 @@ describe("the pill at the computer itself", () => {
     await settle();
     expect(calls().filter(([path, init]) => path === "/api/instances/claude/auth/terminal" && (init as { method?: string } | undefined)?.method === "POST")).toHaveLength(2);
   });
+});
+
+it.each(["paste-code", "device-code", "browser-pkce"] as const)("reopens the verified %s page and cancels its current flow without polling again", async (method) => {
+  const { openExternalLink } = await import("@/lib/app-links");
+  const shown = { ...instance, authentication: { method } } as InstanceInfo;
+  const link = method === "paste-code" ? "https://claude.ai/oauth" : method === "device-code" ? "https://kimi.com/device" : "https://auth.openai.com/api/accounts/authorize?client_id=app";
+  fixture.responses = [{ ok: true, body: { auth: { phase: "waiting", flowId: "flow", authorizationUrl: link, userCode: method === "device-code" ? "ABCD-EFGH" : undefined } } }, { ok: true, body: {} }];
+  vi.mocked(openExternalLink).mockRejectedValueOnce(new Error("no browser"));
+  function Pill() {
+    probe.pill = useSignInPill(shown);
+    return createElement(SignInPill, { pill: probe.pill, instance: shown, waiting: false, onDialog: () => {} });
+  }
+  flushSync(() => root.render(createElement(Pill)));
+  await probe.pill!.start();
+  await settle();
+  expect(probe.pill!.error).toContain("sign-in page");
+  const press = (text: string) => flushSync(() => [...container.querySelectorAll("button")].find((item) => item.textContent === text)!.click());
+  press("Reopen sign-in page");
+  await settle();
+  expect(openExternalLink).toHaveBeenCalledTimes(2);
+  expect(openExternalLink).toHaveBeenLastCalledWith(link);
+  press("Cancel sign-in");
+  await settle();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(calls().at(-1)).toEqual(["/api/instances/kimi-1/auth/cancel", { method: "POST", body: JSON.stringify({ flowId: "flow" }) }]);
+  expect(probe.pill!.slot.kind).toBe("start");
 });

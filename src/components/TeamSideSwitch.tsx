@@ -32,10 +32,10 @@ export function useTeamSideLists(state: Pick<AppState, "bots" | "groups" | "conf
 }
 
 /** The side the conversation a bot has on screen is listed on, on a team's Cloud; null anywhere else. */
-export function useConversationSide(bot: Bot): TeamSide | null {
+export function useConversationSide(bot: Bot, threadId = bot.threadId): TeamSide | null {
   const onTeam = useStoreSelector((state) => Boolean(state.config?.team));
   const { team } = useTeamSide();
-  return onTeam && team ? listedSide(bot, bot.threadId) : null;
+  return onTeam && team ? listedSide(bot, threadId) : null;
 }
 
 /** The private chats' own sentence says what the switch's tooltip says, so the switch being seen counts as it said. */

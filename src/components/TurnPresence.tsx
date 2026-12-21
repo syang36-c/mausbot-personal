@@ -84,6 +84,7 @@ function SilencePart({ threadId }: { threadId: string }) {
 export function TurnPresence({
   avatar,
   visible,
+  stale = false,
   label,
   phrases,
   phase,
@@ -104,6 +105,7 @@ export function TurnPresence({
 }: {
   avatar: ReactNode;
   visible: boolean;
+  stale?: boolean;
   label?: string;
   phrases?: readonly string[];
   phase?: string;
@@ -159,7 +161,7 @@ export function TurnPresence({
   // Until the effect below has run, a presence becoming visible enters as a fresh one would, whatever it last left.
   const phaseNow = !mounted && visible ? (answering ? "answer" : "think") : presencePhase;
   const showWorking = phaseNow === "think";
-  const expandable = Boolean(card) && showWorking;
+  const expandable = Boolean(card) && showWorking && !stale;
   useEffect(() => {
     if (!expandable) setOpen(false);
   }, [expandable]);
@@ -183,9 +185,19 @@ export function TurnPresence({
   const now = phrases && phrases.length > 0 ? phrases : null;
   // Shown in the commit that makes it visible, not a frame later: the rows above it take their places once.
   const shown = mounted || visible;
-  const { current, previous } = useRotatingPhrase(now ?? NOTHING, phase ?? now?.[0] ?? "", seed, shown && showWorking && now !== null);
+  const { current, previous } = useRotatingPhrase(now ?? NOTHING, phase ?? now?.[0] ?? "", seed, !stale && shown && showWorking && now !== null);
+  const step = now ? current : label;
+  const lastStep = useRef({ step, hover });
+  useEffect(() => {
+    if (!stale) lastStep.current = { step, hover };
+  }, [step, hover, stale]);
   if (!shown) return reserve ? <div aria-hidden="true" data-turn-tail="" className={cn(PRESENCE_ROW_HEIGHT, className)} /> : null;
-  const status = showWorking && simple ? (
+  const status = stale && visible ? (
+    <span role="status" data-turn-status className="min-w-0 break-words text-[13px] text-ink-secondary">
+      {t("liveConnection.staleProgress")}
+      {lastStep.current.step && <><Dot /><span title={lastStep.current.hover}>{lastStep.current.step}</span></>}
+    </span>
+  ) : showWorking && simple ? (
     <span id={statusId} className="flex min-w-0 items-baseline gap-x-1.5 text-[14px] leading-[22px] text-ink-tertiary" data-turn-status>
       <span className="turn-phrase turn-phrase-quiet relative grid min-w-0" title={hover} data-turn-now={now ? "" : undefined}>
         {now ? (

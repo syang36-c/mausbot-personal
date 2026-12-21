@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeEvent } from "../../shared/runtime-events";
 import type { AppState, Bot } from "@/state/store";
 import { setLocale } from "@/lib/i18n";
+import { focusActivityRun } from "@/lib/activity-focus";
+import { ADVANCED_MODE_KEY } from "@/lib/interface-mode";
 
 vi.mock("./DesktopCapabilities", async (importOriginal) => ({
   ...await importOriginal<typeof import("./DesktopCapabilities")>(),
@@ -303,6 +305,37 @@ describe("Inspector on the app's live stream", () => {
 });
 
 describe("Activity on the app's live stream", () => {
+  it("scrolls once when the requested activity arrives and keeps the highlight across refreshes", async () => {
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    localStorage.setItem(ADVANCED_MODE_KEY, "1");
+    try {
+      const focus = { botId: "bot", threadId: "thread", turnId: "run" };
+      focusActivityRun(focus);
+      await mount(ActivityPanel);
+      expect(scroll).not.toHaveBeenCalled();
+      const rows = ["ran", "running", "denied", "waiting"].map((outcome) => ({
+        ...focus, at: "2026-10-04T09:00:00.000Z", tool: outcome, label: outcome, summary: "detail", outcome,
+      }));
+      vi.stubGlobal("fetch", async () => Response.json({ rows }));
+      missed();
+      await settle();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      missed();
+      await settle();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      const highlighted = [...document.querySelectorAll('[aria-current=true].scroll-mt-8')];
+      expect(highlighted).toHaveLength(4);
+      for (const [i, color] of ["bg-success/12", "bg-accent/12", "bg-danger/15", "bg-warning/15"].entries()) {
+        const row = highlighted[i]!;
+        expect([...row.lastElementChild!.classList]).toEqual(expect.arrayContaining([color, "text-ink", "text-[12px]"]));
+        expect(row.querySelector("time")?.classList.contains("tabular-nums")).toBe(true);
+        expect(row.querySelector(".font-mono")?.classList.contains("text-[12px]")).toBe(true);
+      }
+      flushSync(() => focusActivityRun(focus));
+      expect(scroll).toHaveBeenCalledTimes(2);
+    } finally { scroll.mockRestore(); localStorage.removeItem(ADVANCED_MODE_KEY); }
+  });
+
   it.each([["en", "Email"], ["pt-br", "E-mail"]])("shows the email app in %s without translating the tool identifier", async (language, app) => {
     setLocale(language);
     const tool = "mcp__email__EMAIL_SEND_EMAIL";

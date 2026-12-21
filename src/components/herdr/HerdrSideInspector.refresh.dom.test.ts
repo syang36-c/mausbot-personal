@@ -88,3 +88,51 @@ describe("a listing the server clipped", () => {
     expect(host.textContent).toContain("Only the first 500 entries of this folder are listed.");
   });
 });
+
+it("distinguishes a loading folder, an empty folder and no matches among expanded files", async () => {
+  const pending = Promise.withResolvers<unknown>();
+  await act(async () => root.render(createElement(HerdrSideInspector, {
+    mode: "files", cwd: "/repo", fetchTreeImpl: async ({ path }) => path ? pending.promise : [...disk[""]!, { name: "other", isDir: true }],
+  })));
+  await click(row("todo")!);
+  expect(host.querySelector('[role="status"]')?.textContent).toBe("Reading…");
+  await act(async () => pending.resolve([]));
+  expect(host.querySelector('[role="status"]')?.textContent).toBe("Empty folder");
+  const filter = host.querySelector("input")!;
+  expect(filter.placeholder).toBe("Filter files in expanded folders");
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(filter, "absent");
+    filter.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(host.querySelector('[role="status"]')?.textContent).toBe("No matching files in expanded folders");
+  expect(row("other")).toBeUndefined();
+});
+
+it("retries a failed folder in place and marks its existing rows stale on refresh failure", async () => {
+  let fail = true;
+  const calls: string[] = [];
+  await act(async () => root.render(createElement(HerdrSideInspector, {
+    mode: "files", cwd: "/repo", fetchTreeImpl: async ({ path }) => {
+      calls.push(path);
+      if (path && fail) throw new Error("offline");
+      return disk[path];
+    },
+  })));
+  await click(row("todo")!);
+  const alert = () => host.querySelector('[role="alert"]');
+  expect(alert()?.textContent).toBe("Could not read folder · Retry");
+  fail = false;
+  await click(alert()!.querySelector("button")!);
+  expect(calls).toEqual(["", "todo", "todo"]);
+  expect(row("todo/plan.md")).toBeDefined();
+  fail = true;
+  await click(refreshButton());
+  expect(alert()?.textContent).toContain("Could not refresh");
+  expect(row("todo/plan.md")).toBeDefined();
+  fail = false;
+  disk["todo"] = [{ name: "new.md", isDir: false }];
+  await click(alert()!.querySelector("button")!);
+  expect(alert()).toBeNull();
+  expect(row("todo/new.md")).toBeDefined();
+  expect(row("todo/plan.md")).toBeUndefined();
+});

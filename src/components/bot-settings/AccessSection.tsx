@@ -835,7 +835,7 @@ export function AccessSection({
         )}
       </div>}
 
-      {!draft && shows("always") && <div className="rounded-xl bg-card p-4">
+      {!draft && shows("always") && <div data-always-allow="" className="rounded-xl bg-card p-4">
         <div className="text-[15px] font-medium text-ink">{t("botAccess.always.title")}</div>
         <div className="mt-0.5 text-[13px] text-ink-secondary">{t("botAccess.always.description")}</div>
         <ProposalStatus bot={bot} kind="owner" />

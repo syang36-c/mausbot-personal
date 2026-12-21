@@ -105,6 +105,7 @@ export function useBottomFollowResize(
   transcriptRef: RefObject<HTMLElement | null>,
   observeKey: string | null,
   onResize: () => void,
+  observeViewport = false,
 ): void {
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
@@ -113,9 +114,10 @@ export function useBottomFollowResize(
 
     const observer = new ResizeObserver(onResize);
     observer.observe(transcript);
+    if (observeViewport) observer.observe(scroller);
     return () => {
       haltBottomChase(scroller);
       observer.disconnect();
     };
-  }, [observeKey, onResize, scrollRef, transcriptRef]);
+  }, [observeKey, onResize, scrollRef, transcriptRef, observeViewport]);
 }

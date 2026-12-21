@@ -1,36 +1,57 @@
+import { isMentionBoundary, isMentionNameContinuation } from "../../shared/mention-boundary";
 import { MENTION_PICKS_MAX, resolveMentions } from "../../shared/room-mentions";
 
-type Picked = { id: string; name: string };
+export type MentionPick = { id: string; name: string; start: number };
+type Draft = { text: string; picks: MentionPick[] };
+const drafts = new Map<string, Draft>();
 
-const picksByDraft = new Map<string, Picked[]>();
-const pickedNames = new Map<string, string>();
-
-/** The bots a person chose from the @ list while writing one draft. A send carries the ids of those its text still
- * @-tags, so the chosen bot is the one reached even when another bot has the same name. */
-export function mentionPicksFor(draftId: string) {
-  return {
-    pick(choice: { id: string; name: string; bot?: unknown }): void {
-      if (!choice.bot) return;
-      pickedNames.set(choice.id, choice.name);
-      const kept = (picksByDraft.get(draftId) ?? []).filter((one) => one.id !== choice.id);
-      picksByDraft.set(draftId, [...kept, { id: choice.id, name: choice.name }]);
-    },
-    ids(text: string): string[] {
-      const picks = picksByDraft.get(draftId) ?? [];
-      if (!picks.length) return [];
-      return resolveMentions(text, picks, picks.map((one) => one.id)).bots.map((one) => one.id).slice(0, MENTION_PICKS_MAX);
-    },
-    clear(): void {
-      picksByDraft.delete(draftId);
-    },
-  };
+function shifted({ text, picks }: Draft, next: string, caret = next.length): MentionPick[] {
+  if (!picks.length || next === text) return picks;
+  const delta = next.length - text.length;
+  const limit = Math.min(caret, caret - delta);
+  let head = 0;
+  while (head < limit && text[head] === next[head]) head++;
+  let tail = 0;
+  while (tail < Math.min(text.length, next.length) - head && text[text.length - tail - 1] === next[next.length - tail - 1]) tail++;
+  const kept: MentionPick[] = [];
+  for (const pick of picks) {
+    let start = pick.start;
+    if (start >= text.length - tail) start += delta;
+    else if (start + pick.name.length + 1 > head) continue;
+    if (isMentionBoundary(next, start) && !isMentionNameContinuation(next.slice(start + pick.name.length + 1))) {
+      kept.push({ ...pick, start });
+    }
+  }
+  return kept;
 }
 
-/** A send that failed hands its words back to the draft, and its picks with them. */
-export function restoreMentionPicks(draftId: string, ids: readonly string[] | undefined): void {
-  const picks = mentionPicksFor(draftId);
-  for (const id of ids ?? []) {
-    const name = pickedNames.get(id);
-    if (name !== undefined) picks.pick({ id, name, bot: true });
+export function editMentionPicks(draftId: string, text: string, caret?: number, choice?: MentionPick): void {
+  const before = drafts.get(draftId);
+  if (!before && !choice) return;
+  let picks = before ? shifted(before, text, caret) : [];
+  if (choice) {
+    picks = picks.filter((pick) => pick.start !== choice.start);
+    picks.push(choice);
+    picks.sort((a, b) => a.start - b.start);
   }
+  if (picks.length) drafts.set(draftId, { text, picks });
+  else drafts.delete(draftId);
+}
+
+export function mentionPicksFor(draftId: string, text: string) {
+  const draft = drafts.get(draftId);
+  const picks = draft ? shifted(draft, text) : [];
+  return {
+    ids(message: string): string[] {
+      if (!picks.length) return [];
+      const { bots } = resolveMentions(message, picks, picks.map((pick) => pick.id));
+      return [...new Set(bots.map((bot) => bot.id))].slice(0, MENTION_PICKS_MAX);
+    },
+    restore(id: string, restored: string): void {
+      if (picks.length) drafts.set(id, { text: restored, picks: shifted({ text, picks }, restored) });
+    },
+    clear(): void {
+      drafts.delete(draftId);
+    },
+  };
 }

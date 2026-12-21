@@ -19,6 +19,12 @@ describe("the line after Set me up", () => {
 });
 
 describe("a new bot's greeting", () => {
+  it("marks only a system setup offer and preserves its original choices after personalization", () => {
+    const message = initialGreetingMessage("Scout", "en", true, "Ada Lee");
+    expect(message.setupSeed).toEqual({ name: "Scout", person: "Ada", fixed: setupChoices("en") });
+    expect({ ...message, setupChoices: ["A custom answer"] }.setupSeed?.fixed).toEqual(setupChoices("en"));
+    expect(initialGreetingMessage("Scout", "en")).not.toHaveProperty("setupSeed");
+  });
   it("names the person by their first name, in the app's language", () => {
     expect(initialGreeting("Scout", "en", "Milind Soni")).toBe("Hi Milind, I'm Scout. What would you like me to do?");
     expect(initialGreeting("Scout", "es-MX", "  Ana  María ")).toBe("Hola Ana, soy Scout. ¿Qué te gustaría que hiciera?");

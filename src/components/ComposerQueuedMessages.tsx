@@ -63,6 +63,7 @@ export function QueuedComposerMessages({
   steerMode = "all",
   steering = false,
   held = false,
+  stacked = false,
   onCancel,
   onEdit,
   onEditUnsent,
@@ -76,6 +77,7 @@ export function QueuedComposerMessages({
   steerMode?: "all" | "next";
   steering?: boolean;
   held?: boolean;
+  stacked?: boolean;
   onCancel: (queueId: string) => void;
   onEdit?: (queueId: string, text: string) => void;
   /** An open edit whose row left the queue, or whose composer closed, before the edit was sent. */
@@ -94,7 +96,7 @@ export function QueuedComposerMessages({
 
   return (
     <div
-      className="relative z-[1] mx-3 -mb-3 max-h-[40dvh] overflow-y-auto rounded-t-2xl border border-b-0 border-hairline/40 bg-raised/95 pb-3 shadow-sm backdrop-blur-sm"
+      className={`relative z-[1] mx-3 rounded-t-2xl border border-b-0 border-hairline/40 bg-raised/95 shadow-sm backdrop-blur-sm ${stacked ? "" : "-mb-3 max-h-[40dvh] overflow-y-auto pb-3"}`}
       aria-label={
         items.length === 1
           ? t("composer.queued.regionOne")

@@ -25,12 +25,15 @@ const { settleInterfaceMode } = await import("@/lib/new-look");
 settleInterfaceMode();
 const { readAdvancedMode, setAdvancedMode } = await import("@/lib/interface-mode");
 const { Sidebar } = await import("./Sidebar");
+const { forgetHandledRevealForTests } = await import("./sidebar-folder-reveal");
+const { forgetSearchDisclosuresForTests } = await import("@/lib/search-disclosure");
 const { BotThreadsPane } = await import("./BotThreadsPane");
 const { useAdvancedMode } = await import("@/lib/interface-mode");
 const { setShowThreads, useShowThreads } = await import("@/lib/thread-preferences");
 const { refreshPlaceMoves, resetPlaceMovesForTest } = await import("@/lib/place-move");
 const { setPinnedCircles } = await import("@/lib/sidebar-preferences");
 const { BotEditorStore, initialState } = await import("@/state/store");
+const { setTeamPeople } = await import("@/state/team-people");
 const { setLocale, t } = await import("@/lib/i18n");
 
 const thread = (threadId: string, title: string, projectId?: string): Task =>
@@ -47,12 +50,13 @@ const state: AppState = {
 };
 let root: Root;
 /** The sidebar, and the threads pane App draws beside it in Advanced with threads shown. */
-function Desk({ bot, wide }: { bot: Bot; wide: boolean }) {
+function Desk({ bot, wide }: { bot: Bot; wide: boolean | "collapsed" }) {
   const advanced = useAdvancedMode(), threads = useShowThreads(), pane = advanced && threads && wide;
-  return [createElement(Sidebar, { key: "sidebar", open: true, onClose: () => {}, threadsPane: pane }), pane && createElement(BotThreadsPane, { key: "pane", bot })];
+  return [createElement(Sidebar, { key: "sidebar", open: true, onClose: () => {}, threadsPane: pane === "collapsed" ? pane : pane ? "open" : "unavailable" }),
+    pane && createElement(BotThreadsPane, { key: "pane", bot, hidden: pane === "collapsed" })];
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-async function draw(bot = atlas, wide = true, patch: Partial<AppState> = {}) {
+async function draw(bot = atlas, wide: boolean | "collapsed" = true, patch: Partial<AppState> = {}) {
   const value = { state: { ...state, bots: [bot], ...patch }, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
   flushSync(() => root.render(createElement(BotEditorStore, { value, children: createElement(Desk, { bot, wide }) })));
   await settle();
@@ -69,6 +73,10 @@ const typeInto = (input: HTMLInputElement, value: string) => flushSync(() => {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 });
 const search = (query: string) => typeInto(searchInput(), query);
+const botRow = (id = "atlas") => sidebarRoot().querySelector<HTMLElement>(`[data-sidebar-bot-row="${id}"]`)!;
+const press = (target: Element, key: string) => flushSync(() => {
+  target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+});
 
 beforeAll(() => {
   vi.stubGlobal("fetch", () => new Promise(() => {}));
@@ -86,11 +94,147 @@ afterAll(() => {
 beforeEach(() => setEdgePin("left", true));
 afterEach(() => {
   flushSync(() => root.render(null));
+  forgetHandledRevealForTests();
+  forgetSearchDisclosuresForTests();
   closeEdges();
   vi.restoreAllMocks();
 });
 
 describe("thread folders after Advanced mode comes back", () => {
+  it("keeps the rail compact on manual collapse and reveals only a visible search hit", async () => {
+    const bot = { ...atlas, threadId: "filed" };
+    await draw(bot, "collapsed");
+    expect(expand()).toBeNull();
+    expect(botRow().className).toContain("min-h-9");
+    search("Filed");
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+    const patch = { revealThread: { threadId: "filed", nonce: 71 } };
+    await draw(bot, "collapsed", patch);
+    expect(scroll.mock.contexts).toEqual([sidebarRoot().querySelector('[data-sidebar-thread-row="filed"]')]);
+    search("");
+    await draw(bot, true, patch);
+    await draw(bot, false, patch);
+    expect(expand()).not.toBeNull();
+    expect(sidebarRoot().querySelector("[data-sidebar-thread-row]")).toBeNull();
+  });
+
+  it("keeps an inline folder edit alive when the pane appears", async () => {
+    await draw(atlas, false);
+    flushSync(() => expand()!.click());
+    flushSync(() => sidebarRoot().querySelector<HTMLButtonElement>("[data-sidebar-other-threads]")!.click());
+    flushSync(() => sidebarRoot().querySelector<HTMLButtonElement>('[aria-label="Change Taxes folder icon"]')!.click());
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+    typeInto(input, "Tax forms");
+    await draw();
+    expect(document.querySelector('[role="dialog"] input')).toBe(input);
+    expect(input.value).toBe("Tax forms");
+    press(input, "Escape");
+  });
+
+  it.each(["view", "chat"] as const)("limits compact bot commands for a non-admin with %s access", async yourAccess => {
+    setTeamPeople({ people: [], me: null, admin: false, needsYou: [] });
+    try {
+      await draw({ ...atlas, yourAccess }, true, { config: { team: { name: "Team" } } as AppState["config"] });
+      const row = botRow();
+      expect(row.getAttribute("aria-keyshortcuts") ?? "").not.toContain("F2");
+      press(row, "F2");
+      const name = [...row.querySelectorAll("span")].find(node => node.textContent === "Atlas" && !node.childElementCount)!;
+      expect(name.title).not.toContain(t("rename.doubleClick"));
+      flushSync(() => name.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+      expect(row.querySelector("input")).toBeNull();
+      flushSync(() => sidebarRoot().querySelector<HTMLButtonElement>('[data-bot-actions="atlas"]')!.click());
+      const menu = document.querySelector("[data-bot-menu]")!;
+      for (const key of ["task.newShort", "folder.new"] as const)
+        expect(menu.textContent?.includes(t(key))).toBe(yourAccess === "chat");
+    } finally {
+      setTeamPeople(null);
+    }
+  });
+
+  it("renames an unselected bot from its name or F2 without opening it and restores keyboard focus", async () => {
+    const beacon = { ...atlas, id: "beacon", name: "Beacon", threadId: "b", tasks: [thread("b", "Other")] };
+    const dispatch = await draw(atlas, true, { bots: [atlas, beacon] });
+    const row = botRow("beacon");
+    for (const key of ["Enter", " ", "F2"]) {
+      const name = row.querySelector<HTMLElement>('[title*="Beacon"][tabindex="-1"]')!;
+      expect(name.title).toContain(t("rename.doubleClick"));
+      press(key === "F2" ? row : name, key);
+      await settle();
+      const input = row.querySelector("input")!;
+      expect(document.activeElement).toBe(input);
+      press(input, key === " " ? "Enter" : "Escape");
+      await new Promise(requestAnimationFrame);
+      expect(document.activeElement).toBe(row);
+    }
+    expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "select" }));
+    expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "switchTask" }));
+    press(row, "Enter");
+    expect(dispatch).toHaveBeenCalledWith({ type: "select", id: "beacon" });
+  });
+
+  it("roves across compact rows and scrolls selection changes without stealing focus on updates", async () => {
+    const beacon = { ...atlas, id: "beacon", name: "Beacon", threadId: "b", tasks: [thread("b", "Other")] };
+    const bots = [atlas, beacon];
+    await draw(atlas, true, { bots });
+    botRow().focus();
+    expect(botRow("beacon").tabIndex).toBe(-1);
+    press(botRow(), "ArrowDown");
+    expect(document.activeElement).toBe(botRow("beacon"));
+    expect(sidebarRoot().querySelector<HTMLButtonElement>('[data-bot-actions="atlas"]')!.tabIndex).toBe(-1);
+    press(botRow("beacon"), "Home");
+    expect(document.activeElement).toBe(botRow());
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+    await draw(beacon, true, { bots, selectedId: beacon.id });
+    await draw(beacon, true, { bots: [atlas, { ...beacon, unread: true }], selectedId: beacon.id });
+    expect(scroll.mock.contexts.filter(el => sidebarRoot().contains(el as Node))).toEqual([botRow("beacon")]);
+    expect(scroll).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+    expect(document.activeElement).toBe(botRow());
+  });
+
+  it("marks only ordinary head pins and keeps the waiting marker and full name together", async () => {
+    const chief = { ...atlas, id: "chief", name: "Chief", chiefOfStaff: true, pinned: true };
+    const pinned = { ...atlas, pinned: true, tasks: [{ ...atlas.tasks![0]!, activity: "waiting-on-you" as const }] };
+    await draw(pinned, true, { bots: [chief, pinned] });
+    expect(botRow("chief").querySelector('[data-testid="chief-crown"]')).not.toBeNull();
+    expect(botRow("chief").querySelector(".lucide-pin")).toBeNull();
+    expect(botRow().querySelector(".lucide-pin")).not.toBeNull();
+    expect(botRow().getAttribute("aria-label")).toContain(t("sidebar.section.pinned"));
+    const waiting = botRow().querySelector<HTMLElement>('[data-testid="waiting-dot"]')!;
+    expect(waiting.className).toContain("size-3.5");
+    expect(waiting.parentElement!.title).toBe(botRow().title);
+    expect(botRow().title).toContain(t("sidebar.preview.waiting"));
+  });
+
+  it("keeps the last active routine reachable under another bot and its search results", async () => {
+    const run = { ...thread("run", "Daily"), routineRunId: "daily", busy: true };
+    const other = { ...atlas, id: "other", threadId: "run", tasks: [run, { ...thread("old", "Budget"), unread: true }] };
+    const bots = [atlas, other];
+    const dispatch = await draw(atlas, true, { bots });
+    const routine = () => sidebarRoot().querySelector<HTMLButtonElement>('[data-sidebar-activity-row="run"]');
+    expect(routine()).not.toBeNull();
+    search("Budget");
+    flushSync(() => routine()!.click());
+    expect(dispatch).toHaveBeenCalledWith({ type: "switchTask", botId: "other", threadId: "run" });
+    await draw(other, true, { bots, selectedId: "other" });
+    expect(routine()).toBeNull();
+    search("");
+    flushSync(() => setPinnedCircles(true));
+    try {
+      await draw(atlas, true, { bots: [atlas, { ...other, pinned: true }] });
+      expect(routine()?.closest("[data-sidebar-pinned-circles]")).not.toBeNull();
+      expect(routine()).not.toBeNull();
+    } finally {
+      flushSync(() => setPinnedCircles(false));
+    }
+  });
+
+  it("excludes a main thread from searches for its old folder", async () => {
+    await draw({ ...atlas, mainThreadId: "filed" });
+    search("Taxes");
+    expect(sidebarRoot().querySelector("[data-sidebar-thread-row]")).toBeNull();
+    expect(sidebarRoot().querySelector('[data-sidebar-folder-label="taxes"]')?.textContent).toContain("0");
+  });
+
   it("shows a browser put back on Advanced its thread folders, threads being on by default", async () => {
     expect(readAdvancedMode()).toBe(true);
     expect(stored.has("omb-show-threads")).toBe(false);
@@ -126,6 +270,14 @@ describe("thread folders after Advanced mode comes back", () => {
     const row = document.querySelector('[data-sidebar-bot-row="atlas"]')!;
     expect(row.getAttribute("aria-label")).toBe("Atlas · Working · Unread");
     expect(row.querySelector('[data-testid="working-dot"]')?.getAttribute("title")).toBe("Working");
+    const work = row.querySelector('[data-testid="working-dot"]')!;
+    const unread = row.querySelector('[data-testid="unread-dot"]')!;
+    expect(unread.parentElement).toBe(work.parentElement);
+    expect(unread.className).toContain("-top-0.5");
+    expect(work.className).toContain("-bottom-0.5");
+    expect(work.className).toContain("size-2");
+    expect(row.className).toContain("bg-ink/[0.06]");
+    expect(row.querySelector(".bg-accent.start-0")).not.toBeNull();
     expect(row.querySelector(".font-semibold")?.textContent).toContain("Atlas");
     expect([...document.querySelectorAll("[data-sidebar-activity-row]")].map((item) => item.getAttribute("data-sidebar-activity-row"))).toEqual(["run"]);
     expect(document.querySelector('[data-sidebar-thread-row="run"]')).toBeNull();
@@ -154,15 +306,21 @@ describe("thread folders after Advanced mode comes back", () => {
       expect(result.tabIndex).toBe(0);
       expect(sidebar.textContent).not.toContain("Select threads");
       const toggles = sidebar.querySelectorAll<HTMLButtonElement>('[data-sidebar-folder-row="taxes"] button[aria-expanded=true]');
-      expect([...toggles].map((button) => button.disabled)).toEqual([false, false]);
+      expect([...toggles].map((button) => button.disabled)).toEqual([true, true]);
+      const paneToggle = document.querySelector('[data-bot-threads-pane] [data-sidebar-folder-label="taxes"]')!;
+      const previous = paneToggle.getAttribute("aria-expanded");
+      for (const toggle of toggles) flushSync(() => toggle.click());
+      expect(paneToggle.getAttribute("aria-expanded")).toBe(previous);
       flushSync(() => result.click());
       expect(dispatch).toHaveBeenCalledWith({ type: "switchTask", botId: "atlas", threadId: "filed" });
       dispatch.mockClear();
     }
     search("");
-    await draw({ ...atlas, section: "Filed" }, false);
+    const openBot = await draw({ ...atlas, section: "Filed" }, false);
     search("Filed");
     expect(sidebar.querySelectorAll('[data-sidebar-thread-row="filed"]')).toHaveLength(1);
+    flushSync(() => sidebar.querySelector<HTMLButtonElement>("button[data-sidebar-result-bot]")!.click());
+    expect(openBot).toHaveBeenCalledWith({ type: "select", id: atlas.id });
     search("");
   });
 
@@ -197,7 +355,7 @@ describe("thread folders after Advanced mode comes back", () => {
       const run = { ...thread("run", "Daily"), routineRunId: "daily", busy: true };
       const main = thread("loose", "Main");
       const dispatch = await draw({ ...atlas, mainThreadId: "loose", tasks: [main, run] });
-      for (const query of ["主线程", "Main"]) {
+      for (const query of ["主对话", "Main"]) {
         search(query);
         expect(sidebarRoot().querySelectorAll('[data-sidebar-thread-row="loose"]')).toHaveLength(1);
         expect(sidebarRoot().querySelectorAll("[data-sidebar-activity-row]")).toHaveLength(1);

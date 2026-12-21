@@ -70,6 +70,7 @@ describe("sidebar width preference", () => {
     expect(clampSidebarWidth(500, 900)).toBe(480);
     expect(clampSidebarWidth(500, 768)).toBe(448);
     expect(clampSidebarWidth(100, 900)).toBe(240);
+    expect(clampSidebarWidth(480, 840, 480, 440)).toBe(400);
     expect(loadSidebarWidth({ getItem: () => "360" })).toBe(360);
     for (const raw of ["NaN", "9999", "-1", "320.5"]) {
       expect(loadSidebarWidth({ getItem: () => raw })).toBeNull();

@@ -18,7 +18,7 @@ vi.mock("@/state/store", async (importOriginal) => {
 });
 vi.mock("@/lib/use-media-query", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/use-media-query")>(), useMediaQuery: () => true }));
 
-const { initialState } = await import("@/state/store");
+const { initialState, reducer } = await import("@/state/store");
 const { setTeamChats } = await import("@/state/team-chats");
 const { savedTeamSide, setTeamSide, teamSide, teamSideView } = await import("@/state/team-side");
 const { botShowsUnread } = await import("@/lib/bot-unread");
@@ -180,6 +180,23 @@ describe("the Just me / Team switch at the top of a team's sidebar", () => {
 
 describe("the switch follows the conversation by the message box", () => {
   const box = (state: AppState, props: { bot?: Bot; group?: Group }) => draw(state, createElement(TeamSideSwitch, { compact: false }), createElement(FollowConversationSide, { key: props.group?.threadId ?? props.bot?.threadId, ...props }));
+
+  it("returns to Just me on each failed Team switch and waits for another click", async () => {
+    let state = acme({ bots: [bot({ threadId: OWN.threadId, yourAccess: "chat" })] });
+    box(state, { bot: state.bots[0] });
+    for (const count of [1, 2]) {
+      act(() => option("team")!.click());
+      await settle();
+      expect(fixture.dispatch).toHaveBeenLastCalledWith({ type: "switchTask", botId: "scout", threadId: MAIN.threadId });
+      state = reducer(state, fixture.dispatch.mock.lastCall![0]);
+      box(state, { bot: state.bots[0] });
+      state = reducer(state, { type: "switchTaskFailed", botId: "scout", threadId: MAIN.threadId, current: true, message: "offline" });
+      box(state, { bot: state.bots[0] });
+      await settle();
+      expect(fixture.dispatch).toHaveBeenCalledTimes(count);
+      expect(checked()).toBe("me");
+    }
+  });
 
   it("draws nothing by the message box: who can read a conversation is said once, by its title", () => {
     box(acme(), { bot: bot({ threadId: "ada-own" }) });

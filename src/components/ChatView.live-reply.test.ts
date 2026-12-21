@@ -124,6 +124,31 @@ describe.each([["Advanced", true], ["Simple", false]])("a streaming reply in %s 
   });
 });
 
+it("streams after a hidden answered approval and replaces the first paragraph exactly once", () => {
+  engine({ type: "turn.started" });
+  const approval: Message = { id: "approval", role: "bot", kind: "options", parentId: ask.id, at: started + 1,
+    card: { title: "Tool call", subtitle: "Read", requestId: "r", tool: "Read", options: ["Allow"], answered: "allow" } };
+  render(bot([ask, approval]));
+  expect(rowOf(approval.id)).toBeNull();
+  sayIn("First paragraph. ", "paragraph");
+  expect(liveRows()).toHaveLength(1);
+  expect(occurrences("First paragraph.")).toBe(1);
+  const saved: Message = { id: "answer", role: "bot", kind: "text", at: started + 5000, text: "First paragraph.", turnId: "t1", parentId: approval.id, itemId: "paragraph" };
+  act(() => noteLiveReplyMessage(THREAD, saved));
+  render(bot([ask, approval, saved]));
+  expect(liveRows()).toHaveLength(0);
+  expect(occurrences("First paragraph.")).toBe(1);
+});
+
+it("opens an archived answer immediately after another thread was waiting without replaying its entrance", () => {
+  render(bot([ask]));
+  const old = log();
+  render({ ...bot([{ id: "archive", role: "bot", kind: "text", at: started, text: "Saved answer" }], false), threadId: "archive" });
+  expect(log()).toBe(old);
+  expect(rowOf("archive")?.textContent).toContain("Saved answer");
+  expect(rowOf("archive")?.querySelector(".turn-answer")).toBeNull();
+});
+
 describe("a streaming reply's end", () => {
   it("is gone when the turn fails or stops before the reply was saved", () => {
     engine({ type: "turn.started" });

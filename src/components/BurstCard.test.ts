@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+import * as mode from "@/lib/interface-mode";
 import type { BurstCardData } from "../../shared/burst";
 
 vi.mock("@/state/store", () => ({ api: vi.fn(), openThread: vi.fn(), useStore: () => ({ state: {}, dispatch: vi.fn() }) }));
@@ -16,6 +17,20 @@ const card = (over: Partial<BurstCardData> = {}): BurstCardData => ({
 const render = (data: BurstCardData) => renderToStaticMarkup(createElement(BurstCard, { card: data }));
 
 describe("BurstCard preview", () => {
+  it("keeps the advanced desktop task card inline with a broad radius and no elevation", () => {
+    const advanced = vi.spyOn(mode, "useAdvancedMode").mockReturnValue(true);
+    try {
+      const section = render(card()).split(">")[0]!;
+      expect(section).toContain("md:rounded-4xl");
+      expect(section).toContain("md:shadow-none");
+      expect(section).toContain("bg-card");
+      advanced.mockReturnValue(false);
+      expect(render(card()).split(">")[0]).not.toContain("md:shadow-none");
+    } finally {
+      advanced.mockRestore();
+    }
+  });
+
   it("offers Run, Edit and Cancel, with the plan and a sample of the tasks", () => {
     const markup = render(card());
     expect(markup).toContain("Swarm: Research these companies");

@@ -18,7 +18,7 @@ function Harness({ avatars: startAvatars }: { avatars: boolean }) {
   const sidebarRef = useRef<HTMLElement>(null);
   const [avatars, setAvatars] = useState(startAvatars);
   const sizing = useSidebarWidth({ simple: false, sidePanelOpen: false, sidebarRef });
-  return createElement("aside", { ref: sidebarRef, "data-sidebar": "", style: { "--sidebar-width": `${sizing.width}px` } },
+  return createElement("aside", { ref: sidebarRef, "data-sidebar": "", style: { "--sidebar-width": `${sizing.width}px`, "--sidebar-max": sizing.cssMax } },
     createElement(SidebarResizeHandle, { sizing, sidebarRef, avatars, avatarsWidth: 80, onAvatars: (next: boolean) => { seen.push(next); setAvatars(next); } }));
 }
 
@@ -42,7 +42,7 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    const wide = this.hasAttribute("data-sidebar") ? Number.parseFloat(this.style.getPropertyValue("--sidebar-width")) || 0 : 0;
+    const wide = this.hasAttribute("data-sidebar") ? Number.parseFloat(this.style.getPropertyValue("--sidebar-width")) || 0 : this.clientWidth;
     return { left: LEFT, top: 0, width: wide, height: 800, right: LEFT + wide, bottom: 800, x: LEFT, y: 0, toJSON() {} } as DOMRect;
   });
 });
@@ -122,6 +122,60 @@ describe("a drag of the sidebar's edge", () => {
     await pointer("pointerup", 280);
     expect(seen).toEqual([]);
     expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe("280");
+  });
+
+  it("stops where the chat beside it would get narrower than 440px", async () => {
+    vi.stubGlobal("innerWidth", 840);
+    localStorage.setItem(SIDEBAR_WIDTH_KEY, "320");
+    await mount();
+    await pointer("pointerdown", 320);
+    await pointer("pointermove", 600);
+    await pointer("pointerup", 600);
+    expect(width()).toBe("400px");
+    expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe("400");
+  });
+
+  it("subtracts in-flow panels and the places rail for the keyboard and drag without saving automatic limits", async () => {
+    vi.stubGlobal("innerWidth", 1280);
+    localStorage.setItem(SIDEBAR_WIDTH_KEY, "480");
+    const area = document.createElement("div");
+    area.dataset.botChatArea = "advanced";
+    let measure!: () => void;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { measure = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    let panel = 400;
+    Object.defineProperty(area, "clientWidth", { get: () => 1280 - panel - LEFT - Number.parseFloat(width()) });
+    document.body.append(area);
+    try {
+      await mount();
+      expect(sidebar().style.getPropertyValue("--sidebar-max")).toBe("404px");
+      expect(edge().getAttribute("aria-valuemax")).toBe("404");
+      expect(edge().getAttribute("aria-valuenow")).toBe("404");
+      await key("ArrowRight");
+      await pointer("pointerdown", 404);
+      await pointer("pointermove", 100);
+      await pointer("pointerup", 100);
+      await key("ArrowRight");
+      expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe("480");
+      panel = 0;
+      act(() => measure());
+      expect(edge().getAttribute("aria-valuenow")).toBe("480");
+      panel = 400;
+      act(() => measure());
+      await key("ArrowLeft");
+      expect(width()).toBe("388px");
+      await pointer("pointerdown", 388);
+      await pointer("pointermove", 520);
+      expect(edge().getAttribute("aria-valuenow")).toBe("404");
+      await pointer("pointerup", 520);
+      expect(width()).toBe("404px");
+      expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe("404");
+    } finally {
+      area.remove();
+    }
   });
 });
 

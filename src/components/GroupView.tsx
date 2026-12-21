@@ -77,6 +77,8 @@ import { TranscriptAnnouncer } from "./TranscriptAnnouncer";
 import { dayLabel, localDay } from "@/lib/transcript-derivations";
 import { roomThreadSpeakerId, roomThreadWorking } from "@/lib/room-threads";
 import { RoomQueueList } from "./RoomQueueList";
+import { TranscriptStart } from "./DaySeparator";
+import { StepDetailsContext } from "@/lib/transcript-follow";
 import { JumpToLatestButton } from "./JumpToLatestButton";
 import { HandoffChip } from "./HandoffReply"; import { TeammateChip } from "./TeammateChip"; import { RefusedHandoffChip } from "./RefusedHandoffChip"; import { useTeammates } from "@/state/team-people";
 import { RoomWorkingFolder } from "./RoomWorkingFolder";
@@ -132,7 +134,7 @@ export const Transcript = memo(function Transcript({
   group,
   members,
   locale, localVoice = false,
-  messages: saved,
+  messages: saved, atEnd = true,
   transcript,
   pinnedSignInIds = NO_PINNED_SIGN_INS,
   emergingId,
@@ -144,6 +146,7 @@ export const Transcript = memo(function Transcript({
   members: Bot[];
   locale: string; localVoice?: boolean;
   messages: Message[];
+  atEnd?: boolean;
   transcript: Message[];
   pinnedSignInIds?: ReadonlySet<string>;
   emergingId?: string | null;
@@ -157,7 +160,7 @@ export const Transcript = memo(function Transcript({
   const showToolCalls = useToolCalls();
   const canReact = useCanReact(group.threadId); const teammatePeers = useTeammates().peers;
   const memberOf = (id?: string) => members.find((b) => b.id === id), speakingNow = roomThreadSpeakerId(group, group.threadId);
-  const messages = useLiveTranscriptLayout(group.threadId, saved, transcript, useMemo(() => roomLiveSpeaker(members, speakingNow), [members, speakingNow]));
+  const messages = useLiveTranscriptLayout(group.threadId, saved, transcript, atEnd, useMemo(() => roomLiveSpeaker(members, speakingNow), [members, speakingNow]));
   const folds = useMemo(() => roomTurnFolds(messages), [messages, locale]);
   const items = useMemo(() => groupActivityRuns(messages.filter(message =>
     !folds.hiddenIds.has(message.id) &&
@@ -374,6 +377,9 @@ export function GroupView({ group, inForkPanel = false, bare = false }: { group:
   const threadSpeakerId = roomThreadSpeakerId(group, group.threadId);
   const threadSpeaker = threadSpeakerId ? members.find((b) => b.id === threadSpeakerId) : undefined;
   const advancedMode = useAdvancedMode();
+  const phone = useMediaQuery(PHONE_LAYOUT);
+  const desktopAdvanced = advancedMode && !phone;
+  const progressStale = useStoreSelector((s) => desktopAdvanced && s.progressStale);
   const simpleHeader = simpleRoomHeader({ advanced: advancedMode, remoteClient, group });
 
   const lastGroupMessage = group.messages.at(-1);
@@ -432,26 +438,15 @@ export function GroupView({ group, inForkPanel = false, bare = false }: { group:
   const presenceSpeaker =
     speaker ?? awaited ?? members.find((member) => member.id === popping?.botId) ?? members[0];
 
-  const {
-    scrollRef,
-    transcriptRef,
-    topSentinelRef,
-    transcriptKey,
-    following, showJumpToLatest,
-    windowedMessages,
-    hiddenCount,
-    laterCount,
-    olderPending,
-    showLater,
-    jumpToLatest,
-    scrollHandlers,
-  } = useTranscriptViewport({
+  const viewport = useTranscriptViewport({
+    desktopAdvanced, pinnedSignInIds,
     ownerId: group.id,
     threadId: group.threadId,
     messages: group.messages,
     pinOn: [group.busyBotId, group.working, composerDock.pad],
     hasMore: group.hasMore, rests: staysInView,
   });
+  const { scrollRef, transcriptRef, transcriptKey, following, showJumpToLatest, windowedMessages, laterCount, showLater, jumpToLatest, scrollHandlers } = viewport;
   const unreadDivider = useUnreadDivider({ threadId: group.threadId, messages: group.messages, following });
 
   useEffect(() => setFolderOpen(false), [group.id]);
@@ -493,13 +488,14 @@ export function GroupView({ group, inForkPanel = false, bare = false }: { group:
           </div>
         </div>
       )}
-      <PinnedSignInSlot cards={pinnedSignIns} />
+      <PinnedSignInSlot ref={viewport.pinnedSignInRef} cards={pinnedSignIns} />
       {advancedMode && <ThreadGoals key={group.threadId} thread={group} inForkPanel={inForkPanel} />}
 
       </GlassBar>
 
       <div
         ref={scrollRef}
+        tabIndex={desktopAdvanced ? 0 : undefined}
         className="glass-scroller h-full overflow-x-hidden overflow-y-auto px-4 [overflow-anchor:none]"
         {...composerDock.cut({ scrollPaddingBottom: composerDock.pad })}
         {...scrollHandlers}
@@ -533,20 +529,14 @@ export function GroupView({ group, inForkPanel = false, bare = false }: { group:
               </div>
             </div>
           )}
-          {olderPending ? (
-            <div className="flex items-center justify-center gap-2 py-3 text-xs text-ink-secondary">
-              <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-              <span>{t("chat.loadingEarlier")}</span>
-            </div>
-          ) : hiddenCount > 0 || group.hasMore ? (
-            <div ref={topSentinelRef} className="h-2 w-full pointer-events-none" aria-hidden="true" />
-          ) : null}
+          <TranscriptStart viewport={viewport} desktopAdvanced={desktopAdvanced} />
+          <StepDetailsContext value={viewport.stepDetails}>
           <TranscriptImageQueueProvider threadId={group.threadId} messages={group.messages}>
             <Transcript
               group={group}
               members={members}
               locale={locale} localVoice={localSystemVoiceActive()}
-              messages={windowedMessages}
+              messages={windowedMessages} atEnd={laterCount === 0}
               transcript={group.messages}
               pinnedSignInIds={pinnedSignInIds}
               emergingId={popping?.id}
@@ -555,6 +545,7 @@ export function GroupView({ group, inForkPanel = false, bare = false }: { group:
               onReply={selectReply}
             />
           </TranscriptImageQueueProvider>
+          </StepDetailsContext>
           {laterCount > 0 && (
             <div className="flex justify-center">
               <button
@@ -567,9 +558,11 @@ export function GroupView({ group, inForkPanel = false, bare = false }: { group:
           )}
           {(speaker || presenceVisible) && (
             <TurnPresence
+              stale={progressStale}
               avatar={
                 <BotAvatar
                   bot={presenceSpeaker ?? { color: "green" }}
+                  animated={progressStale ? false : undefined}
                   state={toolInFlight && !awaited ? "working" : "thinking"}
                   size={36}
                   forward={false}
@@ -608,7 +601,7 @@ export function GroupView({ group, inForkPanel = false, bare = false }: { group:
       <TranscriptAnnouncer threadKey={transcriptKey} snapshot={announcement} />
 
       {showJumpToLatest && (
-        <JumpToLatestButton onClick={jumpToLatest} style={{ bottom: composerDock.height + 8 }} />
+        <JumpToLatestButton hasNewReply={viewport.hasNewReply} onClick={jumpToLatest} style={{ bottom: composerDock.height + 8 }} />
       )}
 
       <div ref={composerDockRef} className="absolute inset-x-0 bottom-0 z-[2] chat-column-dock">

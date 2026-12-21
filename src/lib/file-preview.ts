@@ -14,6 +14,7 @@ export interface FilePreview {
   shownPath?: string;
   name: string;
   message: { threadId: string; messageId: string };
+  location?: { line: number; endLine?: number };
   /** For "changes": the person's file this one is an edit of, in the message that attached it. */
   original?: { path: string; name: string; messageId: string };
   /** For "image" and "video". */
@@ -141,7 +142,7 @@ export function useFileBesideChat(): (preview: FilePreview) => boolean {
     const app = latest.current;
     if (!app) return false;
     const media = Boolean(preview.media);
-    const besideOk = opensBesideChat(preview.opener) && !(media && (besideBlocked || app.state().forkPanel));
+    const besideOk = opensBesideChat(preview.opener) && !besideBlocked && !app.state().forkPanel;
     if (media && (preview.full || !besideOk)) {
       if (!besideOk && !preview.opener?.closest("main[data-look='chat'], [data-thread-panel]")) return false;
       if (current && sameItem(current, preview) && current.docked !== false) { set({ ...current, full: true, opener: preview.opener ?? current.opener }); return true; }

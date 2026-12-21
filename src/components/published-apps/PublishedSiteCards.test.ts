@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PublishedApp } from "../../../shared/published-apps";
 import type { Message } from "@/state/store";
+import { ADVANCED_MODE_KEY } from "@/lib/interface-mode";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -89,21 +90,31 @@ describe("a published site's card in the chat", () => {
     const panel = document.createElement("div");
     document.body.append(panel);
     const side = createRoot(panel);
+    localStorage.setItem(ADVANCED_MODE_KEY, "1");
+    localStorage.setItem("omb-computer-panel-width", "900");
+    localStorage.setItem("omb-file-preview-panel-width", "520");
     try {
       await show(reply(`Here it is: ${SITE}`));
       for (const open of ["Open", "Preview Bright Bakery"]) {
         press(cards()[0]!, open);
         await act(async () => side.render(createElement(AppPreviewPanel)));
         expect(panel.querySelector("aside")?.getAttribute("data-app-preview"), open).toBe(SITE);
+        expect(panel.querySelector("aside")?.style.width).toBe("400px");
         expect(panel.querySelector("h2")?.textContent).toBe("Bright Bakery");
         act(() => closeAppPreview());
       }
+      localStorage.setItem("omb-app-preview-panel-width", "660");
       act(() => { cards()[0]!.querySelector("a")!.click(); });
       await act(async () => side.render(createElement(AppPreviewPanel)));
+      expect(panel.querySelector("aside")?.style.width).toBe("660px");
       expect(panel.querySelector("aside")?.getAttribute("data-app-preview")).toBe(SITE);
       expect(fixture.dispatched).toContainEqual({ type: "toggleComputer", open: false });
       expect(fixture.opened).toEqual([]);
     } finally {
+      localStorage.removeItem(ADVANCED_MODE_KEY);
+      localStorage.removeItem("omb-computer-panel-width");
+      localStorage.removeItem("omb-file-preview-panel-width");
+      localStorage.removeItem("omb-app-preview-panel-width");
       act(() => side.unmount());
       panel.remove();
     }

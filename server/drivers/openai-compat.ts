@@ -379,7 +379,7 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
           headers: { authorization: `Bearer ${apiKey}` },
           signal: AbortSignal.timeout(8_000),
         });
-        if (!response.ok) return;
+        if (!response.ok) throw new Error(`Model list request failed (HTTP ${response.status})`);
         type Row = OpenRouterModelRow & Record<string, unknown> & { name?: unknown; created?: unknown; owned_by?: unknown };
         const json = await readBoundedJson(response, JSON_BODY_LIMIT_BYTES) as { data?: Row[] } | Row[];
         let rows = Array.isArray(json) ? json : Array.isArray(json.data) ? json.data : [];
@@ -436,13 +436,16 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
           ordered.unshift({ id: config.model, label: config.model, ...(contextWindow ? { contextWindow } : {}), custom: true });
         }
         catalog = { default: config.model ?? freeDefault(freeTools) ?? ordered[0].id, options: ordered };
-      } catch {}
+      } catch (cause) {
+        throw new Error("Could not refresh the model list.", { cause });
+      }
     };
+    const initialCatalog = catalog;
     const loading = apiKey ? Promise.all([
       config.model ? null : freeTier().then((free) => {
         if (free && catalog === seeded) catalog = freeFallbackCatalog(seeded);
       }),
-      fetchModels(),
+      fetchModels().catch(() => {}),
     ]) : null;
 
     const origin = onThisNetwork(config.url) ? config.url.replace(/\/v1$/, "") : null;
@@ -470,11 +473,13 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
       models: () => reasoningCatalog(catalog, reasoningFor),
       prepareTurn: (turn, signal) => loading && (turn.variant || isOllamaServer(config)) ? waitForCatalog(loading, signal) : undefined,
       selectedReasoning: (model, variant) => Boolean(variant && fact(model)?.thinking?.choices.includes(variant)),
-      refreshModels: async () => { if (firstGlmList) {
+      refreshModels: async () => {
+        if (firstGlmList) {
           await firstGlmList;
-          if (catalog !== seeded) return;
+          if (catalog !== initialCatalog) return;
         }
-        await fetchModels(); },
+        await fetchModels();
+      },
       imageInput: (model) => fact(model)?.vision ?? !textOnly.has(model),
       ...(gemini ? { videoBytes: GEMINI_VIDEO_BYTES } : {}),
       toolUse: (model) => fact(model)?.tools ?? true,

@@ -16,6 +16,8 @@ import { cn } from "@/lib/cn";
 import { cleanHarnessStepText, formatAgentDisplay } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
+import { reducedMotion } from "../MenuMotion";
 import type { MausColor } from "@/lib/mascot";
 import { imeComposing } from "@/lib/send-key";
 import { useColorUserBubbles } from "@/lib/user-bubble-preference";
@@ -505,6 +507,7 @@ function ConversationTranscript({
   onSendMessage, onSendKeys, onInterrupt, onSwitchToTerminal, onOpenSwarm, hideComposer = false, className,
 }: UnifiedTranscriptViewProps) {
   const advanced = useAdvancedMode();
+  const phone = useMediaQuery(PHONE_LAYOUT);
   const colorBubbles = useColorUserBubbles();
   const ownBubbleStyle = useMemo(() => (colorBubbles ? userBubbleStyle(bubbleColor) : undefined), [colorBubbles, bubbleColor]);
 
@@ -544,7 +547,7 @@ function ConversationTranscript({
     if (!el) return;
     stickToBottomRef.current = true;
     setShowJumpToLatest(false);
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    el.scrollTo({ top: el.scrollHeight, behavior: reducedMotion() ? "auto" : "smooth" });
   }, []);
 
   useEffect(() => {
@@ -622,7 +625,7 @@ function ConversationTranscript({
   return (
     <div className={cn("relative flex min-h-0 flex-1 flex-col bg-app", className)}>
       <div ref={scrollerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto px-6 max-md:px-4">
-        <div className="mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-4 py-6">
+        <div className={cn("flex w-full flex-col gap-4 py-6", advanced && !phone ? "chat-column" : "mx-auto max-w-(--chat-column-max)")}>
           {error && (
             <div role="alert" className="flex w-full items-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] leading-[18px] text-danger">
               <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
@@ -691,7 +694,7 @@ function ConversationTranscript({
       {!hideComposer && (
         <div className="relative shrink-0 bg-app px-5 pt-2 pb-4 max-md:px-3">
           {showJumpToLatest && <JumpToLatestButton onClick={jumpToLatest} className="-top-10 bottom-auto" />}
-          <form onSubmit={handleFormSubmit} data-look="composer" className={cn("mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-2 rounded-[18px] px-3.5 pt-3 pb-2.5", ELEVATED_COMPOSER)}>
+          <form onSubmit={handleFormSubmit} data-look="composer" data-advanced-composer={advanced && !phone ? "" : undefined} className={cn("mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-2 rounded-[18px] px-3.5 pt-3 pb-2.5", ELEVATED_COMPOSER)}>
             <textarea
               ref={textareaRef}
               rows={1}

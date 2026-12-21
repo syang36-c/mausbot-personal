@@ -54,7 +54,7 @@ let hydrated = false;
 const tree = (bots: Bot[], icons = false) => createElement(BotEditorStore, {
   value: { state: { ...initialState, connected: true, bots, selectedId: bots[0]!.id, ...(hydrated ? { hydrated: true as const } : {}) }, dispatch,
     flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} },
-  children: createElement(Sidebar, { open: true, onClose: () => {}, collapseToIcons: icons, threadsPane: mode.advanced && !icons }),
+  children: createElement(Sidebar, { open: true, onClose: () => {}, collapseToIcons: icons, threadsPane: mode.advanced && !icons ? "open" : "unavailable" }),
 });
 async function render(bots = OWN, icons = false) {
   await act(async () => root.render(tree(bots, icons)));

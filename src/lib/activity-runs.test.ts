@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { describeRun, groupActivityRuns, groupTranscript, isRecoveryActivity, isToolStep, roomTurnFolds, statusActivity } from "./activity-runs";
+import { describeRun, groupActivityRuns, groupTranscript, isRecoveryActivity, isToolStep, roomTurnFolds, statusActivity, turnStepsLabel } from "./activity-runs";
 import { setLocale } from "./i18n";
 import { toolStepLabel } from "./tool-step-label";
 import type { Message } from "@/state/store";
@@ -25,6 +25,11 @@ describe("a reaction's own line", () => {
 });
 
 describe("groupActivityRuns", () => {
+  it("labels a subsecond step and a longer settled turn with the visible step count", () => {
+    expect(turnStepsLabel(999, 1)).toBe("1 step");
+    expect(turnStepsLabel(61_750, 6)).toBe("Took 1m 1s · 6 steps");
+  });
+
   it("folds consecutive tool steps into one run", () => {
     const items = groupActivityRuns([tool("Edit"), tool("Bash"), tool("Edit")]);
     expect(items).toHaveLength(1);
@@ -262,7 +267,7 @@ describe("groupTranscript", () => {
 
     const items = groupTranscript([user, ack, search, read, helper, fetch, final]);
     expect(items.map((item) => item.kind === "message" ? item.message.id : item.kind)).toEqual([user.id, ack.id, "turn", helper.id, final.id]);
-    expect(items[2]).toMatchObject({ kind: "turn", id: "turn:turn-1", label: "Worked for 29s", messages: [search, read, fetch] });
+    expect(items[2]).toMatchObject({ kind: "turn", id: "turn:turn-1", elapsed: 29_000, label: "Worked for 29s", messages: [search, read, fetch] });
   });
 
   it("folds only plain progress in Simple mode once an answer exists", () => {

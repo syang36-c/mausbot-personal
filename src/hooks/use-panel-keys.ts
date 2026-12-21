@@ -9,6 +9,18 @@ const BLOCKED_BY = {
   notifications: 'dialog[open], [aria-modal="true"]',
 };
 
+let notificationEntry: { opener: HTMLElement | null; keyboard: boolean } | null = null;
+
+export function rememberNotificationEntry(opener: Element | null, keyboard: boolean) {
+  notificationEntry = { opener: opener instanceof HTMLElement ? opener : null, keyboard };
+}
+
+export function takeNotificationEntry() {
+  const entry = notificationEntry;
+  notificationEntry = null;
+  return entry;
+}
+
 export function usePanelKeys({ notifications, uncover }: { notifications: boolean; uncover: () => void }): void {
   const dispatch = useStoreDispatch();
   const inbox = useInboxSupport() !== "no";
@@ -18,6 +30,7 @@ export function usePanelKeys({ notifications, uncover }: { notifications: boolea
       if (panel === null || !(panel === "inbox" ? inbox : notifications) || document.querySelector(BLOCKED_BY[panel])) return;
       event.preventDefault();
       if (event.repeat) return;
+      if (panel === "notifications") rememberNotificationEntry(document.activeElement, true);
       uncover();
       if (panel === "notifications") dispatch({ type: "toggleNotifications" });
       else if (currentInboxPanel().open) closeInbox();

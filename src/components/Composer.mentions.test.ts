@@ -62,6 +62,7 @@ let root: Root;
 let container: HTMLDivElement;
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
   for (const id of drafts) restoreComposerDraft(id, { text: "", attachments: [] });
@@ -99,6 +100,68 @@ const sent = () => fixture.dispatch.mock.calls.map(([action]) => action).filter(
 
 describe("a room's @ list", () => {
   beforeEach(() => flushSync(() => root.render(createElement(Composer, { group: room, members: [scout, analyst, chief] }))));
+
+  function change(value: string, caret = value.length) {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input(), value);
+    input().setSelectionRange(caret, caret);
+    flushSync(() => input().dispatchEvent(new Event("input", { bubbles: true })));
+  }
+
+  it("forgets an erased pick before choosing the other Quill", () => {
+    change("@Qu");
+    pick("Quill", "Analyst");
+    change("");
+    change("@Qu");
+    pick("Quill", "Chief of Staff");
+    send();
+    expect(sent()[0].mentions).toEqual([chief.id]);
+  });
+
+  it.each([
+    ["both", null, [analyst.id, chief.id]],
+    ["first", 7, [analyst.id]],
+    ["second", 0, [chief.id]],
+  ] as const)("keeps only the selected Quill occurrences after editing, retaining %s", (_, at, expected) => {
+    change("@Qu");
+    pick("Quill", "Analyst");
+    change("@Quill @Qu");
+    pick("Quill", "Chief of Staff");
+    change("请问 @Quill @Quill ", 3);
+    if (at !== null) change("请问 @Quill ", 3 + at);
+    send();
+    expect(sent()[0].mentions).toEqual(expected);
+  });
+
+  it("retains the original pick after inserting identical text before it then deleting the insertion", () => {
+    change("@Qu");
+    pick("Quill", "Analyst");
+    change("@Quill @Quill ", 7);
+    change("@Quill ", 0);
+    send();
+    expect(sent()[0].mentions).toEqual([analyst.id]);
+  });
+
+  it("changes the chosen id even when replacing the name leaves the words unchanged", () => {
+    change("@Qu");
+    pick("Quill", "Analyst");
+    change("@Quill ?");
+    change("@Quill ", 6);
+    pick("Quill", "Chief of Staff");
+    send();
+    expect(sent()[0].mentions).toEqual([chief.id]);
+  });
+
+  it("drops a replaced pick without reassigning the surviving Quill after a failed send", () => {
+    change("@Qu");
+    pick("Quill", "Analyst");
+    change("@Quill @Qu");
+    pick("Quill", "Chief of Staff");
+    send();
+    flushSync(() => sent()[0].onError());
+    change("hello @Quill ", 5);
+    send();
+    expect(sent()[1].mentions).toEqual([chief.id]);
+  });
 
   it("shows each Quill by its role, and sends the picked one's id", () => {
     type(drafts[0]!, "@Qu");

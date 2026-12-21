@@ -1,15 +1,19 @@
 // Security: Shiki's output is generator-escaped; nothing else reaches the DOM as HTML.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { HighlighterCore } from "shiki/core";
-import { Download, MoreHorizontal, WrapText } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, MoreHorizontal, WrapText } from "lucide-react";
 import { CopyFeedbackIcon } from "./CopyFeedbackIcon";
 
 import { cn } from "@/lib/cn";
+import type { FilePreview } from "@/lib/file-preview";
 import { useCopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
+import type { MessageAttachmentContext } from "./AttachmentPreview";
+import { StoreContext } from "@/state/store-context";
 import { useNearScreen } from "@/lib/on-screen";
-import { countLines, downloadSnippetFile, formatLineCount, getLanguageDisplayName, getSnippetFileName } from "../lib/code-block";
+import { countLines, startsWrapped, downloadSnippetFile, formatLineCount, getLanguageDisplayName, getSnippetFileName } from "../lib/code-block";
 import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
 
 const highlightCache = new Map<string, string>();
@@ -208,12 +212,17 @@ export function colourWhenIdle(key: string, code: string, lang: string): () => v
 export interface CodeBlockProps {
   code: string;
   lang: string;
+  location?: FilePreview["location"];
   initialWrap?: boolean;
-  /** The fence is still being written: no colouring and no actions until it closes. */
+  message?: MessageAttachmentContext;
   open?: boolean;
   /** False where the file itself is saved from elsewhere, so the block offers no snippet download of its own. */
   saveable?: boolean;
 }
+
+const CODE_ACTION = "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors md:min-h-6 md:rounded-md md:text-[12px] md:leading-4";
+export const CODE_BUTTON = CODE_ACTION + " text-ink-secondary hover:bg-raised hover:text-ink";
+export const CODE_SELECTED = CODE_ACTION + " bg-accent/15 text-ink max-md:text-accent font-medium";
 
 const PLATE_BUTTON = "inline-flex size-7 touch:size-11 items-center justify-center rounded-full text-ink-secondary transition-colors hover:bg-ink/[0.06] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60";
 
@@ -240,46 +249,79 @@ export function CodePlate({ copied, onCopy, copyLabel, items }: {
   );
 }
 
-export function CodeBlock({ code, lang, initialWrap = false, open = false, saveable = true }: CodeBlockProps) {
+export function plainCodeLines(text: string, location: FilePreview["location"], first = 1, count = Infinity) {
+  if (!location || location.line >= first + count) return text;
+  const start = Math.max(0, location.line - first);
+  const end = (location.endLine ?? location.line) - first + 1;
+  if (end <= 0) return text;
+  const lines = text.split(/(?<=\n)/);
+  if (start >= lines.length) return text;
+  return <>
+    {lines.slice(0, start).join("")}
+    <span data-code-target>{lines[start]}</span>
+    {end > start + 1 && <span data-code-target>{lines.slice(start + 1, end).join("")}</span>}
+    {lines.slice(end).join("")}
+  </>;
+}
+
+export function CodeBlock({ code, lang, location, initialWrap = false, message, open = false, saveable = true }: CodeBlockProps) {
   const simple = !useAdvancedMode();
+  const phone = useMediaQuery(PHONE_LAYOUT);
   const frame = useRef<HTMLDivElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const lineCount = useMemo(() => countLines(code), [code]);
+  const canFold = !simple && !phone && saveable && lineCount > 24;
+  const [folded, setFolded] = useState(false);
+  const collapsed = canFold && folded;
+  const visibleCode = collapsed ? code.split(/\r\n|\r|\n/, 8).join("\n") : code;
+  const focus = collapsed && message ? use(StoreContext)?.state.focusMessage : null;
+  if (focus?.matchText && !focus.consumed && focus.threadId === message?.threadId && focus.messageId === message.messageId) {
+    const normalize = (text: string) => text.replace(/\s+/g, " ").toLowerCase();
+    const needle = normalize(focus.matchText.trim());
+    if (needle && normalize(code).includes(needle) && !normalize(visibleCode).includes(needle)) setFolded(false);
+  }
   // A long chat can hold dozens of blocks: coloured ones are thousands of spans to style and lay out on every switch,
   // so a block is coloured only once it comes near the screen.
-  const highlightable = !open && code.length <= HIGHLIGHT_MAX_CHARS;
-  const key = useMemo(() => highlightable ? highlightKey(lang, code) : null, [highlightable, lang, code]);
+  const highlightable = !open && visibleCode.length <= HIGHLIGHT_MAX_CHARS;
+  const key = useMemo(() => highlightable ? highlightKey(lang, visibleCode) : null, [highlightable, lang, visibleCode]);
   // A colouring already made (a chat opened again) is drawn in the frame the block first appears in, read here in render.
   const cached = key === null ? undefined : highlightCache.get(key);
   const near = useNearScreen(frame, cached !== undefined);
-  const [html, setHtml] = useState<string | null>(null);
-  const shown = !highlightable || !near ? null : cached ?? html;
+  const [html, setHtml] = useState<{ key: string; out: string } | null>(null);
+  const shown = !highlightable || !near ? null : cached ?? (html?.key === key ? html.out : null);
   // React compares dangerouslySetInnerHTML by identity: a fresh object each render rebuilds the highlighted DOM.
   const markup = useMemo(() => (shown ? { __html: shown } : null), [shown]);
+  useLayoutEffect(() => {
+    if (!location || !markup) return;
+    const lines = frame.current!.querySelectorAll("code > .line");
+    const marked = Array.from(lines).slice(location.line - 1, location.endLine ?? location.line);
+    for (const line of marked) line.setAttribute("data-code-target", "");
+    return () => { for (const line of marked) line.removeAttribute("data-code-target"); };
+  }, [location, markup]);
   const { state: copied, copy } = useCopyFeedback(code);
-  const [wrapLines, setWrapLines] = useState(initialWrap);
-  useEffect(() => {
-    setWrapLines(initialWrap);
-  }, [initialWrap]);
+  const [wrapChoice, setWrapChoice] = useState<boolean>();
+  const wrapLines = wrapChoice ?? (initialWrap || (open && !simple && !phone && startsWrapped(code)));
 
   useEffect(() => {
     if (key === null) return setHtml(null);
     if (!near) return;
     // Held in state too, so a colouring the cache later lets go of stays drawn.
     const ready = highlightCache.get(key);
-    if (ready) return setHtml(ready);
+    if (ready) return setHtml({ key, out: ready });
     let alive = true;
-    highlightFence(code, lang || "text")
+    highlightFence(visibleCode, lang || "text")
       .then((out) => {
         if (!alive) return;
         rememberHighlight(key, out);
-        setHtml(out);
+        setHtml({ key, out });
       })
       .catch(() => {
       });
     return () => {
       alive = false;
     };
-  }, [code, lang, key, near]);
-  useEffect(() => (key !== null && !near && !highlightCache.has(key) ? colourWhenIdle(key, code, lang || "text") : undefined), [code, lang, key, near]);
+  }, [visibleCode, lang, key, near]);
+  useEffect(() => (key !== null && !near && !highlightCache.has(key) ? colourWhenIdle(key, visibleCode, lang || "text") : undefined), [visibleCode, lang, key, near]);
 
   const download = () => {
     const filename = getSnippetFileName(lang);
@@ -287,7 +329,6 @@ export function CodeBlock({ code, lang, initialWrap = false, open = false, savea
   };
 
   const displayLanguage = getLanguageDisplayName(lang);
-  const lineCount = countLines(code);
   const body = (pad: string, plainInk: string) => markup ? (
     <div
       className={cn(`text-[13px] [&_pre]:!bg-transparent [&_pre]:m-0 ${pad}`, wrapLines
@@ -297,7 +338,7 @@ export function CodeBlock({ code, lang, initialWrap = false, open = false, savea
     />
   ) : (
     <pre className={cn(`text-[13px] ${pad.replaceAll("[&_pre]:", "")}`, plainInk, wrapLines ? "whitespace-pre-wrap break-words overflow-x-hidden" : "overflow-x-auto")}>
-      {code}
+      {plainCodeLines(visibleCode, location)}
     </pre>
   );
 
@@ -305,7 +346,7 @@ export function CodeBlock({ code, lang, initialWrap = false, open = false, savea
     return (
       <div ref={frame} dir="ltr" data-look="code-block" className="chat-code-block group/code relative my-2 overflow-hidden rounded-xl bg-ink/[0.04]">
         {!open && <CodePlate copied={copied} onCopy={copy} copyLabel={t("code.copyTitle")} items={[
-          { key: "wrap", label: t("code.wrapLines"), icon: <WrapText size={14} aria-hidden="true" />, active: wrapLines, onSelect: () => setWrapLines((wrap) => !wrap) },
+          { key: "wrap", label: t("code.wrapLines"), icon: <WrapText size={14} aria-hidden="true" />, active: wrapLines, onSelect: () => setWrapChoice(!wrapLines) },
           ...(saveable ? [{ key: "save", label: t("code.saveAsFile"), icon: <Download size={14} aria-hidden="true" />, onSelect: download }] : []),
           { key: "about", label: t("code.caption", { language: displayLanguage, lines: formatLineCount(lineCount) }), disabled: true, separatorBefore: true, onSelect: () => {} },
         ]} />}
@@ -315,9 +356,9 @@ export function CodeBlock({ code, lang, initialWrap = false, open = false, savea
   }
 
   return (
-    <div ref={frame} dir="ltr" data-look="code-block" className="chat-code-block my-2 overflow-hidden rounded-lg border border-hairline/40 bg-inset">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/30 bg-raised/30 px-3 py-1.5 text-xs">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div ref={frame} dir="ltr" data-look="code-block" className="chat-code-block my-2 overflow-hidden md:overflow-clip rounded-lg border border-hairline/40 bg-inset">
+      <div ref={toolbar} className="flex flex-wrap items-center justify-between gap-2 md:sticky md:top-[var(--glass-top,0px)] md:z-10 md:bg-inset border-b border-hairline/30 bg-raised/30 px-3 py-1.5 text-xs">
+        <div className="flex min-w-0 flex-1 items-center gap-2 md:basis-24">
           <span title={displayLanguage} className="min-w-0 truncate rounded border border-hairline/40 bg-raised px-1.5 py-0.5 text-[11px] font-medium tracking-wide text-ink select-none">
             {displayLanguage}
           </span>
@@ -327,42 +368,49 @@ export function CodeBlock({ code, lang, initialWrap = false, open = false, savea
             </span>
           )}
         </div>
-        <div className={cn("chat-code-actions flex shrink-0 items-center gap-1 whitespace-nowrap", open && "invisible")} inert={open || undefined}>
+        <div className={cn("chat-code-actions flex shrink-0 items-center gap-1 whitespace-nowrap max-w-full flex-wrap", open && phone && "invisible")} inert={(open && phone) || undefined}>
+          {canFold && <button type="button" aria-expanded={!collapsed} className={CODE_BUTTON}
+            onClick={() => {
+              const block = frame.current;
+              if (!collapsed && block && toolbar.current && block.getBoundingClientRect().top < toolbar.current.getBoundingClientRect().top - 1) {
+                block.scrollIntoView({ block: "start" });
+              }
+              setFolded(!collapsed);
+            }}>
+            {collapsed ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronUp size={14} aria-hidden="true" />}
+            {collapsed ? t("code.expandAll", { count: lineCount }) : t("code.collapse")}
+          </button>}
           <button
             type="button"
-            onClick={() => setWrapLines((w) => !w)}
-            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors ${
-              wrapLines
-                ? "bg-accent/15 text-accent font-medium"
-                : "text-ink-secondary hover:bg-raised hover:text-ink"
-            }`}
+            onClick={() => setWrapChoice(!wrapLines)}
+            className={wrapLines ? CODE_SELECTED : CODE_BUTTON}
             title={wrapLines ? t("code.unwrapLong") : t("code.wrapLong")}
             aria-label={wrapLines ? t("code.unwrapLong") : t("code.wrapLong")}
             aria-pressed={wrapLines}
           >
-            <WrapText size={12} aria-hidden="true" />
+            <WrapText size={phone ? 12 : 14} aria-hidden="true" />
             <span>{wrapLines ? t("code.unwrap") : t("code.wrap")}</span>
           </button>
           {saveable && <button
             type="button"
             onClick={download}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-secondary hover:bg-raised hover:text-ink transition-colors"
+            className={cn(CODE_BUTTON, open && "invisible")} disabled={open}
             title={t("code.saveTitle")}
             aria-label={t("code.saveTitle")}
           >
-            <Download size={12} aria-hidden="true" />
+            <Download size={phone ? 12 : 14} aria-hidden="true" />
             <span>{t("code.save")}</span>
           </button>}
           <button
             type="button"
             onClick={copy}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-secondary hover:bg-raised hover:text-ink transition-colors"
+            className={cn(CODE_BUTTON, open && "invisible")} disabled={open}
             title={copied === "copied" ? t("code.copiedTitle") : copied === "failed" ? t("common.copyFailed") : t("code.copyTitle")}
             aria-label={copied === "copied" ? t("code.copiedAria") : copied === "failed" ? t("common.copyFailed") : t("code.copyAria")}
           >
-            <CopyFeedbackIcon state={copied} size={12} />
+            <CopyFeedbackIcon state={copied} size={phone ? 12 : 14} />
             <span aria-hidden="true" className="hidden max-sm:inline touch:inline">{t("code.copy")}</span>
-            <span role="status" className={`max-sm:sr-only touch:sr-only ${copied === "failed" ? "text-danger font-medium" : copied === "copied" ? "text-success font-medium" : ""}`}>
+            <span role="status" className={`max-sm:sr-only touch:sr-only ${copied === "idle" ? "" : "text-ink font-medium"}`}>
               {copied === "failed" ? t("common.copyFailed") : copied === "copied" ? t("code.copied") : t("code.copy")}
             </span>
           </button>

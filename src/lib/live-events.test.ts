@@ -761,3 +761,48 @@ describe("browser transport selection", () => {
     stop();
   });
 });
+
+it.each(["event source", "socket"])("waits for a synced %s and coalesces retries until then", async transport => {
+  const h = harness();
+  const platform = transport === "socket" ? { ...h.platform, createWebSocket: h.platform.createEventSource } : h.platform;
+  const snapshot = Promise.withResolvers<boolean>();
+  const onOpening = vi.fn(), onReady = vi.fn(), onError = vi.fn();
+  const stop = openLiveEvents({ onFrame: vi.fn(), onOpening, onReady, onError, onSnapshotRequired: () => snapshot.promise }, platform);
+  try {
+    h.sources[0]!.error();
+    h.windowTarget.emit("omb:retry-live-events");
+    h.windowTarget.emit("omb:retry-live-events");
+    expect(onOpening).toHaveBeenCalledTimes(2);
+    const retry = h.sources[1]!;
+    retry.open();
+    expect(onReady).not.toHaveBeenCalled();
+    retry.message({ kind: "hello", resumed: false, cursor: "epoch:1" });
+    h.windowTarget.emit("omb:retry-live-events");
+    expect(retry.close).not.toHaveBeenCalled();
+    expect(onReady).not.toHaveBeenCalled();
+    snapshot.resolve(true);
+    await snapshot.promise;
+    expect(onReady).toHaveBeenCalledOnce();
+    retry.error();
+    h.windowTarget.emit("omb:retry-live-events");
+    h.sources[2]!.message({ kind: "hello", resumed: true, cursor: "epoch:2" });
+    expect(onReady).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenCalledTimes(2);
+  } finally { stop(); }
+});
+
+it("never announces a stale or failed replacement as ready", async () => {
+  const h = harness(), onReady = vi.fn();
+  const first = Promise.withResolvers<boolean>();
+  const stop = openLiveEvents({ onFrame: vi.fn(), onReady, onSnapshotRequired: vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(false) }, h.platform);
+  h.sources[0]!.message({ kind: "hello", resumed: false, cursor: "epoch:1" });
+  h.sources[0]!.error();
+  first.resolve(true);
+  await first.promise;
+  vi.advanceTimersByTime(500);
+  h.sources[1]!.message({ kind: "hello", resumed: false, cursor: "epoch:2" });
+  await Promise.resolve();
+  expect(h.sources[1]!.close).toHaveBeenCalledOnce();
+  expect(onReady).not.toHaveBeenCalled();
+  stop();
+});

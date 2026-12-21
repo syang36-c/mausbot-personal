@@ -17,6 +17,8 @@ import { setAdvancedMode } from "@/lib/interface-mode";
 import { initialState, StoreContext, type AppState, type Bot } from "@/state/store";
 import { closeInbox, currentInboxPanel, openInbox, readInboxLine, refreshInbox, setInboxView } from "@/state/inbox";
 import { setTeamPeople } from "@/state/team-people";
+import { settleApproval } from "@/state/approval-decisions";
+import { asMessage } from "./inbox-answer";
 import type { InboxRow, InboxView } from "../../../shared/inbox";
 import { SidebarActiveThreads } from "../SidebarActiveThreads";
 import { NeedsYouButton } from "../TeamOwner";
@@ -69,6 +71,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  settleApproval("eli-pricing", asMessage({ ...approval, card: { ...approval.card!, answered: "allow" } }));
   closeInbox();
   setInboxView(null);
   setTeamPeople(null);
@@ -209,6 +212,23 @@ describe("a place's inbox in the panel", () => {
   it("marks what waits on the person with a dot, on asks only", async () => {
     await panel([approval, news]);
     expect([...document.querySelectorAll("[data-inbox-waits]")].map((dot) => dot.closest<HTMLElement>("[data-inbox-row]")!.dataset.inboxRow)).toEqual(["card-a"]);
+  });
+
+  it("blocks inbox quick decisions while a saved grant awaits confirmation in the reading view", async () => {
+    const row = { ...approval, card: { ...approval.card!, allowKey: "peer:dev" } };
+    await panel([row], [bot({})]);
+    expect(document.querySelector('[data-inbox-row="card-a"] [data-inbox-action="deny"]')).not.toBeNull();
+    await act(async () => { readInboxLine(row.id); });
+    const grant = [...document.querySelectorAll<HTMLButtonElement>("[data-inbox-reading] button")].find(b => b.textContent === "Always allow")!;
+    await act(async () => grant.click());
+    const action = dispatch.mock.calls.find(([action]) => action.type === "decideRequest")![0];
+    server.answer = { messages: [asMessage(row)] };
+    await act(async () => action.onDecisionFailure("offline", true));
+    expect(document.querySelector("[data-inbox-reading]")!.textContent).toContain("was saved for Eli");
+    await act(async () => readInboxLine(null));
+    expect(document.querySelector('[data-inbox-action="deny"]')).toBeNull();
+    expect(document.querySelector('[data-inbox-action="allow"]')).toBeNull();
+    expect(document.querySelector('[data-inbox-row="card-a"]')).not.toBeNull();
   });
 
   it("answers an ask from its row where it was asked, since there is no copy", async () => {

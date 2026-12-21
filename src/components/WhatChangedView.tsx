@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, LoaderCircle } from "lucide-react";
 import { requestMessageFile, type MessageAttachmentContext } from "./AttachmentPreview";
 import { previewHeight } from "./HtmlFilePreview";
 import { readTableResponse } from "./TableFilePreview";
+import { reducedMotion } from "./MenuMotion";
 import { cn } from "@/lib/cn";
 import { activeLocale, t } from "@/lib/i18n";
 import { changeCount, type ChangeSegment, type TextComparison } from "../../shared/text-changes";
@@ -137,7 +138,7 @@ export default function WhatChangedContent({ original, edited, fill = false }: {
     const target = body.current?.querySelector(`[data-change="${scrollTo.current}"]`);
     if (!target) return;
     scrollTo.current = -1;
-    target.scrollIntoView({ block: "center", behavior: "smooth" });
+    target.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   }, [current, drawn]);
 
   const retry = <button type="button" className="mt-3 rounded-lg border border-hairline px-3 py-2 hover:bg-raised" onClick={() => setAttempt(attempt + 1)}>{t("chat.retry")}</button>;

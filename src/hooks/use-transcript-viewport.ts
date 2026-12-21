@@ -7,6 +7,8 @@ import {
   useRef,
   useState,
   type DependencyList,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   type TouchEvent,
   type WheelEvent,
@@ -38,6 +40,7 @@ import { restoreSelection, selectedRows, setSelectionAside, type SetAsideSelecti
 import {
   JUMP_TO_LATEST_DELAY_MS,
   initialTranscriptFollow,
+  nestedScrollConsumes,
   readTranscriptPosition,
   rememberTranscriptPosition,
   rowContentTop,
@@ -49,8 +52,9 @@ import {
   wantsJumpToLatest,
   type TranscriptFollow,
   type TranscriptFollowEvent,
+  type StepDetails,
 } from "@/lib/transcript-follow";
-import { hasLiveReply } from "@/state/live-reply";
+import { hasLiveReply, isLiveReply } from "@/state/live-reply";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
 export const AUTO_EXPAND_TOP_THRESHOLD = 250;
@@ -66,16 +70,17 @@ const atEndOf = (el: HTMLElement | null) => !el || gapBelow(el) < BOTTOM_FOLLOW_
 interface TranscriptVisit {
   key: string;
   follow: TranscriptFollow;
+  awaitingAnchor?: boolean;
   /** The row to put back at the top, and the window that draws it; absent when the visit opens at the end. */
   restore?: { rowId: string; offsetWithinRow: number } & TranscriptWindowBounds;
 }
 
 type HeldWindow = { key: string; first: string | undefined } & TranscriptWindowBounds;
 
-function openVisit(key: string, messages: readonly { id: string }[]): TranscriptVisit {
+function openVisit(key: string, messages: readonly { id: string }[], opening: boolean): TranscriptVisit {
   const remembered = readTranscriptPosition(key);
   const rowIndex = remembered && !remembered.atEnd && remembered.rowId ? messages.findIndex((message) => message.id === remembered.rowId) : -1;
-  if (!remembered || rowIndex < 0) return { key, follow: initialTranscriptFollow(true) };
+  if (!remembered || rowIndex < 0) return { key, follow: initialTranscriptFollow(true), awaitingAnchor: opening && !remembered?.atEnd && Boolean(remembered?.rowId) };
   const window = restoreWindow(messages.length, rowIndex, remembered.windowStart);
   return { key, follow: initialTranscriptFollow(false), restore: { rowId: remembered.rowId!, offsetWithinRow: remembered.offsetWithinRow ?? 0, ...window } };
 }
@@ -97,13 +102,16 @@ function nextWindow(window: HeldWindow, messages: readonly { id: string; role?: 
   return { start: Math.max(bounds.start, messages.length - TRANSCRIPT_WINDOW_MAX), end: null, added };
 }
 
-export function useTranscriptViewport<T extends { id: string; role?: string }>({
+export function useTranscriptViewport<T extends { id: string; role?: string; kind?: string; turnId?: string; turnTerminal?: boolean; reaction?: string }>({
   ownerId,
   threadId,
   messages,
   pinOn,
   transcriptShown = true,
   hasMore = false,
+  desktopAdvanced = false,
+  opening = false,
+  pinnedSignInIds,
   rests,
 }: {
   ownerId: string;
@@ -112,11 +120,18 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
   pinOn: DependencyList;
   transcriptShown?: boolean;
   hasMore?: boolean;
+  desktopAdvanced?: boolean;
+  opening?: boolean;
+  pinnedSignInIds?: ReadonlySet<string>;
   /** A card work rests on until the person answers it; the newest one stays drawn when the window has left it behind. */
   rests?: (row: T) => boolean;
 }) {
-  const focusMessage = useStoreSelector((state) => state.focusMessage);
+  const focus = useStoreSelector((state) => state.focusMessage);
+  const pinned = focus?.threadId === threadId && pinnedSignInIds?.has(focus.messageId);
+  const focusMessage = pinned ? null : focus;
+  const pinnedSignInRef = useRef<HTMLDivElement>(null);
   const olderPending = useStoreSelector((state) => Boolean(state.loadingOlder[threadId]));
+  const failed = useStoreSelector((state) => Boolean(state.failedOlder?.[threadId]));
   const dispatch = useStoreDispatch();
   const scrollRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -124,6 +139,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
   const touchY = useRef(0);
 
   const transcriptKey = `${ownerId}:${threadId}`;
+  const stepDetails = useMemo<StepDetails | null>(() => desktopAdvanced ? { openGroups: new Set(), openTools: new Map() } : null, [desktopAdvanced, transcriptKey]);
   const tailStart = tailWindowStart(messages.length);
   /**
    * The rows on screen before a window step, each with its top in the content; the commit after it moves the view by as
@@ -174,21 +190,36 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
   const lastTop = useRef(0);
   const movingDown = useRef(false);
   // One visit per conversation: switching back opens where the reader left it, or at the end if they were there.
-  const [visit, setVisit] = useState(() => openVisit(transcriptKey, messages));
+  const prefetch = desktopAdvanced && opening;
+  const [visit, setVisit] = useState(() => openVisit(transcriptKey, messages, prefetch));
   const [transcriptWindow, setTranscriptWindow] = useState<HeldWindow>(
     () => ({ key: transcriptKey, first: messages[0]?.id, start: visit.restore?.start ?? tailStart, end: visit.restore?.end ?? null }),
   );
-  const followNow = useRef<{ key: string; follow: TranscriptFollow }>({ key: visit.key, follow: visit.follow });
+  const followNow = useRef<TranscriptVisit>(visit);
   const followRef = useRef(visit.follow.mode === "following");
-  const switched = transcriptWindow.key !== transcriptKey;
-  const current = visit.key === transcriptKey ? visit : openVisit(transcriptKey, messages);
-  if (current !== visit) setVisit(current);
-  if (followNow.current.key !== transcriptKey) {
-    followNow.current = { key: transcriptKey, follow: current.follow };
+  const switched = transcriptWindow.key !== transcriptKey || (followNow.current.awaitingAnchor && !prefetch);
+  const current = switched ? openVisit(transcriptKey, messages, prefetch) : visit;
+  if (switched) {
+    setVisit(current);
+    followNow.current = current;
     followRef.current = current.follow.mode === "following";
   }
   const follow = followNow.current.follow;
   const following = follow.mode === "following";
+  const replyIndex = useMemo(() => desktopAdvanced ? messages.findLastIndex((row) =>
+    row.role === "bot" && row.kind === "text" && !row.reaction && !isLiveReply(row) && (!row.turnId || row.turnTerminal === true)) : -1, [desktopAdvanced, messages]);
+  const seen = useRef<{ key: string; id?: string }>({ key: transcriptKey });
+  useLayoutEffect(() => {
+    if (desktopAdvanced && (following || seen.current.key !== transcriptKey || seen.current.id === undefined)) {
+      seen.current = { key: transcriptKey, id: messages[replyIndex]?.id ?? messages.findLast((row) => !isLiveReply(row))?.id };
+    }
+  }, [desktopAdvanced, following, transcriptKey, messages, replyIndex]);
+  const seenId = seen.current.key === transcriptKey ? seen.current.id : undefined;
+  const hasNewReply = useMemo(() => {
+    if (following || !seenId || replyIndex < 0 || messages[replyIndex]?.id === seenId) return false;
+    const before = messages.findLastIndex((row) => row.id === seenId);
+    return before >= 0 && before < replyIndex;
+  }, [following, seenId, replyIndex, messages]);
   const first = messages[0]?.id;
   const proposed = switched
     ? { start: current.restore?.start ?? tailStart, end: current.restore?.end ?? null, added: -1 }
@@ -286,7 +317,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     requestAnimationFrame(() => {
       recordFrame.current = false;
       const el = scrollRef.current, list = transcriptRef.current, key = followNow.current.key;
-      if (!el || !list || key !== windowRef.current.key) return;
+      if (!el || !list || key !== windowRef.current.key || followNow.current.awaitingAnchor) return;
       if (followRef.current || nearEnd()) return rememberTranscriptPosition(key, { atEnd: true });
       const top = topRow(el, list);
       if (top) rememberTranscriptPosition(key, { atEnd: false, ...top, windowStart: windowRef.current.start, windowEnd: windowRef.current.end });
@@ -297,11 +328,18 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
   const noteLeftEnd = useCallback(() => {
     if (!atLiveEnd(scrollRef.current)) followEvent({ type: "leftEnd" });
   }, [followEvent]);
+  const [shortTranscript, setShortTranscript] = useState(false);
+  const measureShort = useCallback(() => {
+    const el = scrollRef.current;
+    if (desktopAdvanced && el) setShortTranscript(el.scrollHeight <= el.clientHeight);
+  }, [desktopAdvanced]);
+  useLayoutEffect(measureShort, [measureShort, transcriptKey, windowedMessages, drawFrom]);
   const onTranscriptResize = useCallback(() => {
     const el = scrollRef.current;
+    measureShort();
     if (el && !followBottomGrowth(el, followRef.current, smoothFollow())) noteLeftEnd();
-  }, [noteLeftEnd, smoothFollow]);
-  useBottomFollowResize(scrollRef, transcriptRef, transcriptShown ? transcriptKey : null, onTranscriptResize);
+  }, [noteLeftEnd, smoothFollow, measureShort]);
+  useBottomFollowResize(scrollRef, transcriptRef, transcriptShown ? transcriptKey : null, onTranscriptResize, desktopAdvanced);
 
   // The person sent a message: whatever they were reading, the conversation follows its end again, unless they sent it
   // from the Cite card while reading an older message.
@@ -343,7 +381,8 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     if (drawFromRef.current) setFirstFrame(null);
     setTranscriptWindow({ key: transcriptKey, first: messages[0]?.id, ...keepSelection(range) });
   }, [threadId, messages, followEvent, focusMessage, transcriptKey]);
-  useFocusMessage(threadId, messages.length > 0, scrollRef);
+  const targetVisible = focus?.threadId === threadId && windowedMessages.some(message => message.id === focus.messageId);
+  useFocusMessage(threadId, pinned || targetVisible, pinned ? pinnedSignInRef : scrollRef);
 
   // Before paint, so a conversation opens at its end with no frame elsewhere. `follow` is omitted on purpose: re-arming
   // only arms future content and never scrolls.
@@ -428,18 +467,31 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     setBottomFollow(false);
     stepWindow(windowLater);
   };
+  const askedFrom = useRef<string | undefined>(undefined);
+  const stalledFrom = useRef<string | undefined>(undefined);
   const loadOlder = () => {
+    if (olderPending) return;
+    askedFrom.current = messages[0]?.id;
     holdRowForPrepend();
     dispatch({ type: "loadOlderMessages", threadId });
   };
 
-  // The first row when the last page was asked for, and the one a page that came back without a new first row failed at.
-  const askedFrom = useRef<string | undefined>(undefined);
-  const failedFrom = useRef<string | undefined>(undefined);
+  const olderFailed = desktopAdvanced && !olderPending && !hiddenCount && hasMore && failed;
+  const [loadingThread, setLoadingThread] = useState<string>();
+  useEffect(() => {
+    setLoadingThread(undefined);
+    if (!desktopAdvanced || !olderPending) return;
+    const timer = setTimeout(() => setLoadingThread(threadId), 150);
+    return () => clearTimeout(timer);
+  }, [desktopAdvanced, olderPending, threadId]);
+  useEffect(() => {
+    askedFrom.current = stalledFrom.current = undefined;
+    expandingRef.current = false;
+  }, [transcriptKey]);
   useEffect(() => {
     if (olderPending) return;
     expandingRef.current = false;
-    failedFrom.current = askedFrom.current !== undefined && askedFrom.current === messages[0]?.id ? askedFrom.current : undefined;
+    stalledFrom.current = askedFrom.current !== undefined && askedFrom.current === messages[0]?.id ? askedFrom.current : undefined;
     askedFrom.current = undefined;
   }, [olderPending]);
 
@@ -457,6 +509,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
   // only the reader's next move toward the top asks again.
   const triggerAutoEarlier = useCallback((sentinel = false) => {
     if (expandingRef.current || drawFromRef.current) return;
+    if (desktopAdvanced && sentinel && (olderFailed || !canScroll())) return;
     if (hiddenCount > 0) {
       const el = scrollRef.current;
       if (drawnBounds.end === null && el && el.scrollTop > 0 && readingBottom() &&
@@ -464,13 +517,11 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
       setBottomFollow(false);
       expandingRef.current = stepWindow(windowEarlier);
     } else if (hasMore && !olderPending) {
-      if (sentinel && failedFrom.current === messages[0]?.id) return;
+      if (sentinel && stalledFrom.current === messages[0]?.id) return;
       expandingRef.current = true;
-      askedFrom.current = messages[0]?.id;
-      holdRowForPrepend();
-      dispatch({ type: "loadOlderMessages", threadId });
+      loadOlder();
     }
-  }, [hiddenCount, startIndex, laterCount, endIndex, messages.length, hasMore, olderPending, threadId, dispatch, transcriptKey]);
+  }, [hiddenCount, startIndex, laterCount, endIndex, messages.length, first, hasMore, olderPending, olderFailed, desktopAdvanced, threadId, dispatch, transcriptKey]);
   const triggerAutoLater = () => {
     if (expandingRef.current || drawFromRef.current || laterCount === 0) return;
     expandingRef.current = stepWindow(windowLater);
@@ -498,6 +549,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
   }, [triggerAutoEarlier]);
 
   useEffect(() => {
+    if (desktopAdvanced) return;
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
       const ownKeys = typeof (e.target as Element | null)?.closest === "function" &&
@@ -509,7 +561,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setBottomFollow]);
+  }, [setBottomFollow, desktopAdvanced]);
 
   const canScroll = () => {
     const el = scrollRef.current;
@@ -526,6 +578,30 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
   };
 
   const scrollHandlers = {
+    onClickCapture: (e: MouseEvent<HTMLDivElement>) => {
+      if (!desktopAdvanced) return;
+      const button = (e.target as Element).closest<HTMLElement>("[data-transcript-toggle]");
+      if (!button || !e.currentTarget.contains(button)) return;
+      setBottomFollow(false);
+      if (button.getAttribute("aria-expanded") !== "true") return;
+      const el = e.currentTarget;
+      const heading = button.closest("[data-transcript-heading], [data-chat-bubble]") ?? button;
+      const top = heading.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      const inset = parseFloat(getComputedStyle(el).scrollPaddingTop) || 0;
+      if (top < inset || top >= el.clientHeight) el.scrollTop += top - inset - 12;
+    },
+    onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (!desktopAdvanced || e.defaultPrevented || !["PageUp", "Home", "ArrowUp"].includes(e.key)) return;
+      const target = e.target as HTMLElement;
+      if (!e.currentTarget.contains(target) || target.closest(`input, textarea, [contenteditable], [role="textbox"], ${WIDGETS_WITH_OWN_ARROW_KEYS}`) ||
+          nestedScrollConsumes(target, e.currentTarget, -1)) return;
+      if (canScroll()) setBottomFollow(false);
+      else if (e.key === "PageUp" && (hiddenCount > 0 || hasMore)) {
+        e.preventDefault();
+        if (hiddenCount > 0) showEarlier();
+        else loadOlder();
+      }
+    },
     onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
       // Grabbing the scrollbar is a scroll gesture: its lane lies past clientWidth.
       const el = scrollRef.current;
@@ -533,6 +609,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
       else if (e.button === 0) dragging.current = true;
     },
     onWheel: (e: WheelEvent<HTMLDivElement>) => {
+      if (desktopAdvanced && (!e.deltaY || nestedScrollConsumes(e.target, e.currentTarget, e.deltaY))) return;
       movingDown.current = e.deltaY > 0;
       if (e.deltaY < 0 && canScrollUp()) {
         setBottomFollow(false);
@@ -568,6 +645,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
       const el = scrollRef.current;
       if (!el) return;
       const moved = el.scrollTop - lastTop.current;
+      if (followNow.current.awaitingAnchor && moved < 0) setBottomFollow(false);
       lastTop.current = el.scrollTop;
       if (moved !== 0) movingDown.current = moved > 0;
       noteEnd();
@@ -589,8 +667,14 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
 
   return {
     scrollRef,
+    pinnedSignInRef,
     transcriptRef,
     topSentinelRef,
+    stepDetails,
+    hasNewReply,
+    olderFailed,
+    shortTranscript,
+    showOlderLoading: olderPending && loadingThread === threadId,
     transcriptKey,
     following,
     /** The reader left the end a moment ago and has not come back: offer the way down. */

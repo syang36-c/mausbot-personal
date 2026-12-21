@@ -112,10 +112,10 @@ describe("SignInRequestCard while it waits", () => {
     expect(view({ place: "local" })).toContain("the computer MausBot runs on");
   });
 
-  it("Open goes to the place the bot works", () => {
+  it("Open goes to the place the bot works on the requesting thread", () => {
     button(tree(), "Open").props.onClick!();
     expect(dispatch).toHaveBeenCalledExactlyOnceWith({
-      type: "openSignIn", botId: "pepper", messageId: "card-1", url: "https://example.com/login", site: "example.com", place: "browser",
+      type: "openSignIn", botId: "pepper", threadId: "thread-1", messageId: "card-1", url: "https://example.com/login", site: "example.com", place: "browser",
     });
   });
 

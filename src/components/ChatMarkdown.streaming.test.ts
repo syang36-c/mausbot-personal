@@ -59,7 +59,7 @@ describe("a reply's Markdown while it streams", () => {
     host.remove();
   });
 
-  it("starts a long one-line block wrapped only once its fence closes, so a second line never unwraps it mid-stream", () => {
+  it("wraps a long streaming line and retains an explicit unwrap when the fence closes", () => {
     const line = `echo ${"a".repeat(80)}`;
     const wrapPressed = () => host.querySelector("button[aria-pressed]")?.getAttribute("aria-pressed");
     for (const [open, closed] of [
@@ -68,9 +68,11 @@ describe("a reply's Markdown while it streams", () => {
       [`- Run:\n\n  \`\`\`sh\n  ${line}`, `- Run:\n\n  \`\`\`sh\n  ${line}\n  \`\`\``],
     ]) {
       draw(open!, true);
+      expect(wrapPressed(), open).toBe("true");
+      act(() => host.querySelector<HTMLButtonElement>("button[aria-pressed]")!.click());
       expect(wrapPressed(), open).toBe("false");
       draw(closed!, false);
-      expect(wrapPressed(), closed).toBe("true");
+      expect(wrapPressed(), closed).toBe("false");
       act(() => root.render(null));
     }
   });
@@ -109,27 +111,32 @@ describe("a reply's Markdown while it streams", () => {
     expect(streamed).toBe(markup());
   });
 
-  it("shows an open code fence as plain code with no actions, and offers them once it closes", () => {
+  it("allows wrap on open plain code and enables copy and save only once it closes", () => {
     draw("Here:\n\n```ts\nconst a = 1;\nconst b", true);
     expect(parsed, "an open fence is not parsed").toEqual(["Here:\n\n"]);
     const block = host.querySelector(".chat-code-block")!;
     expect(block.textContent).toContain("const a = 1;\nconst b");
     const actions = block.querySelector(".chat-code-actions")!;
-    expect(actions.classList.contains("invisible")).toBe(true);
-    expect(actions.hasAttribute("inert")).toBe(true);
+    expect(actions.classList.contains("invisible")).toBe(false);
+    expect(actions.hasAttribute("inert")).toBe(false);
+    expect(actions.querySelectorAll("button:disabled.invisible")).toHaveLength(2);
+    act(() => actions.querySelector<HTMLButtonElement>("button[aria-pressed]")!.click());
 
     draw("Here:\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n\nDone", true);
     const closed = host.querySelector(".chat-code-actions")!;
     expect(closed.classList.contains("invisible")).toBe(false);
     expect(closed.hasAttribute("inert")).toBe(false);
+    expect(closed.querySelectorAll("button:not(:disabled)")).toHaveLength(3);
+    expect(closed.querySelector("[aria-pressed=true]")).not.toBeNull();
   });
 
-  it("keeps a fence's actions hidden while it is open inside a parsed block", () => {
+  it("reserves save and copy while a parsed fence remains open", () => {
     draw("Text right above\n```py\nprint(1)", true);
     const actions = host.querySelector(".chat-code-actions")!;
-    expect(actions.hasAttribute("inert")).toBe(true);
+    expect(actions.querySelectorAll("button:disabled.invisible")).toHaveLength(2);
+    expect(actions.querySelector("button[aria-pressed]:not(:disabled)")).not.toBeNull();
     draw("Text right above\n```py\nprint(1)\n```", true);
-    expect(host.querySelector(".chat-code-actions")!.hasAttribute("inert")).toBe(false);
+    expect(host.querySelectorAll(".chat-code-actions button:not(:disabled)")).toHaveLength(3);
   });
 
   /** Streams `text` in deltas of `step` characters and returns the characters handed to each parser along the way. */

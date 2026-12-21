@@ -9,7 +9,7 @@ export type NotificationFeedAction =
   | { type: "notificationsRead"; ids: string[] }
   | { type: "notificationsMarkAllRead" }
   | { type: "notificationsCleared"; before?: number }
-  | { type: "notificationsClearSettled" };
+  | { type: "notificationsClearSettled"; before: number };
 
 const FEED_ACTIONS: ReadonlySet<string> = new Set<NotificationFeedAction["type"]>([
   "notificationsHydrated", "notificationReceived", "notificationRead", "notificationsRead", "notificationsMarkAllRead", "notificationsCleared", "notificationsClearSettled",
@@ -22,7 +22,7 @@ export function isNotificationFeedAction(action: { type: string }): action is No
 
 /** The cutoff of a clear the server has not been told of yet, until it is settled: a snapshot meanwhile must not bring its entries back. */
 export const clearedBeforeAfter = (pending: number | null, action: NotificationFeedAction): number | null =>
-  action.type === "notificationsCleared" ? action.before ?? Infinity : action.type === "notificationsClearSettled" ? null : pending;
+  action.type === "notificationsCleared" ? action.before ?? Infinity : action.type === "notificationsClearSettled" && action.before === pending ? null : pending;
 
 /** Newest first. Hydration takes the server's copy of each entry it returns and keeps live entries it has not seen yet. */
 export function reduceNotificationFeed(feed: NotificationLogEntry[], action: NotificationFeedAction, clearedBefore: number | null = null): NotificationLogEntry[] {

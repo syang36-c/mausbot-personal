@@ -1,6 +1,6 @@
 // The client side of saved burgers: save a run, undo it, list and remove saved ones. Every list on screen listens for
 // one window event, so a save in the chat shows in the bot panel at once.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { api } from "@/state/api";
 import type { DraftChoices, DraftView } from "../../shared/skill-burger/draft-view";
@@ -124,11 +124,22 @@ export async function keepBurgerFix(input: { name: string; runBotId: string; thr
 }
 
 /** Runs saved in this window, by run: a card that comes back (another chat opened, then this one) shows the save. */
-const savedRuns = new Map<string, SavedWorkflow>();
-export const savedRun = (run: string) => savedRuns.get(run);
-export function rememberSavedRun(run: string, skill: SavedWorkflow | null): void {
-  if (skill) savedRuns.set(run, skill);
+type SavedRun = { skill: SavedWorkflow; undo: "idle" | "pending" | "failed" };
+const savedRuns = new Map<string, SavedRun>();
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function useSavedRun(run: string) {
+  return useSyncExternalStore(subscribe, () => savedRuns.get(run), () => undefined);
+}
+
+export function rememberSavedRun(run: string, saved: SavedRun | null): void {
+  if (saved) savedRuns.set(run, saved);
   else savedRuns.delete(run);
+  for (const listener of listeners) listener();
 }
 
 /** A Skill Burger as `botId` would run it by name. */

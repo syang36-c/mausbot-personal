@@ -11,8 +11,8 @@ import { EMPTY_ONBOARDING, MET_CHIEF_HINT, WELCOME_VERSION } from "@/lib/onboard
 import type { InstanceInfo } from "@/state/store";
 
 const f = vi.hoisted(() => ({ state: {} as Record<string, unknown>, dispatch: vi.fn(), api: vi.fn(), onDone: vi.fn(), track: vi.fn(),
-  checks: [] as string[] }));
-vi.mock("@/state/store", () => ({ useStore: () => ({ state: f.state, dispatch: f.dispatch }), api: f.api }));
+  refreshInstances: vi.fn(), checks: [] as string[] }));
+vi.mock("@/state/store", () => ({ useStore: () => ({ state: f.state, dispatch: f.dispatch, refreshInstances: f.refreshInstances }), api: f.api }));
 vi.mock("@/state/api", () => ({ api: f.api }));
 vi.mock("@/lib/analytics", () => ({ track: f.track, setEmailGateDone: vi.fn(), emailGateDone: () => false }));
 vi.mock("@/components/Avatar", () => ({ BotAvatar: () => null, MausAvatar: () => null }));
@@ -315,4 +315,69 @@ describe("a hosted place's admin", () => {
     expect(f.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "updateBot" }));
     expect(f.checks).toEqual([]);
   });
+});
+
+it("distinguishes a pending probe from no AI, reports retry failure and lets Escape finish", async () => {
+  f.state = { ...f.state, instances: [], instancesLoaded: false };
+  await show();
+  expect(host.querySelector("[role=status]")?.textContent).toContain("Checking for available AI");
+  expect(button("Set up later")).toBeUndefined();
+  f.state = { ...f.state, instancesLoaded: true };
+  await show();
+  f.refreshInstances.mockRejectedValueOnce(new Error("offline"));
+  await press("Check again");
+  expect(f.refreshInstances).toHaveBeenCalledWith({ reportErrors: true });
+  expect(host.querySelector("[role=alert]")?.textContent).toContain("Try again");
+  expect(button("Set up later")).toBeDefined();
+  await key("Escape");
+  expect(f.onDone).toHaveBeenCalledOnce();
+});
+
+it("ignores composing and handled shortcuts on both AI setup screens without skipping setup", async () => {
+  f.state = { ...f.state, instances: [signIn()] };
+  await show();
+  const screen = host.querySelector<HTMLElement>("[data-welcome]")!;
+  const primary = vi.spyOn(screen.querySelector<HTMLButtonElement>("[data-primary]")!, "click");
+  const send = async (target: Element, key: string, code = 0) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, isComposing: !code });
+    Object.defineProperty(event, "keyCode", { value: code });
+    if (code === 27) event.preventDefault();
+    await act(async () => { target.dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(code === 27);
+  };
+  await send(screen, "Enter", 229);
+  expect(primary).not.toHaveBeenCalled();
+  await send(screen, "Escape");
+  await send(screen, "Escape", 27);
+  await press("Other ways to connect");
+  const dialog = host.querySelector<HTMLElement>("[data-connect-ai]")!;
+  const input = dialog.appendChild(document.createElement("input"));
+  const outer = vi.fn();
+  window.addEventListener("keydown", outer);
+  await send(input, "Escape", 229);
+  await send(input, "Tab");
+  window.removeEventListener("keydown", outer);
+  expect(outer).not.toHaveBeenCalled();
+  expect(dialog.isConnected).toBe(true);
+  expect(f.onDone).not.toHaveBeenCalled();
+  expect(saved()).toEqual([]);
+});
+
+it("traps reverse Tab inside Connect an AI and returns focus to the opener on Escape", async () => {
+  f.state = { ...f.state, instances: [claude(false), { ...claude(false), instanceId: "codex", driverKind: "codex", displayName: "Codex" }, notInstalledOpenCode] };
+  await show();
+  const opener = [...host.querySelectorAll<HTMLButtonElement>("[data-sign-in]")].find((item) => item.textContent?.includes("ChatGPT"))!;
+  opener.focus();
+  await act(async () => opener.click());
+  const modal = host.querySelector<HTMLElement>("[data-connect-ai]")!;
+  const buttons = [...modal.querySelectorAll<HTMLButtonElement>("button:not([disabled])")];
+  expect(buttons.length).toBeGreaterThan(1);
+  for (const item of buttons) item.getClientRects = () => [item.getBoundingClientRect()] as unknown as DOMRectList;
+  expect(document.activeElement).toBe(buttons[0]);
+  await act(async () => { buttons[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true })); });
+  expect(document.activeElement).toBe(buttons.at(-1));
+  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(host.querySelector("[data-connect-ai]")).toBeNull();
+  expect(f.onDone).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(opener);
 });

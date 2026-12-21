@@ -16,7 +16,7 @@ import * as clipboard from "@/lib/copy-text";
 import * as stateApi from "@/state/api";
 import { setLocale } from "@/lib/i18n";
 import { ChatMarkdown } from "../ChatMarkdown";
-import { closeUniversalFilePreview, findTerminalFileLinks, InlineFileCodeChip, UniversalFilePreviewHost, pathCandidateExists, WorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
+import { closeUniversalFilePreview, openFileReferencePreview, findTerminalFileLinks, InlineFileCodeChip, UniversalFilePreviewHost, pathCandidateExists, WorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
 
 let container: HTMLDivElement, root: Root;
 beforeEach(() => {
@@ -152,4 +152,59 @@ it("opens a file chip from the keyboard, keeps focus in its preview and returns 
   await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   expect(document.querySelector('[data-testid="universal-file-preview-modal"]')).toBeNull();
   expect(document.activeElement).toBe(chip);
+});
+
+const resolved = (path: string, isDir = false) => ({
+  found: true, path, isDir, machine: "wsl", cwd: "/p", absolutePath: "/p/" + path, title: path,
+});
+const status = () => document.querySelector('[role="status"]')?.textContent;
+const previewTitle = () => document.querySelector('[data-testid="universal-file-preview-modal"]')?.getAttribute("aria-label");
+
+async function mountPreview() {
+  closeUniversalFilePreview();
+  await act(async () => root.render(createElement(UniversalFilePreviewHost)));
+  return vi.spyOn(stateApi, "api");
+}
+
+it("keeps the newer preview when its resolver finishes first", async () => {
+  const api = await mountPreview();
+  const slow = Promise.withResolvers<unknown>();
+  api.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(resolved("B.md")).mockResolvedValue("B");
+  let first!: Promise<void>;
+  await act(async () => { first = openFileReferencePreview("A.md"); await openFileReferencePreview("B.md"); });
+  expect(previewTitle()).toBe("B.md");
+  await act(async () => { slow.resolve(resolved("A.md")); await first; });
+  expect(previewTitle()).toBe("B.md");
+  act(() => closeUniversalFilePreview());
+});
+
+it("ignores a stale directory and keeps locating the newer file until Escape cancels it", async () => {
+  const api = await mountPreview();
+  const a = Promise.withResolvers<unknown>(), b = Promise.withResolvers<unknown>();
+  api.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
+  let first!: Promise<void>, second!: Promise<void>;
+  act(() => { first = openFileReferencePreview("folder"); second = openFileReferencePreview("B.md"); });
+  await act(async () => { a.resolve(resolved("folder", true)); await first; });
+  expect(status()).toBe("Locating file…");
+  expect(api).toHaveBeenCalledTimes(2);
+  act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })); });
+  expect(status()).toBeUndefined();
+  await act(async () => { b.resolve(resolved("B.md")); await second; });
+  expect(previewTitle()).toBeUndefined();
+});
+
+it("reports resolution and directory errors separately without resolving twice", async () => {
+  const api = await mountPreview();
+  setLocale("zh");
+  api.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => openFileReferencePreview("docs"));
+  expect(status()).toBe("暂时无法定位文件，请重试");
+  api.mockResolvedValueOnce(resolved("src/docs", true)).mockRejectedValueOnce(new Error("blocked"));
+  await act(async () => openFileReferencePreview("docs"));
+  expect(status()).toBe("无法打开 src/docs");
+  expect(api).toHaveBeenCalledTimes(3);
+  expect(JSON.parse(api.mock.calls[2]![1]!.body as string)).toEqual({ machine: "wsl", cwd: "/p", path: "src/docs" });
+  api.mockResolvedValueOnce(resolved("src/docs", true)).mockResolvedValueOnce({ ok: true });
+  await act(async () => openFileReferencePreview("docs"));
+  expect(status()).toBe("已在文件夹中显示 src/docs");
 });

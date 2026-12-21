@@ -30,7 +30,9 @@ export function useSidebarThreadDrag({ tasks, folderIds, onMove, pane }: {
   return {
     zone: {
       onDragStart: (event: DragEvent<HTMLElement>) => {
-        const threadId = closestData(event.target, "data-sidebar-thread-row");
+        const row = event.target instanceof Element ? event.target.closest("[data-sidebar-thread-row]") : null;
+        if (!row || (pane && row.getAttribute("draggable") !== "true")) return;
+        const threadId = row.getAttribute("data-sidebar-thread-row");
         const task = tasks.find((candidate) => candidate.threadId === threadId);
         if (!task) return;
         event.stopPropagation();
@@ -66,7 +68,7 @@ export function useSidebarThreadDrag({ tasks, folderIds, onMove, pane }: {
     /** Shown only while a filed thread is dragged: somewhere to drop it out of its folder, even when no thread sits outside one. */
     slot: moving?.from ? (
       <div data-thread-drop-unfiled="" className={cn("mx-2 my-1 flex h-9 items-center justify-center rounded-lg border border-dashed text-[13px] leading-[18px]",
-        landing === null ? "border-accent bg-accent/10 text-ink" : "border-ink/20 text-ink-secondary")}>{t("folder.dropOut")}</div>
+        pane && "sticky bottom-2 z-10 bg-panel", landing === null ? "border-accent bg-accent/10 text-ink" : "border-ink/20 text-ink-secondary")}>{t("folder.dropOut")}</div>
     ) : null,
   };
 }

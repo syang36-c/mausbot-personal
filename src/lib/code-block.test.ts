@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   countLines,
+  startsWrapped,
   downloadSnippetFile,
   formatLineCount,
   getCodeFileExtension,
@@ -47,6 +48,13 @@ describe("getLanguageDisplayName", () => {
     expect(getLanguageDisplayName("elixir")).toBe("Elixir");
     expect(getLanguageDisplayName("solidity")).toBe("Solidity");
   });
+});
+
+it("auto-wraps only single lines over 80 characters, including streaming input", () => {
+  const line = "a".repeat(80);
+  expect(startsWrapped(line)).toBe(false);
+  expect(startsWrapped(line + "b")).toBe(true);
+  for (const end of ["\r", "\n", "\r\n"]) expect(startsWrapped(line + end + "b")).toBe(false);
 });
 
 describe("countLines", () => {

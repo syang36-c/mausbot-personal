@@ -29,6 +29,7 @@ const bot: BotAnnouncement = {
 };
 
 let saveGrant: () => Promise<Response>;
+let respond: () => Promise<Response>;
 const writes: string[] = [];
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
 
@@ -49,7 +50,7 @@ beforeAll(async () => {
     if (options?.method && options.method !== "GET") writes.push(path);
     if (path.startsWith("/api/bots?")) return json({ bots: [bot], groups: [] });
     if (path === "/api/bots/bot/always-allow") return saveGrant();
-    if (path.endsWith("/respond")) return json({ ok: true });
+    if (path.endsWith("/respond")) return respond();
     return json({});
   });
   const container = document.createElement("div");
@@ -62,6 +63,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   writes.length = 0;
+  respond = () => json({ ok: true });
   flushSync(() => dispatch({ type: "error", message: null }));
 });
 afterAll(() => {
@@ -96,4 +98,34 @@ describe("Always allow on an approval card", () => {
     expect(seen.error).toContain("200 tools");
     expect(onError).toHaveBeenCalledOnce();
   });
+});
+
+it.each([true, false])("reports a failed approval inline with grant saved = %s", async saved => {
+  saveGrant = () => saved ? json({ bot }) : json({ error: "save failed" }, 400);
+  respond = () => json({ error: "answer failed" }, 409);
+  const onDecisionFailure = vi.fn();
+  flushSync(() => dispatch({ type: "decideRequest", threadId: "thread", requestId: "request-1", behavior: "allow", alwaysAllow: { botId: "bot", key: allowKey }, onDecisionFailure }));
+  await settle();
+  expect(onDecisionFailure).toHaveBeenCalledExactlyOnceWith(saved ? "answer failed" : "save failed", saved);
+  expect(writes).toEqual(saved ? ["/api/bots/bot/always-allow", "/api/threads/thread/respond"] : ["/api/bots/bot/always-allow"]);
+  expect(seen.error).toBeNull();
+});
+
+it("exposes the saved permission in bot access even when responding fails before a live frame arrives", async () => {
+  saveGrant = () => json({ bot: { ...bot, alwaysAllow: [allowKey] } });
+  respond = () => json({ error: "answer failed" }, 409);
+  alwaysAllow();
+  await settle();
+  expect(seen.bots.find(candidate => candidate.id === "bot")?.alwaysAllow).toEqual([allowKey]);
+  expect(seen.error).toContain("answer failed");
+});
+
+it("reports pending settlement after a saved grant without resubmitting it", async () => {
+  saveGrant = () => json({ bot });
+  respond = () => json({ settlementPending: true, message: "pending" });
+  const onDecisionFailure = vi.fn();
+  flushSync(() => dispatch({ type: "decideRequest", threadId: "thread", requestId: "request-1", behavior: "allow", alwaysAllow: { botId: "bot", key: allowKey }, onDecisionFailure }));
+  await settle();
+  expect(onDecisionFailure).toHaveBeenCalledExactlyOnceWith("pending", true);
+  expect(writes).toEqual(["/api/bots/bot/always-allow", "/api/threads/thread/respond"]);
 });

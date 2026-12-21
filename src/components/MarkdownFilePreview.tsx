@@ -8,6 +8,7 @@ import { CommentableFile } from "./FileComments";
 import { previewHeight } from "./HtmlFilePreview";
 import { readTableResponse } from "./TableFilePreview";
 import { cn } from "@/lib/cn";
+import type { FilePreview } from "@/lib/file-preview";
 import { activeLocale, t } from "@/lib/i18n";
 import { PREVIEW_MAX_BYTES } from "../../shared/upload-limits";
 
@@ -17,7 +18,7 @@ const AUTO_RENDER_MAX_CHARS = 2 * 1024 * 1024;
 /** A Markdown file in a message, drawn the way the chat draws a reply. Security: no message context is passed on, so
  * paths written in the file stay plain text instead of becoming links that fetch other files. plain: a plain text
  * file, always shown as its raw text. */
-export default function MarkdownFileContent({ path, shownPath = path, name, message, fill = false, plain = false, code = false }: { path: string; shownPath?: string; name: string; message: MessageAttachmentContext; fill?: boolean; plain?: boolean; code?: boolean }) {
+export default function MarkdownFileContent({ path, shownPath = path, name, message, location, fill = false, plain = false, code = false }: { path: string; shownPath?: string; name: string; message: MessageAttachmentContext; location?: FilePreview["location"]; fill?: boolean; plain?: boolean; code?: boolean }) {
   const fileKey = `${message.threadId}:${message.messageId}:${path}`;
   const [attempt, setAttempt] = useState(0);
   const [source, setSource] = useState<string | null>(null);
@@ -68,7 +69,7 @@ export default function MarkdownFileContent({ path, shownPath = path, name, mess
     </div>
     {save.state === "failed" && <p role="alert" className="text-end text-[12px] text-danger">{save.reason}</p>}
     <CommentableFile enabled={fill} message={message} copy={path} shownPath={shownPath} text={source}>
-      {code ? <CodeViewer source={source} name={name} fill={fill} /> : <MarkdownFileView source={source} showSource={showSource} fill={fill} />}
+      {code ? <CodeViewer source={source} name={name} fill={fill} location={location} /> : <MarkdownFileView source={source} showSource={showSource} fill={fill} />}
     </CommentableFile>
   </div>;
 }

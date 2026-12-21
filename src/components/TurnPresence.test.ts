@@ -296,3 +296,20 @@ describe("TurnPresence's room", () => {
     expect(host.innerHTML).toBe("");
   });
 });
+
+it("freezes the last step without a timer or shimmer until progress is synced", () => {
+  const props = { phrases: thinking, phase: "think", since: Date.now() };
+  render(props);
+  act(() => void vi.advanceTimersByTime(phraseHoldMs(seed + "|think", 0)));
+  const last = visibleText()[0];
+  render({ ...props, stale: true });
+  expect(host.querySelector('[role="status"]')?.textContent).toContain("Connection lost");
+  expect(host.textContent).toContain(last);
+  expect(visibleText()).toEqual([]);
+  const paused = host.textContent;
+  render({ phrases: ["New unsynced step"], phase: "read", stale: true });
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(host.textContent).toBe(paused);
+  render({ phrases: ["Reading a file"], phase: "read" });
+  expect(visibleText()).toEqual(["Reading a file"]);
+});

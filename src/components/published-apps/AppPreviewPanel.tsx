@@ -5,6 +5,8 @@ import { useCaptionChrome } from "@/components/DesktopCapabilities";
 import { openExternalLink } from "@/lib/app-links";
 import { closeAppPreview, useAppPreview } from "@/lib/app-preview";
 import { t } from "@/lib/i18n";
+import { useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import { PANEL_MIN_WIDTH, useComputerPanelResize } from "../computer-panel-resize";
 import { SiteFrame } from "../lazy-views";
@@ -28,7 +30,8 @@ export function AppPreviewPanel() {
 
 function PreviewPanel({ url, title, loginOnly }: { url: string; title: string; loginOnly: boolean }) {
   const { dragProps } = useCaptionChrome();
-  const { panelWidth, maxWidth, separatorRef, separatorWidth, onSeparatorKeyDown, onResizeStart, onResizeMove, onResizeEnd } = useComputerPanelResize();
+  const advanced = useAdvancedMode(), phone = useMediaQuery(PHONE_LAYOUT);
+  const { panelWidth, maxWidth, separatorRef, separatorWidth, onSeparatorKeyDown, onResizeStart, onResizeMove, onResizeEnd } = useComputerPanelResize({ key: advanced && !phone ? "omb-app-preview-panel-width" : undefined });
   const [attempt, setAttempt] = useState(0);
   const [dragging, setDragging] = useState(false);
   return (

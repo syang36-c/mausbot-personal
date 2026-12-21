@@ -11,7 +11,7 @@ const listeners = new Set<() => void>();
 
 /** Asks the Activity panel to show this run: the panel opened next, or the one open now. */
 export function focusActivityRun(focus: ActivityFocus): void {
-  current = focus;
+  current = { ...focus };
   for (const listener of Array.from(listeners)) listener();
 }
 

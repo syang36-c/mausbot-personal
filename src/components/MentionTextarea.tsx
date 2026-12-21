@@ -43,7 +43,8 @@ export function revealCaret(input: HTMLTextAreaElement): void {
   else if (input.scrollTop > highest) input.scrollTop = highest;
 }
 
-export function MentionTextarea({ inputRef, peers, everyone = false, wrapperClassName, ghost, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & {
+export function MentionTextarea({ inputRef, peers, everyone = false, stacked = false, wrapperClassName, ghost, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & {
+  stacked?: boolean;
   wrapperClassName?: string;
   /** Drawn over the empty field in its own text layout, in place of the placeholder. */
   ghost?: ReactNode;
@@ -71,7 +72,7 @@ export function MentionTextarea({ inputRef, peers, everyone = false, wrapperClas
     const input = inputRef.current;
     if (!input) return;
     const { line, oneRow } = metrics.current;
-    const tallest = line * MAX_LINES;
+    const tallest = (stacked ? oneRow : line) + (MAX_LINES - 1) * line;
     const content = input.scrollHeight;
     if (content > input.clientHeight) {
       const next = Math.min(content, tallest);
@@ -88,7 +89,7 @@ export function MentionTextarea({ inputRef, peers, everyone = false, wrapperClas
     input.style.height = `${next}px`;
     fittedHeight.current = next;
     input.scrollTop = scrollTop;
-  }, [inputRef]);
+  }, [inputRef, stacked]);
 
   const relayout = useCallback(() => {
     const input = inputRef.current;

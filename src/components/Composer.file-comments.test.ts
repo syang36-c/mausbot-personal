@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, Group } from "@/state/store";
-import { markDraftEdited, restoreComposerDraft } from "@/lib/drafts";
+import { failedComposerSends, markDraftEdited, restoreComposerDraft } from "@/lib/drafts";
 import { addFileComment, addPointedChip, forgetPointedChips, usePointedChips } from "@/lib/pointed-chips";
 import type { FileComment } from "../../shared/file-comment";
 
@@ -96,7 +96,11 @@ describe("a message with comments on files and no typed words", () => {
     const retry = [...container.querySelectorAll("button")].find((button) => button.textContent === "Retry");
     flushSync(() => retry!.click());
     expect(sentComments()).toEqual([{ text: "", pointed: [{ ...comment }] }, { text: "", pointed: [{ ...comment }] }]);
-    expect(fixture.dispatch.mock.calls[1]![0].sendId).toBe(first.sendId);
+    const retried = fixture.dispatch.mock.calls[1]![0];
+    expect(retried.sendId).toBe(first.sendId);
+    expect(failedComposerSends(draftId)).toMatchObject([{ status: "retrying", sendId: first.sendId }]);
+    flushSync(() => retried.onSettled());
+    expect(failedComposerSends(draftId)).toEqual([]);
   });
 
   it("sends a restored draft under a new identity when its comments changed, since the server answers a reused one with the first receipt", () => {
@@ -163,6 +167,7 @@ describe("a message with comments on files and no typed words", () => {
     retry();
     expect(fixture.dispatch.mock.calls[2]![0].dataContext).toEqual(first.dataContext);
     expect(fixture.dispatch.mock.calls[2]![0].openPage).toEqual(first.openPage);
+    flushSync(() => fixture.dispatch.mock.calls[2]![0].onSettled());
   });
 
   const group: Group = { id: "room", threadId: "room-thread", name: "Room", memberIds: [], defaultResponder: { kind: "everyone" }, bulletin: "", unread: false, createdAt: 0, messages: [] };
@@ -177,12 +182,14 @@ describe("a message with comments on files and no typed words", () => {
     renderGroup();
     enter();
     const first = fixture.dispatch.mock.calls[0]![0];
+    expect(JSON.parse(sessionStorage.getItem("omb-pending-sends")!)[first.sendId].pointed).toEqual(first.pointed);
     flushSync(() => { if (edited) markDraftEdited(id); addPointedChip(group.threadId, { ...chip, text: "New", selector: "input" }); });
     flushSync(() => first.onError());
     expect(container.querySelector("output")!.textContent).toBe("New");
     flushSync(() => [...container.querySelectorAll("button")].find((button) => button.textContent === "Retry")!.click());
     expect(first.pointed).toMatchObject([{ text: "Old" }]);
     expect(fixture.dispatch.mock.calls[1]![0].pointed).toEqual(first.pointed);
+    flushSync(() => fixture.dispatch.mock.calls[1]![0].onSettled());
     expect(container.querySelector("output")!.textContent).toBe("New");
   });
 

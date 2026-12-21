@@ -1,4 +1,6 @@
 import type { Bot, Task } from "@/state/store";
+import { t } from "@/lib/i18n";
+import { localizedTaskTitle } from "@/lib/task-title";
 import type { NewChat } from "@/state/new-chat";
 import { isNewChatThread, newChatThreadId } from "@/state/new-chat";
 import { isArchived, isSnoozed, isWorking, orderedThreadList } from "./SidebarThreadRow";
@@ -22,6 +24,13 @@ export type TabsBot = Pick<Bot, "id" | "threadId"> & Partial<Pick<Bot, "mainThre
 /** The open thread: where a switch is going, or the blank New thread chat. */
 export const openTabId = (bot: Pick<Bot, "threadId" | "switchingTo">): string => bot.switchingTo ?? bot.threadId;
 
+export function pendingTabId(bot: Pick<Bot, "threadId" | "switchingTo" | "awaitingThreadSnapshot">) {
+  if (bot.switchingTo && bot.switchingTo !== bot.threadId) return bot.switchingTo;
+  return bot.awaitingThreadSnapshot ? bot.threadId : undefined;
+}
+
+export const tabTitle = (tab: ThreadTab) => tab.draft ? t("task.newShort") : localizedTaskTitle(tab.title || UNTITLED);
+
 /** A thread someone is still talking in, whoever opened it: not a routine's run or a burst's, and not ended, archived or snoozed. */
 const stillOpen = (task: Task) => !task.routineRunId && !task.openedBy?.burstId && !isArchived(task) && !isSnoozed(task) && !task.closedBy;
 
@@ -32,9 +41,9 @@ const tabbed = (task: Task, open: string, main: string | undefined) =>
  * A bot's threads as tabs, in its sidebar order: pinned first, then by recent use. The blank New thread chat sits where
  * its thread will land once the first message makes it, after the pinned ones.
  */
-export function threadTabs(bot: TabsBot): ThreadTab[] {
+export function threadTabs(bot: TabsBot, desktopAdvanced = false): ThreadTab[] {
   const open = openTabId({ threadId: bot.threadId, switchingTo: bot.switchingTo });
-  const tasks = orderedThreadList((bot.tasks ?? []).filter((task) => tabbed(task, open, bot.mainThreadId)));
+  const tasks = orderedThreadList((bot.tasks ?? []).filter((task) => tabbed(task, open, bot.mainThreadId) || (desktopAdvanced && task.threadId === bot.threadId)));
   const main = bot.mainThreadId;
   const real = tasks.length;
   const tabs: ThreadTab[] = tasks.map((task) => {
@@ -67,9 +76,9 @@ export const showsTabs = (tabs: readonly ThreadTab[]): boolean => tabs.length > 
 
 /** The thread tab strip's tabs: the bot's threads, and the open one before it has a thread row of its own, so a bot
  * with one thread, or none yet, still gets a tab to sit on beside the strip's +. */
-export function stripTabs(bot: TabsBot): ThreadTab[] {
-  const tabs = threadTabs(bot);
-  const open = openTabId({ threadId: bot.threadId, switchingTo: bot.switchingTo });
+export function stripTabs(bot: TabsBot, desktopAdvanced = false): ThreadTab[] {
+  const tabs = threadTabs(bot, desktopAdvanced);
+  const open = desktopAdvanced ? bot.threadId : openTabId(bot);
   if (!open || tabs.some((tab) => tab.threadId === open)) return tabs;
   const at = tabs.findIndex((tab) => !tab.pinned);
   const tab: ThreadTab = {

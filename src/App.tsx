@@ -1,21 +1,28 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, Loader2, Menu } from "lucide-react";
+import { ChevronLeft, Loader2, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { CLOUD_LINK_SETTINGS, openBot, StoreProvider } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import { nextShortcutBot, shortcutBots, shownBotIds } from "@/lib/sidebar-shortcut-order";
 import { useShowThreads } from "@/lib/thread-preferences";
-import { useSidebarDensity } from "@/lib/sidebar-preferences";
-import { BotThreadsPane, THREADS_PANE_WIDTH } from "@/components/BotThreadsPane";
+import {
+  loadThreadsPaneCollapsed, loadThreadsPaneWidth, saveSidebarWidth, saveThreadsPaneCollapsed, THREADS_PANE_COLLAPSED_KEY,
+  THREADS_PANE_MAX, THREADS_PANE_MIN, THREADS_PANE_WIDTH_KEY, useSidebarDensity,
+} from "@/lib/sidebar-preferences";
+import { BotThreadsPane } from "@/components/BotThreadsPane";
+import { ADVANCED_CHAT_MIN_WIDTH } from "@/components/computer-panel-resize";
+import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
+import { shortcutLabel } from "@/components/ShortcutHint";
 import { useWelcomeViewer } from "@/components/onboarding/welcome-viewer";
 import { PageViewerContext } from "@/lib/cloud-sign-in";
+import { ComposerDiscardProvider } from "@/components/ComposerFailedSends";
 import {
   LazyAppNotices, LazyConversationShareDialogs, LazyFirstConversationTour, LazyGuidedTour,
   LazyMausBotWelcome, LazyPublishTemplateHost, LazyWelcomeGate,
 } from "@/components/lazy-overlays";
 import { NewBotNameHost } from "@/components/NewBotName";
 import { CloudTimeZoneSync } from "@/components/CloudTimeZone";
-import { cloudSignInDue, noEnginesDue, spotlightsQuiet, workedEarlier, type WelcomeViewer } from "@/lib/onboarding";
+import { cloudSignInDue, noEnginesDue, reducedMotion, spotlightsQuiet, workedEarlier, type WelcomeViewer } from "@/lib/onboarding";
 import { LiveCallHost } from "@/components/LiveCallHost";
 import { ThreadRefsProvider } from "@/components/ThreadRefs";
 import { useAppLoadSignal } from "@/lib/app-load";
@@ -80,7 +87,7 @@ import { engineReady } from "@/components/EngineLibrary";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ProjectSessionDialogHost } from "@/components/herdr/NewProjectSessionDialog";
 import { t } from "@/lib/i18n";
-import { botCycleStep, isFocusComposerShortcut, shouldOpenKeyboardShortcuts } from "@/lib/keyboard-shortcuts";
+import { botCycleStep, isFocusComposerShortcut, isMacPlatform, isThreadsPaneToggle, navigationBlocked, shouldOpenKeyboardShortcuts } from "@/lib/keyboard-shortcuts";
 import { isStartFreshShortcut, startFreshRefusal } from "@/lib/start-fresh";
 import { useThreadCycleKeys } from "@/components/thread-cycle";
 import { usePanelKeys } from "@/hooks/use-panel-keys";
@@ -100,6 +107,7 @@ import { useReadShownChatOnFocus } from "@/hooks/use-read-shown-chat";
 import { usePresence } from "@/hooks/use-presence"; import { useFeature } from "@/lib/use-feature";
 import { ChatNotice } from "@/components/ChatErrorBanner";
 import { loadingLine } from "@/lib/app-loading";
+import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { useAiSwitchKeeper } from "@/lib/ai-switch";
 import { useSessionEnded } from "@/lib/session-ended";
 import { PairPage } from "./pair/PairPage";
@@ -110,22 +118,47 @@ import { serverFetch } from "@/lib/relay-server";
 import { replaceUrl } from "@/lib/replace-url";
 import { api } from "@/state/api";
 
+function sidebarFocusTarget(botId: string) {
+  const root = document.querySelector<HTMLElement>("[data-sidebar-root]");
+  return root?.querySelector<HTMLElement>(`[data-sidebar-bot-row="${CSS.escape(botId)}"]:not([hidden] *)`) ?? root;
+}
+
+function cycleChatFocus(reverse: boolean, botId: string, folderId?: string) {
+  const pane = document.querySelector<HTMLElement>("[data-bot-threads-pane]:not([hidden])");
+  const current = pane?.querySelector<HTMLElement>("[data-sidebar-thread-row][aria-current=page]")
+    ?? (folderId ? pane?.querySelector<HTMLElement>(`[data-sidebar-folder-label="${CSS.escape(folderId)}"]:not([disabled])`) : null)
+    ?? pane?.querySelector<HTMLElement>("[data-sidebar-thread-row], [data-sidebar-helper-threads] > button")
+    ?? pane?.querySelector<HTMLElement>("button:not([disabled])");
+  const composer = document.querySelector<HTMLElement>("[data-bot-chat-area] [data-tour=composer] textarea:not([disabled])");
+  const chat = composer ?? document.querySelector<HTMLElement>("[data-bot-chat-area] [data-chathead-row] button:not([disabled])");
+  const rail = sidebarFocusTarget(botId);
+  const targets = [chat, rail, current].filter((node): node is HTMLElement => Boolean(node));
+  const focused = document.activeElement;
+  const from = focused?.closest("[data-sidebar-root]") ? rail : pane?.contains(focused) ? current : chat;
+  const index = from ? targets.indexOf(from) : 0;
+  const next = targets[(index + (reverse ? -1 : 1) + targets.length) % targets.length];
+  next?.focus({ preventScroll: true });
+  next?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const store = useStoreRef();
   const dispatch = store.dispatch;
   const {
-    config, bots, groups, notifications, forkPanel, hydrated, connected, cloudAdd,
+    config, bots, groups, notifications, forkPanel, hydrated, connected, cloudAdd, botCreationPending, liveStage,
     activeView, selectedId, newChat, pluginsOpen, settingsOpen, notificationsOpen,
     computerOpen, inspectorOpen, activityOpen, routinesFocus, instances,
     shortcutsOpen, webPanelId, appSettingsOpen, notice, skillsFocusBotId,
   } = useStoreSelector((s) => ({
     config: s.config,
     bots: s.bots,
+    botCreationPending: s.botCreationPending,
     groups: s.groups,
     notifications: s.notifications,
     forkPanel: s.forkPanel,
     hydrated: s.hydrated,
     connected: s.connected,
+    liveStage: s.liveStage,
     cloudAdd: s.cloudAdd,
     activeView: s.activeView,
     skillsFocusBotId: s.skillsFocusBotId,
@@ -169,7 +202,6 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   useEffect(() => {
     if (!sidebarInline && forkPanel) dispatch({ type: "closeForkPanel" });
   }, [sidebarInline, forkPanel, dispatch]);
-  useRememberedSidePanel({ activeView, computerOpen, inspectorOpen, appSettingsOpen }, dispatch, { enabled: sidebarInline, inspector: !remoteClient });
   useEffect(() => {
     if (!window.ogb?.environments) return;
     const open = (computerId?: string | null) => {
@@ -239,23 +271,30 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const hasExternalStage = Boolean(selectedWorkspaceSpaceId || selectedExternalAgentId);
   const externalStageKey = selectedWorkspaceSpaceId ? `space:${selectedWorkspaceSpaceId}` : `ext:${selectedExternalAgentId}`;
   const group = hasExternalStage || atelierShown ? undefined : groups.find((g) => g.id === selectedId);
-  const bot = group || hasExternalStage || atelierShown ? undefined : (bots.find((b) => b.id === selectedId) ?? bots[0]);
+  const advanced = useAdvancedMode(), phoneLayout = useMediaQuery(PHONE_LAYOUT, false);
+  const desktopAdvanced = advanced && !phoneLayout;
+  const ownerOrAdmin = useOwnerOrAdmin();
+  const fallbackBot = desktopAdvanced ? bots.find((candidate) => !candidate.hidden) : bots[0];
+  const bot = group || hasExternalStage || atelierShown || !fallbackBot ? undefined : (bots.find((b) => b.id === selectedId) ?? fallbackBot);
   const chatBot = useMemo(() => bot && newChatBot(bot, newChat), [bot, newChat]);
   // A switch to a conversation still being read keeps the chat on screen until it lands (hooks/use-switch-hold).
-  const drawnChat = usePrefetchedSwitch(chatBot);
+  const opening = desktopAdvanced && Boolean(chatBot?.awaitingThreadSnapshot || (chatBot?.switchingTo !== undefined && chatBot.switchingTo !== chatBot.threadId));
+  const drawnChat = usePrefetchedSwitch(chatBot, desktopAdvanced);
   useReadAhead(store.state);
-  const shownChat = useSwitchHold(activeView === "chat" ? drawnChat : undefined, (id) => bots.find((held) => held.id === id)) ?? drawnChat;
+  const shownChat = useSwitchHold(activeView === "chat" ? drawnChat : undefined, (id) => bots.find((held) => held.id === id), desktopAdvanced) ?? drawnChat;
+  const openingPhase = !opening ? undefined : shownChat === drawnChat ? "target" : "holding";
   const { open: drawerOpen, show: openDrawer, hide: hideDrawer, leave: leaveDrawer, noteAction: noteDrawerAction, back: drawerBack, backSteps: drawerBackSteps } = useBotListDrawer({ selectedId: hasExternalStage ? externalStageKey : selectedId, botThread: (selectedWorkspaceSpaceId ?? selectedExternalAgentId) ?? chatBot?.threadId, groupThread: group?.threadId,
     view: activeView, pluginsOpen, settingsOpen });
   const closeDrawer = useCallback(() => { hideDrawer(); menuButtonRef.current?.focus(); }, [hideDrawer]);
   const notificationFeed = useNotificationFeed() && !remoteClient;
-  const advanced = useAdvancedMode(), skillBurger = useFeature("skillBurger"), roomFeed = useRoomFeed(group);
+  const skillBurger = useFeature("skillBurger"), roomFeed = useRoomFeed(group);
   // A thread opened from a room's feed sits beside it while both fit, and takes the feed's place when they don't.
   const feedThreadFull = useFeedThreadFull(group && roomFeed && sidebarInline && forkPanel?.kind === "group" && forkPanel.ownerId === group.id ? forkPanel.threadId : null);
   const roomPanelOpen = useRoomPanelShown({ group, state: { selectedId, activeView, settingsOpen }, simple: !advanced && !remoteClient });
   const appPreview = useAppPreview();
   const filePreview = useFilePreview();
   const previewBeside = previewHoldsChatSide(activeView, appPreview, filePreview);
+  useRememberedSidePanel({ activeView, computerOpen, inspectorOpen, appSettingsOpen, previewBeside }, dispatch, { enabled: sidebarInline, inspector: !remoteClient });
   const sidePanels: OpenSidePanels = {
     simple: !advanced, remoteClient, bot: Boolean(bot) && settingsOpen, room: roomPanelOpen, inbox: inboxShown, inboxWide: inboxPanel.wide === true,
     notifications: notificationFeed && notificationsOpen,
@@ -263,7 +302,6 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   };
   const panelOpen = anySidePanel(sidePanels);
   // On a phone, back closes the open list or side panel, and from a chat picked in the list goes back to the list.
-  const phoneLayout = useMediaQuery(PHONE_LAYOUT, false);
   const calendarFocus = activeView === "routines" && routinesFocus.view === "calendar";
   const immersiveStage = calendarFocus || atelierShown;
   const preview = activeView === "chat" && (appPreview !== null || filePreview !== null);
@@ -285,18 +323,74 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   // A 320 panel leaves room for the open sidebar from 1040 up; a wider one from 1280. Narrower, the sidebar folds.
   const collapseSidebar = sidebarFoldsForPanel(sidePanels, { wide: sidebarAndPanelFit, narrow: sidebarAndNarrowPanelFit });
   const storedDensity = useSidebarDensity();
-  const [paneFits, setPaneFits] = useState(false);
+  const [panePositions] = useState(() => new Map<string, { top: number; nonce: number }>());
+  const [paneCollapsed, setPaneCollapsed] = useState(loadThreadsPaneCollapsed);
+  const [paneWidth, setPaneWidth] = useState(loadThreadsPaneWidth);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === null || event.key === THREADS_PANE_COLLAPSED_KEY) setPaneCollapsed(loadThreadsPaneCollapsed());
+      if (event.key === null || event.key === THREADS_PANE_WIDTH_KEY) setPaneWidth(loadThreadsPaneWidth());
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+  const paneBot = drawnChat?.awaitingThreadSnapshot ? chatBot : drawnChat ?? bot;
+  const advancedChat = advanced && sidebarInline && !phoneLayout && activeView === "chat" && paneBot && !isPlaceId(paneBot.id);
+  const paneHost = advancedChat && showThreads;
+  const extraActivity = Boolean(advancedChat && !remoteClient && activityOpen && forkPanel);
+  const extraNotifications = Boolean(advancedChat && sidePanels.notifications && sidePanels.wide);
+  const secondaryWidth = (extraActivity ? 400 : 0) + (extraNotifications ? 300 : 0);
+  const [floatSecondary, setFloatSecondary] = useState(false);
+  const [maxPaneWidth, setMaxPaneWidth] = useState(0);
   const measureChatArea = useCallback((area: HTMLDivElement | null) => {
     if (!area) return;
-    const measure = () => setPaneFits(area.getBoundingClientRect().width >= THREADS_PANE_WIDTH + 440);
-    measure();
-    const observer = new ResizeObserver(measure);
+    const measure = (width: number) => {
+      const available = Math.floor(width) - ADVANCED_CHAT_MIN_WIDTH;
+      setFloatSecondary(floating => secondaryWidth > 0 && available < (floating ? secondaryWidth : 0));
+      setMaxPaneWidth(available < THREADS_PANE_MIN ? 0 : Math.min(THREADS_PANE_MAX, available));
+    };
+    measure(area.getBoundingClientRect().width);
+    const observer = new ResizeObserver(([entry]) => measure(entry!.contentRect.width));
     observer.observe(area);
-    return () => { observer.disconnect(); setPaneFits(false); };
-  }, []);
-  const canShowPane = advanced && showThreads && sidebarInline && !phoneLayout && storedDensity !== "icons" && !collapseSidebar
-    && Boolean(bot && !isPlaceId((shownChat ?? bot).id));
-  const threadsPane = canShowPane && paneFits;
+    return () => { observer.disconnect(); setMaxPaneWidth(0); };
+  }, [secondaryWidth]);
+  const paneAvailable = paneHost && storedDensity !== "icons" && !collapseSidebar && maxPaneWidth >= paneWidth;
+  const threadsPane = !paneAvailable ? "unavailable" : paneCollapsed ? "collapsed" : "open";
+  const paneVisible = threadsPane === "open";
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const paneFocused = useRef(false);
+  const manualToggle = useRef<"focus" | "keep" | null>(null);
+  const toggleThreadsPane = useCallback((fromButton: boolean) => {
+    manualToggle.current = fromButton || paneFocused.current ? "focus" : "keep";
+    setPaneCollapsed(!paneCollapsed);
+    saveThreadsPaneCollapsed(!paneCollapsed);
+  }, [paneCollapsed]);
+  useLayoutEffect(() => {
+    const toggle = toggleRef.current;
+    const manual = manualToggle.current;
+    manualToggle.current = null;
+    if (paneFocused.current && !manual && paneBot) {
+      paneFocused.current = false;
+      (toggle ?? sidebarFocusTarget(paneBot.id))?.focus({ preventScroll: true });
+    }
+    if (!manual || !toggle) return;
+    if (manual === "focus") toggle.focus({ preventScroll: true });
+    if (reducedMotion()) return;
+    if (paneVisible) {
+      const offset = getComputedStyle(toggle).direction === "rtl" ? 6 : -6;
+      document.querySelector("[data-bot-threads-scroll]")?.animate?.(
+        [{ opacity: 0, transform: `translateX(${offset}px)` }, { opacity: 1, transform: "translateX(0)" }], { duration: 140, easing: "ease-out" });
+    } else toggle.querySelector("svg")?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 100 });
+  }, [threadsPane, paneBot?.id]);
+  const ToggleIcon = paneVisible ? PanelLeftClose : PanelLeftOpen;
+  const toggleLabel = t(paneVisible ? "task.hideThreadsPane" : "task.showThreadsPane");
+  const threadsPaneToggle = paneAvailable && <button ref={toggleRef} type="button" data-threads-pane-toggle=""
+    aria-label={toggleLabel} aria-expanded={paneVisible} aria-controls="bot-threads-pane"
+    aria-keyshortcuts={isMacPlatform() ? "Meta+Shift+\\" : "Control+Shift+\\"}
+    title={`${toggleLabel} (${shortcutLabel("toggle-threads-pane")})`} onClick={() => toggleThreadsPane(true)}
+    className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink", SIMPLE_ROW_FOCUS, !paneVisible && "-ms-3")}>
+    <ToggleIcon size={16} aria-hidden className="rtl:rotate-180" />
+  </button>;
   // Open beside a panel below 1280, the sidebar keeps to 280 so the chat keeps its 440; Simple's bot panel never moves it.
   const sidebarBesidePanel = anySidePanel(panelsMovingSidebar(sidePanels)) && !sidebarAndPanelFit;
   const notificationTray = notificationFeed && !calendarFocus;
@@ -321,7 +415,17 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || shortcutsOpen) return;
+      if (shortcutsOpen || navigationBlocked(e)) return;
+      if (paneAvailable && toggleRef.current && isThreadsPaneToggle(e)) {
+        e.preventDefault();
+        if (!e.repeat) toggleThreadsPane(false);
+        return;
+      }
+      if (paneHost && e.key === "F6" && !e.metaKey && !e.ctrlKey && !e.altKey && document.querySelector("[data-bot-threads-pane]")) {
+        e.preventDefault();
+        cycleChatFocus(e.shiftKey, paneBot.id, paneBot.tasks?.find(task => task.threadId === paneBot.threadId)?.projectId);
+        return;
+      }
       if (shouldOpenKeyboardShortcuts(e)) {
         e.preventDefault();
         dispatch({ type: "toggleShortcuts", open: true });
@@ -337,7 +441,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       const visibleBots = shortcutBots(bots.filter((b) => !b.hidden), shownBotIds(document.querySelector("[data-sidebar-root]")));
-      const step = e.shiftKey ? botCycleStep(e) : null;
+      const step = e.shiftKey && !e.altKey && e.metaKey !== e.ctrlKey ? botCycleStep(e) : null;
       const newThreadKey = e.key.toLowerCase() === "t" && !e.shiftKey && !e.altKey;
       if (isStartFreshShortcut(e)) {
         const selected = bots.find((candidate) => candidate.id === selectedId && !candidate.hidden);
@@ -365,7 +469,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         } else {
           dispatch({ type: "newBot" });
         }
-      } else if (/^[1-9]$/.test(e.key)) {
+      } else if (!e.altKey && !e.shiftKey && e.metaKey !== e.ctrlKey && /^[1-9]$/.test(e.key)) {
         const target = visibleBots[Number(e.key) - 1];
         if (target) {
           e.preventDefault();
@@ -381,7 +485,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [bots, selectedId, activeView, shortcutsOpen, chatBot, showThreads, dispatch]);
+  }, [bots, selectedId, activeView, shortcutsOpen, chatBot, showThreads, dispatch, paneHost, paneBot, paneAvailable, toggleThreadsPane]);
 
   useThreadCycleKeys();
   usePanelKeys({ notifications: notificationTray, uncover: drawerOpen ? closeDrawer : hideDrawer });
@@ -489,7 +593,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const strips = <>
     <UpdateBanner sidebarIndicator={framed || sidebarShown} />
     <CloudAsleepStrip />
-    <LiveConnectionStrip connected={connected} hydrated={hydrated === true} />
+    <LiveConnectionStrip stage={desktopAdvanced ? liveStage : undefined} desktopAdvanced={desktopAdvanced} connected={connected} hydrated={hydrated === true} />
     <CloudSendStrip cloudHome={config?.cloudHome === true} />
     <HomeLine />
     {!atelierShown && <LazyAppNotices quiet={paletteOpen || drawerOpen || Boolean(localVmWorkspaceBotId)} viewer={viewer} />}
@@ -537,7 +641,8 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         onOpened={phoneLayout ? leaveDrawer : undefined}
       />}
       <div data-window-card={framed ? "" : undefined} data-chat-card={framed && !advanced ? "" : undefined}
-        data-look={framed ? "window" : undefined} className={framed ? "relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-t-[12px] rounded-bl-[12px] bg-app" : "contents"}>
+        data-threads-pane={paneHost ? threadsPane : undefined}
+        data-look={framed ? "window" : undefined} className={framed ? cn("relative flex min-w-0 flex-1 flex-col overflow-hidden bg-app", paneVisible ? "rounded-tr-[12px]" : "rounded-t-[12px] rounded-bl-[12px]") : "contents"}>
       {framed && strips}
       <div className={framed ? "relative flex min-h-0 flex-1 overflow-x-clip" : "contents"}>
       {activeView === "team-map" ? (
@@ -584,9 +689,13 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       ) : group ? (
         <GroupView key={group.id} group={group} />
       ) : bot ? (
-        <div ref={canShowPane ? measureChatArea : undefined} className="flex min-w-0 flex-1">
-          {canShowPane && <BotThreadsPane key={(shownChat ?? bot).id} bot={shownChat ?? bot} hidden={!paneFits} />}
-          <HandoffExchangeHost bot={shownChat ?? bot}><ChatView bot={shownChat ?? bot} /></HandoffExchangeHost>
+        <div ref={paneHost || secondaryWidth ? measureChatArea : undefined} className="flex min-w-0 flex-1" data-bot-chat-area={advancedChat ? "advanced" : ""}
+          onFocusCapture={event => { paneFocused.current = Boolean(event.target.closest("[data-bot-threads-pane], [data-threads-pane-toggle]")); }}
+          onBlurCapture={() => { paneFocused.current = false; }}>
+          {paneHost && <BotThreadsPane key={paneBot.id} bot={paneBot} hidden={!paneVisible} threadsPaneToggle={paneVisible && threadsPaneToggle}
+            positions={panePositions} width={paneWidth} maxWidth={maxPaneWidth} onWidthChange={width => { setPaneWidth(width); saveSidebarWidth(width, undefined, THREADS_PANE_WIDTH_KEY); }} />}
+          <HandoffExchangeHost bot={shownChat ?? bot}><ChatView bot={shownChat ?? bot} opening={openingPhase} threadsPaneToggle={!paneVisible && threadsPaneToggle}
+            panelBeside={advancedChat ? panelOpen : undefined} /></HandoffExchangeHost>
         </div>
       ) : noEngines ? (
         <NoEngines />
@@ -596,6 +705,11 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
           <div className="w-full max-w-md"><ChatNotice notice={notice} /></div>
           {loading.busy && <Loader2 size={20} className="animate-spin" />}
           <div className="text-[14px]">{t(loading.text)}</div>
+          {desktopAdvanced && !loading.busy && (ownerOrAdmin || config?.team) && (
+            <button type="button" className="ui-button ui-button-primary" disabled={botCreationPending} onClick={() => dispatch({ type: "newBot" })}>
+              {t("app.loading.createFirstBot")}
+            </button>
+          )}
           {loading.command && (
             <div className="text-[12px]">
             {t("app.loading.startServer")} <code className="rounded bg-raised px-1.5 py-0.5">pnpm dev:server</code>
@@ -628,9 +742,9 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         <RoomPanel key={`room:${group.id}`} group={group} overlay={notificationFeed && notificationsOpen && !twoSidePanelsFit} />
       )}
       {!remoteClient && !forkPanel && inspectorOpen && bot && !isPlaceId(bot.id) && <InspectorPanel key={bot.threadId} bot={bot} />}
-      {!remoteClient && activityOpen && bot && !isPlaceId(bot.id) && <ActivityPanel key={`activity:${bot.id}`} bot={bot} />}
+      {!remoteClient && activityOpen && bot && !isPlaceId(bot.id) && <ActivityPanel key={`activity:${bot.id}`} bot={bot} overlay={extraActivity && floatSecondary} />}
       {inboxShown && <InboxPanel overlay={sidePanels.wide && !twoSidePanelsFit} />}
-      {notificationTray && <NotificationsPanel />}
+      {notificationTray && <NotificationsPanel overlay={extraNotifications && floatSecondary} />}
       {notificationTray && !framed && !immersiveStage && <NotificationRail />}
       </div>
       </div>
@@ -682,7 +796,9 @@ function Application() {
       <StoreProvider>
         <AppLoadSignal />
         <ThreadRefsProvider>
-          <PageViewerContext value={viewer}><Shell viewer={viewer} /></PageViewerContext>
+          <ComposerDiscardProvider>
+            <PageViewerContext value={viewer}><Shell viewer={viewer} /></PageViewerContext>
+          </ComposerDiscardProvider>
         </ThreadRefsProvider>
         {!atelierOpen && <LazyWelcomeGate viewer={viewer} />}
         {!atelierOpen && <LazyMausBotWelcome viewer={viewer} />}

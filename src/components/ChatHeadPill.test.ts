@@ -10,7 +10,7 @@ const bot = (threadId: string, title = "New thread"): Bot => ({
   modelSelection: { instanceId: "claude", model: "test" }, messages: [],
   tasks: [{ threadId: "main", title: "Shared chat", createdAt: 1 }, { threadId: "own", title, createdAt: 2 }],
 } as unknown as Bot);
-const pill = (of: Bot, privacy: ChatHeadPrivacy, memoryAlert?: string, settingsOpen = false, extra: { switcher?: boolean; onRename?: (name: string) => void } = {}) =>
+const pill = (of: Bot, privacy: ChatHeadPrivacy, memoryAlert?: string, settingsOpen = false, extra: { switcher?: boolean; desktopAdvanced?: boolean } = {}) =>
   renderToStaticMarkup(createElement(StoreContext.Provider,
     { value: { state: { ...initialState, settingsOpen } as AppState, dispatch: vi.fn(), flushBotPatches: vi.fn(), refreshInstances: vi.fn(), refreshModels: vi.fn() } as never },
     createElement(ChatHeadPill, { bot: of, avatar: { state: "idle", motion: "none", motionKey: 0, animated: false } as never, privacy, onToggle: vi.fn(), memoryAlert, switcher: true, ...extra })));
@@ -89,13 +89,14 @@ it("is the same look as one button with no chevron in a forked conversation's pa
   expect(markup).toMatch(/<span data-chathead-avatar="true" class="[^"]*bg-ink\/\[0\.06\]/);
 });
 
-it("offers a rename pencil beside the pill only when it may rename", () => {
-  expect(pill(bot("main"), null)).not.toContain("data-chathead-rename");
-  const markup = pill(bot("main"), null, undefined, false, { onRename: vi.fn() });
-  const pencil = markup.match(/<button[^>]*data-chathead-rename[^>]*>/)![0];
-  expect(pencil).toContain('aria-label="Rename Rooms"');
-  // A phone has no room for it; the bot panel's name renames there.
-  expect(classesOf(pencil)).toContain("max-md:hidden");
-  // Beside the pill, never inside its menu button.
-  expect(markup.indexOf("data-chathead-rename")).toBeGreaterThan(markup.lastIndexOf("lucide-chevron-down"));
+it("shows custom main titles and new drafts in Advanced and leaves bot renaming to the profile", () => {
+  const advanced = (item: Bot) => pill(item, null, undefined, false, { desktopAdvanced: true });
+  const main = bot("main");
+  expect(advanced(main)).not.toContain("data-chathead-conversation");
+  main.tasks![0].title = "Main";
+  expect(advanced(main)).not.toContain("data-chathead-conversation");
+  main.tasks![0].title = "本月计划";
+  expect(advanced(main)).toContain("本月计划");
+  expect(advanced(main)).not.toContain("data-chathead-rename");
+  expect(advanced(bot("new-chat-rooms"))).toContain("New thread");
 });

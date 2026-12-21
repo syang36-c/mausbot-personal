@@ -290,7 +290,7 @@ describe("HerdrSideInspector, HerdrRichPreview, HerdrDocumentViewer, and HerdrWo
     expect(filesHtml).toContain("Files");
     expect(filesHtml).toContain("StoraGent");
     expect(filesHtml).not.toContain('role="tablist"');
-    expect(filesHtml).toContain('placeholder="Filter files"');
+    expect(filesHtml).toContain('placeholder="Filter files in expanded folders"');
 
     const space: HerdrSpace = {
       id: "wsl/sp1",

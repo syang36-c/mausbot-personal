@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, InstanceInfo } from "@/state/store";
+import { loadLocale, setLocale, t } from "@/lib/i18n";
 import { forgetFavoriteModelsForTest, toggleFavoriteModel } from "@/lib/favorite-models";
 
 const fixture = vi.hoisted(() => ({
@@ -91,6 +92,7 @@ const openWith = async (key: "ArrowDown" | "click") => {
 };
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
   localStorage.clear();
   forgetFavoriteModelsForTest();
   fixture.advanced = false;
@@ -107,6 +109,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   flushSync(() => root.unmount());
+  vi.unstubAllGlobals();
   host.remove();
 });
 
@@ -798,4 +801,91 @@ describe("starring a model", () => {
     expect(document.querySelector("[data-model-favorites]")).toBeNull();
     expect(document.querySelector("[data-simple-provider] [data-menu-row]")?.textContent).toBe("Model 7");
   });
+});
+
+it("replaces an open full picker with a static model and effort when locked", async () => {
+  fixture.advanced = true;
+  const bot = scout();
+  bot.modelSelection.effort = "high";
+  render(bot);
+  await openWith("click");
+  expect(menu()).not.toBeNull();
+  flushSync(() => root.render(createElement(ModelPicker, { bot, readOnly: true, quiet: true })));
+  expect(menu()).toBeNull();
+  expect(host.querySelector("button")).toBeNull();
+  expect(host.textContent).toContain("Opus");
+  expect(host.textContent).toContain("High");
+  expect(host.querySelector("[data-model-pill-rest]")).toBeNull();
+  expect(host.querySelector("[data-model-readonly]")?.hasAttribute("role")).toBe(false);
+  expect(fixture.dispatch).not.toHaveBeenCalled();
+});
+
+it("retains the full accessible name when the header folds a read-only model and variant", () => {
+  fixture.advanced = true;
+  const label = "Long custom model for extended conversations";
+  const variant = "Extended reasoning with extra effort";
+  fixture.instances = [claude([{ id: "custom", label, variants: [{ id: "extended", label: variant }] }])];
+  const bot = scout("custom");
+  bot.modelSelection.variant = "extended";
+  flushSync(() => root.render(createElement(ModelPicker, { bot, readOnly: true })));
+  const model = host.querySelector<HTMLElement>("[data-model-readonly]")!;
+  expect(model.getAttribute("role")).toBe("img");
+  expect(model.getAttribute("aria-label")).toBe(model.title);
+  expect(model.title).toContain(label);
+  expect(model.title).toContain(variant);
+  expect(model.querySelector("[data-model-pill-rest]")?.textContent).toContain(variant);
+});
+
+it.each([["zh", "思考强度"], ["zh-tw", "思考強度"]])("names effort consistently for supported models in %s", async (locale, effort) => {
+  try {
+    await loadLocale(locale);
+    expect(t("model.pickForEffort")).toContain(locale === "zh" ? "支持" : "支援");
+    expect(t("model.pickForEffort")).toContain(effort);
+    expect(t("model.section.effort")).toBe(effort);
+    expect(t("model.effort.label")).toBe(effort);
+    expect(t("model.effort.ask", { level: "高" })).toContain(effort);
+  } finally { setLocale("en"); }
+});
+
+it("scopes effort and manual refresh to the selected provider and retries failed probes", async () => {
+  fixture.advanced = true;
+  fixture.instances = [claude(three), { ...claude(numbered(2)), instanceId: "other", driverKind: "openaiChat", displayName: "Other", access: "custom" }];
+  render();
+  await openWith("click");
+  const refresh = () => menu()!.querySelector<HTMLButtonElement>("[data-model-refresh]")!;
+  const effort = () => menu()!.querySelector('select[aria-label="Reasoning effort"]');
+  expect(effort()).not.toBeNull();
+  expect(menu()!.textContent).toContain("Current model ·");
+  let finish!: () => void;
+  fixture.refreshModels.mockImplementationOnce(() => new Promise<void>((done) => { finish = done; }));
+  flushSync(() => refresh().click());
+  await settle();
+  expect(fixture.refreshInstances).toHaveBeenLastCalledWith({ reportErrors: true });
+  expect(refresh().disabled).toBe(true);
+  flushSync(() => menu()!.querySelector<HTMLButtonElement>('button[aria-label="Other"]')!.click());
+  expect(effort()).toBeNull();
+  expect(menu()!.textContent).toContain("Choose a model that supports reasoning effort to adjust it.");
+  expect(refresh().disabled).toBe(false);
+  fixture.refreshInstances.mockRejectedValueOnce(new Error("probe"));
+  flushSync(() => refresh().click());
+  await settle();
+  expect(menu()!.querySelector("[role=alert]")?.textContent).toContain("Other");
+  expect(menu()!.textContent).toContain("Model 0");
+  finish();
+  await settle();
+  expect(menu()!.querySelector("[role=alert]")).not.toBeNull();
+  const retry = () => flushSync(() => menu()!.querySelector<HTMLButtonElement>("[role=alert] button")!.click());
+  const other = fixture.instances[1]!;
+  fixture.refreshInstances.mockImplementationOnce(async () => {
+    fixture.instances = [fixture.instances[0]!, { ...other, models: { default: "", options: [] } }];
+  });
+  fixture.refreshModels.mockRejectedValueOnce(new Error("models"));
+  retry();
+  await settle();
+  expect(menu()!.querySelector("[role=alert]")).not.toBeNull();
+  expect(menu()!.textContent).toContain("Model 0");
+  fixture.instances = [fixture.instances[0]!, other];
+  retry();
+  await settle();
+  expect(menu()!.querySelector("[role=alert]")).toBeNull();
 });

@@ -380,15 +380,14 @@ export function liveReplyRows(items: readonly LiveReplyItem[], transcript: reado
 /** `windowed` (a slice of the whole `transcript`) with `drawn` after it. An item is matched against the whole transcript,
  * so one saved outside the window is not drawn again; and live rows follow the newest message, so a window that stops
  * short of it (scrolled back, or opened at a found or pinned message) draws none. */
-function windowWith(drawn: { rows: Message[]; settled: string[] }, windowed: Message[], transcript: readonly Message[]): { rows: Message[]; settled: string[] } {
-  const atEnd = windowed.at(-1)?.id === transcript.at(-1)?.id;
+function windowWith(drawn: { rows: Message[]; settled: string[] }, windowed: Message[], atEnd: boolean): { rows: Message[]; settled: string[] } {
   return { rows: atEnd && drawn.rows.length ? [...windowed, ...drawn.rows] : windowed, settled: drawn.settled };
 }
 
 /** The rows a transcript window draws: `windowed`, then the live items. */
-export function withLiveRows(items: readonly LiveReplyItem[], windowed: Message[], transcript: readonly Message[], speaker?: LiveSpeaker): { rows: Message[]; settled: string[] } {
+export function withLiveRows(items: readonly LiveReplyItem[], windowed: Message[], transcript: readonly Message[], atEnd: boolean, speaker?: LiveSpeaker): { rows: Message[]; settled: string[] } {
   if (!items.length) return { rows: windowed, settled: [] };
-  return windowWith(liveReplyRows(items, transcript, speaker), windowed, transcript);
+  return windowWith(liveReplyRows(items, transcript, speaker), windowed, atEnd);
 }
 
 /** A live item as the transcript's layout sees it: everything but its words, which change nothing there except whether
@@ -446,12 +445,12 @@ function standInFor(shape: LiveRowShape, speaker?: LiveSpeaker): Message | null 
 /** The `windowed` rows of `transcript` with the thread's live rows after them, for a list that must not draw again for
  * each word: each live row is a stand-in without its words, which change only when a live row starts, settles or ends;
  * the row's bubble draws the words with `useLiveRow`. In a room, `speaker` names each live row's member. */
-export function useLiveTranscriptLayout(threadId: string, windowed: Message[], transcript: readonly Message[], speaker?: LiveSpeaker): Message[] {
+export function useLiveTranscriptLayout(threadId: string, windowed: Message[], transcript: readonly Message[], atEnd: boolean, speaker?: LiveSpeaker): Message[] {
   const subscribeThread = useCallback((listener: () => void) => subscribe(threadId, listener), [threadId]);
   const shown = useSyncExternalStore(subscribeThread, () => liveRowShapes(threadId), () => NO_SHAPES);
   const live = useMemo(
-    () => shown.length ? windowWith(drawnAfter(shown, transcript, (shape) => standInFor(shape, speaker)), windowed, transcript) : { rows: windowed, settled: [] },
-    [shown, windowed, transcript, speaker],
+    () => shown.length ? windowWith(drawnAfter(shown, transcript, (shape) => standInFor(shape, speaker)), windowed, atEnd) : { rows: windowed, settled: [] },
+    [shown, windowed, transcript, atEnd, speaker],
   );
   useEffect(() => settleLiveReplies(threadId, live.settled), [threadId, live.settled]);
   return live.rows;

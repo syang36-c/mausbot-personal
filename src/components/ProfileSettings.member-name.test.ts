@@ -108,3 +108,39 @@ describe("a self-hosted member's name in the profile card", () => {
     expect(host.querySelector("[role=alert]")).toBeNull();
   });
 });
+
+it("saves only the blurred field, keeps later edits, validates email and retries a failed save", async () => {
+  fixture.config = { profile: { name: "Jo", email: "old@example.com" } };
+  await act(async () => root.render(createElement(ProfileFields)));
+  const email = host.querySelector<HTMLInputElement>('input[type=email]')!;
+  let resolve!: (response: Response) => void;
+  fixture.serverFetch.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+  await type("Ada");
+  await blur();
+  const changeEmail = async (value: string) => act(async () => {
+    nativeValue.call(email, value);
+    email.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await changeEmail("partial");
+  await type("Ada Lee");
+  await act(async () => {
+    fixture.config = { profile: { name: "Ada", email: "old@example.com" } };
+    resolve(new Response(JSON.stringify(fixture.config)));
+    root.render(createElement(ProfileFields));
+  });
+  expect(fixture.dispatch).toHaveBeenCalledWith({ type: "profileSaved", profile: { name: "Ada" } });
+  expect(field().value).toBe("Ada Lee");
+  expect(email.value).toBe("partial");
+  const leave = async () => act(async () => { email.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+  await leave();
+  expect(email.getAttribute("aria-invalid")).toBe("true");
+  expect(fixture.serverFetch).toHaveBeenCalledTimes(1);
+  await changeEmail("ADA@example.com");
+  await leave();
+  expect(email.value).toBe("ADA@example.com");
+  const retry = [...host.querySelectorAll("button")].find((item) => item.textContent === "Retry")!;
+  fixture.serverFetch.mockResolvedValueOnce(new Response(JSON.stringify({ profile: { email: "ada@example.com" } })));
+  await act(async () => retry.click());
+  expect(JSON.parse(fixture.serverFetch.mock.calls.at(-1)![1].body)).toEqual({ profile: { email: "ada@example.com" } });
+  expect(fixture.dispatch).toHaveBeenLastCalledWith({ type: "profileSaved", profile: { email: "ada@example.com" } });
+});

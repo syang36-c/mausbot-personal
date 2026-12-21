@@ -4,6 +4,9 @@
 [data-code-file] code {
   counter-reset: code-line;
 }
+[data-code-file] [data-code-target] {
+  background-color: color-mix(in srgb, var(--color-accent) 15%, transparent);
+}
 [data-code-file] code .line::before {
   counter-increment: code-line;
   content: counter(code-line);

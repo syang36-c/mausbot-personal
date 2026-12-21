@@ -6,7 +6,9 @@ import { type Bot, type BotProject } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { MENU_SHEET } from "./menu-recipe";
 import { useHeldMenuMotion } from "./MenuMotion";
-import { anchoredMenuPosition } from "./SidebarPopoverMenu";
+import { focusPaneOpener, nextMenuIndex, watchPaneMenu } from "./SidebarPopoverMenu";
+import { SIMPLE_ROW_FOCUS } from "./SidebarSimpleTop";
+import { imeComposing } from "@/lib/send-key";
 import { t } from "@/lib/i18n";
 
 const FOLDER_EMOJI = ["📁", "💼", "🏠", "📬", "💡", "🚀", "🎨", "🧪", "📚", "🌱", "⭐", "🛠️"];
@@ -16,20 +18,27 @@ export function FolderIcon({ emoji, size = 13 }: { emoji?: string; size?: number
     : <Folder aria-hidden="true" size={size} className="shrink-0" />;
 }
 
-export function navigateThreadMenu(event: React.KeyboardEvent<HTMLDivElement>) {
-  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+export function navigateThreadMenu(event: React.KeyboardEvent<HTMLDivElement>, leave?: () => void) {
+  if (event.defaultPrevented || imeComposing(event.nativeEvent)) return;
+  if (!["ArrowDown", "ArrowUp", "Home", "End", "Tab"].includes(event.key)) return;
+  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled]), select:not([disabled]):not([tabindex='-1'])"));
+  if (event.key === "Tab") {
+    if (!buttons.length || document.activeElement === (event.shiftKey ? buttons[0] : buttons.at(-1))) leave?.();
+    return;
+  }
+  if (event.target instanceof Element && event.target.closest('select, [aria-haspopup="listbox"], [data-select-menu]')) return;
+  const next = nextMenuIndex(event.key, buttons.indexOf(document.activeElement as HTMLElement), buttons.length);
+  if (next === null) return;
   event.preventDefault();
-  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not([disabled])"));
-  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-  const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-    : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
   buttons[next]?.focus();
 }
 
 type FolderMenu = { left: number; top: number; anchored?: boolean };
 
-export function FolderActions({ project, canMoveUp, canMoveDown, canMarkRead, saving, menu, onMenuChange, onEdit, onMove, onMarkRead }: {
+export function FolderActions({ project, pane, readOnly, canMoveUp, canMoveDown, canMarkRead, saving, menu, onMenuChange, onEdit, onMove, onMarkRead }: {
   project: BotProject;
+  pane?: boolean;
+  readOnly?: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
   canMarkRead: boolean;
@@ -42,38 +51,30 @@ export function FolderActions({ project, canMoveUp, canMoveDown, canMarkRead, sa
 }) {
   const actionRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const paneMenu = useRef<FolderMenu | null>(undefined);
+  const paneMenu = useRef<FolderMenu | null>(null);
   const close = () => {
-    if (paneMenu.current !== undefined && paneMenu.current !== menu) return;
+    if (pane && paneMenu.current !== menu) return;
     onMenuChange(null);
-    actionRef.current?.focus();
+    const action = actionRef.current;
+    if (pane) focusPaneOpener(menu?.anchored ? action : action?.parentElement?.querySelector<HTMLElement>("[data-sidebar-folder-label]") ?? action);
+    else action?.focus();
   };
   useLayoutEffect(() => {
     if (!menu) return;
     const trigger = actionRef.current, sheet = menuRef.current;
-    const pane = trigger?.closest("[data-bot-threads-scroll]");
     if (!pane || !trigger || !sheet) return;
     paneMenu.current = menu;
-    if (menu.anchored) {
-      const { left, top } = anchoredMenuPosition(trigger.getBoundingClientRect(),
-        { width: sheet.offsetWidth, height: sheet.offsetHeight }, { width: window.innerWidth, height: window.innerHeight },
-        getComputedStyle(trigger).direction === "rtl", "end");
-      sheet.style.left = `${left}px`;
-      sheet.style.top = `${top}px`;
-    }
-    const dismiss = () => onMenuChange(null);
-    pane.addEventListener("scroll", dismiss);
+    const stop = watchPaneMenu(trigger, sheet, menu, () => onMenuChange(null));
     return () => {
       paneMenu.current = null;
-      pane.removeEventListener("scroll", dismiss);
+      stop();
     };
-  }, [menu]);
+  }, [menu, pane]);
   useEffect(() => {
-    if (saving && menu) menuRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
-  }, [saving, menu]);
+    if (menu) (menuRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])") ?? menuRef.current)?.focus({ preventScroll: true });
+  }, [menu, saving]);
   useEffect(() => {
     if (!menu) return;
-    menuRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
     const outside = (event: MouseEvent) => {
       if (event.target instanceof Node && !menuRef.current?.contains(event.target) && !actionRef.current?.contains(event.target)) onMenuChange(null);
     };
@@ -90,15 +91,18 @@ export function FolderActions({ project, canMoveUp, canMoveDown, canMarkRead, sa
   return <>
     <button ref={actionRef} type="button" aria-label={t("folder.actions", { name: project.name })} title={t("folder.actions", { name: project.name })} aria-haspopup="menu" aria-expanded={Boolean(menu)}
       onClick={(event) => { if (menu) { close(); return; } const rect = event.currentTarget.getBoundingClientRect(); onMenuChange({ left: rect.left, top: rect.bottom + 4, anchored: true }); }}
-      className="flex size-6 shrink-0 items-center justify-center rounded opacity-0 hover:bg-raised hover:text-ink focus-visible:opacity-100 group-hover/folder:opacity-100 max-md:opacity-70 touch:opacity-70"><MoreHorizontal size={13} /></button>
-    {motion.shown && position && createPortal(<div ref={menuRef} role="menu" aria-label={t("folder.actions", { name: project.name })} aria-busy={saving || undefined} data-thread-overlay style={position}
+      className={cn("flex size-6 shrink-0 items-center justify-center rounded opacity-0 hover:bg-raised hover:text-ink focus-visible:opacity-100 group-hover/folder:opacity-100 max-md:opacity-70 touch:opacity-70", pane && "aria-expanded:opacity-100", pane && SIMPLE_ROW_FOCUS)}><MoreHorizontal size={13} /></button>
+    {motion.shown && position && createPortal(<div ref={menuRef} role="menu" data-advanced-menu={pane || undefined} aria-label={t("folder.actions", { name: project.name })} aria-busy={saving || undefined} data-thread-overlay style={position}
       className={cn("fixed z-50 w-[220px]", MENU_SHEET, motion.className)} {...motion.exitProps}
       onMouseDown={(event) => event.stopPropagation()}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } else navigateThreadMenu(event); }}>
-      <button type="button" role="menuitem" onClick={() => { close(); onEdit(); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[14px] leading-[18px] text-ink hover:bg-menu-hover"><Pencil size={16} />{t("folder.settings")}</button>
+      tabIndex={pane ? -1 : undefined}
+      onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } else navigateThreadMenu(event, pane ? close : undefined); }}>
+      {!readOnly && <button type="button" role="menuitem" onClick={() => { close(); onEdit(); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[14px] leading-[18px] text-ink hover:bg-menu-hover"><Pencil size={16} />{t("folder.settings")}</button>}
       <button type="button" role="menuitem" disabled={!canMarkRead || saving} onClick={() => onMarkRead(close)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[14px] leading-[18px] text-ink hover:bg-menu-hover disabled:opacity-40"><CheckCheck size={16} />{t("folder.markRead")}</button>
-      <button type="button" role="menuitem" disabled={!canMoveUp || saving} onClick={() => move(-1)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[14px] leading-[18px] text-ink hover:bg-menu-hover disabled:opacity-40"><ArrowUp size={16} />{t("folder.moveUp")}</button>
-      <button type="button" role="menuitem" disabled={!canMoveDown || saving} onClick={() => move(1)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[14px] leading-[18px] text-ink hover:bg-menu-hover disabled:opacity-40"><ArrowDown size={16} />{t("folder.moveDown")}</button>
+      {!readOnly && <>
+        <button type="button" role="menuitem" disabled={!canMoveUp || saving} onClick={() => move(-1)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[14px] leading-[18px] text-ink hover:bg-menu-hover disabled:opacity-40"><ArrowUp size={16} />{t("folder.moveUp")}</button>
+        <button type="button" role="menuitem" disabled={!canMoveDown || saving} onClick={() => move(1)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[14px] leading-[18px] text-ink hover:bg-menu-hover disabled:opacity-40"><ArrowDown size={16} />{t("folder.moveDown")}</button>
+      </>}
     </div>, document.body)}
   </>;
 }
@@ -119,28 +123,35 @@ export function BotProjectDialog({ bot, project, onClose, onCreated }: {
   const dialogRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const iconRef = useRef<HTMLButtonElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const saved = (created?: BotProject) => {
+    if (!dialogRef.current) return;
+    if (created) onCreated?.(created);
+    onClose();
+  };
   useEffect(() => {
     if (saving) dialogRef.current?.focus();
     else if (error) nameRef.current?.focus();
   }, [saving, error]);
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = (onCreated && document.querySelector<HTMLElement>("[data-bot-threads-more] button"))
+      ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    const fromPane = Boolean(onCreated || opener?.closest("[data-bot-threads-pane]"));
     nameRef.current?.focus();
     return () => {
-      if (opener?.isConnected) opener.focus();
+      if (fromPane) focusPaneOpener(opener, bot.id);
+      else if (opener?.isConnected && !opener.closest("[hidden]")) opener.focus();
       else document.querySelector<HTMLElement>(`[data-sidebar-bot-row="${CSS.escape(bot.id)}"]`)?.focus();
     };
   }, []);
   return createPortal(
     <div data-thread-overlay className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
-      onMouseDown={(event) => { event.stopPropagation(); if (event.target === event.currentTarget) onClose(); }}
+      onMouseDown={(event) => { event.stopPropagation(); if (!saving && event.target === event.currentTarget) onClose(); }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCloseRef.current(); }
+        if (imeComposing(event.nativeEvent)) { event.stopPropagation(); return; }
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (!saving) onClose(); }
         if (event.key !== "Tab") return;
         const controls = dialogRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled])");
-        if (!controls?.length) return;
+        if (!controls?.length) { event.preventDefault(); return; }
         const first = controls[0]!;
         const last = controls[controls.length - 1]!;
         if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { event.preventDefault(); last.focus(); }
@@ -150,7 +161,7 @@ export function BotProjectDialog({ bot, project, onClose, onCreated }: {
         className="max-h-[85dvh] w-full max-w-[420px] overflow-y-auto rounded-2xl border border-hairline/50 bg-panel p-5 shadow-2xl">
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-[15px] font-semibold text-ink">{t(project ? "folder.settings" : "folder.create")}</h2>
-          <button type="button" onClick={onClose} aria-label={t("folder.close")} className="rounded p-1 text-ink-secondary hover:bg-raised"><X size={16} /></button>
+          <button type="button" disabled={saving} onClick={onClose} aria-label={t("folder.close")} className="rounded p-1 text-ink-secondary hover:bg-raised"><X size={16} /></button>
         </div>
         <form onSubmit={(event) => {
           event.preventDefault();
@@ -159,10 +170,10 @@ export function BotProjectDialog({ bot, project, onClose, onCreated }: {
           setError(null);
           const onError = (message: string) => { setSaving(false); setError(message); };
           if (project) {
-            dispatch({ type: "updateProject", botId: bot.id, projectId: project.id, patch: { name: name.trim(), emoji: emoji.trim() || null }, onSaved: onClose, onError });
+            dispatch({ type: "updateProject", botId: bot.id, projectId: project.id, patch: { name: name.trim(), emoji: emoji.trim() || null }, onSaved: () => saved(), onError });
           } else {
             dispatch({ type: "createProject", botId: bot.id, name: name.trim(), emoji: emoji.trim() || null, onError,
-              onCreated: (created) => { onCreated?.(created); onClose(); } });
+              onCreated: saved });
           }
         }}>
           <label className="block text-[12px] text-ink-secondary">{t("folder.name")}
@@ -172,7 +183,7 @@ export function BotProjectDialog({ bot, project, onClose, onCreated }: {
           <button ref={iconRef} type="button" disabled={saving} aria-label={t("folder.icon")} aria-expanded={choosingIcon} onClick={() => setChoosingIcon((open) => !open)}
             className="mt-3 flex items-center gap-2 rounded-lg border border-hairline/50 px-2.5 py-2 text-[12px] text-ink-secondary hover:bg-raised"><FolderIcon emoji={emoji} size={18} />{t("folder.icon")}</button>
           {choosingIcon && <div className="mt-2 rounded-lg border border-hairline/40 bg-inset p-3"
-            onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setChoosingIcon(false); iconRef.current?.focus(); } }}>
+            onKeyDown={(event) => { if (!saving && !imeComposing(event.nativeEvent) && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setChoosingIcon(false); iconRef.current?.focus(); } }}>
             <p className="mb-2 text-[12px] text-ink-secondary">{t("folder.emojiHint")}</p>
             <div className="flex flex-wrap gap-1">
               <button type="button" disabled={saving} aria-label={t("folder.defaultIcon")} aria-pressed={!emoji} onClick={() => setEmoji("")} className="flex size-8 items-center justify-center rounded hover:bg-raised aria-pressed:bg-raised"><FolderIcon size={18} /></button>
@@ -185,7 +196,7 @@ export function BotProjectDialog({ bot, project, onClose, onCreated }: {
           <p className="mt-2 text-[12px] leading-relaxed text-ink-secondary">{t("folder.detail", { name: bot.name })}</p>
           {error && <p role="alert" className="mt-3 text-[12px] text-danger">{error}</p>}
           <div className="mt-5 flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="rounded-lg px-3 py-2 text-[13px] text-ink-secondary hover:bg-raised">{t("common.cancel")}</button>
+            <button type="button" disabled={saving} onClick={onClose} className="rounded-lg px-3 py-2 text-[13px] text-ink-secondary hover:bg-raised">{t("common.cancel")}</button>
             <button type="submit" disabled={!name.trim() || saving} className="rounded-lg bg-accent px-3 py-2 text-[13px] font-medium text-white disabled:opacity-40">{t(saving ? "folder.saving" : project ? "folder.save" : "folder.create")}</button>
           </div>
         </form>
@@ -195,9 +206,9 @@ export function BotProjectDialog({ bot, project, onClose, onCreated }: {
             <div className="mt-2 flex items-center gap-3">
               <button type="button" disabled={saving} onClick={() => {
                 setSaving(true); setError(null);
-                dispatch({ type: "deleteProject", botId: bot.id, projectId: project.id, onDeleted: onClose, onError: (message) => { setSaving(false); setError(message); } });
+                dispatch({ type: "deleteProject", botId: bot.id, projectId: project.id, onDeleted: () => saved(), onError: (message) => { setSaving(false); setError(message); } });
               }} className="text-[12px] text-danger hover:underline disabled:opacity-40">{t("folder.deleteConfirm")}</button>
-              <button type="button" onClick={() => setDeleting(false)} className="text-[12px] text-ink-secondary hover:underline">{t("common.cancel")}</button>
+              <button type="button" disabled={saving} onClick={() => setDeleting(false)} className="text-[12px] text-ink-secondary hover:underline">{t("common.cancel")}</button>
             </div>
           </> : <button type="button" disabled={saving} onClick={() => setDeleting(true)} className="text-[12px] text-danger hover:underline disabled:opacity-40">{t("folder.delete")}</button>}
         </div>}

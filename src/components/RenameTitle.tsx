@@ -3,6 +3,7 @@ import { t } from "@/lib/i18n";
 import { Pencil } from "lucide-react";
 
 import { nextRename } from "@/lib/rename";
+import { imeComposing } from "@/lib/send-key";
 import { cn } from "@/lib/cn";
 import { BOT_PROFILE_LIMITS } from "../../shared/bot-profile";
 
@@ -13,8 +14,10 @@ export function RenameTitle({
   onActivate,
   showEditButton = false,
   editable = true,
+  compact = false,
   editRequest = 0,
   startEditing = false,
+  thread = false,
   title,
   className,
   editButtonClassName,
@@ -27,9 +30,11 @@ export function RenameTitle({
   showEditButton?: boolean;
   /** False: the name is shown and opens `onActivate`, with no way to rename it here (a My Cloud bot open in place). */
   editable?: boolean;
+  compact?: boolean;
   editRequest?: number;
   /** Mounts straight into the field, for a caller that shows the field only while renaming. */
   startEditing?: boolean;
+  thread?: boolean;
   title?: string;
   className?: string;
   editButtonClassName?: string;
@@ -68,23 +73,27 @@ export function RenameTitle({
       <input
         autoFocus
         value={draft}
-        maxLength={BOT_PROFILE_LIMITS.name}
-        aria-label={t("rename.aria")}
+        dir={thread ? "auto" : undefined}
+        maxLength={thread ? 80 : BOT_PROFILE_LIMITS.name}
+        aria-label={t(thread ? "task.renameAria" : "rename.aria")}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => finish(true)}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            event.stopPropagation();
-            finish(true);
-          }
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            finish(false);
-          }
+          if (imeComposing(event.nativeEvent)) { event.stopPropagation(); return; }
+          if (event.key !== "Enter" && event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          const row = compact && event.currentTarget.closest<HTMLElement>("[data-sidebar-bot-row]");
+          const owner = thread && event.currentTarget.closest<HTMLElement>("[data-chathead-pill], [data-tab-id]");
+          finish(event.key === "Enter");
+          if (owner) requestAnimationFrame(() => {
+            (owner.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? owner).focus({ preventScroll: true });
+          });
+          if (row) requestAnimationFrame(() => {
+            if (document.activeElement === document.body) row.focus({ preventScroll: true });
+          });
         }}
         className={cn("min-w-0 bg-transparent text-ink focus:outline-none", inputClassName)}
       />
@@ -92,6 +101,7 @@ export function RenameTitle({
   }
 
   const startRename = (event: { preventDefault(): void; stopPropagation(): void }) => {
+    if (!editable) return;
     event.preventDefault();
     event.stopPropagation();
     setDraft(value);
@@ -131,12 +141,12 @@ export function RenameTitle({
     <span
       className={className}
       title={title ?? t("rename.doubleClick")}
-      tabIndex={0}
-      role="button"
-      aria-label={t("rename.named", { name: value })}
+      tabIndex={compact ? -1 : 0}
+      role={compact ? undefined : "button"}
+      aria-label={compact ? undefined : t("rename.named", { name: value })}
       onDoubleClick={startRename}
       onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
+        if (!imeComposing(event.nativeEvent) && (event.key === "Enter" || event.key === " ")) {
           startRename(event);
         }
       }}

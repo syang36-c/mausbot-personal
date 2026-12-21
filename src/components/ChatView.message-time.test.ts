@@ -85,3 +85,43 @@ it("ends a run where another person's bubble follows, where several people write
     scout.messages = transcript;
   }
 });
+
+it("labels the visible day once even when a hidden tool crosses midnight", () => {
+  mode.advanced = true;
+  scout.messages = [
+    line("first", "user", 0),
+    { ...line("hidden", "bot", 1440), kind: "activity", tool: { name: "Read", ok: true } },
+    line("visible", "bot", 1441),
+  ];
+  try {
+    draw();
+    expect(rowOf("hidden")).toBeNull();
+    for (const id of ["first", "visible"]) {
+      const date = rowOf(id)!.firstElementChild!;
+      expect(date.classList.contains("py-1")).toBe(true);
+      expect(date.textContent).not.toContain(":");
+      expect(rowOf(id)?.querySelector("[data-message-time]")?.getAttribute("title")).toBeTruthy();
+    }
+  } finally {
+    scout.messages = transcript;
+  }
+});
+
+it("gives a structured answer its own action line and leaves plain text responsive", () => {
+  mode.advanced = true;
+  scout.messages = [line("plain", "user", 0), { ...line("table", "bot", 1), text: "| name | value |\n| --- | --- |\n| a | 1 |" }];
+  try {
+    draw();
+    expect(rowOf("plain")?.querySelector("[data-chat-actions=inline]")).not.toBeNull();
+    const row = rowOf("table")!.querySelector("[data-chat-actions=below]")!;
+    expect(row.querySelector(".chat-wide.min-w-0 table")).not.toBeNull();
+    expect(row.querySelector("[data-message-time]")).not.toBeNull();
+    const actions = row.querySelector("[data-testid=message-actions]")!;
+    expect(actions).not.toBeNull();
+    flushSync(() => row.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    expect(row.querySelector("[data-testid=message-actions]")).toBe(actions);
+    expect(row.querySelector(".chat-wide.min-w-0 table")).not.toBeNull();
+  } finally {
+    scout.messages = transcript;
+  }
+});

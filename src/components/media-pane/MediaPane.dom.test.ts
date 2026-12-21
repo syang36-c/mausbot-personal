@@ -2,6 +2,7 @@
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as mode from "@/lib/interface-mode";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -381,6 +382,7 @@ describe("an image in the chat", () => {
   });
 
   it("folds copy, open and download into one menu on a narrow pane, so the title keeps its room", async () => {
+    vi.spyOn(mode, "useAdvancedMode").mockReturnValue(true);
     await openImageBeside([IMAGES[0]]);
     const header = pane()!.querySelector("header")!;
     expect(header.querySelector("[aria-haspopup=menu]")).toBeNull();
@@ -394,6 +396,16 @@ describe("an image in the chat", () => {
     const more = header.querySelector<HTMLElement>("[aria-haspopup=menu]")!;
     await act(async () => more.click());
     expect(header.querySelector("[role=menu] a[target=_blank]")).not.toBeNull();
+    const menu = header.querySelector<HTMLElement>("[role=menu]")!;
+    expect([...menu.classList]).toEqual(expect.arrayContaining(["end-0", "top-full", "min-w-44", "bg-menu", "shadow-lg", "animate-menu-in"]));
+    expect(document.activeElement).toBe(menu.querySelector("[role=menuitem]"));
+    for (const item of menu.querySelectorAll("[role=menuitem]")) {
+      expect(item.classList.contains("rounded-md")).toBe(true);
+      expect(item.querySelector("svg")?.getAttribute("width")).toBe("16");
+    }
+    await act(async () => { menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(header.querySelector("[role=menu]")).toBeNull();
+    expect(document.activeElement).toBe(more);
   });
 
   it("closes full view on a click on the empty stage, never on the picture, after a drag, or while zoomed", async () => {

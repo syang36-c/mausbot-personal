@@ -5,6 +5,7 @@ import type { BrowserPick } from "../../shared/browser-pick.js";
 import type { ScreenPick } from "../../shared/screen-pick.js";
 import type { DemonstrationPick } from "../../shared/demonstration.js";
 import { isAttachment, type Attachment } from "./composer-attachments.js";
+import type { Message } from "@/state/store";
 
 const KEY = "omb-drafts";
 const ATTACHMENTS_KEY = "omb-draft-attachments";
@@ -42,18 +43,21 @@ export interface FailedComposerSend {
   commentIds?: string[];
   /** Why it did not send. */
   reason?: string;
+  status?: "unconfirmed" | "retrying";
+  attachments?: Attachment[];
   /** Its text went back into the message box, where Send sends it again: the row only says why. */
   inBox?: true;
 }
 type FailedComposerSendInput = Omit<FailedComposerSend, "id">;
-export interface ComposerSendSnapshot extends Omit<FailedComposerSendInput, "reason" | "inBox"> {
+export interface ComposerSendSnapshot extends Omit<FailedComposerSendInput, "reason" | "inBox" | "status"> {
   draftId: string;
   revision: number;
   attachments: Attachment[];
+  reply?: Message | null;
 }
 const failedSends = new Map<string, FailedComposerSend[]>();
 const failedSendListeners = new Map<string, Set<(sends: FailedComposerSend[]) => void>>();
-type RestoredSend = Pick<FailedComposerSend, "sendId" | "commentIds" | "dataContext" | "openPage"> & { requestText?: string };
+type RestoredSend = Pick<ComposerSendSnapshot, "sendId" | "commentIds" | "dataContext" | "openPage" | "reply" | "replyToId"> & { requestText?: string };
 const restoredSends = new Map<string, RestoredSend>();
 let failedSendSequence = 0;
 
@@ -226,34 +230,35 @@ export function discardReplyDraft(draftId: string, threadId: string): void {
   clearReplyDraft(threadId);
 }
 
-function resolveReplyMessage<T extends { id: string }>(threadId: string, messages: T[]): T | null {
-  const replyId = replyDraft(threadId);
-  return replyId ? (messages.find((message) => message.id === replyId) ?? null) : null;
-}
-
-export function useReplyDraft<T extends { id: string }>(
+export function useReplyDraft(
   threadId: string,
   draftId: string,
-  messages: T[],
+  messages: Message[],
 ) {
-  const [replyState, setReplyState] = useState<{ threadId: string; message: T | null }>(() => ({
+  const resolveReplyMessage = () => {
+    const id = replyDraft(threadId);
+    if (!id) return null;
+    const reply = restoredSends.get(draftId)?.reply;
+    return messages.find((message) => message.id === id) ?? (reply?.id === id ? reply : null);
+  };
+  const [replyState, setReplyState] = useState<{ threadId: string; message: Message | null }>(() => ({
     threadId,
-    message: resolveReplyMessage(threadId, messages),
+    message: resolveReplyMessage(),
   }));
   const replyTo =
     replyState.threadId === threadId
       ? replyState.message
-      : resolveReplyMessage(threadId, messages);
+      : resolveReplyMessage();
 
   useEffect(() => {
     setReplyState((current) => {
       if (current.threadId === threadId && current.message) return current;
-      const message = resolveReplyMessage(threadId, messages);
+      const message = resolveReplyMessage();
       return message || current.message ? { threadId, message } : current;
     });
-  }, [messages, threadId]);
+  }, [messages, threadId, draftId]);
 
-  const selectReply = useCallback((message: T) => {
+  const selectReply = useCallback((message: Message) => {
     selectReplyDraft(draftId, threadId, message.id);
     setReplyState({ threadId, message });
   }, [draftId, threadId]);
@@ -268,7 +273,7 @@ export function useReplyDraft<T extends { id: string }>(
     setReplyState({ threadId, message: null });
   }, [threadId]);
 
-  const restoreReply = useCallback((message: T, targetThreadId: string) => {
+  const restoreReply = useCallback((message: Message, targetThreadId: string) => {
     const currentId = replyDraft(targetThreadId);
     if (currentId && currentId !== message.id) return;
     // Persist before touching React state: this view may have unmounted mid-request.
@@ -290,6 +295,7 @@ export function draftRevision(draftId: string): number {
 }
 
 export function markDraftEdited(draftId: string): void {
+  cancelDraftSendRequest(draftId);
   forgetUnsentInBox(draftId);
   restoredSends.delete(draftId);
   setStoredSendId(getStore(), draftId, undefined);
@@ -323,7 +329,7 @@ function restoredSend(draftId: string): RestoredSend | undefined {
   const value = typeof stored === "string" ? { sendId: stored } : stored as Record<string, unknown>;
   if (typeof value.sendId !== "string" || (value.requestText !== undefined && typeof value.requestText !== "string")) return undefined;
   const commentIds = Array.isArray(value.commentIds) ? value.commentIds.filter((id): id is string => typeof id === "string") : undefined;
-  const send = { sendId: value.sendId, requestText: value.requestText, ...(commentIds?.length ? { commentIds } : {}) };
+  const send = { sendId: value.sendId, requestText: value.requestText, replyToId: typeof value.replyToId === "string" ? value.replyToId : undefined, ...(commentIds?.length ? { commentIds } : {}) };
   restoredSends.set(draftId, send);
   return send;
 }
@@ -402,6 +408,10 @@ export function startComposerDraft(id: string, text: string, starters: readonly 
 export function appendDraftAttachments(id: string, additions: Attachment[]): void {
   if (additions.length === 0) return;
   markDraftEdited(id);
+  finishDraftAttachments(id, additions);
+}
+
+export function finishDraftAttachments(id: string, additions: Attachment[]): void {
   const store = getStore();
   const draft = {
     text: getDraft(store, id),
@@ -524,8 +534,6 @@ function takeDraftSendRequest(id: string): boolean {
   return true;
 }
 
-/** An image upload failed: a Cite card send waiting for it is dropped, so the message is not sent without the image.
- *  The text and the citation stay in the message box. */
 export function cancelDraftSendRequest(id: string): void {
   takeDraftSendRequest(id);
 }
@@ -544,7 +552,7 @@ function subscribeToSendRequests(id: string, listener: () => void): () => void {
 
 /** Sends the draft when the Cite card asks, from an effect: it runs after the render that holds what the card added.
  *  A request made while the composer can't send (an upload still running) waits until `ready`. */
-export function useSendOnRequest(id: string, send: () => void, ready: boolean): void {
+export function useSendOnRequest(id: string, send: () => void, ready: boolean): boolean {
   const subscribe = useCallback(
     (listener: () => void) => subscribeToSendRequests(id, listener),
     [id],
@@ -554,6 +562,7 @@ export function useSendOnRequest(id: string, send: () => void, ready: boolean): 
   useEffect(() => {
     if (requested && ready && takeDraftSendRequest(id)) send();
   }, [requested, ready, id]);
+  return requested;
 }
 
 function subscribeToDraftRestores(id: string, listener: DraftRestoreListener): () => void {
@@ -587,30 +596,43 @@ export function rememberFailedComposerSend(
 
 const newChatLandings = new Map<string, string>();
 
+export function newChatLanding(sendId: string | undefined): string | undefined {
+  return sendId ? newChatLandings.get(sendId) : undefined;
+}
+
 /** The blank chat's first send is retried in the conversation it created. A failure after that lands in that conversation's draft. */
 export function noteNewChatLanding(sendId: string | undefined, threadId: string): void {
-  if (sendId) newChatLandings.set(sendId, threadId);
+  if (!sendId) return;
+  newChatLandings.set(sendId, threadId);
+  const pending = read(getSession(), PENDING_SENDS_KEY);
+  const sent = pending[sendId] as ComposerSendSnapshot | undefined;
+  if (sent) {
+    pending[sendId] = landedSend(sent);
+    writePendingSends(pending);
+  }
 }
 
 function landedSend(sent: ComposerSendSnapshot): ComposerSendSnapshot {
-  const threadId = sent.sendId ? newChatLandings.get(sent.sendId) : undefined;
-  if (!threadId || !sent.threadId?.startsWith("new-chat-") || !sent.draftId.endsWith(`:${sent.threadId}`)) return sent;
-  newChatLandings.delete(sent.sendId);
+  const threadId = newChatLanding(sent.sendId);
+  if (!threadId || threadId === sent.threadId || !sent.draftId.endsWith(`:${sent.threadId}`)) return sent;
   const draftId = `${sent.draftId.slice(0, -sent.threadId.length)}${threadId}`;
   // The blank chat's revision is not this conversation's. An untouched new conversation takes the prompt back; one the person already edited keeps its text and holds the failure beside it.
-  return { ...sent, threadId, draftId, revision: draftRevision(draftId) === 0 ? 0 : -1, replyToId: undefined };
+  return { ...sent, threadId, draftId, revision: draftRevision(draftId) === 0 ? 0 : -1, reply: null, replyToId: undefined };
 }
 
 /** A failed send goes back into its untouched draft, or beside an edited one with a Retry. `keepBeside` sends it beside
  * the draft anyway, for a send whose pointed parts no longer fit back into the message box. */
-export function recoverFailedComposerSend(sent: ComposerSendSnapshot, keepBeside = false, reason?: string): "restored" | "outbox" {
+export function recoverFailedComposerSend(sent: ComposerSendSnapshot, keepBeside = false, reason?: string, status?: "unconfirmed"): "restored" | "outbox" {
+  const original = sent;
   sent = landedSend(sent);
-  const why = reason ? { reason } : {};
+  if (sent !== original && (sent.pointed?.length || sent.mentions?.length)) keepBeside = true;
+  const why = status ? { status } : { reason };
   if (keepBeside || draftRevision(sent.draftId) !== sent.revision) {
     rememberFailedComposerSend(sent.draftId, { ...why,
       sendId: sent.sendId,
       text: sent.text,
       requestText: sent.requestText,
+      attachments: sent.attachments,
       replyToId: sent.replyToId,
       dataContext: sent.dataContext,
       openPage: sent.openPage,
@@ -630,10 +652,11 @@ export function recoverFailedComposerSend(sent: ComposerSendSnapshot, keepBeside
     channelMode: sent.channelMode,
   });
   // The response may have vanished after the server accepted it: the next Send reuses this identity.
-  const retry = { sendId: sent.sendId, requestText: sent.requestText, ...(sent.commentIds?.length ? { commentIds: sent.commentIds } : {}) };
-  restoredSends.set(sent.draftId, { ...retry, dataContext: sent.dataContext, openPage: sent.openPage });
+  const retry = { sendId: sent.sendId, requestText: sent.requestText, replyToId: sent.replyToId, ...(sent.commentIds?.length ? { commentIds: sent.commentIds } : {}) };
+  if (sent.replyToId) rememberReplyDraft(sent.threadId, sent.replyToId);
+  restoredSends.set(sent.draftId, { ...retry, dataContext: sent.dataContext, openPage: sent.openPage, reply: sent.reply });
   setStoredSendId(getStore(), sent.draftId, retry);
-  if (reason) rememberFailedComposerSend(sent.draftId, { sendId: sent.sendId, text: sent.text, requestText: sent.requestText, threadId: sent.threadId, ...why, inBox: true });
+  if (reason || status) rememberFailedComposerSend(sent.draftId, { sendId: sent.sendId, text: sent.text, requestText: sent.requestText, threadId: sent.threadId, ...why, inBox: true });
   return "restored";
 }
 
@@ -662,25 +685,65 @@ export function rememberPendingSend(sent: ComposerSendSnapshot): void {
 }
 
 export function forgetPendingSend(sendId: string): void {
+  newChatLandings.delete(sendId);
   const { [sendId]: _answered, ...rest } = read(getSession(), PENDING_SENDS_KEY);
   writePendingSends(rest);
 }
 
-/** What a reload left unanswered goes back into its message box with its send identity, as a failed send does: sending it
- * again reaches the server's receipt for it if the first attempt got there. */
 export function recoverPendingSends(): void {
-  const pending = read(getSession(), PENDING_SENDS_KEY);
-  writePendingSends({});
-  for (const sent of Object.values(pending) as ComposerSendSnapshot[]) recoverFailedComposerSend({ ...sent, revision: draftRevision(sent.draftId) });
+  const store = getStore();
+  const pending = Object.values(read(getSession(), PENDING_SENDS_KEY)) as ComposerSendSnapshot[];
+  const byDraft = Map.groupBy(pending, (sent) => sent.draftId);
+  for (const [id, sends] of byDraft) {
+    for (const sent of sends) {
+      if (failedComposerSends(id).some((failed) => failed.sendId === sent.sendId)) continue;
+      const beside = sends.length > 1 || !!getDraft(store, id) || getDraftAttachments(store, id).length > 0
+        || !!replyDraft(sent.threadId) || getDraftChannelMode(store, id) !== "chat"
+        || !!sent.pointed?.length || !!sent.mentions?.length || !!sent.followUp;
+      if (recoverFailedComposerSend({ ...sent, revision: draftRevision(id) }, beside, undefined, "unconfirmed") === "restored") {
+        forgetPendingSend(sent.sendId);
+      }
+    }
+  }
 }
 recoverPendingSends();
+
+export function beginFailedComposerRetry(draftId: string, failed: FailedComposerSend) {
+  if (failed.inBox || failed.status === "retrying" || !failedComposerSends(draftId).includes(failed)) return;
+  const { id, status: _status, reason: _reason, ...request } = failed;
+  const retrying = { ...request, id, status: "retrying" as const };
+  const replace = (current: FailedComposerSend, next: FailedComposerSend) => {
+    failedSends.set(draftId, failedComposerSends(draftId).map((row) => row === current ? next : row));
+    publishFailedSends(draftId);
+  };
+  const sent = { ...request, draftId, revision: draftRevision(draftId), attachments: request.attachments ?? [] };
+  rememberPendingSend(sent);
+  replace(failed, retrying);
+  return {
+    onError(reason?: string) {
+      if (newChatLandings.has(request.sendId)) {
+        forgetFailedComposerSend(draftId, id);
+        recoverFailedComposerSend(sent, true, reason);
+      } else replace(retrying, { ...request, id, reason });
+      forgetPendingSend(request.sendId);
+    },
+    onSettled() {
+      if (!failedComposerSends(draftId).includes(retrying)) return;
+      forgetPendingSend(request.sendId);
+      forgetFailedComposerSend(draftId, id);
+    },
+  };
+}
 
 export function forgetUnsentInBox(id: string): void {
   for (const failed of failedComposerSends(id)) if (failed.inBox) forgetFailedComposerSend(id, failed.id);
 }
 
 export function forgetFailedComposerSend(id: string, failedId: string): void {
-  const remaining = failedComposerSends(id).filter((failed) => failed.id !== failedId);
+  const sends = failedComposerSends(id);
+  const failed = sends.find((row) => row.id === failedId);
+  if (failed?.status === "unconfirmed" && !failed.inBox) forgetPendingSend(failed.sendId);
+  const remaining = sends.filter((failed) => failed.id !== failedId);
   if (remaining.length > 0) failedSends.set(id, remaining);
   else failedSends.delete(id);
   publishFailedSends(id);

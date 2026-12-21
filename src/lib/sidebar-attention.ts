@@ -20,11 +20,16 @@ export type SidebarSectionAttention = {
   needsYou?: number;
 };
 
-export function sidebarBotAttention(bot: SidebarAttentionBot) {
-  const waiting = bot.activity === "waiting-on-you" || Boolean(bot.tasks?.some((task) =>
-    !task.routineRunId && task.activity === "waiting-on-you" && (task.archivedAt === undefined || task.busy)));
-  const working = !waiting && (bot.activity === "working" || Boolean(bot.busy) || Boolean(bot.tasks?.some((task) =>
-    !task.routineRunId && (task.busy || task.activity === "working"))));
+export function sidebarThreadAttention(task: { activity?: string; busy?: boolean; archivedAt?: unknown; routineRunId?: unknown }) {
+  if (task.routineRunId) return null;
+  if (task.activity === "waiting-on-you" && (task.archivedAt === undefined || task.busy)) return "waiting";
+  return task.busy || task.activity === "working" ? "working" : null;
+}
+
+export function sidebarBotAttention(bot: SidebarAttentionBot, compact = false) {
+  const includeCurrent = !compact || !bot.tasks?.length;
+  const waiting = (includeCurrent && bot.activity === "waiting-on-you") || Boolean(bot.tasks?.some((task) => sidebarThreadAttention(task) === "waiting"));
+  const working = !waiting && ((includeCurrent && (bot.activity === "working" || Boolean(bot.busy))) || Boolean(bot.tasks?.some((task) => sidebarThreadAttention(task) === "working")));
   return { waiting, working };
 }
 

@@ -145,28 +145,35 @@ describe("adding another OpenAI-compatible server", () => {
   });
 });
 
+type RowProps = { children?: ReactNode; servers?: unknown; value?: unknown; onChange?: (event: { target: { value: string } }) => void; onPick?: unknown; onClick?: (event?: unknown) => void; "aria-label"?: string };
+const rowNodes = (tree: ReactNode): Array<ReactElement<RowProps>> =>
+  Children.toArray(tree).flatMap((child) => isValidElement<RowProps>(child) ? [child, ...rowNodes(child.props.children)] : []);
+function serverRow(server: store.InstanceInfo, dispatch = vi.fn()) {
+  vi.stubGlobal("window", {});
+  vi.spyOn(store, "useStore").mockReturnValue({
+    state: { ...store.initialState, instances: [server] }, dispatch, flushBotPatches: vi.fn(), refreshInstances: vi.fn(), refreshModels: vi.fn(),
+  });
+  const added = rowNodes(OtherOpenAiCompatServers()).find((node) => node.props.servers !== undefined)!;
+  fixture.counting = true;
+  fixture.index = 0;
+  try {
+    const row = rowNodes((added.type as (props: RowProps) => ReactNode)(added.props)).find((node) => "server" in node.props)!;
+    let tree: ReactNode = null;
+    function Capture() { tree = (row.type as (props: RowProps) => ReactNode)(row.props); return null; }
+    renderToStaticMarkup(createElement(Capture));
+    return tree;
+  } finally {
+    fixture.counting = false;
+  }
+}
+
 describe("how long a server may take to reply", () => {
-  type Props = { children?: ReactNode; servers?: unknown; value?: unknown; onChange?: (event: { target: { value: string } }) => void; onPick?: unknown; "aria-label"?: string };
-  const nodes = (tree: ReactNode): Array<ReactElement<Props>> =>
-    Children.toArray(tree).flatMap((child) => isValidElement<Props>(child) ? [child, ...nodes(child.props.children)] : []);
   const waitPicker = (tree: ReactNode) => {
-    const picker = nodes(tree).find((node) => node.props.onPick !== undefined)!;
-    return (picker.type as (props: Props) => ReactElement<Props>)(picker.props);
+    const picker = rowNodes(tree).find((node) => node.props.onPick !== undefined)!;
+    return (picker.type as (props: RowProps) => ReactElement<RowProps>)(picker.props);
   };
   function waitSelect(replyWaitMinutes?: number) {
-    vi.stubGlobal("window", {});
-    const servers = [instance("openai-compat-1", "Ollama", { url: "http://127.0.0.1:11434/v1", ...(replyWaitMinutes ? { replyWaitMinutes } : {}) })];
-    vi.spyOn(store, "useStore").mockReturnValue({
-      state: { ...store.initialState, instances: servers }, dispatch: vi.fn(), flushBotPatches: vi.fn(), refreshInstances: vi.fn(), refreshModels: vi.fn(),
-    });
-    const added = nodes(OtherOpenAiCompatServers()).find((node) => node.props.servers !== undefined)!;
-    fixture.counting = true;
-    fixture.index = 0;
-    try {
-      return waitPicker((added.type as (props: Props) => ReactNode)(added.props));
-    } finally {
-      fixture.counting = false;
-    }
+    return waitPicker(serverRow(instance("openai-compat-1", "Ollama", { url: "http://127.0.0.1:11434/v1", ...(replyWaitMinutes ? { replyWaitMinutes } : {}) })));
   }
 
   function builtInSelect(url: string) {
@@ -316,27 +323,12 @@ describe("LM Studio and Bionic setup", () => {
 });
 
 describe("changing an added server's model IDs", () => {
-  type Props = { children?: ReactNode; servers?: unknown; value?: unknown; onChange?: (event: { target: { value: string } }) => void; onClick?: () => void; "aria-label"?: string };
-  const nodes = (tree: ReactNode): Array<ReactElement<Props>> =>
-    Children.toArray(tree).flatMap((child) => isValidElement<Props>(child) ? [child, ...nodes(child.props.children)] : []);
   const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   function row(managedModels?: string[], dispatch = vi.fn(), extra: Record<string, unknown> = {}) {
-    vi.stubGlobal("window", {});
-    const servers = [instance("openai-compat-1", "Zhipu", { url: "https://open.bigmodel.cn/api/paas/v4", ...(managedModels ? { managedModels } : {}), ...extra })];
-    vi.spyOn(store, "useStore").mockReturnValue({
-      state: { ...store.initialState, instances: servers }, dispatch, flushBotPatches: vi.fn(), refreshInstances: vi.fn(), refreshModels: vi.fn(),
-    });
-    const added = nodes(OtherOpenAiCompatServers()).find((node) => node.props.servers !== undefined)!;
-    fixture.counting = true;
-    fixture.index = 0;
-    try {
-      return nodes((added.type as (props: Props) => ReactNode)(added.props));
-    } finally {
-      fixture.counting = false;
-    }
+    return rowNodes(serverRow(instance("openai-compat-1", "Zhipu", { url: "https://open.bigmodel.cn/api/paas/v4", ...(managedModels ? { managedModels } : {}), ...extra }), dispatch));
   }
-  const labelled = (tree: Array<ReactElement<Props>>, label: string) => tree.find((node) => node.props["aria-label"] === label);
-  const save = (tree: Array<ReactElement<Props>>) => tree.find((node) => node.type === "button" && JSON.stringify(node.props.children ?? "") === JSON.stringify("Save"))!;
+  const labelled = (tree: Array<ReactElement<RowProps>>, label: string) => tree.find((node) => node.props["aria-label"] === label);
+  const save = (tree: Array<ReactElement<RowProps>>) => tree.find((node) => node.type === "button" && Children.toArray(node.props.children).includes("Save"))!;
 
   it("opens the saved IDs for editing and saves the new list", async () => {
     fixture.values = [];
@@ -372,7 +364,11 @@ describe("changing an added server's model IDs", () => {
     fixture.api.mockReset();
     labelled(row(["glm-4.6"]), "Edit Zhipu")!.props.onClick!();
     labelled(row(["glm-4.6"]), "Model IDs for Zhipu")!.props.onChange!({ target: { value: Array.from({ length: 65 }, (_, i) => `m${i}`).join(" ") } });
-    save(row(["glm-4.6"])).props.onClick!();
+    const focus = vi.fn();
+    const querySelector = vi.fn(() => ({ focus }));
+    save(row(["glm-4.6"])).props.onClick!({ currentTarget: { closest: () => ({ querySelector }) } });
+    expect(querySelector).toHaveBeenCalledWith('[name="models"]');
+    expect(focus).toHaveBeenCalledOnce();
     await flush();
     expect(fixture.api).not.toHaveBeenCalled();
     const alert = row(["glm-4.6"]).find((node) => (node.props as { role?: string }).role === "alert");

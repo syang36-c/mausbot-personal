@@ -1,4 +1,6 @@
-import { useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useId, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
+import { MENU_NOTE, MENU_ROW, MENU_SHEET } from "./menu-recipe";
 import { List } from "lucide-react";
 import { Switch } from "./SettingsPrimitives";
 import { t } from "@/lib/i18n";
@@ -61,9 +63,40 @@ export function chatActivityMessages(messages: Message[], routines: boolean, too
   });
 }
 
-export function ChatActivityControls({ activity, botId, style }: { activity: ReturnType<typeof useChatActivity>; botId: string; style?: CSSProperties }) {
+export function ChatActivityControls({ activity, botId, style, desktopAdvanced }: { activity: ReturnType<typeof useChatActivity>; botId: string; style?: CSSProperties; desktopAdvanced?: boolean }) {
   const dispatch = useStoreDispatch();
   const [open, setOpen] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  usePopoverDismiss(open && !!desktopAdvanced, root, () => {
+    setOpen(false);
+    trigger.current?.focus();
+  });
+  if (desktopAdvanced) {
+    const label = t("chat.automation.routines");
+    const name = activity.routines ? label : label + " · " + t("chat.automation.filtered");
+    return (
+      <section ref={root} aria-label={label} className="relative w-fit justify-self-start" style={style}>
+        <button ref={trigger} data-routine-trigger type="button" aria-label={name} title={name} aria-expanded={open} aria-controls={open ? id : undefined}
+          className="ui-pill relative h-8" onClick={() => setOpen(!open)}>
+          <List size={14} aria-hidden="true" />
+          <span>{label}</span>
+          {!activity.routines && <span data-routine-filtered className="text-accent-text">{t("chat.automation.filtered")}</span>}
+        </button>
+        {open && <div id={id} className={MENU_SHEET + " absolute start-0 top-full z-50 mt-1.5 w-60 animate-menu-in"}>
+          <label className="flex cursor-pointer items-center justify-between gap-2 px-2 py-1.5 text-[13px] text-ink">
+            {t("chat.automation.showUpdates")}
+            <Switch compact aria-label={t("chat.automation.showUpdates")} aria-describedby={id + "-hint"} checked={activity.routines} onClick={activity.toggleRoutines} />
+          </label>
+          <p id={id + "-hint"} className={MENU_NOTE}>{t("chat.automation.filterHint")}</p>
+          <button type="button" className={MENU_ROW} onClick={() => { setOpen(false); dispatch({ type: "showRoutines", section: "logs", botId }); }}>
+            {t("chat.automation.history")}
+          </button>
+        </div>}
+      </section>
+    );
+  }
   return (
     <section aria-label={t("chat.automation.activity")} className="flex min-w-0 flex-wrap items-center gap-1.5" style={style}>
       <button

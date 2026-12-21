@@ -12,27 +12,34 @@ vi.mock("react", async (original) => ({
 import {
   appendComposerDraft,
   appendDraftAttachments,
+  beginFailedComposerRetry,
   changeDraftAttachmentPending,
   draftRevision,
   failedComposerSends,
+  forgetFailedComposerSend,
   forgetPendingSend,
   getDraft,
   getDraftAttachments,
   getDraftChannelMode,
   isDraftAttachmentPending,
   markDraftEdited,
+  noteNewChatLanding,
   prependComposerDraft,
   recoverFailedComposerSend,
   recoverPendingSends,
   rememberPendingSend,
+  rememberReplyDraft,
+  replyDraft,
   replaceDraftAttachment,
   restoredSendId,
   restoredRequestText,
   setDraft,
   setDraftAttachments,
   setDraftChannelMode,
+  takeRestoredSend,
   useComposerChannelMode,
   useDraft,
+  useReplyDraft,
 } from "./drafts";
 import { citationAttachment, createCitationTextSelector } from "./citations";
 import { composeMessage } from "./composer-attachments";
@@ -589,9 +596,12 @@ describe("saving typed drafts", () => {
 describe("a send still unanswered when the page reloads", () => {
   const sent = (draftId: string, sendId: string) => ({ draftId, revision: draftRevision(draftId), sendId, threadId: "task", text: "Draft the plan", requestText: "Draft the plan", attachments: [] });
 
-  it("goes back into its message box with the same identity, so the person does not write it again", () => {
+  beforeEach(() => {
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: memoryStorage() });
     Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: memoryStorage() });
+  });
+
+  it("goes back into its message box with the same identity, so the person does not write it again", () => {
     const draftId = "bot:reloaded:task";
     rememberPendingSend(sent(draftId, "reloaded-send"));
     rememberPendingSend(sent("bot:answered:task", "answered-send"));
@@ -600,10 +610,114 @@ describe("a send still unanswered when the page reloads", () => {
     recoverPendingSends();
     expect(getDraft(localStorage, draftId)).toBe("Draft the plan");
     expect(restoredSendId(draftId)).toBe("reloaded-send");
+    expect(failedComposerSends(draftId)).toMatchObject([{ inBox: true, status: "unconfirmed" }]);
     expect(getDraft(localStorage, "bot:answered:task")).toBe("");
     setDraft(localStorage, "bot:reloaded:task", "");
     recoverPendingSends();
     expect(getDraft(localStorage, draftId)).toBe("");
+  });
+
+  const file = { kind: "file" as const, id: "f", path: "/tmp/B.txt", name: "B.txt", size: 1 };
+
+  it("recovers the first send in its created conversation after a reload before the receipt", async () => {
+    const blank = "bot:new:new-chat-new", made = "bot:new:made";
+    rememberPendingSend({ ...sent(blank, "first-in-new"), threadId: "new-chat-new" });
+    noteNewChatLanding("first-in-new", "made");
+    vi.resetModules();
+    const reloaded = await import("./drafts");
+    expect(reloaded.restoredSendId(made)).toBe("first-in-new");
+    expect(reloaded.getDraft(localStorage, made)).toBe("Draft the plan");
+    expect(reloaded.getDraft(localStorage, blank)).toBe("");
+    expect(reloaded.failedComposerSends(made)).toMatchObject([{ threadId: "made", inBox: true }]);
+  });
+
+  it("shows an unloaded reply from the pending snapshot and retains its target with the retry identity", () => {
+    const id = "bot:reply:old-history", threadId = "old-history";
+    const reply = { id: "old", at: 1, role: "bot" as const, kind: "text" as const, text: "Earlier question" };
+    rememberPendingSend({ ...sent(id, "answer"), threadId, replyToId: reply.id, reply });
+    recoverPendingSends();
+    function Target() {
+      return useReplyDraft(threadId, id, []).replyTo?.text;
+    }
+    expect(renderToStaticMarkup(createElement(Target))).toBe("Earlier question");
+    expect(takeRestoredSend(id, [])).toMatchObject({ sendId: "answer", replyToId: "old" });
+  });
+
+  it("moves a failed retry from a placeholder to its created thread without replacing newer text", () => {
+    const id = "group:launch:feed-launch", made = "group:launch:real";
+    const original = { ...sent(id, "retry-first"), threadId: "feed-launch" };
+    recoverFailedComposerSend(original, true);
+    const callbacks = beginFailedComposerRetry(id, failedComposerSends(id)[0]!)!;
+    noteNewChatLanding(original.sendId, "real");
+    setDraft(localStorage, made, "Newer");
+    callbacks.onError("offline");
+    callbacks.onSettled();
+    expect(failedComposerSends(id)).toEqual([]);
+    expect(failedComposerSends(made)).toMatchObject([{ sendId: original.sendId, threadId: "real", reason: "offline" }]);
+    expect(getDraft(localStorage, made)).toBe("Newer");
+    expect(JSON.parse(sessionStorage.getItem("omb-pending-sends")!)).toEqual({});
+  });
+
+  it.each(["text", "attachment", "reply", "goal"])("preserves a newer draft with only %s", (kind) => {
+    const id = "bot:occupied:" + kind;
+    const original = { ...sent(id, "old"), threadId: kind, replyToId: "old-reply", requestText: "exact body" };
+    rememberPendingSend(original);
+    if (kind === "text") setDraft(localStorage, id, "B");
+    if (kind === "attachment") setDraftAttachments(localStorage, id, [file]);
+    if (kind === "reply") rememberReplyDraft(kind, "new-reply");
+    if (kind === "goal") setDraftChannelMode(localStorage, id, "goal");
+    leavePage();
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: copyStorage(localStorage) });
+    recoverPendingSends();
+    expect(getDraft(localStorage, id)).toBe(kind === "text" ? "B" : "");
+    expect(getDraftAttachments(localStorage, id)).toEqual(kind === "attachment" ? [file] : []);
+    expect(replyDraft(kind)).toBe(kind === "reply" ? "new-reply" : undefined);
+    expect(getDraftChannelMode(localStorage, id)).toBe(kind === "goal" ? "goal" : "chat");
+    expect(restoredSendId(id)).toBeUndefined();
+    expect(failedComposerSends(id)).toMatchObject([{ status: "unconfirmed", sendId: "old", requestText: "exact body", replyToId: "old-reply" }]);
+    expect(failedComposerSends(id)[0]!.inBox).toBeUndefined();
+  });
+
+  it("keeps multiple unanswered messages in order across reloads and restores a lone reply in another chat", async () => {
+    const id = "bot:many:task", other = "bot:other:task-b";
+    rememberPendingSend(sent(id, "first"));
+    rememberPendingSend({ ...sent(other, "other"), threadId: "task-b", replyToId: "quoted" });
+    rememberPendingSend({ ...sent(id, "second"), text: "Next", requestText: "Next body", attachments: [file] });
+    recoverPendingSends();
+    expect(getDraft(localStorage, id)).toBe("");
+    expect(replyDraft("task-b")).toBe("quoted");
+    expect(restoredSendId(other)).toBe("other");
+    const rows = failedComposerSends(id);
+    expect(rows).toMatchObject([{ sendId: "first", requestText: "Draft the plan" }, { sendId: "second", requestText: "Next body", attachments: [file] }]);
+    expect(rows.every((row) => row.status === "unconfirmed" && !row.inBox)).toBe(true);
+    recoverPendingSends();
+    expect(failedComposerSends(id)).toEqual(rows);
+    vi.resetModules();
+    const reloaded = await import("./drafts");
+    expect(reloaded.failedComposerSends(id).map((row) => row.sendId)).toEqual(["first", "second"]);
+    forgetFailedComposerSend(id, rows[0]!.id);
+    expect(Object.keys(JSON.parse(sessionStorage.getItem("omb-pending-sends")!))).toEqual(["second"]);
+  });
+
+  it("tracks a retry by identity until confirmation and updates failures in place", () => {
+    const id = "bot:retry:task";
+    const original = { ...sent(id, "retry"), attachments: [file], requestText: "original body", mentions: ["agent"], followUp: "queue" as const };
+    recoverFailedComposerSend(original, true, "first refusal");
+    recoverFailedComposerSend(sent(id, "later"), true);
+    const [first, later] = failedComposerSends(id);
+    const callbacks = beginFailedComposerRetry(id, first!)!;
+    expect(beginFailedComposerRetry(id, first!)).toBeUndefined();
+    expect(failedComposerSends(id)).toMatchObject([{ id: first!.id, status: "retrying" }, later!]);
+    expect(JSON.parse(sessionStorage.getItem("omb-pending-sends")!).retry).toMatchObject(original);
+    callbacks.onError("new refusal");
+    callbacks.onSettled();
+    expect(failedComposerSends(id)).toMatchObject([{ id: first!.id, reason: "new refusal" }, later!]);
+    expect(failedComposerSends(id)[0]!.status).toBeUndefined();
+    expect(JSON.parse(sessionStorage.getItem("omb-pending-sends")!)).toEqual({});
+    const again = beginFailedComposerRetry(id, failedComposerSends(id)[0]!)!;
+    again.onSettled();
+    expect(failedComposerSends(id)).toEqual([later]);
+    expect(JSON.parse(sessionStorage.getItem("omb-pending-sends")!)).toEqual({});
   });
 });
 

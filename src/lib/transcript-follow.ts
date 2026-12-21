@@ -1,3 +1,23 @@
+import { createContext } from "react";
+
+export interface StepDetails {
+  openGroups: Set<string>;
+  openTools: Map<string, number>;
+}
+
+export const StepDetailsContext = createContext<StepDetails | null>(null);
+
+export function nestedScrollConsumes(target: EventTarget, root: HTMLElement, deltaY: number): boolean {
+  for (let el = target as HTMLElement | null; el && el !== root; el = el.parentElement) {
+    const space = el.scrollHeight - el.clientHeight;
+    const canMove = deltaY < 0 ? el.scrollTop > 0 : el.scrollTop < space;
+    if (!canMove || space <= 0) continue;
+    const { overflowY } = getComputedStyle(el);
+    if (overflowY === "auto" || overflowY === "scroll") return true;
+  }
+  return false;
+}
+
 /**
  * Whether the transcript keeps its live end in view. `atEnd` only matters once released: while following, the
  * transcript is at its end by definition.

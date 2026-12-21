@@ -1,4 +1,4 @@
-import type { SendKey } from "./send-key";
+import { imeComposing, type SendKey } from "./send-key";
 import { START_FRESH_KEYS } from "./start-fresh";
 import { t } from "@/lib/i18n";
 import { en, type LocaleKey } from "@/locales";
@@ -50,6 +50,18 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         winKeys: ["Ctrl", "\\"],
       },
       {
+        id: "toggle-threads-pane",
+        description: "Collapse or expand the threads pane (Advanced desktop)",
+        macKeys: ["⌘", "⇧", "\\"],
+        winKeys: ["Ctrl", "Shift", "\\"],
+      },
+      {
+        id: "cycle-chat-focus",
+        description: "Move focus between chat, bots and threads (Advanced desktop)",
+        macKeys: ["F6 / ⇧F6"],
+        winKeys: ["F6 / Shift+F6"],
+      },
+      {
         id: "switch-bot",
         description: "Switch to previous / next bot",
         macKeys: ["⌘", "⇧", "[ / ]"],
@@ -57,7 +69,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       },
       {
         id: "switch-thread",
-        description: "Switch to the bot's next / previous thread",
+        description: "Switch to the bot's next / previous thread tab",
         macKeys: ["⌃", "Tab / ⇧Tab"],
         winKeys: ["Ctrl", "Tab / Shift+Tab"],
       },
@@ -214,8 +226,20 @@ export function shortcutGroupsFor(sendKey: SendKey): readonly ShortcutGroup[] {
   }));
 }
 
-export function isSidebarToggle(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "defaultPrevented">): boolean {
-  return !event.defaultPrevented && event.key === "\\" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey;
+type NavigationKey = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "defaultPrevented" | "isComposing" | "keyCode" | "target">;
+
+export function navigationBlocked(event: NavigationKey) {
+  return event.defaultPrevented || imeComposing(event) || (typeof HTMLElement !== "undefined" && event.target instanceof HTMLElement &&
+    Boolean(event.target.closest('dialog, [role=dialog], [role=alertdialog], [role=menu], [data-thread-overlay], [data-bot-threads-pane] input, [data-sidebar-bot-row] input, [data-sidebar-root] [class~="group/thread"] input')));
+}
+
+export function isSidebarToggle(event: NavigationKey): boolean {
+  return event.key === "\\" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && !navigationBlocked(event);
+}
+
+export function isThreadsPaneToggle(event: NavigationKey, isMac = isMacPlatform()): boolean {
+  return (event.key === "\\" || event.key === "|") && event.shiftKey && !event.altKey &&
+    event.metaKey === isMac && event.ctrlKey !== isMac && !navigationBlocked(event);
 }
 
 /**
@@ -230,10 +254,8 @@ export function botCycleStep(event: Pick<KeyboardEvent, "key">): 1 | -1 | null {
 }
 
 /** Ctrl on macOS too: ⌘Tab belongs to the system. keyCode 229 is a composing key in browsers that leave isComposing unset. */
-export function threadCycleStep(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "defaultPrevented" | "isComposing" | "keyCode" | "target">): 1 | -1 | null {
-  if (event.key !== "Tab" || !event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || event.isComposing || event.keyCode === 229) return null;
-  const target = event.target;
-  if (typeof Element !== "undefined" && target instanceof Element && target.closest("dialog, [role=dialog], [role=alertdialog]")) return null;
+export function threadCycleStep(event: NavigationKey): 1 | -1 | null {
+  if (event.key !== "Tab" || !event.ctrlKey || event.metaKey || event.altKey || navigationBlocked(event)) return null;
   return event.shiftKey ? -1 : 1;
 }
 

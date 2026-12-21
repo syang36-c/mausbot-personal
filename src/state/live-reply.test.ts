@@ -288,7 +288,7 @@ describe("a thread nobody has on screen", () => {
     }
     expect(liveReplies("bg").length, "only the last turn's saved item waits for its transcript").toBeLessThanOrEqual(1);
     const windowed = transcript.slice(-1);
-    const opened = withLiveRows(liveReplies("bg"), windowed, transcript);
+    const opened = withLiveRows(liveReplies("bg"), windowed, transcript, true);
     expect(opened.rows, "nothing drawn after the newest message").toEqual(windowed);
     settleLiveReplies("bg", opened.settled);
     expect(liveReplies("bg")).toEqual([]);
@@ -299,7 +299,7 @@ describe("a thread nobody has on screen", () => {
     note({ type: "item.completed", itemType: "assistant_text", text: "Old answer.", itemId: "a" } as Partial<RuntimeEvent>);
     noteLiveReplyMessage("t", { id: "m1", role: "bot", kind: "text", turnId: "turn-1", itemId: "a" });
     const transcript = [reply("m1", "turn-1", "Old answer."), { id: "later", role: "user", kind: "text", at: 0, text: "next" } as Message];
-    const { rows, settled } = withLiveRows(liveReplies("t"), transcript.slice(1), transcript);
+    const { rows, settled } = withLiveRows(liveReplies("t"), transcript.slice(1), transcript, true);
     expect(rows.map((row) => row.id)).toEqual(["later"]);
     expect(settled).toHaveLength(1);
   });
@@ -307,8 +307,8 @@ describe("a thread nobody has on screen", () => {
   it("draws a streaming reply only under the newest message, never under a window scrolled back or opened at an old one", () => {
     const transcript = [reply("m1", "turn-0", "Old."), { id: "ask", role: "user", kind: "text", at: 0, text: "Now?" } as Message];
     delta("Streaming now ");
-    expect(withLiveRows(liveReplies("t"), transcript.slice(0, 1), transcript).rows.map((row) => row.id)).toEqual(["m1"]);
-    expect(withLiveRows(liveReplies("t"), transcript, transcript).rows.map((row) => row.text)).toEqual(["Old.", "Now?", "Streaming now "]);
+    expect(withLiveRows(liveReplies("t"), transcript.slice(0, 1), transcript, false).rows.map((row) => row.id)).toEqual(["m1"]);
+    expect(withLiveRows(liveReplies("t"), transcript, transcript, true).rows.map((row) => row.text)).toEqual(["Old.", "Now?", "Streaming now "]);
   });
 
   it("holds a bounded number of items per thread whatever arrives", () => {

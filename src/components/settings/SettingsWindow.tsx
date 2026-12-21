@@ -1,3 +1,4 @@
+import { imeComposing } from "@/lib/send-key";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, X } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -20,8 +21,9 @@ import { useSwitchToComputer } from "./inert";
 import { KEY_CATALOG, keyHidden, keyMatches, type KeyEntry } from "../keys/key-catalog";
 import { openKeySettings } from "../keys/key-focus";
 import { useSettingsContext, useSettingsPlace } from "./settings-context";
-import { needsAdvanced, pageById, resolveSettingsTarget, searchSettings, visiblePages, type SearchHit, type SettingsPageId } from "./settings-index";
+import { needsAdvanced, pageById, resolveSettingsTarget, searchSettings, visiblePages, type SearchHit } from "./settings-index";
 import { SettingsShellContext, type SettingsShell, type SettingsSub } from "./settings-shell";
+import { isSettingsPage } from "./settings-pages";
 import { SettingsNav, hitLabel, pageLabel } from "./SettingsNav";
 import { SettingsPageHeader } from "./SettingsPageHeader";
 import { SettingsSkeletonCard, SettingsUnreachable } from "./SettingsStates";
@@ -62,6 +64,8 @@ export function SettingsWindow({ paged = false }: { paged?: boolean }) {
   const target = resolveSettingsTarget(section, ctx);
   const [anchor, setAnchor] = useState<string | null>(target.anchor ?? null);
   const [narrowPage, setNarrowPage] = useState(section !== "overview");
+  const [defaultsEditor, setDefaultsEditor] = useState<ReactNode>(null);
+  const [editingProviders, setEditingProviders] = useState(false);
   const [query, setQuery] = useState("");
   const [sub, setSub] = useState<SettingsSub | null>(null);
   const [headerAction, setHeaderAction] = useState<ReactNode | null>(null);
@@ -89,8 +93,24 @@ export function SettingsWindow({ paged = false }: { paged?: boolean }) {
   const keyHits = useMemo(() => (ctx.client || !query.trim() ? [] : KEY_CATALOG.filter((entry) => !keyHidden(entry.id, config) && keyMatches(entry, query.trim().toLowerCase(), config)).slice(0, 8)), [ctx.client, query, config]);
   const openKey = (entry: KeyEntry) => { if (!narrow) setQuery(""); setNarrowPage(true); dispatch(entry.uses ? openKeySettings(entry.uses, entry.id) : openKeySettings(entry.id)); };
   const computer = useSwitchToComputer();
-  const close = () => dispatch({ type: "toggleAppSettings", open: false });
-  const go = (next: SettingsPageId, nextAnchor?: string) => {
+  const returnToDefaults = editingProviders ? () => {
+    setEditingProviders(false);
+    setQuery("");
+    go("bots", "new-bots");
+  } : undefined;
+  const close = returnToDefaults ?? (() => dispatch({ type: "toggleAppSettings", open: false }));
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  const go: SettingsShell["go"] = (next, nextAnchor) => {
+    if (!isSettingsPage(next)) {
+      if (returnToDefaults) return returnToDefaults();
+      close();
+      if (next === "apps") dispatch({ type: "togglePlugins", open: true, surface: "apps" });
+      if (next === "automations") dispatch({ type: "showRoutines", view: "list" });
+      if (next === "shortcuts") dispatch({ type: "toggleShortcuts", open: true });
+      if (next === "bot" && ctx.botId) openBotSettings(dispatch, nextAnchor === "bot-memory" ? "memory" : "overview", { botId: ctx.botId });
+      return;
+    }
     setNarrowPage(true);
     if (next === target.page) setAnchor(nextAnchor ?? null);
     dispatch({ type: "toggleAppSettings", open: true, section: next });
@@ -98,15 +118,8 @@ export function SettingsWindow({ paged = false }: { paged?: boolean }) {
   };
   const openHit = (hit: SearchHit) => {
     const entry = hit.entry;
-    if (entry.jump === "apps") { close(); dispatch({ type: "togglePlugins", open: true, surface: "apps" }); return; }
-    if (entry.jump === "automations") { close(); dispatch({ type: "showRoutines", view: "list" }); return; }
-    if (entry.jump === "shortcuts") { close(); dispatch({ type: "toggleShortcuts", open: true }); return; }
-    if (entry.jump === "bot" && ctx.botId) {
-      close();
-      openBotSettings(dispatch, entry.id === "bot-memory" ? "memory" : "overview", { botId: ctx.botId });
-      return;
-    }
-    if (hit.elsewhere) { computer.open?.(); return; }
+    if (entry.jump) return go(entry.jump, entry.id);
+    if (hit.elsewhere) return (returnToDefaults ?? computer.open)?.();
     go(entry.page, entry.anchor);
   };
   /** Clearing the search puts away an Advanced setting it showed in Simple. */
@@ -129,7 +142,7 @@ export function SettingsWindow({ paged = false }: { paged?: boolean }) {
     if (search?.checkVisibility()) search.focus({ preventScroll: true });
     else dialog?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (!isTop() || !dialog) return;
+      if (imeComposing(event) || !isTop() || !dialog) return;
       if (event.defaultPrevented || [...dialog.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')].some((child) => child.getClientRects().length)) return;
       const field = dialog.querySelector<HTMLInputElement>("[data-settings-search]");
       const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement
@@ -140,7 +153,7 @@ export function SettingsWindow({ paged = false }: { paged?: boolean }) {
         field.select();
         return;
       }
-      if (event.key === "Escape") { event.preventDefault(); close(); return; }
+      if (event.key === "Escape") { event.preventDefault(); closeRef.current(); return; }
       if (event.key !== "Tab") return;
       const focusable = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((element) => element.checkVisibility());
       if (focusable.length === 0) { event.preventDefault(); dialog.focus(); return; }
@@ -150,9 +163,9 @@ export function SettingsWindow({ paged = false }: { paged?: boolean }) {
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); previousFocus?.focus(); };
-  }, [dispatch, isTop]);
+  }, [isTop]);
 
-  const shell: SettingsShell = { ctx, place, page: target.page, anchor, go, narrow, setSub, setHeaderAction };
+  const shell: SettingsShell = { setDefaultsEditor, returnToDefaults, editProviders: () => { setEditingProviders(true); setQuery(""); }, ctx, place, page: target.page, anchor, go, narrow, setSub, setHeaderAction };
   const missing = target.missing ? pageLabel(pageById(target.missing), place, ctx.desktop) : undefined;
   const showList = narrow && !narrowPage;
   // Narrow header: the back label and the centred page title share 48 px of height; when the pair can't fit (half the
@@ -198,6 +211,12 @@ export function SettingsWindow({ paged = false }: { paged?: boolean }) {
                 </div>
               </div>
             )}
+            {editingProviders && <button type="button" autoFocus onClick={close} className="ui-button m-3 self-start">
+              <ChevronLeft size={14} />{t("newBot.returnDefaults")}
+            </button>}
+            {!defaultsEditor && <button type="button" onClick={close} className="m-3 hidden items-center gap-1 self-start text-[13px] text-accent-text hover:underline [body:has([data-new-bot-template])_&]:inline-flex">
+              <ChevronLeft size={14} />{t("newBot.returnTemplate")}
+            </button>}
             <div className="flex min-h-0 flex-1">
               {(!narrow || showList) && (
                 <SettingsNav ctx={ctx} place={place} pages={pages} current={narrow ? null : target.page} query={query} hits={hits} narrow={narrow}
@@ -225,6 +244,7 @@ export function SettingsWindow({ paged = false }: { paged?: boolean }) {
             </div>
           </div>
         </div>
+        {defaultsEditor}
       </SettingsShellContext.Provider>
     </SettingsLook.Provider>
   );

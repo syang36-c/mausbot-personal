@@ -2,7 +2,9 @@ import { Children, createElement, isValidElement, type ReactElement, type ReactN
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, Message } from "@/state/store";
-import { SetupOffer, setupCardOpen, SetupRequestChip, setupRequestPlaceholder } from "./SetupOffer";
+import { initialGreetingMessage } from "../../server/initial-greeting";
+import { setLocale } from "@/lib/i18n";
+import { localizedGreeting, SetupOffer, setupCardOpen, SetupRequestChip, setupRequestPlaceholder } from "./SetupOffer";
 
 const fixture = vi.hoisted(() => ({ values: [] as unknown[], index: 0, api: vi.fn(), focus: vi.fn(), dispatch: vi.fn(), bots: [] as unknown[], instances: [] as unknown[], reactor: "user", config: null as unknown, drafts: vi.fn(), advanced: true }));
 vi.mock("react", async (original) => ({
@@ -77,6 +79,24 @@ describe("the setup card under a new bot's greeting", () => {
     const view = renderOffer(offered);
     expect(view.html).toContain("Pick a starting point");
     expect(view.choices.map(label)).toEqual(["Plan my trips|A", "Watch the news|B", "Something else|C"]);
+  });
+
+  it("localizes the unanswered seeded greeting and sends exactly its displayed Chinese choice", () => {
+    const original = { ...greeting, ...initialGreetingMessage("Ava", "en", true, "Ada Lee") };
+    setLocale("zh");
+    try {
+      expect(localizedGreeting(original, [original]).text).toBe("你好 Ada，我是 Ava。你希望我帮你做什么？");
+      expect(localizedGreeting(greeting, [greeting])).toBe(greeting);
+      expect(localizedGreeting(original, [original, { ...greeting, role: "user" }])).toBe(original);
+      const view = renderOffer(original);
+      expect(view.html).toContain("先让 Ava 做什么？");
+      expect(view.html).toContain("选择后会立即发送");
+      expect(view.choices.map(label).slice(0, 5)).toEqual(["调研一个主题|A", "持续跟踪动态|B", "整理邮件和日程|C", "安排预订和采购|D", "分析数据和报表|E"]);
+      const custom = renderOffer({ ...original, setupChoices: ["Review contracts"] });
+      expect(label(custom.choices[0]!)).toBe("Review contracts|A");
+      press(view.choices[1]);
+      expect(JSON.parse(fixture.api.mock.calls[0][1].body)).toEqual({ threadId: "t1", text: "持续跟踪动态" });
+    } finally { setLocale("en"); }
   });
 
   it("offers its own answers on an older greeting that carries none", () => {

@@ -74,6 +74,7 @@ describe("Escape in the composer", () => {
   }
 
   beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
     restoreComposerDraft(draftId, { text: "", attachments: [] });

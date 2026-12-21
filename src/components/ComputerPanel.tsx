@@ -9,6 +9,7 @@ import { waitForLocalVmReady } from "@/lib/local-vm-readiness";
 import { CalendarClock, ChevronRight, Columns2, Globe, Hand, Loader2, Maximize2, Monitor, Moon, Power, X } from "lucide-react";
 import { api, ApiError, currentTaskBot, type Bot, type BotSettingsSection, type ConfigStatus } from "@/state/store"; import { sameFields, useStoreActions, useStoreSelector } from "@/state/store-select";
 import { setAdvancedMode, useAdvancedMode } from "@/lib/interface-mode";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { SIMPLE_ONLY } from "@/lib/simple-only";
 import { ComputerFilesPane } from "./ComputerFilesPane";
 import { effectivePlace, isComputerPlace, personPin, placeLabelKey, placeOffered } from "@/lib/place";
@@ -25,6 +26,7 @@ import { SimpleVpsChoices } from "./SimpleVpsChoices";
 import { placeManagedBy, worksOnChoices, WorksOnGrid, worksOnHintKey, worksOnSelected } from "./WorksOnGrid";
 import { useDesktopCapabilities } from "./DesktopCapabilities";
 import { RoutinesSection } from "./bot-settings/RoutinesSection";
+import { openBotSettings } from "./bot-panel/panel-link";
 import { routineRunLabel, routineRunTone } from "@/lib/routine-display";
 import { AndroidDevicePanel, useAndroidUsbDevices } from "./AndroidDevicePanel";
 import { BrowserPanel, type BrowserSignIn } from "./BrowserPanel";
@@ -251,6 +253,8 @@ export function ComputerPanel({
   const [error, setError] = useState<Error | string | null>(null);
   const errorText = panelErrorText(error);
   const advanced = useAdvancedMode();
+  const phone = useMediaQuery(PHONE_LAYOUT);
+  const desktopAdvanced = advanced && !phone;
   const [storedPanelView, setPanelView] = useState<ComputerPanelView>(() => advanced ? readComputerPanelView(bot.id)
     : takeComputerPanelBrowserView(bot.id) ? "browser" : "computer");
   const requestedDataResult = state.dataResultFocus?.botId === bot.id ? state.dataResultFocus : undefined;
@@ -335,15 +339,26 @@ export function ComputerPanel({
   const takeControlNow = useRef<(expand?: boolean) => Promise<void>>(async () => undefined);
   // A published page's Open (usePageOpener): this bot's browser shows, with the page in a new tab.
   const [pageRequest, setPageRequest] = useState<PanelPage>();
+  const wakeAttempts = useRef<{ signIn?: number; page?: number }>({});
+  const [requestThread, setRequestThread] = useState(bot.threadId);
+  if (requestThread !== bot.threadId) {
+    setRequestThread(bot.threadId);
+    setPageRequest(undefined);
+    setSignInRequest(undefined);
+  }
+  const consumeBrowserRequest = useCallback((kind: "page" | "signIn", nonce: number) => {
+    if (kind === "page") setPageRequest((request) => request?.nonce === nonce ? undefined : request);
+    else setSignInRequest((request) => request?.nonce === nonce ? undefined : request);
+  }, []);
   usePanelPage(bot.id, (page) => { selectPanelView("browser"); setPageRequest(page); });
   useEffect(() => {
-    if (!requestedSignIn || requestedSignIn.consumed) return;
+    if (!requestedSignIn || requestedSignIn.consumed || requestedSignIn.threadId !== bot.threadId) return;
+    dispatch({ type: "signInFocusConsumed", requestId: requestedSignIn.requestId });
     const view = requestedSignIn.place === "browser" ? "browser" : "computer";
     explicitPanelView.current = true; setPanelView(view); writeComputerPanelView(bot.id, view);
     if (view === "browser") setSignInRequest({ url: requestedSignIn.url, site: requestedSignIn.site, nonce: requestedSignIn.requestId, ...(requestedSignIn.expand ? { expand: true } : {}) });
     else if (requestedSignIn.expand) queueMicrotask(() => void takeControlNow.current(true));
-    dispatch({ type: "signInFocusConsumed", requestId: requestedSignIn.requestId });
-  }, [bot.id, dispatch, requestedSignIn]);
+  }, [bot.id, bot.threadId, dispatch, requestedSignIn]);
 
   useEffect(() => {
     let alive = true;
@@ -1165,7 +1180,8 @@ export function ComputerPanel({
   const leavePanel = (toSettings?: { section?: BotSettingsSection }) => {
     releaseComputerPanelFocus(panelRef.current, bot.id);
     dispatch({ type: "toggleComputer", open: false });
-    if (toSettings) dispatch({ type: "toggleSettings", open: true, ...toSettings });
+    if (toSettings?.section) openBotSettings(dispatch, toSettings.section);
+    else if (toSettings) dispatch({ type: "toggleSettings", open: true });
   };
 
   const emptyState = {
@@ -1253,7 +1269,8 @@ export function ComputerPanel({
         <div {...tabPanelProps("browser")} className={cn("flex min-h-0 flex-1 flex-col px-4 pb-4", TAB_PANEL_FOCUS)}>
           {browserSwitchRow}
           {signInHelp?.place === "browser" && <div className="-mt-1 mb-3">{signInBanner()}</div>}
-          <BrowserPanel bot={bot} signIn={signInRequest} page={pageRequest} />
+          <BrowserPanel key={desktopAdvanced ? bot.threadId : undefined} bot={bot} signIn={signInRequest} page={pageRequest}
+            wakeAttempts={desktopAdvanced ? wakeAttempts : undefined} onConsumed={desktopAdvanced ? consumeBrowserRequest : undefined} />
           {errorText && (
             <div role="alert" className="mt-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger">
               {errorText}

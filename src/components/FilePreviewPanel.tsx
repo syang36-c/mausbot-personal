@@ -126,7 +126,7 @@ function FilePane({ preview, onMediaSlots }: {
   onMediaSlots?: (slots: { header: HTMLElement | null; body: HTMLElement | null }) => void;
 }) {
   const { dragProps } = useCaptionChrome();
-  const { panelWidth, maxWidth, separatorRef, separatorWidth, onSeparatorKeyDown, onResizeStart, onResizeMove, onResizeEnd } = useComputerPanelResize();
+  const { panelWidth, maxWidth, separatorRef, separatorWidth, onSeparatorKeyDown, onResizeStart, onResizeMove, onResizeEnd } = useComputerPanelResize({ key: "omb-file-preview-panel-width" });
   const closeButton = useRef<HTMLButtonElement>(null);
   const aside = useRef<HTMLElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -177,7 +177,7 @@ function FilePane({ preview, onMediaSlots }: {
       </header>
       {/* An HTML file's frame swallows the pointer, so the resize drag would stop the moment it crossed the page. */}
       <div ref={body} className={cn("ms-1.5 flex min-h-0 flex-1 flex-col overflow-auto px-3 pb-3", dragging && "pointer-events-none")}>
-        {!media && <FilePreviewContent kind={preview.kind} path={preview.path} shownPath={preview.shownPath} name={preview.name} message={preview.message} original={preview.original} fill />}
+        {!media && <FilePreviewContent kind={preview.kind} path={preview.path} shownPath={preview.shownPath} name={preview.name} message={preview.message} original={preview.original} location={preview.location} fill />}
       </div>
       </div>
     </aside>

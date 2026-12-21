@@ -36,9 +36,10 @@ export function AboutMeSettings() {
       <textarea id="profile-about-me" value={value} rows={5} maxLength={own ? 4_000 : 24_000}
         onChange={(event) => controller.edit(event.target.value)}
         onBlur={() => void flush()}
-        placeholder={t("settings.profile.aboutMeHelp")}
+        aria-describedby="profile-about-help"
         className={`min-h-[96px] w-full resize-none rounded-lg ${FIELD_EDGE} bg-app px-2 py-1.5 text-[13px] leading-5 text-ink placeholder:text-ink-tertiary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus`}
       />
+      <p id="profile-about-help" className="text-[12px] leading-4 text-ink-secondary">{t("settings.profile.aboutMeHelp")}</p>
       <LearnedFacts onChanged={(aboutMe) => { controller.confirm(aboutMe); dispatch({ type: "profileSaved", profile: { aboutMe } }); }} />
       <div className="text-[12px] leading-4 empty:hidden" role="status">
         {status === "saving" && <span className="text-ink-secondary">{t("settings.profile.saving")}</span>}

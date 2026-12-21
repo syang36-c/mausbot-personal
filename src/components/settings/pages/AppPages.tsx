@@ -42,7 +42,7 @@ import { useOtherPlaces } from "../settings-context";
 const elsewhere = (bridge: unknown, ctx: { desktop: boolean; here: boolean; home: boolean; client: boolean }) => ctx.desktop && !ctx.client && !ctx.here && !ctx.home && !bridge;
 
 export function AppPage() {
-  const { ctx } = useSettingsShell();
+  const { ctx, go } = useSettingsShell();
   const dispatch = useStoreDispatch();
   const [about, setAbout] = useState(false);
   const desk = ctx.desktop && !ctx.client;
@@ -83,7 +83,7 @@ export function AppPage() {
       <SettingsRows>
         <SettingsLinkRow title={t("sidebar.menu.help")} external onClick={() => void openExternalLink(HELP_CENTER_URL)} />
         {/* Simple keeps the Help card short (shortcuts are in the outer menu's Help too), with the file for support. */}
-        {ctx.advanced && <SettingsLinkRow title={t("sidebar.menu.shortcuts")} onClick={() => { dispatch({ type: "toggleAppSettings", open: false }); dispatch({ type: "toggleShortcuts", open: true }); }} />}
+        {ctx.advanced && <SettingsLinkRow title={t("sidebar.menu.shortcuts")} onClick={() => go("shortcuts")} />}
         {ctx.advanced && !ctx.client && <ReplayTourRow />}
         {desk && (window.ogb?.exportDiagnostics ? <DiagnosticsRow simple /> : ctx.advanced && <InertRow title={t("settings.app.diagnostics")}
           control={<button type="button" className="ui-button" tabIndex={-1}>{t("settings.diagnostics.export")}</button>} />)}

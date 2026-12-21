@@ -79,7 +79,7 @@ function nodes(value: ReactNode): ReactElement<Props>[] {
     return [child, ...nodes(child.props.children)];
   });
 }
-function render(collapseToIcons = false, threadsPane = false) {
+function render(collapseToIcons = false, threadsPane: "open" | "unavailable" = "unavailable") {
   fixture.index = 0;
   fixture.effects = [];
   const root = drawSidebar({ open: false, onClose: () => {}, collapseToIcons, threadsPane }) as ReactElement<Props>;
@@ -197,7 +197,7 @@ describe("Simple-mode sidebar layout", () => {
     expect((roster!.props as Parameters<typeof PinnedBotRoster>[0]).bots.map((candidate) => candidate.id)).toEqual(["atlas"]);
     expect(listedBots(tree)).toEqual(["chief", "bea"]);
     expect(chief!.props.compact).toBe(false);
-    const compact = render(false, true).tree;
+    const compact = render(false, "open").tree;
     expect(compact.find((node) => (node.props.bot as Bot)?.id === "chief")!.props.compact).toBe(true);
     const pins = compact.find((node) => node.type === PinnedBotRoster)!.props as Parameters<typeof PinnedBotRoster>[0];
     expect(pins.row(pins.bots[0]!).compact).toBe(true);

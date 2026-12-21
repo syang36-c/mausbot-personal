@@ -14,6 +14,7 @@ import { Select } from "../Select";
 import { BackupReasoning } from "../BackupReasoning";
 import { backupNote } from "@/lib/engine-rail";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { recoveryCapabilityProblem } from "../../../shared/recovery-compatibility";
 import { MAX_CONCURRENT_BOT_THREADS } from "../../../shared/bot-threads";
 
 export function ModelSection({ bot }: { bot: Bot }) {
@@ -72,6 +73,7 @@ export function ModelSection({ bot }: { bot: Bot }) {
 export function ImageModelRow({ bot }: { bot: Bot }) {
   const { instances } = useStoreSelector((s) => ({ instances: s.instances }), sameFields), dispatch = useStoreDispatch();
   const usable = instances.filter((instance) => instance.capabilities?.images === true && instance.capabilities?.nativeImageInput === true);
+  const primary = instances.find((instance) => instance.instanceId === bot.modelSelection.instanceId);
   const saved = bot.imageModelSelection;
   const value = saved ? `${saved.instanceId}\u0000${saved.model}` : "";
   const savedUsable = !saved || usable.some((instance) => instance.instanceId === saved.instanceId && instance.models.options.some((model) => model.id === saved.model));
@@ -91,13 +93,16 @@ export function ImageModelRow({ bot }: { bot: Bot }) {
             {t("model.imageRoute.unavailable", { model: modelName(instances.find((instance) => instance.instanceId === saved.instanceId), saved.model, saved.variant) })}
           </option>
         )}
-        {usable.map((instance) => (
-          <optgroup key={instance.instanceId} label={instance.displayName || instance.driverKind}>
+        {usable.map((instance) => {
+          const problem = primary && recoveryCapabilityProblem(primary, instance);
+          return <optgroup key={instance.instanceId} label={instance.displayName || instance.driverKind}>
             {instance.models.options.map((option) => (
-              <option key={option.id} value={`${instance.instanceId}\u0000${option.id}`}>{option.label || option.id}</option>
+              <option key={option.id} value={`${instance.instanceId}\u0000${option.id}`} disabled={!!problem}>
+                {option.label || option.id}{problem && ` · ${t(problem === "workspace" ? "model.imageRoute.workspace" : "model.imageRoute.tools")}`}
+              </option>
             ))}
-          </optgroup>
-        ))}
+          </optgroup>;
+        })}
       </Select>
       {usable.length === 0 && <p className="mt-2 text-[13px] text-ink-secondary">{t("model.imageRoute.none")}</p>}
     </div>

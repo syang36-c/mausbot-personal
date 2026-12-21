@@ -9,6 +9,8 @@ import { useCopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
 import { deliveredPathKey } from "@/lib/delivered-path";
+import type { FilePreview } from "@/lib/file-preview";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { remarkMentions, sameMentionPerson, type MentionPeer, type MentionPerson } from "@/lib/mentions";
 import { createMarkdownRenderCache } from "@/lib/markdown-render-cache";
@@ -34,7 +36,7 @@ import { useMessageFileOutsideWorkspace } from "./outside-workspace-probe";
 import { canRevealHostPath, revealHostPath, revealProblemText } from "@/lib/reveal-host-path";
 import { ThreadLink, ThreadRefsContext, threadLinkFromProps, type ThreadRefsValue } from "./ThreadRefs";
 import { MarkdownTable } from "./MarkdownTable";
-import { CodeBlock, CodePlate, codeHash } from "./CodeBlock";
+import { CODE_BUTTON, CODE_SELECTED, CodeBlock, CodePlate, codeHash } from "./CodeBlock";
 export { CodeBlock, HIGHLIGHT_CACHE_MAX, HIGHLIGHT_CACHE_MAX_CHARS, HIGHLIGHT_MAX_CHARS, type CodeBlockProps } from "./CodeBlock";
 import { FilePreviewButton } from "./FilePreviewButton";
 import { SaveIconButton, useHtmlPreview } from "./HtmlFilePreview";
@@ -250,6 +252,7 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
   const [showSource, setShowSource] = useState(false);
   const { state: copied, copy } = useCopyFeedback(code);
   const simple = !useAdvancedMode();
+  const phone = useMediaQuery(PHONE_LAYOUT);
 
   useEffect(() => {
     if (typeof MutationObserver === "undefined" || typeof document === "undefined") return;
@@ -330,55 +333,43 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
   }
   return (
     <div ref={frame} dir="ltr" className="my-2 overflow-hidden rounded-lg border border-hairline/40 bg-inset">
-      <div className="flex items-center justify-between gap-2 border-b border-hairline/30 bg-raised/30 px-3 py-1.5 text-xs">
+      <div className="flex md:flex-wrap items-center justify-between gap-2 border-b border-hairline/30 bg-raised/30 px-3 py-1.5 text-xs">
         <span title={t("chat.mermaid.title")} className="min-w-0 truncate rounded border border-hairline/40 bg-raised px-1.5 py-0.5 text-[11px] font-medium tracking-wide text-ink select-none">
           {t("chat.mermaid.title")}
         </span>
-        <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
+        <div className={cn("flex shrink-0 items-center gap-1 whitespace-nowrap", !phone && "chat-code-actions max-w-full flex-wrap")}>
           <button
             type="button" onClick={() => setShowSource((visible) => !visible)}
-            className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors", showSource ? "bg-accent/15 text-accent font-medium" : "text-ink-secondary hover:bg-raised hover:text-ink")}
+            className={showSource ? CODE_SELECTED : CODE_BUTTON}
             title={t(showSource ? "chat.mermaid.hideSourceTitle" : "chat.mermaid.showSourceTitle")}
             aria-label={t(showSource ? "chat.mermaid.hideSourceTitle" : "chat.mermaid.showSourceTitle")}
             aria-pressed={showSource}
           >
-            <WrapText size={12} aria-hidden="true" />
+            <WrapText size={phone ? 12 : 14} aria-hidden="true" />
             <span className="hidden sm:inline">{t(showSource ? "chat.mermaid.hideSource" : "chat.mermaid.showSource")}</span>
           </button>
           <button
             type="button"
             onClick={saveDiagram}
             disabled={!canSave}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:opacity-40"
+            className={cn(CODE_BUTTON, "disabled:opacity-40")}
             title={t("code.saveAsFile")}
             aria-label={t("code.saveAsFile")}
           >
-            <Download size={12} aria-hidden="true" />
+            <Download size={phone ? 12 : 14} aria-hidden="true" />
             <span className="hidden sm:inline">{t("code.saveAsFile")}</span>
           </button>
           <button
             type="button"
             onClick={copy}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-secondary hover:bg-raised hover:text-ink transition-colors"
+            className={CODE_BUTTON}
             title={copied === "copied" ? t("chat.code.copied") : copied === "failed" ? t("common.copyFailed") : t("chat.mermaid.copy")}
             aria-label={copied === "copied" ? t("chat.mermaid.copiedLabel") : copied === "failed" ? t("common.copyFailed") : t("chat.mermaid.copyLabel")}
           >
-            {copied === "failed" ? (
-              <>
-                <CopyFeedbackIcon state="failed" size={12} />
-                <span className="text-danger font-medium hidden sm:inline">{t("common.copyFailed")}</span>
-              </>
-            ) : copied === "copied" ? (
-              <>
-                <CopyFeedbackIcon state="copied" size={12} />
-                <span className="text-success font-medium hidden sm:inline">{t("chat.code.copiedShort")}</span>
-              </>
-            ) : (
-              <>
-                <CopyFeedbackIcon state="idle" size={12} />
-                <span className="hidden sm:inline">{t("common.copy")}</span>
-              </>
-            )}
+            <CopyFeedbackIcon state={copied} size={phone ? 12 : 14} />
+            <span role="status" className={cn("hidden sm:inline", copied !== "idle" && "text-ink font-medium")}>
+              {t(copied === "failed" ? "common.copyFailed" : copied === "copied" ? "chat.code.copiedShort" : "common.copy")}
+            </span>
           </button>
         </div>
       </div>
@@ -390,24 +381,24 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
 // Security: no href at all, since an <a href="file://…"> reaches setWindowOpenHandler on a middle or modifier click,
 // which calls shell.openExternal without main's containment check.
 // source: the original a delivered copy came from, offered on right-click (Show in Finder) like in the gallery.
-function LocalFileLink({ filePath, shownPath, shownName, name, source, children, message }: { filePath: string; shownPath: string; shownName: string; name?: string; source?: string; children?: ReactNode; message?: MessageAttachmentContext }) {
+function LocalFileLink({ filePath, shownPath, rawRef, location, shownName, name, source, children, message }: { filePath: string; shownPath: string; rawRef: string; location?: FilePreview["location"]; shownName: string; name?: string; source?: string; children?: ReactNode; message?: MessageAttachmentContext }) {
   const wsCtx = useWorkspaceFileContext();
   const save = useLocalFileSave(filePath, name, message);
   const revealMenu = useRevealOriginalMenu();
   const fileOutsideWorkspace = useMessageFileOutsideWorkspace(filePath, message);
   const revealHere = typeof window !== "undefined" && Boolean(window.ogb?.revealInFolder) && !window.ogb?.remoteClient?.active && !isPlaceId(message?.threadId); // a My Cloud path is never one on this computer
   // A text or code file outside the chat's folder keeps Show in folder, so where the desktop app checks, the preview waits for it.
-  const inReach = fileOutsideWorkspace === false || !(revealHere && canRevealHostPath(filePath)), preview = useHtmlPreview(filePath, shownName, message, shownPath, inReach, inReach);
+  const inReach = fileOutsideWorkspace === false || !(revealHere && canRevealHostPath(filePath)), preview = useHtmlPreview(filePath, shownName, message, shownPath, inReach, inReach, location);
   const revealOnClick = fileOutsideWorkspace === true && canRevealHostPath(shownPath) && revealHere;
   const [revealProblem, setRevealProblem] = useState("");
   if (!message) {
-    return <WorkspaceLocalFileLink shownPath={shownPath} legacyTitle={t("chat.file.legacy")}>{children}</WorkspaceLocalFileLink>;
+    return <WorkspaceLocalFileLink shownPath={shownPath} rawRef={rawRef} legacyTitle={t("chat.file.legacy")}>{children}</WorkspaceLocalFileLink>;
   }
   // Only the desktop app probes; elsewhere the hook stays null and the link must stay usable.
   const probing = revealHere && canRevealHostPath(filePath) && fileOutsideWorkspace === null;
   const pathAction = async (event: { currentTarget: HTMLElement; ctrlKey?: boolean; metaKey?: boolean }) => {
     if (event.ctrlKey || event.metaKey || (!name && shownPath.startsWith("~/"))) {
-      void openFileReferencePreview(shownPath, wsCtx);
+      void openFileReferencePreview(rawRef, wsCtx);
       return;
     }
     if (preview.opens) {
@@ -684,7 +675,8 @@ type OpenFence = NonNullable<MarkdownPart["fence"]>;
 const OPEN_FENCE_KEY = "pre-0";
 
 function MarkdownCode({ node, children, fence }: BlockProps & { fence?: OpenFence }) {
-  if (fence) return <CodeBlock code={fence.code} lang={fence.lang} initialWrap={fence.wrap} open />;
+  const { message } = use(MessageScopeContext);
+  if (fence) return <CodeBlock message={message} code={fence.code} lang={fence.lang} initialWrap={fence.wrap} open />;
   const streamSource = use(StreamSourceContext);
   const position = (node as { position?: { start: { offset?: number }; end: { offset?: number } } } | undefined)?.position;
   const open = streamSource !== null && !closedFence(streamSource, position?.start.offset, position?.end.offset);
@@ -697,7 +689,7 @@ function MarkdownCode({ node, children, fence }: BlockProps & { fence?: OpenFenc
   if (lang.trim().toLowerCase() === "mermaid" && !open) {
     return <MermaidDiagram code={code} />;
   }
-  return <CodeBlock code={code} lang={lang} initialWrap={wrap || (!open && startsWrapped(code))} open={open} />;
+  return <CodeBlock message={message} code={code} lang={lang} initialWrap={wrap || (!open && startsWrapped(code))} open={open} />;
 }
 
 function MarkdownImage(props: ComponentProps<"img"> & ExtraProps) {
@@ -736,9 +728,14 @@ function MarkdownLink({ href, children, ...rest }: { href?: string; children?: R
     const path = /^file:\/\//i.test(href) ? localPath : decodedLinkPath(localPath);
     const key = deliveredPathKey(path), copy = delivered && Object.hasOwn(delivered, key) ? delivered[key] : undefined;
     const shownPath = copy ?? path;
+    const anchor = copy ? null : href.match(/#L(\d+)(?:-L?(\d+))?$/i);
+    const filePath = copy ?? (anchor && localPath === href ? href.slice(0, anchor.index) : localPath);
+    const rawRef = shownPath + (anchor?.[0] ?? "");
+    const line = Number(anchor?.[1]), endLine = Number(anchor?.[2]);
+    const location = line > 0 ? { line, endLine: endLine > line ? endLine : undefined } : undefined;
     const original = copy && originals && Object.hasOwn(originals, copy) ? originals[copy] : undefined;
     const shownName = copy ? fileName(localPath) : fileName(shownPath);
-    return <LocalFileLink filePath={copy ?? localPath} shownPath={shownPath} shownName={shownName} name={copy ? fileName(localPath) : undefined} source={copy ? original : shownPath} message={message}>{children}</LocalFileLink>;
+    return <LocalFileLink rawRef={rawRef} location={location} filePath={filePath} shownPath={shownPath} shownName={shownName} name={copy ? fileName(localPath) : undefined} source={copy ? original : shownPath} message={message}>{children}</LocalFileLink>;
   }
   if (href.startsWith("#")) {
     return (
@@ -781,6 +778,15 @@ function MarkdownLink({ href, children, ...rest }: { href?: string; children?: R
   );
 }
 
+function markdownHeading(level: "h1" | "h2" | "h3" | "h4" | "h5" | "h6", className: string) {
+  return function Heading({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
+    const advanced = useAdvancedMode();
+    const phone = useMediaQuery(PHONE_LAYOUT);
+    const Tag = advanced && !phone ? level : "div";
+    return <Tag data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className={className}>{children}</Tag>;
+  };
+}
+
 export const CHAT_MARKDOWN_COMPONENTS: Components = {
   pre: MarkdownCode,
   img: MarkdownImage,
@@ -815,24 +821,12 @@ export const CHAT_MARKDOWN_COMPONENTS: Components = {
   ol({ node, children, start }: BlockProps & { start?: number }) {
     return <ol dir={blockDirection(node)} className="list-decimal space-y-1 ps-5" start={start}>{children}</ol>;
   },
-  h1({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
-    return <div data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className="md-heading mt-3 text-[20px] font-semibold leading-[26px] tracking-[-0.01em]">{children}</div>;
-  },
-  h2({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
-    return <div data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className="md-heading mt-2 text-[17px] font-semibold leading-6 tracking-[-0.005em]">{children}</div>;
-  },
-  h3({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
-    return <div data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className="mt-1.5 font-semibold">{children}</div>;
-  },
-  h4({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
-    return <div data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className="mt-1.5 font-semibold">{children}</div>;
-  },
-  h5({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
-    return <div data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className="mt-1.5 text-[14px] font-semibold">{children}</div>;
-  },
-  h6({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
-    return <div data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className="mt-1.5 text-[14px] font-semibold text-ink-secondary">{children}</div>;
-  },
+  h1: markdownHeading("h1", "md-heading mt-3 text-[20px] font-semibold leading-[26px] tracking-[-0.01em]"),
+  h2: markdownHeading("h2", "md-heading mt-2 text-[17px] font-semibold leading-6 tracking-[-0.005em]"),
+  h3: markdownHeading("h3", "mt-1.5 font-semibold"),
+  h4: markdownHeading("h4", "mt-1.5 font-semibold"),
+  h5: markdownHeading("h5", "mt-1.5 text-[14px] font-semibold"),
+  h6: markdownHeading("h6", "mt-1.5 text-[14px] font-semibold text-ink-secondary"),
   blockquote({ node, children }: BlockProps) {
     return (
       <blockquote dir={blockDirection(node)} className="border-s-2 border-hairline ps-3 text-ink-secondary">{children}</blockquote>

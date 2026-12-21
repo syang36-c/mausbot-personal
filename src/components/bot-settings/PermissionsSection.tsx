@@ -25,7 +25,9 @@ export function PermissionsSection({
   bot,
   derived,
   parts,
+  defaultsMode,
 }: {
+  defaultsMode?: boolean;
   bot: Bot;
   derived: ReturnType<typeof useBotSettingsDerived>;
   parts?: readonly PermissionsPart[];
@@ -129,6 +131,7 @@ export function PermissionsSection({
             trustedModesAvailable={trustedModesAvailable}
           />
         </div>
+        {defaultsMode && bot.computer === "local" && bot.approvalMode === "auto" && <p role="status" className="mt-2 text-[13px] text-ink-secondary">{t("newBot.localAsk")}</p>}
         {!draft && approvalMode === "full" && threadApprovalModes(bot).some((mode) => mode !== "full") && <button
           type="button"
           className="mt-3 text-[13px] text-accent hover:underline disabled:opacity-40"

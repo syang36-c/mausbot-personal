@@ -1,3 +1,5 @@
+import { trapTab } from "./trap-tab";
+import { imeComposing } from "@/lib/send-key";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, LoaderCircle, RefreshCw, X } from "lucide-react";
 import { EngineSetup } from "@/components/EngineSetup";
@@ -204,6 +206,16 @@ export function ConnectAiDialog({ hosted = false, tested, service, onChoose, onC
         aria-labelledby="connect-ai-title"
         data-connect-ai=""
         onKeyDown={(event) => {
+          if (imeComposing(event.nativeEvent)) {
+            event.stopPropagation();
+            return;
+          }
+          if (event.defaultPrevented) return;
+          if (event.key === "Tab") {
+            event.stopPropagation();
+            trapTab(event, event.currentTarget);
+            return;
+          }
           if (event.key !== "Escape") return;
           event.preventDefault();
           event.stopPropagation();

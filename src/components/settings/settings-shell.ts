@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { SettingsPlace } from "./settings-context";
-import type { SettingsContext, SettingsPageId } from "./settings-index";
+import type { SettingsContext, SettingsIndexEntry, SettingsPageId } from "./settings-index";
 
 export interface SettingsShell {
   ctx: SettingsContext;
@@ -8,7 +8,10 @@ export interface SettingsShell {
   page: SettingsPageId;
   /** the section a link, a notice or search asked for; folds holding it open */
   anchor: string | null;
-  go: (page: SettingsPageId, anchor?: string) => void;
+  setDefaultsEditor?: (editor: ReactNode) => void;
+  returnToDefaults?: () => void;
+  editProviders?: () => void;
+  go: (page: SettingsPageId | NonNullable<SettingsIndexEntry["jump"]>, anchor?: string) => void;
   /** The window is phone-narrow: its own header shows the page's title and the way back. */
   narrow?: boolean;
   /** A step inside the page (Add a device's), named in the narrow header with its own way back; null gives the page back. */

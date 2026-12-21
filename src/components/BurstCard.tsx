@@ -1,6 +1,7 @@
 import { CheckCircle2, ChevronDown, ChevronRight, CircleAlert, Layers, Loader2, Square, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { useAdvancedMode } from "@/lib/interface-mode";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { serverErrorText } from "@/lib/server-error";
@@ -50,6 +51,7 @@ export function BurstCounts({ card }: { card: BurstCardData }) {
 
 /** The card a burst shows in its chat: a preview until the person presses Run, then one progress card. */
 export function BurstCard({ card }: { card: BurstCardData }) {
+  const advanced = useAdvancedMode();
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<BurstView | null>(null);
@@ -83,7 +85,7 @@ export function BurstCard({ card }: { card: BurstCardData }) {
   const failedNames = card.failed?.map((one) => one.title).join(", ");
   return (
     <section aria-label={t("burst.statusLabel", { status: headline(card) })}
-      className="w-full max-w-[680px] rounded-2xl border border-hairline/45 bg-card px-3.5 py-3 shadow-sm">
+      className={cn("w-full max-w-[680px] rounded-2xl border border-hairline/45 bg-card px-3.5 py-3 shadow-sm", advanced && "md:rounded-4xl md:shadow-none")}>
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-inset">
           {card.phase === "running" || card.phase === "merging"

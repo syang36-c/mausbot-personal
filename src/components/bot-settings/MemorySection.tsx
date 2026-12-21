@@ -37,6 +37,7 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import { roomMemoryCaptureEnabled } from "@/lib/feature-flags";
 import { isPlaceId } from "@/lib/place-chat";
 import { api, ApiError, type Bot, type ConfigStatus } from "@/state/store";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { Switch } from "../SettingsPrimitives";
 import { useDesktopCapabilities } from "../DesktopCapabilities";
 import { inputCls } from "./field";
@@ -147,6 +148,7 @@ export function MemorySection({ bot, active = true, onToggle }: { bot: Bot; acti
   const [saving, setSaving] = useState(false);
   const [reverting, setReverting] = useState<string | null>(null);
   const [undoRefused, setUndoRefused] = useState<{ id: string; message: string } | null>(null);
+  const [destination, setDestination] = useState<{ path: string; topic?: string } | null>(null);
   const [newTopic, setNewTopic] = useState("");
   const upkeep = useMemoryUpkeepStatus(bot, active && bot.memoryEnabled !== false && bot.memoryUpkeep !== false);
   const [tidying, setTidying] = useState(false);
@@ -200,17 +202,24 @@ export function MemorySection({ bot, active = true, onToggle }: { bot: Bot; acti
     };
   }, [active, bot.id]);
 
-  const open = async (path: string) => {
+  const open = (path: string, topic?: string) => {
     if (saving) return;
+    if (editing?.dirty) setDestination({ path, topic });
+    else void load(path, topic);
+  };
+
+  const load = async (path: string, topic?: string) => {
     setError(null);
-    setConflict(null);
     const latest = startRead();
     opening.current += 1;
     try {
       const doc = await fetchMemoryDoc(bot.id, path);
       if (!latest()) return;
-      setEditing((shown) => (shown !== editing && shown?.dirty ? shown : fromDoc(doc)));
+      setConflict(null);
+      setEditing(topic ? { ...fromDoc(doc), dirty: true, text: doc.text || topicTemplate(topic) } : fromDoc(doc));
+      if (topic) setNewTopic((current) => current === newTopic ? "" : current);
     } catch (e) {
+      if (!latest()) return;
       setError(errorText(e));
       if (!editing) await fetchMemoryDoc(bot.id, MEMORY_INDEX).then((doc) => setEditing((shown) => shown ?? fromDoc(doc)), () => {});
     } finally {
@@ -252,6 +261,7 @@ export function MemorySection({ bot, active = true, onToggle }: { bot: Bot; acti
       setEditing((shown) => (shown?.path === editing.path ? { ...shown, text: result.doc.text, hash: result.doc.hash, base: result.doc.text, unanswered: undefined, dirty: false } : shown));
       setOverview(result.overview);
       setJournal(await fetchMemoryJournal(bot.id));
+      return true;
     } catch (e) {
       setEditing((shown) => (shown?.path === editing.path ? { ...shown, unanswered: [...(shown.unanswered ?? []), text] } : shown));
       setError(errorText(e));
@@ -287,9 +297,7 @@ export function MemorySection({ bot, active = true, onToggle }: { bot: Bot; acti
       setError(t("memory.topicNameError"));
       return;
     }
-    setNewTopic("");
-    await open(`memory/${name}`);
-    setEditing((current) => (current?.path === `memory/${name}` ? { ...current, dirty: true, text: current.text || topicTemplate(name) } : current));
+    open(`memory/${name}`, name);
   };
 
   const revert = async (row: MemoryJournalRow) => {
@@ -402,6 +410,14 @@ export function MemorySection({ bot, active = true, onToggle }: { bot: Bot; acti
       </div>
 
       <ThreadMemoryCard bot={bot} />
+      {destination && editing && <ConfirmDialog open title={t("memory.switchTitle", { path: editing.path })} body={destination.path}
+        tone="neutral" confirmLabel={t("memory.saveSwitch")} cancelLabel={t("newBot.keepEditing")}
+        onCancel={() => setDestination(null)}
+        alternative={{ label: t("memory.discard"), onClick: () => { setDestination(null); void load(destination.path, destination.topic); } }}
+        onConfirm={async () => {
+          setDestination(null);
+          if (await save(editing.hash)) void load(destination.path, destination.topic);
+        }} />}
 
       {lendingReview && (
         <LendingReviewNotice
@@ -466,14 +482,14 @@ export function MemorySection({ bot, active = true, onToggle }: { bot: Bot; acti
                 : t("memory.notePlaceholder")
             }
             aria-label={editing.path === MEMORY_INDEX ? t("memory.botMemory") : t("memory.fileLabel", { path: editing.path })}
-            onChange={(e) => setEditing({ ...editing, text: e.target.value, dirty: true })}
+            onChange={(e) => { dropPendingReads(); setEditing({ ...editing, text: e.target.value, dirty: true }); }}
           />
           <div className="mt-2 flex items-center gap-3">
             <button type="button" onClick={() => void save(editing.hash)} disabled={saving || !editing.dirty} className={buttonCls}>
               {saving ? t("memory.saving") : t("memory.save")}
             </button>
             {editing.dirty && (
-              <button type="button" className={quietButtonCls} disabled={saving} onClick={() => void open(editing.path)}>
+              <button type="button" className={quietButtonCls} disabled={saving} onClick={() => void load(editing.path)}>
                 {t("memory.discard")}
               </button>
             )}

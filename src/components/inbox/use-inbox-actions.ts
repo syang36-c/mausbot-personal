@@ -6,6 +6,7 @@ import { openThreadBeside } from "@/lib/room-feed";
 import { openThread } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 import { useStoreSelector } from "@/state/store-select";
+import { approvalDecision, changeApprovalDecision } from "@/state/approval-decisions";
 import { closeInbox, currentInboxPanel, doneInboxRow, openInbox, readInboxRow, refreshInbox } from "@/state/inbox";
 import type { CardResponse } from "@/lib/card-answer";
 import { answerThread, closeResponse, type QuickAction } from "./inbox-view";
@@ -20,10 +21,21 @@ export function useInboxActions(view: InboxView | null) {
 
   const answer = useCallback((row: InboxRow, response: CardResponse, failed?: () => void) => {
     const threadId = answerThread(view, row);
-    if (!threadId || !row.card?.requestId) return;
+    const requestId = row.card?.requestId;
+    if (!threadId || !requestId) return;
+    const submitting = response.behavior === "answer" ? undefined : { status: "sending", button: response.behavior } as const;
+    if (submitting) {
+      const previous = approvalDecision(threadId, requestId);
+      if (previous && previous.status !== "failed") return;
+      changeApprovalDecision(threadId, requestId, previous, submitting);
+    }
     readInboxRow(row);
-    dispatch({ type: "decideRequest", threadId, requestId: row.card.requestId, behavior: response.behavior, ...(response.message ? { message: response.message } : {}),
-      onError: () => { failed?.(); void refreshInbox(); } });
+    dispatch({ type: "decideRequest", threadId, requestId, behavior: response.behavior, ...(response.message ? { message: response.message } : {}),
+      onError: () => {
+        if (submitting) changeApprovalDecision(threadId, requestId, submitting, undefined);
+        failed?.();
+        void refreshInbox();
+      } });
   }, [view, dispatch]);
 
   const openInChat = useCallback((row: InboxRow) => {

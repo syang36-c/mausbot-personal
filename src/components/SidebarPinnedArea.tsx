@@ -1,5 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "@/lib/i18n";
+import { useAdvancedMode } from "@/lib/interface-mode";
+import { SIDEBAR_INLINE, useMediaQuery } from "@/lib/use-media-query";
 
 const HEIGHT_KEY = "openmausbot.sidebarPinnedHeight";
 const MIN_HEIGHT = 64;
@@ -18,11 +20,12 @@ function rememberHeight(height: number) {
 }
 
 export function SidebarPinnedArea({ resizable, children }: { resizable: boolean; children: ReactNode }) {
-  if (!resizable) return <div data-sidebar-universal-pins="" className={`${scrollArea} max-h-[min(40vh,280px)] border-b border-hairline/40`}>{children}</div>;
-  return <ResizablePinnedArea>{children}</ResizablePinnedArea>;
+  const advanced = useAdvancedMode(), desktop = useMediaQuery(SIDEBAR_INLINE);
+  if (!resizable && !(advanced && desktop)) return <div data-sidebar-universal-pins="" className={`${scrollArea} max-h-[min(40vh,280px)] border-b border-hairline/40`}>{children}</div>;
+  return <BoundedPinnedArea resizable={resizable}>{children}</BoundedPinnedArea>;
 }
 
-function ResizablePinnedArea({ children }: { children: ReactNode }) {
+function BoundedPinnedArea({ resizable, children }: { resizable: boolean; children: ReactNode }) {
   const id = useId();
   const pane = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointer: number; y: number; height: number; latest?: number } | null>(null);
@@ -43,7 +46,9 @@ function ResizablePinnedArea({ children }: { children: ReactNode }) {
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     for (const node of [frame, header, footer, el]) if (node) observer?.observe(node);
     return () => observer?.disconnect();
-  }, []);
+  }, [resizable]);
+  if (!resizable) return <div ref={pane} data-sidebar-universal-pins="" style={{ maxHeight: `min(40vh, 280px, ${bounds.max}px)` }}
+    className={`${scrollArea} border-b border-hairline/40`}>{children}</div>;
   const minimum = Math.min(MIN_HEIGHT, bounds.max);
   const resize = (wanted: number) => {
     const next = Math.max(minimum, Math.min(bounds.max, Math.round(wanted)));

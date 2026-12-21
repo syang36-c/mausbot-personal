@@ -59,3 +59,11 @@ it("saves the server's one profile with /api/config off a team", async () => {
   const puts = fixture.api.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "PUT").map(([path]) => path);
   expect(puts).toEqual(["/api/config"]);
 });
+
+it("keeps the sharing scope visible under a filled About me field", async () => {
+  fixture.config = { profile: { name: "Ada", email: "", aboutMe: "I like tea" } };
+  await act(async () => root.render(createElement(AboutMeSettings)));
+  const area = host.querySelector("textarea")!;
+  expect(area.value).toBe("I like tea");
+  expect(document.getElementById(area.getAttribute("aria-describedby")!)?.textContent).toContain("every bot in this environment");
+});

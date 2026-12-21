@@ -223,14 +223,53 @@ describe("the phone header's ⋯", () => {
 });
 
 describe("ChatHeaderMenu, Advanced mode's header ⋯", () => {
-  it("keeps main's items, trigger and hover menu below the header", () => {
+  it("keeps main's items and uses an end-aligned anchored menu for keyboard access", () => {
     fixture.advanced = true;
     const menu = menuOf(createElement(ChatHeaderMenu, { bot }));
     expect(keys(menu.items)).toEqual(["find", "start-fresh", "pin-thread", "publish", "copy", "download", "activity", "inspector"]);
     expect(menu.items.find((item) => item.key === "inspector")).toMatchObject({ separatorBefore: true });
     expect(menu.items.every((item) => !item.disabled && item.heading !== "In Advanced mode")).toBe(true);
-    expect(menu).toMatchObject({ placement: "below", openOnHover: true });
+    expect(menu).toMatchObject({ align: "end" });
+    expect(menu.openOnHover).toBeUndefined();
+    expect(menu.placement).toBeUndefined();
+    expect(menu.items.find((item) => item.key === "copy")?.heading).toBe("Export conversation");
     expect(menu.trigger).toMatch(/data-testid="chat-more" class="flex size-9 items-center justify-center rounded-full /);
+  });
+
+  it("opens the fork inspector only through a successful switch and never highlights it in the fork", () => {
+    fixture.advanced = true;
+    fixture.inspectorOpen = true;
+    const menu = menuOf(createElement(ChatHeaderMenu, { bot, inForkPanel: true }));
+    const inspector = menu.items.find((item) => item.key === "inspector")!;
+    expect(inspector.active).toBe(false);
+    expect(inspector.label).toContain("main window");
+    inspector.onSelect();
+    expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith({ type: "switchTask", botId: "pepper", threadId: "side", openPanel: "inspector" });
+    menuOf(createElement(ChatHeaderMenu, { bot })).items.find((item) => item.key === "inspector")!.onSelect();
+    expect(fixture.dispatch).toHaveBeenLastCalledWith({ type: "toggleInspector" });
+  });
+
+  it("keeps browsing and exports for view-only bots and lets a chat guest create conversations", () => {
+    fixture.advanced = true;
+    fixture.ownerOrAdmin = true;
+    fixture.threadsChosen = false;
+    fixture.team = true;
+    const menu = menuOf(createElement(ChatHeaderMenu, { bot: { ...bot, yourAccess: "view" } }));
+    expect(keys(menu.items)).toEqual(["find", "threads", "copy", "download", "activity", "inspector"]);
+    expect(menu.items.every((item) => !item.disabled)).toBe(true);
+    expect(keys(menuOf(createElement(ChatHeaderMenu, { bot: { ...bot, yourAccess: "chat" } })).items)).toContain("new-thread");
+  });
+
+  it("pauses exports, sharing and other thread actions only while the target differs", () => {
+    fixture.advanced = true;
+    fixture.team = true;
+    const pending: Bot = { ...bot, switchingTo: "main", tasks: bot.tasks!.map((task) => ({ ...task, private: true })) };
+    const items = menuOf(createElement(ChatHeaderMenu, { bot: pending })).items;
+    for (const key of ["copy", "download", "start-fresh", "find", "inspector"]) expect(items.find((i) => i.key === key)?.disabled).toBe(true);
+    expect(keys(items)).not.toContain("share-person");
+    const drawn = menuOf(createElement(ChatHeaderMenu, { bot: { ...pending, threadId: "main" } })).items;
+    expect(keys(drawn)).toContain("share-person");
+    expect(drawn.find((i) => i.key === "copy")!.disabled).toBe(false);
   });
 
   it("has no thread items even if rendered by ChatMoreMenu in Advanced mode", () => {

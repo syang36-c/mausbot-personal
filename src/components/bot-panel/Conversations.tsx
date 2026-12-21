@@ -146,25 +146,25 @@ function startSidebarLines() {
     const existingPanelRequest = requests.has(key) && !requests.get(key)?.promote;
     const request = fetchLine(key, controller.signal, promote);
     if (existingPanelRequest) release();
-    void Promise.race([request, aborted]).then(() => {
-      if (!controller.signal.aborted) for (const notify of listeners) notify();
-    }).catch(() => {}).finally(() => {
+    void Promise.race([request, aborted]).catch(() => {}).finally(() => {
       if (sidebarActive.get(key) === active) sidebarActive.delete(key);
       if (cancelled && listeners.size) sidebarQueue.set(key, listeners);
+      if (!cancelled) for (const notify of listeners) notify();
       release();
       startSidebarLines();
     });
   }
 }
 
-export function useSidebarRecentMessages(bot: Bot, task: { threadId: string; updatedAt?: number; createdAt?: number }, onScreen: boolean, generation: number): Message[] | undefined {
-  const [, settle] = useState(0);
+export function useSidebarRecentMessages(bot: Bot, task: { threadId: string; updatedAt?: number; createdAt?: number }, onScreen: boolean, generation: number) {
+  const [settled, settle] = useState<{ key: string } | null>(null);
   const key = lineKey(task, generation);
   useEffect(() => {
     if (!onScreen || task.threadId === bot.threadId || fetched.has(key)) return;
     const active = sidebarActive.get(key);
     const listeners = active?.listeners ?? sidebarQueue.get(key) ?? new Set<() => void>();
-    const notify = () => settle((count) => count + 1);
+    settle(null);
+    const notify = () => settle({ key });
     listeners.add(notify);
     if (!active) { sidebarQueue.set(key, listeners); startSidebarLines(); }
     return () => {
@@ -173,7 +173,8 @@ export function useSidebarRecentMessages(bot: Bot, task: { threadId: string; upd
       sidebarActive.get(key)?.cancel();
     };
   }, [onScreen, key, task.threadId, bot.threadId]);
-  return task.threadId === bot.threadId ? visibleMessages(bot) : fetched.get(key) ?? latestLines(key);
+  const messages = task.threadId === bot.threadId ? visibleMessages(bot) : fetched.get(key) ?? latestLines(key);
+  return { messages, loading: onScreen && !messages && settled?.key !== key };
 }
 
 let searchNext: string | null = null;

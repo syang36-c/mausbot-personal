@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { imeComposing } from "@/lib/send-key";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { SettingsShellContext } from "./settings/settings-shell";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Loader2, Plus, Trash2, X } from "lucide-react";
 import { api, BotEditorStore, useStore, type Bot, type InstanceInfo, type ModelSelection } from "@/state/store";
 import { sameFields, useStoreSelector } from "@/state/store-select";
@@ -47,7 +50,8 @@ const SECTION_KEYS: Record<Section, LocaleKey> = {
 /** The bot editor over the New bot defaults: saving them (`defaultsMode`), or a ready-made bot from Templates to review
  * before it is created. */
 export function NewBotDialog(props: NewBotDialogProps) {
-  return <Layer modal><NewBotEditor {...props} /></Layer>;
+  const shell = useContext(SettingsShellContext);
+  return <Layer modal={!shell?.returnToDefaults}><NewBotEditor {...props} /></Layer>;
 }
 
 interface NewBotDialogProps {
@@ -59,6 +63,8 @@ interface NewBotDialogProps {
 function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: NewBotDialogProps) {
   const isTop = useIsTopLayer();
   const parent = useStore();
+  const shell = useContext(SettingsShellContext);
+  const hidden = defaultsMode ? !!shell?.returnToDefaults : parent.state.appSettingsOpen;
   const [, render] = useState(0);
   const [draft, setDraft] = useState(() => new BotCreationDraft(EMPTY_BOT_DEFAULTS, () => render(value => value + 1)));
   const [active, setActive] = useState<Section>("Identity");
@@ -83,8 +89,13 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
   const closeRef = useRef(onClose);
   const bot = draft.bot;
   const overLimit = utf8Bytes(bot.soul ?? "") > BOT_PROFILE_LIMITS.soul;
+  const [discard, setDiscard] = useState(false);
+  const initial = useRef("");
+  const localAsk = defaultsMode && bot.computer === "local" && bot.approvalMode === "auto";
   closeRef.current = () => {
-    if (!overLimit || window.confirm(t("externalAgents.doc.discardTitle"))) onClose();
+    if (saving || savingRef.current || hidden) return;
+    if (ready && (JSON.stringify(draft.export()) !== initial.current || draft.preset || audience !== "everyone" || people || chosenOwner || everyone)) setDiscard(true);
+    else onClose();
   };
   const [checkerModel, setCheckerModel] = useState<{ other: ModelSelection | null; start: ModelSelection } | undefined>(undefined);
   useEffect(() => {
@@ -98,6 +109,7 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
         const start = ready?.checker ? checkerTemplate(template, result.checkerModelSelection) : template;
         const next = new BotCreationDraft(start, () => render(value => value + 1));
         if (ready?.checker && start.profile.modelSelection) setCheckerModel({ other: result.checkerModelSelection ?? null, start: start.profile.modelSelection });
+        initial.current = JSON.stringify(next.export());
         setDraft(next);
         setReady(true);
       }).catch(cause => { if (!cancelled) setError(String(cause)); });
@@ -108,10 +120,11 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
   // Disabling the focused Create button drops focus to the page in Chromium.
   useEffect(() => { if (saving) dialog.current?.focus(); }, [saving]);
   useEffect(() => {
+    if (hidden) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialog.current?.focus();
+    (dialog.current?.querySelector<HTMLElement>('[data-tour="model"]') ?? dialog.current)?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (!isTop()) return;
+      if (imeComposing(event) || !isTop()) return;
       const root = dialog.current;
       if (!root || (event.target instanceof Node && !root.contains(event.target))) return;
       const nested = root.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
@@ -127,7 +140,7 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); if (previous?.isConnected) previous.focus(); };
-  }, [isTop]);
+  }, [isTop, hidden]);
   const save = async () => {
     if (!ready || overLimit || savingRef.current || parent.state.botCreationPending) return;
     if (!defaultsMode && draft.bot.approvalMode === "auto" && draft.bot.computer === "local" && !draft.consent.acknowledgeLocalAuto) { setWarning("local"); return; }
@@ -144,7 +157,7 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
         try { await onCreated?.(bot); }
         catch (cause) { parent.dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) }); }
       }
-      savingRef.current = false; if (alive.current) closeRef.current();
+      if (alive.current) onClose();
     } catch (cause) { if (alive.current) setError(cause instanceof Error ? cause.message : String(cause)); }
     finally {
       savingRef.current = false;
@@ -163,16 +176,19 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
         if (action.resetApprovalToAsk) draft.patch({ approvalMode: "ask" });
       } else if (action.type === "routinePatched") {}
       else if (action.type === "toggleSettings") {}
-      else parent.dispatch(action);
+      else {
+        if (defaultsMode && action.type === "toggleAppSettings" && action.open) shell?.editProviders?.();
+        parent.dispatch(action);
+      }
     },
   };
   const title = defaultsMode ? t("newBot.defaults") : t("sidebar.newBot");
-  return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-3 sm:p-5" hidden={!defaultsMode && parent.state.appSettingsOpen}>
+  return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-3 sm:p-5" data-new-bot-template={defaultsMode ? undefined : ""} hidden={hidden}>
     <div ref={dialog} role="dialog" aria-modal="true" aria-label={title} aria-busy={saving} tabIndex={-1}
       className="flex h-[min(760px,94dvh)] w-full max-w-[900px] flex-col overflow-hidden rounded-2xl border border-hairline/50 bg-panel shadow-2xl outline-none">
       <div className="flex shrink-0 items-center justify-between border-b border-hairline/40 px-5 py-4">
         <h2 className="text-[17px] font-semibold text-ink">{title}</h2>
-        <button type="button" onClick={() => closeRef.current()} aria-label={t("common.close")}
+        <button type="button" disabled={saving} onClick={() => closeRef.current()} aria-label={t("common.close")}
           className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-control hover:text-ink disabled:opacity-40"><X size={18} className="pointer-events-none" /></button>
       </div>
         {ready && checkerModel !== undefined && <CheckerModelLine bot={bot} {...checkerModel} instances={parent.state.instances} />}
@@ -222,13 +238,16 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
         {t("botSettings.simple.instructions")} · {t("botIdentity.soul.bytesOver", { bytes: utf8Bytes(bot.soul ?? ""), limit: BOT_PROFILE_LIMITS.soul })}
       </button>}
       {error && <p role="alert" className="max-h-24 overflow-y-auto border-t border-hairline/40 px-5 py-3 text-[13px] text-danger">{error}</p>}
-      <div className="flex shrink-0 justify-end gap-2 border-t border-hairline/40 px-5 py-3">
-        <button type="button" onClick={() => closeRef.current()} className="rounded-lg px-4 py-2 text-[13px] text-ink-secondary hover:bg-control">{t("common.cancel")}</button>
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-hairline/40 px-5 py-3">
+        {localAsk && <p className="me-auto text-[12px] leading-4 text-ink-secondary">{t("newBot.localAsk")}</p>}
+        <button type="button" disabled={saving} onClick={() => closeRef.current()} className="rounded-lg px-4 py-2 text-[13px] text-ink-secondary hover:bg-control">{t("common.cancel")}</button>
         <button type="button" disabled={!ready || overLimit || saving || (!defaultsMode && !bot.name.trim())} onClick={() => void save()}
           className="ui-button-primary flex items-center gap-2 rounded-lg bg-accent px-5 py-2 text-[13px] font-medium text-white hover:brightness-110 disabled:opacity-40">
-          {saving && <Loader2 size={15} className="animate-spin" />}{t(defaultsMode ? "newBot.saveDefaults" : "newBot.create")}
+          {saving && <Loader2 size={15} className="animate-spin" />}{t(saving ? defaultsMode ? "newBot.saving" : "newBot.creating" : defaultsMode ? "newBot.saveDefaults" : "newBot.create")}
         </button>
       </div>
+      <ConfirmDialog open={discard} layer="z-[80]" title={t("newBot.discardTitle")} body={t("externalAgents.doc.discardBody", { name: bot.name || title })}
+        confirmLabel={t("memory.discard")} cancelLabel={t("newBot.keepEditing")} onConfirm={onClose} onCancel={() => setDiscard(false)} />
       <LocalComputerAutoWarning open={warning === "local"} onCancel={() => setWarning(null)} onConfirm={() => { draft.consent.acknowledgeLocalAuto = true; setWarning(null); void save(); }} />
     </div>
   </div>;
@@ -309,7 +328,7 @@ function DraftSection({ active, draft, defaultsMode, owner }: { active: Section;
   if (active === "Routines") return <DraftRoutines draft={draft} />;
   if (active === "Access") return <AccessSection bot={bot} derived={derived} />;
   if (active === "Model") return <ModelSection bot={bot} />;
-  if (active === "Permissions") return <PermissionsSection bot={bot} derived={derived} />;
+  if (active === "Permissions") return <PermissionsSection bot={bot} derived={derived} defaultsMode={defaultsMode} />;
   return <VoiceSection bot={bot} derived={derived} />;
 }
 
@@ -405,15 +424,21 @@ function DraftRoutines({ draft }: { draft: BotCreationDraft }) {
 
 export function DefaultBotSettings({ simple = false }: { simple?: boolean }) {
   const [open, setOpen] = useState(false);
+  const shell = useContext(SettingsShellContext);
+  const show = () => {
+    if (shell?.returnToDefaults) return shell.returnToDefaults();
+    if (shell?.setDefaultsEditor) shell.setDefaultsEditor(<NewBotDialog defaultsMode onClose={() => shell.setDefaultsEditor?.(null)} />);
+    else setOpen(true);
+  };
   const dialogs = open && <NewBotDialog defaultsMode onClose={() => setOpen(false)} />;
   if (simple) return <>
-    <SettingsLinkRow title={t("newBot.defaults")} subtitle={t("settings.newBot.defaultsLine")} onClick={() => setOpen(true)} data={{ "data-new-bot-defaults": "" }} />
+    <SettingsLinkRow title={t("newBot.defaults")} subtitle={t("settings.newBot.defaultsLine")} onClick={show} data={{ "data-new-bot-defaults": "" }} />
     {dialogs}
   </>;
 
   const content = <>
     <div className="flex shrink-0 gap-2">
-      <button type="button" onClick={() => setOpen(true)} className="cursor-pointer rounded-lg bg-control px-3 py-1.5 text-[13px] text-ink hover:bg-raised-hover">{t("newBot.edit")}</button>
+      <button type="button" onClick={show} className="cursor-pointer rounded-lg bg-control px-3 py-1.5 text-[13px] text-ink hover:bg-raised-hover">{t("newBot.edit")}</button>
     </div>
     {dialogs}
   </>;

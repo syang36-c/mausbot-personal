@@ -7,7 +7,8 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, Group, InstanceInfo } from "@/state/store";
-import { restoreComposerDraft } from "@/lib/drafts";
+import { addCitationToDraft, changeDraftAttachmentPending, recoverPendingSends, rememberFailedComposerSend, rememberPendingSend, restoreComposerDraft } from "@/lib/drafts";
+import { editMentionPicks } from "@/lib/mention-picks";
 import { setCallMode } from "@/lib/call-mode";
 import { BOT_BUTTON, botButtonTone } from "@/lib/bot-button";
 
@@ -49,6 +50,10 @@ vi.mock("./ModelPicker", () => ({ ModelPicker: (props: Record<string, unknown>) 
 } }));
 
 import { Composer } from "./Composer";
+import { ComposerDiscardProvider } from "./ComposerFailedSends";
+import { pasteAttachment } from "@/lib/composer-attachments";
+import { forgetStops, noteRuntimeTurn, sendStop } from "@/lib/stop-turn";
+import * as approvals from "./PendingApproval";
 
 const bot: Bot = {
   id: "atlas", threadId: "atlas-thread", name: "Atlas", title: "", description: "",
@@ -106,6 +111,7 @@ beforeEach(() => {
   fixture.groupCall = null;
   fixture.model = null;
   setCallMode("turns");
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
   for (const id of [`bot:${bot.id}:${bot.threadId}`, `group:${room.id}:${room.threadId}`]) restoreComposerDraft(id, { text: "", attachments: [] });
@@ -123,6 +129,129 @@ afterEach(() => {
 });
 
 describe("the Advanced composer in a bot chat", () => {
+  it("returns failed send actions and upload cancellation to the fork composer", async () => {
+    const fork = { ...bot, threadId: "fork-focus" };
+    const id = `bot:${bot.id}:${fork.threadId}`;
+    rememberFailedComposerSend(id, { threadId: fork.threadId, text: "Failed", requestText: "Failed", sendId: "fork-send" });
+    flushSync(() => root.render(createElement(ComposerDiscardProvider, null, createElement(Composer, { bot }), createElement(Composer, { bot: fork }))));
+    const [main, field] = container.querySelectorAll("textarea");
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    const check = async (label: string) => {
+      main!.focus();
+      click([...document.querySelectorAll("button")].find((button) => button.textContent === label)!);
+      await frame();
+      expect(document.activeElement).toBe(field);
+    };
+    flushSync(() => changeDraftAttachmentPending(id, true));
+    flushSync(() => addCitationToDraft(id, pasteAttachment("source"), true));
+    await check("Cancel");
+    flushSync(() => changeDraftAttachmentPending(id, false));
+    await check("Discard");
+    await check("Undo");
+    await check("Retry");
+    flushSync(() => fixture.dispatch.mock.calls.at(-1)![0].onSettled());
+  });
+
+  it("finishes its initial focus after a slow snapshot without taking it from an editor", async () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const loading = { ...bot, awaitingThreadSnapshot: true };
+    render({ bot: loading });
+    const input = container.querySelector("textarea")!;
+    await frame();
+    expect(input.disabled).toBe(true);
+    render({ bot });
+    await frame();
+    expect(document.activeElement).toBe(input);
+    input.blur();
+    render({ bot: loading });
+    render({ bot });
+    await frame();
+    expect(document.activeElement).not.toBe(input);
+    flushSync(() => root.render(null));
+    render({ bot: loading });
+    await frame();
+    const editor = document.createElement("input");
+    document.body.append(editor);
+    editor.focus();
+    render({ bot });
+    await frame();
+    expect(document.activeElement).toBe(editor);
+  });
+
+  it("locks the composer stop during approval submission and unlocks it on failure", () => {
+    render({ bot: { ...bot, busy: true, messages: [{
+      id: "approve", at: 1, role: "bot", kind: "options",
+      card: { requestId: "approve-stop", tool: "Bash", title: "Review", subtitle: "git push", options: ["Allow", "Deny"], allowSession: true },
+    }] } });
+    const stop = container.querySelector<HTMLButtonElement>('[data-composer-end="stop"]')!;
+    expect(stop.disabled).toBe(false);
+    click([...container.querySelectorAll("button")].find((button) => button.textContent === "Approve")!);
+    expect(stop.disabled).toBe(true);
+    click(stop);
+    expect(fixture.dispatch.mock.calls.map(([a]) => a.type)).toEqual(["decideRequest"]);
+    flushSync(() => fixture.dispatch.mock.calls[0]![0].onDecisionFailure("offline", false));
+    expect(stop.disabled).toBe(false);
+    click(stop);
+    expect(fixture.dispatch).toHaveBeenCalledWith({ type: "interrupt", botId: bot.id, threadId: bot.threadId });
+  });
+
+  it.each(["success", "failure", "partial"])("waits for document uploads before citation delivery on %s", async (result) => {
+    const upload = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", vi.fn((url: string) => url.includes("second.pdf") ? Promise.resolve(Response.json({ error: "rejected" }, { status: 400 })) : upload.promise));
+    render({ bot });
+    type("See this");
+    const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const names = result === "partial" ? ["first.pdf", "second.pdf"] : ["first.pdf"];
+    Object.defineProperty(picker, "files", { value: names.map((name) => new File(["PDF"], name, { type: "application/pdf" })) });
+    flushSync(() => picker.dispatchEvent(new Event("change", { bubbles: true })));
+    flushSync(() => addCitationToDraft(`bot:${bot.id}:${bot.threadId}`, pasteAttachment("quote"), true));
+    expect(container.textContent).toContain("Sending when the upload finishes");
+    expect(fixture.dispatch).not.toHaveBeenCalled();
+    upload.resolve(result === "failure" ? Response.json({ error: "rejected" }, { status: 400 }) : Response.json({ path: "/tmp/first.pdf", name: "first.pdf", bytes: 3 }));
+    await vi.waitFor(() => expect(container.textContent).not.toContain("Adding attachments…"));
+    if (result === "success") {
+      expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: "send", text: expect.stringContaining("first.pdf") }));
+      expect(fixture.dispatch.mock.calls[0]![0].text).toContain("quote");
+      fixture.dispatch.mock.calls[0]![0].onSettled();
+    } else {
+      expect(fixture.dispatch).not.toHaveBeenCalled();
+      expect(container.querySelector("textarea")!.value).toBe("See this");
+      expect(container.textContent).toContain("quote");
+      expect(container.textContent).toContain("rejected");
+      if (result === "partial") expect(container.textContent).toContain("first.pdf");
+    }
+  });
+
+  it.each(["chat", "goal"] as const)("validates a retried room image against its original mention in %s", (mode) => {
+    const threadId = "retry-image-" + mode, id = `group:${room.id}:${threadId}`, text = "@Atlas look";
+    const other = { ...peer, name: bot.name, modelSelection: { instanceId: "text-only", model: "fake" } };
+    fixture.instances = [ENGINE, "text-only"].map((instanceId) => ({
+      instanceId, driverKind: "claudeAgent", displayName: instanceId, capabilities: { images: instanceId === ENGINE },
+      snapshot: { state: "available" }, models: { default: "fake", options: [] },
+    }));
+    restoreComposerDraft(id, { text, attachments: [] });
+    editMentionPicks(id, text, text.length, { id: other.id, name: other.name, start: 0 });
+    const requestText = text + '\n\n<attached-image path="/tmp/a.png" name="a.png" />';
+    rememberFailedComposerSend(id, { sendId: threadId, threadId, text, requestText, mentions: [bot.id], channelMode: mode });
+    render({ group: { ...room, threadId }, members: [bot, other] });
+    click([...container.querySelectorAll("button")].find((button) => button.textContent === "Retry")!);
+    expect(fixture.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "sendGroup", threadId, mode, mentions: [bot.id], text: requestText }));
+    fixture.dispatch.mock.calls.at(-1)![0].onSettled();
+  });
+
+  it.each(["bot", "group"])("keeps a pending %s reply target outside the loaded history", (kind) => {
+    const threadId = "old-reply-" + kind, sendId = "pending-" + kind;
+    const draftId = `${kind}:${kind === "bot" ? bot.id : room.id}:${threadId}`;
+    rememberPendingSend({ draftId, threadId, sendId, revision: 0, attachments: [], text: "Answer", requestText: "Answer", replyToId: "older" });
+    recoverPendingSends();
+    render(kind === "bot" ? { bot: { ...bot, threadId } } : { group: { ...room, threadId }, members: [bot, peer] });
+    click(container.querySelector("[data-composer-send]"));
+    expect(fixture.dispatch).toHaveBeenCalledWith(expect.objectContaining({ threadId, sendId, replyToId: "older" }));
+    expect(JSON.parse(sessionStorage.getItem("omb-pending-sends")!)[sendId].replyToId).toBe("older");
+    fixture.dispatch.mock.calls.at(-1)![0].onSettled();
+  });
+
   it("puts the field on its own line above one footer row, on the floating surface", () => {
     render({ bot });
     expect(classes('[data-tour="composer"]')).toEqual(expect.arrayContaining(["rounded-[18px]", "bg-composer", "ring-[0.5px]", "composer-shell", "shadow-(--shadow-composer)"]));
@@ -130,6 +259,7 @@ describe("the Advanced composer in a bot chat", () => {
     expect(classes(".mention-editor")).toContain("basis-full");
     expect(container.querySelector("[data-composer-row] > .mention-editor + [data-composer-tools]")).not.toBeNull();
     expect(classes("[data-composer-row]")).toContain("flex-wrap");
+    expect(container.querySelector("[data-advanced-composer]")).not.toBeNull();
     expect(classes("[data-composer-actions]")).toContain("ms-auto");
     expect(classes("[data-composer-backdrop]")).toContain("top-1/2");
     type("a short one");
@@ -338,6 +468,8 @@ describe("the Advanced composer in a bot chat", () => {
     fixture.queued = { [bot.threadId]: [queuedImage] };
     render({ bot: working });
     flushSync(() => container.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(container.querySelector("textarea")!.placeholder).toBe("Atlas is working. Press Enter to steer now");
+    expect(fixture.dispatch).not.toHaveBeenCalled();
     expect(fixture.dispatch.mock.calls.map(([action]) => action.type)).not.toContain("interrupt");
     expect(fixture.dispatch.mock.calls.map(([action]) => action.type)).not.toContain("steerQueued");
   });
@@ -383,6 +515,192 @@ describe("the Advanced composer in a bot chat", () => {
     expect(fixture.dispatch.mock.calls.map(([action]) => action)).toContainEqual(expect.objectContaining({
       type: "steerQueued", botId: bot.id, threadId: bot.threadId, queueId: "q-image",
     }));
+  });
+
+  it("reuses approvals while typing and switches to a single bounded approval panel for a new request", () => {
+    const check = vi.spyOn(approvals, "pendingApprovals");
+    render({ bot });
+    const initial = check.mock.calls.length;
+    for (const value of ["n", "ni", "你", "你好"]) type(value);
+    expect(check).toHaveBeenCalledTimes(initial);
+    render({ bot: { ...bot, messages: [{
+      id: "ask", at: 1, role: "bot", kind: "options",
+      card: { requestId: "r", tool: "Bash", title: "Review", subtitle: "git push\n".repeat(100), options: ["Allow", "Deny"], allowSession: true },
+    }] } });
+    expect(check).toHaveBeenCalledTimes(initial + 1);
+    expect(container.querySelector("textarea")!.disabled).toBe(true);
+    const panel = container.querySelector<HTMLElement>('[data-ask-card="approval"]')!;
+    expect(panel.classList.contains("max-h-[45dvh]")).toBe(true);
+    expect(panel.querySelector(".overflow-y-auto.overscroll-contain")).not.toBeNull();
+    click(panel.querySelector("button[aria-expanded]"));
+    const action = (label: string) => [...panel.querySelectorAll("button")].find((button) => button.textContent === label)!;
+    const cancel = action("Cancel turn");
+    expect(cancel.disabled).toBe(false);
+    click(action("Approve"));
+    expect(cancel.disabled).toBe(true);
+    click(cancel);
+    expect(fixture.dispatch.mock.calls.map(([a]) => a.type)).toEqual(["decideRequest"]);
+  });
+
+  it("keeps prefetch drafts editable without sending on click, Enter, citation or confirmation", () => {
+    render({ bot, opening: true });
+    const field = container.querySelector("textarea")!;
+    expect(field.disabled).toBe(false);
+    expect(field.getAttribute("aria-busy")).toBe("true");
+    expect(field.placeholder).toBe("Switching conversations…");
+    expect(fixture.model?.readOnly).toBe(true);
+    type("等我确认");
+    expect(sendButton()?.disabled).toBe(true);
+    click(sendButton());
+    flushSync(() => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    flushSync(() => addCitationToDraft(`bot:${bot.id}:${bot.threadId}`, pasteAttachment("quote"), true));
+    render({ bot });
+    expect(fixture.dispatch).not.toHaveBeenCalled();
+    expect(field.value).toBe("等我确认");
+    expect(sendButton()?.disabled).toBe(false);
+    click(sendButton());
+    expect(fixture.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "send", text: expect.stringContaining("quote") }));
+  });
+
+  it("allows cancelling citation delivery while uploading without losing the draft", () => {
+    const id = `bot:${bot.id}:${bot.threadId}`;
+    render({ bot });
+    type("keep this");
+    flushSync(() => changeDraftAttachmentPending(id, true));
+    flushSync(() => addCitationToDraft(id, pasteAttachment("quote"), true));
+    const waiting = [...container.querySelectorAll('[role="status"]')].find((node) => node.textContent?.includes("Sending when the upload finishes"));
+    click(waiting!.querySelector("button"));
+    flushSync(() => changeDraftAttachmentPending(id, false));
+    expect(container.querySelector("textarea")!.value).toBe("keep this");
+    expect(container.textContent).toContain("quote");
+    expect(fixture.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("locks the outgoing thread and its model while switching", () => {
+    render({ bot: { ...bot, switchingTo: "other" } });
+    const field = container.querySelector("textarea")!;
+    expect(field.disabled).toBe(true);
+    expect(field.placeholder).toBe("Switching conversations…");
+    expect(field.getAttribute("aria-busy")).toBe("true");
+    expect(container.querySelector('[data-tour="composer"]')?.getAttribute("aria-busy")).toBe("true");
+    expect(fixture.model?.readOnly).toBe(true);
+  });
+
+  it.each([false, true])("keeps focus and announces an upload while sending is disabled, queue=%s", (busy) => {
+    const id = `bot:${bot.id}:${bot.threadId}`;
+    render({ bot: { ...bot, busy } });
+    const field = container.querySelector("textarea")!;
+    field.focus();
+    type("正文");
+    flushSync(() => changeDraftAttachmentPending(id, true));
+    const button = container.querySelector<HTMLButtonElement>("[data-composer-send]")!;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe("You can send once attachments are ready");
+    expect(button.classList.contains("disabled:opacity-40")).toBe(true);
+    expect(container.querySelector('[role="status"] svg[width="14"]')?.parentElement?.textContent).toBe("Adding attachments…");
+    expect(document.activeElement).toBe(field);
+    flushSync(() => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(fixture.dispatch).not.toHaveBeenCalled();
+    flushSync(() => changeDraftAttachmentPending(id, false));
+    expect(button.disabled).toBe(false);
+    expect(container.textContent).not.toContain("Adding attachments…");
+  });
+
+  it.each(["application/pdf", "image/png"])("blocks a remote %s drop before any upload and explains where to send files", (mime) => {
+    const fetch = vi.fn(async (_url: string) => Response.json({}));
+    vi.stubGlobal("fetch", fetch);
+    render({ bot: { ...bot, id: "cloud:atlas", threadId: "cloud:thread" } });
+    const file = new File(["data"], mime === "image/png" ? "x.png" : "x.pdf", { type: mime });
+    const drop = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), {
+      clientX: 10, clientY: 10, dataTransfer: { types: ["Files"], files: [file] },
+    });
+    flushSync(() => document.body.dispatchEvent(drop));
+    expect(drop.defaultPrevented).toBe(true);
+    expect(container.textContent).toContain("To send files to a My Cloud bot");
+    expect(fetch.mock.calls.filter(([url]) => /\/api\/(files|attachments)/.test(String(url)))).toEqual([]);
+  });
+
+  it("leaves long inline pastes native and keeps end pastes and the queue in one scroll area", () => {
+    fixture.queued = { [bot.threadId]: [queuedImage] };
+    render({ bot: working });
+    const input = container.querySelector("textarea")!;
+    const words = "请翻译【原文】并保留格式";
+    type(words);
+    const paste = (start: number, end: number, text: string) => {
+      input.setSelectionRange(start, end);
+      const event = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
+        clipboardData: { files: [], items: [], types: ["text/plain"], getData: () => text },
+      });
+      flushSync(() => input.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+    const long = "文".repeat(900);
+    expect(paste(3, 7, long)).toBe(false);
+    expect(paste(3, 3, "行\n".repeat(11))).toBe(false);
+    expect(paste(7, words.length, long)).toBe(false);
+    expect(input.value).toBe(words);
+    expect(paste(words.length, words.length, long)).toBe(true);
+    const append = container.querySelector('button[aria-label="Append to message"]')!;
+    const scroll = append.closest(".overscroll-contain")!;
+    expect(scroll.classList.contains("max-h-[35dvh]")).toBe(true);
+    expect(scroll.querySelectorAll(".overflow-y-auto")).toHaveLength(0);
+    expect(scroll.querySelector('[aria-label="Queued messages"]')).not.toBeNull();
+    expect(append.closest(".flex-wrap")?.classList.contains("p-2")).toBe(true);
+    expect(scroll.contains(input)).toBe(false);
+    expect(scroll.contains(container.querySelector("[data-composer-send]"))).toBe(false);
+    click(append);
+    expect(input.value).toBe(`${words}\n\n${long}`);
+  });
+
+  it("shows stop progress only for that turn and restores the queue button on failure", async () => {
+    forgetStops();
+    fixture.queued = { [bot.threadId]: [queuedImage] };
+    render({ bot: working });
+    const api = Promise.withResolvers<unknown>();
+    const error = vi.fn();
+    const stop = () => container.querySelector<HTMLButtonElement>('[data-composer-end="stop"]')!;
+    click(stop());
+    const action = fixture.dispatch.mock.calls.at(-1)![0];
+    flushSync(() => sendStop(() => api.promise, action, error));
+    expect(stop().disabled).toBe(true);
+    expect(stop().querySelector('svg[width="14"].animate-spin')).not.toBeNull();
+    expect(stop().getAttribute("aria-label")).toBe("Stop this turn and continue the queue");
+    expect(container.textContent).toContain("Stopping this turn…");
+    render({ bot: { ...peer, busy: true } });
+    expect(stop().disabled).toBe(false);
+    render({ bot: working });
+    expect(stop().disabled).toBe(true);
+    api.reject(new Error("offline"));
+    await vi.waitFor(() => expect(stop().disabled).toBe(false));
+    expect(error).toHaveBeenCalledOnce();
+    expect(container.textContent).not.toContain("Stopping this turn…");
+    forgetStops();
+  });
+
+  it("isolates an in-flight room stop from the next turn even when the first response arrives late", async () => {
+    forgetStops();
+    const { threadId } = room;
+    const first = Promise.withResolvers<unknown>(), second = Promise.withResolvers<unknown>();
+    const api = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const action = { type: "interruptGroup", groupId: room.id, threadId } as const;
+    const stop = () => container.querySelector<HTMLButtonElement>('[data-composer-end="stop"]')!;
+    render({ group: { ...room, busyBotId: bot.id }, members: [bot, peer] });
+    flushSync(() => noteRuntimeTurn({ threadId, turnId: "one", type: "turn.started" }));
+    flushSync(() => sendStop(api, action, vi.fn()));
+    expect(stop().disabled).toBe(true);
+    sendStop(api, action, vi.fn());
+    expect(api).toHaveBeenCalledOnce();
+    expect(api).toHaveBeenCalledWith("/api/groups/room/interrupt", { method: "POST", body: JSON.stringify({ threadId, turnId: "one" }) });
+    flushSync(() => noteRuntimeTurn({ threadId, turnId: "two", type: "turn.started" }));
+    expect(stop().disabled).toBe(false);
+    flushSync(() => sendStop(api, action, vi.fn()));
+    first.resolve({});
+    await settle();
+    expect(stop().disabled).toBe(true);
+    flushSync(() => noteRuntimeTurn({ threadId, turnId: "two", type: "turn.completed" }));
+    expect(stop().disabled).toBe(false);
+    second.resolve({});
+    forgetStops();
   });
 
   it("keeps the model in the footer while the conversation loads, with the tools put away", () => {

@@ -19,6 +19,7 @@ vi.mock("@/state/store", async (importOriginal) => {
   }) };
 });
 vi.mock("@/lib/analytics", () => ({ track: fixture.track }));
+vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => true, setAdvancedMode: vi.fn() }));
 // The model picker in Advanced mode's footer reads a store this file does not build.
 vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => false }));
@@ -40,6 +41,7 @@ describe("Japanese IME in the real composer", () => {
   const onEditLast = vi.fn();
 
   beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
     restoreComposerDraft(draftId, { text: "", attachments: [] });
@@ -86,6 +88,52 @@ describe("Japanese IME in the real composer", () => {
       }
       expect(fixture.dispatch).not.toHaveBeenCalled();
     }
+  });
+
+  it.each(["@", "/"])("links the %s list and leaves modified keys to their shortcuts", (prefix) => {
+    const input = fill(prefix);
+    const list = container.querySelector('[role="listbox"]')!;
+    const active = () => list.querySelector('[aria-selected="true"]')!;
+    expect(list.id).toBeTruthy();
+    expect(input.getAttribute("aria-controls")).toBe(list.id);
+    expect(input.getAttribute("aria-activedescendant")).toBe(active().id);
+    const first = active().id;
+    for (const [key, init] of [["Enter", { shiftKey: true }], ["Tab", { shiftKey: true }], ["Tab", { ctrlKey: true }], ["ArrowDown", { altKey: true }], ["ArrowUp", { metaKey: true }]] as const) {
+      expect(press(input, key, init).defaultPrevented).toBe(false);
+      expect(input.value).toBe(prefix);
+      expect(active().id).toBe(first);
+    }
+    expect(press(input, "ArrowDown").defaultPrevented).toBe(true);
+    expect(input.getAttribute("aria-activedescendant")).toBe(active().id);
+    expect(press(input, "Tab").defaultPrevented).toBe(true);
+    expect(input.value).not.toBe(prefix);
+    expect(input.hasAttribute("aria-controls")).toBe(false);
+    expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+  });
+
+  it("gives concurrent composers distinct list and active option ids", () => {
+    flushSync(() => root.render(createElement("div", null, createElement(Composer, { bot }), createElement(Composer, { bot: peer }))));
+    const fields = [...container.querySelectorAll("textarea")];
+    for (const field of fields) {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "/");
+      flushSync(() => field.dispatchEvent(new Event("input", { bubbles: true })));
+    }
+    const lists = fields.map((field) => document.getElementById(field.getAttribute("aria-controls")!)!);
+    expect(new Set(lists).size).toBe(2);
+    fields.forEach((field, index) => {
+      expect(lists[index].contains(document.getElementById(field.getAttribute("aria-activedescendant")!))).toBe(true);
+    });
+  });
+
+  it("closes an unmatched mention before Escape blurs the composer", () => {
+    const input = fill("@nobody");
+    input.focus();
+    expect(container.querySelector("[data-mention-unmatched]")).not.toBeNull();
+    expect(press(input, "Escape").defaultPrevented).toBe(true);
+    expect(container.querySelector("[data-mention-unmatched]")).toBeNull();
+    expect(document.activeElement).toBe(input);
+    press(input, "Escape");
+    expect(document.activeElement).not.toBe(input);
   });
 
   it("does not send or edit the previous message while composing", () => {

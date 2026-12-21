@@ -138,9 +138,12 @@ function sidebarBotRow(botId: string): HTMLElement | null {
  * unmounting drops focus to the body, and the panel is gone by then. */
 export function releaseComputerPanelFocus(root: HTMLElement | null, botId: string): void {
   if (!root || !root.contains(document.activeElement)) return;
-  const target = opener?.botId === botId && opener.element?.isConnected ? opener.element
-    : document.querySelector<HTMLElement>('[data-tour="computer"]')
-      ?? sidebarBotRow(botId)
-      ?? document.querySelector<HTMLElement>('[data-tour="composer"] textarea');
+  const target = [
+    opener?.botId === botId ? opener.element : null,
+    document.querySelector<HTMLElement>('[data-tour="computer"]'),
+    document.querySelector('[data-testid="chat-more"]')?.closest("button"),
+  ].find(element => element?.isConnected && onScreen(element))
+    ?? sidebarBotRow(botId)
+    ?? document.querySelector<HTMLElement>('[data-tour="composer"] textarea');
   target?.focus();
 }

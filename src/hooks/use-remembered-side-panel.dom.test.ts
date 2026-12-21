@@ -3,18 +3,20 @@ import { StrictMode, act, createElement as h, useReducer } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { initialState, reducer, type Action } from "@/state/store";
+import { ADVANCED_MODE_KEY } from "@/lib/interface-mode";
 import { SIDE_PANEL_OPEN_KEY, useRememberedSidePanel } from "./use-remembered-side-panel";
 
 let root: Root;
 let container: HTMLElement;
 let send: (action: Action) => void;
 let options = { enabled: true, inspector: true };
+let previewBeside = false;
 
 /** The app's wiring: the real reducer, and the panels App draws from its open flags. */
 function Shell() {
   const [state, dispatch] = useReducer(reducer, initialState);
   send = dispatch;
-  useRememberedSidePanel(state, dispatch, options);
+  useRememberedSidePanel({ ...state, previewBeside }, dispatch, options);
   return h("div", null,
     state.activeView === "chat" && h("main", { "data-view": "chat" }),
     state.appSettingsOpen && h("dialog", { "data-modal": "settings" }),
@@ -36,6 +38,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   options = { enabled: true, inspector: true };
+  previewBeside = false;
   container = document.createElement("div");
   document.body.append(container);
 });
@@ -84,6 +87,20 @@ it("opens the panel again when the person comes back from routines, without forg
 
   await run({ type: "showChat" });
   expect(panel()).toBe("computer");
+});
+
+it("keeps a published app preview on return to chat without restoring the computer after it closes", async () => {
+  localStorage.setItem(ADVANCED_MODE_KEY, "1");
+  await start();
+  await run({ type: "toggleComputer" });
+  await run({ type: "showPublishedApps" });
+  previewBeside = true;
+  await run({ type: "showChat" });
+  expect(panel()).toBeNull();
+  previewBeside = false;
+  await act(async () => root.render(h(Shell)));
+  expect(panel()).toBeNull();
+  expect(localStorage.getItem(SIDE_PANEL_OPEN_KEY)).toBe("computer");
 });
 
 it("leaves panels closed and the choice untouched in the phone layout", async () => {

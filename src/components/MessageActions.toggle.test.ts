@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as mode from "@/lib/interface-mode";
 import { setLocale } from "@/lib/i18n";
 import { COPY_FEEDBACK_MS } from "@/lib/copy-text";
 import { MESSAGE_ROW, MessageActions, menuViewFloor, type MessageMenuItem } from "./MessageActions";
@@ -59,6 +60,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -156,6 +158,45 @@ describe("message actions row", () => {
     await act(async () => { target.dispatchEvent(event); });
     return event.defaultPrevented;
   };
+
+  it.each([["copy", "copied", "Copied"], ["copy-id", "failed", "Copy failed"]])("shows %s feedback at the pointer without scrolling to the end of a long response", async (key, result, label) => {
+    vi.useFakeTimers();
+    vi.spyOn(mode, "useAdvancedMode").mockReturnValue(true);
+    await render(false, [{ key, icon: null, label: key, onSelect: () => Promise.resolve(result) }]);
+    vi.spyOn(tray(), "getBoundingClientRect").mockReturnValue(box(2400, 28));
+    const focus = vi.spyOn(more(), "focus");
+    expect(tray().classList.contains("md:h-7")).toBe(true);
+    await rightClick(body());
+    const menu = tray().querySelector<HTMLElement>("[role=menu]")!;
+    expect(menu.style.top).toBe("-2380px");
+    expect(document.activeElement).toBe(items()[0]);
+    await act(async () => { items()[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    expect(document.activeElement).toBe(items()[1]);
+    expect(more().querySelector("svg")?.getAttribute("width")).toBe("16");
+    await act(async () => items()[3]!.click());
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    const status = tray().querySelector<HTMLElement>("[role=status]")!;
+    expect(status.style.top).toBe(menu.style.top);
+    expect(status.style.left).toBe(menu.style.left);
+    expect(status.textContent).toBe(label);
+    expect(status.querySelector(result === "failed" ? ".text-danger" : ".text-success")).not.toBeNull();
+    await act(async () => { vi.advanceTimersByTime(COPY_FEEDBACK_MS); });
+    expect(tray().querySelector("[role=status]")).toBeNull();
+  });
+
+  it("leaves focus with the editor and returns it without scrolling on context Escape", async () => {
+    const editor = document.createElement("textarea");
+    await render(false, [{ key: "edit", icon: null, label: "Edit", onSelect: () => editor.focus() }]);
+    host.append(editor);
+    const focus = vi.spyOn(more(), "focus");
+    await rightClick(body());
+    await act(async () => items()[3]!.click());
+    expect(document.activeElement).toBe(editor);
+    expect(focus).not.toHaveBeenCalled();
+    await rightClick(body());
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
 
   it("opens the menu with the inline actions first on a right-click of the bubble", async () => {
     await render();

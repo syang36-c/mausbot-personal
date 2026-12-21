@@ -89,6 +89,7 @@ describe("computer panel close hand-off", () => {
 
   it("returns focus to the opener that is still mounted", () => {
     const opener = document.createElement("button");
+    opener.getBoundingClientRect = () => rect({ width: 32, height: 32, right: 32 });
     opener.id = "chat-computer";
     document.body.append(opener);
     rememberComputerPanelOpen({ botId: "scout", opener, tabs: true });
@@ -101,6 +102,7 @@ describe("computer panel close hand-off", () => {
 
   it("falls back to the chat header when the opener was unmounted", () => {
     const chatButton = document.createElement("button");
+    chatButton.getBoundingClientRect = () => rect({ width: 32, height: 32, right: 32 });
     chatButton.dataset.tour = "computer";
     chatButton.id = "chat-computer";
     document.body.append(chatButton);
@@ -113,6 +115,20 @@ describe("computer panel close hand-off", () => {
 
     releaseComputerPanelFocus(root, "scout");
     expect(focusedId()).toBe("chat-computer");
+  });
+
+  it.each([false, true])("returns to More when the header monitor is hidden and the opener is mounted %s", mounted => {
+    const opener = document.createElement("button");
+    if (mounted) document.body.append(opener);
+    rememberComputerPanelOpen({ botId: "scout", opener, tabs: true });
+    const header = document.createElement("header");
+    header.innerHTML = '<button data-tour="computer" hidden></button><button id="more"><span data-testid="chat-more"></span></button>';
+    document.body.append(header);
+    header.querySelector<HTMLElement>("#more")!.getBoundingClientRect = () => rect({ width: 32, height: 32, right: 32 });
+    const root = panel(close());
+    root.querySelector<HTMLElement>("#close")!.focus();
+    releaseComputerPanelFocus(root, "scout");
+    expect(focusedId()).toBe("more");
   });
 
   it("keeps focus where it is when no fallback target exists", () => {
