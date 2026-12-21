@@ -75,7 +75,7 @@ cd "$B"
 touch "$B/build.start"
 for try in 1 2; do
   echo "building $SHA (about 3 minutes), log: $B/build.log"
-  cmd.exe /c 'C:\Users\admin\mausbot-build\build.cmd' > "$B/build.log" 2>&1 || true
+  heavy tsc cmd.exe /c 'C:\Users\admin\mausbot-build\build.cmd' > "$B/build.log" 2>&1 || true
   tail -n 1 "$B/build.log" | tr -d '\r' | grep -qx '=== BUILD OK' && break
   # A fetch failure for dl.google.com is the network.
   if [ "$try" = 1 ] && grep -q 'fetch failed' "$B/build.log"; then continue; fi

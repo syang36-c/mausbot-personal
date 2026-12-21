@@ -16,7 +16,7 @@ OPENMAUSBOT_KEY_ALIAS=$(cat "$KEYS/alias.txt") OPENMAUSBOT_KEYSTORE_PASSWORD=$(c
 export OPENMAUSBOT_KEY_ALIAS OPENMAUSBOT_KEYSTORE_PASSWORD
 IFS=. read -r ver_major ver_minor ver_patch <<< "${version%%-*}"
 version_code=$((10#$ver_major * 10000 + 10#$ver_minor * 100 + 10#$ver_patch))
-(cd android && bash ./gradlew :app:assembleRelease -PversionName="$version" -PversionCode="$version_code" --console=plain -q)
+(cd android && heavy gradle bash ./gradlew :app:assembleRelease -PversionName="$version" -PversionCode="$version_code" --console=plain -q)
 
 dir=$(mktemp -d)
 apk=OpenMausBot-Android-$version.apk

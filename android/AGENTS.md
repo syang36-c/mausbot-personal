@@ -7,7 +7,7 @@
 Run from `android/` (SDK at `~/android-sdk`, Gradle cache at `~/.gradle`):
 
 ```bash
-ANDROID_HOME=~/android-sdk bash ./gradlew :core:test --tests '<Class.method>' :app:compileDebugKotlin --console=plain -q
+ANDROID_HOME=~/android-sdk heavy gradle bash ./gradlew :core:test --tests '<Class.method>' :app:compileDebugKotlin --console=plain -q
 ```
 
 `E2eTunnelInteropTest` spawns `../companion/src/e2e/interop-server.ts` with `node` and skips when `../companion` is absent.
