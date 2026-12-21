@@ -1,0 +1,22 @@
+#!/bin/sh
+# Runs before every commit and merge commit that stages TypeScript: `pnpm typecheck` on the staged tree, about 20 s.
+# Vitest strips types and a clean merge can import a name twice, so the Windows build was the first to see either.
+# The check reads a copy of the index, so another agent's unstaged work in this checkout neither fails it nor hides
+# an error. A fast-forward merge or a cherry-pick runs no hook; scripts/win-install.sh's build still checks those.
+#
+# Skip once with `git commit --no-verify`, or for a session with OMB_SKIP_HOOKS=1.
+[ -z "$OMB_SKIP_HOOKS" ] || exit 0
+git diff --cached --name-only --diff-filter=d | grep -qE '\.tsx?$|(^|/)(tsconfig[^/]*|package)\.json$' || exit 0
+# A linked worktree has no dependencies of its own; the main checkout's serve every worktree.
+modules=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/node_modules
+[ -x "$modules/.bin/tsc" ] || { echo "pre-commit: no dependencies in $modules, so nothing type-checked this commit"; exit 0; }
+tree=$(mktemp -d) || exit 1
+trap 'rm -rf "$tree"' EXIT
+git checkout-index -a --prefix="$tree/" || exit 1
+ln -s "$modules" "$tree/node_modules"
+cd "$tree" || exit 1
+# This machine queues every tsc behind one lock (see ~/.agents/AGENTS.md, Shared Machine Memory).
+if command -v heavy >/dev/null 2>&1; then heavy tsc pnpm -s typecheck; else pnpm -s typecheck; fi
+status=$?
+[ "$status" = 0 ] || echo "pre-commit: \`pnpm typecheck\` fails on what you staged (exit $status; 75 means the heavy queue never started it, so commit again). Fix the errors above; paths are relative to the repository root."
+exit "$status"

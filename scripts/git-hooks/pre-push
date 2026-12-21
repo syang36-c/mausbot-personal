@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs before every push, in seconds: lint on the files this push changes, the locale check when a catalog changed, and
-# the size and vocabulary guards when a source they read changed (scripts/pre-push-check.mjs). The typecheck and the
-# suite stay in CI. A checkout without dependencies, as an agent's worktree often is, checks nothing and lets the push go.
+# the size and vocabulary guards when a source they read changed (scripts/pre-push-check.mjs). The typecheck runs
+# before each commit (pre-commit); the suite stays in CI. A checkout without dependencies, as an agent's worktree often is, checks nothing and lets the push go.
 #
 # Installed by `pnpm install` through scripts/install-git-hooks.mjs (sets core.hooksPath). Skip once with
 # `git push --no-verify`, or for a session with OMB_SKIP_HOOKS=1.
