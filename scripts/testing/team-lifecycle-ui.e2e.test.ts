@@ -201,7 +201,8 @@ if (!enabled) console.log("skipping team lifecycle UI e2e: set OMB_UI_E2E=1 to i
     // requiring the team map. Cancel and Escape must leave its brief intact.
     await api("/api/sidebar-sections", "POST", { name: "Sidebar empty" });
     await api("/api/section-context?section=Sidebar%20empty", "PUT", { text: "Keep this until deletion is confirmed." });
-    await click("Delete Sidebar empty department");
+    await click("Actions for Sidebar empty department");
+    await click("Delete department");
     await expect.poll(snapshot).toContain('alertdialog "Delete Sidebar empty department?"');
     expect(await focused()).toBe("Cancel");
     await ui("press", "--keys", "Shift+Tab");
@@ -209,27 +210,31 @@ if (!enabled) console.log("skipping team lifecycle UI e2e: set OMB_UI_E2E=1 to i
     await ui("press", "--keys", "Tab");
     expect(await focused()).toBe("Cancel");
     await ui("press", "--keys", "Escape");
-    await expect.poll(focused).toBe("Delete Sidebar empty department");
+    await expect.poll(focused).toBe("Actions for Sidebar empty department");
     expect((await api("/api/sidebar-sections")).sections).toContain("Sidebar empty");
     expect((await api("/api/section-context?section=Sidebar%20empty")).text).toBe("Keep this until deletion is confirmed.");
-    await click("Delete Sidebar empty department");
+    await click("Actions for Sidebar empty department");
+    await click("Delete department");
     await click("Cancel");
-    await expect.poll(focused).toBe("Delete Sidebar empty department");
+    await expect.poll(focused).toBe("Actions for Sidebar empty department");
     expect((await api("/api/sidebar-sections")).sections).toContain("Sidebar empty");
-    await click("Delete Sidebar empty department");
+    await click("Actions for Sidebar empty department");
+    await click("Delete department");
+    await expect.poll(snapshot).toContain('alertdialog "Delete Sidebar empty department?"');
     await click("Delete department");
     await expect.poll(async () => (await api("/api/sidebar-sections")).sections.includes("Sidebar empty")).toBe(false);
     await expect.poll(() => evaluate('Boolean(document.querySelector("[data-sidebar-section-id=\\"section:Sidebar empty\\"]"))')).toBe(false);
     expect((await fetch(`${info.url}/api/section-context?section=Sidebar%20empty`)).status).toBe(404);
 
-    // The visible delete button shares the established keep-members behavior:
+    // Delete from the department's actions menu shares the established keep-members behavior:
     // active, pinned and archived bots move to General with their chats intact.
     await control("send", "--bot", a.id, "--text", "Keep this conversation when its sidebar section is deleted.");
     expect(await control("wait", "--bot", a.id, "--timeout", "30")).toMatchObject({ status: "settled" });
     const transcript = (await control("messages", "--bot", a.id, "--limit", "10") as any).messages;
     expect(transcript.length).toBeGreaterThan(0);
-    const deleteSectionByIcon = async (name: string) => {
-      await click(`Delete ${name} department`);
+    const deleteSectionByMenu = async (name: string) => {
+      await click(`Actions for ${name} department`);
+      await click("Delete department");
       await expect.poll(snapshot).toContain(`alertdialog "Delete ${name} department?"`);
       expect(await focused()).toBe("Cancel");
       expect(await evaluate("document.querySelector('[role=alertdialog]')?.textContent")).toContain(
@@ -250,12 +255,12 @@ if (!enabled) console.log("skipping team lifecycle UI e2e: set OMB_UI_E2E=1 to i
       const sectionRow = `[data-sidebar-section-id="section:${member.name}"] [data-sidebar-bot-row="${a.id}"]`;
       await expect.poll(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(sectionRow)}))`)).toBe(!member.pinned && !member.hidden);
       if (member.pinned) {
-        await expect.poll(() => evaluate(`Boolean(document.querySelector('[data-sidebar-section-id="builtin:pinned"] [data-sidebar-bot-row="${a.id}"]'))`)).toBe(true);
+        await expect.poll(() => evaluate(`Boolean(document.querySelector('[data-sidebar-head-bots] [data-sidebar-bot-row="${a.id}"]'))`)).toBe(true);
       }
       if (member.hidden) {
         await expect.poll(() => evaluate(`Boolean(document.querySelector('[data-sidebar-bot-row="${a.id}"]'))`)).toBe(false);
       }
-      await deleteSectionByIcon(member.name);
+      await deleteSectionByMenu(member.name);
       const survivor = (await api("/api/bots?messages=0")).bots.find((bot: any) => bot.id === a.id);
       expect(survivor).toMatchObject({ id: a.id, name: a.name, pinned: member.pinned, hidden: member.hidden });
       expect(survivor.section).toBeUndefined();
@@ -270,7 +275,7 @@ if (!enabled) console.log("skipping team lifecycle UI e2e: set OMB_UI_E2E=1 to i
     expect(roomTranscript.length).toBeGreaterThan(0);
     await expect.poll(snapshot).toContain("Sidebar room");
     expect((await api("/api/bots?messages=0")).bots.some((bot: any) => bot.section === "Sidebar group")).toBe(false);
-    await deleteSectionByIcon("Sidebar group");
+    await deleteSectionByMenu("Sidebar group");
     const survivingState = await api("/api/bots?messages=0");
     expect(survivingState.bots.map((bot: any) => bot.id)).toEqual(expect.arrayContaining([a.id, b.id]));
     const survivingRoom = survivingState.groups.find((room: any) => room.id === group.id);

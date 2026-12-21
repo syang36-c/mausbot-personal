@@ -5,6 +5,7 @@ import { useStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import { nextShortcutBot, shortcutBots, shownBotIds } from "@/lib/sidebar-shortcut-order";
 import { useShowThreads } from "@/lib/thread-preferences";
+import { BotThreadsPane } from "@/components/BotThreadsPane";
 import { useWelcomeViewer } from "@/components/onboarding/welcome-viewer";
 import { PageViewerContext } from "@/lib/cloud-sign-in";
 import {
@@ -568,7 +569,8 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       ) : group ? (
         <GroupView key={group.id} group={group} />
       ) : bot ? (
-        <HandoffExchangeHost bot={shownChat ?? bot}><ChatView bot={shownChat ?? bot} /></HandoffExchangeHost>
+        <>{advanced && showThreads && sidebarInline && !phoneLayout && !isPlaceId((shownChat ?? bot).id) && <BotThreadsPane bot={shownChat ?? bot} />}
+        <HandoffExchangeHost bot={shownChat ?? bot}><ChatView bot={shownChat ?? bot} /></HandoffExchangeHost></>
       ) : noEngines ? (
         <NoEngines />
       ) : (

@@ -173,8 +173,9 @@ describe("switch on: one list", () => {
     expect(drawn().filter((item) => item !== "Bots")).toEqual(["git", "ledger", "Finance", "finn", "My Cloud", "scout", "tech"]);
     expect(q('[data-sidebar-section-id="builtin:unread"]')).toBeNull();
     expect(q("[data-other-place]")).toBeNull();
-    expect(q('[data-sidebar-bot-row="cloud:scout"]')!.textContent).toContain("Open issues");
-    expect(q('[data-sidebar-bot-row="cloud:tech"]')!.textContent).toContain("Deploy passed on staging.");
+    // Advanced's desktop rows are a face and a name; the open bot's threads are in the pane beside the sidebar.
+    expect(q('[data-sidebar-bot-row="cloud:scout"]')!.textContent?.includes("Open issues")).toBe(!advanced);
+    expect(q('[data-sidebar-bot-row="cloud:tech"]')!.textContent?.includes("Deploy passed on staging.")).toBe(!advanced);
   });
 
   it("unread rows of both places keep their places", async () => {

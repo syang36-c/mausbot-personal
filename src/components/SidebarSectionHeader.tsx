@@ -1,4 +1,4 @@
-import { ChevronRight, Folder, FolderOpen, GripVertical, LayoutTemplate, MoreHorizontal, Trash2 } from "lucide-react";
+import { ChevronRight, Folder, FolderOpen, GripVertical, MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 
 import { cn } from "@/lib/cn";
@@ -23,8 +23,6 @@ export function SidebarSectionHeader({
   onDragStart,
   onDragEnd,
   onMove,
-  onDelete,
-  onShare,
   onContextMenu,
   line = false,
   onMenu,
@@ -49,8 +47,6 @@ export function SidebarSectionHeader({
   onDragStart?: (event: DragEvent<HTMLElement>) => void;
   onDragEnd?: () => void;
   onMove?: (direction: -1 | 1) => void;
-  onDelete?: () => void;
-  onShare?: () => void;
   onContextMenu?: (event: MouseEvent<HTMLDivElement>) => void;
   line?: boolean;
   onMenu?: (button: HTMLButtonElement) => void;
@@ -167,7 +163,7 @@ export function SidebarSectionHeader({
 
   const mark = department && <><Mark size={markSize} aria-hidden="true" data-section-mark-icon="" className={cn("shrink-0", markTone)} />{dot}</>;
   return (
-    <div className={cn("flex items-center gap-1 rounded-md px-2 pb-1", dropMark)} data-section={name} data-section-drop={dropInto ? "" : undefined} tabIndex={onContextMenu ? -1 : undefined} onContextMenu={naming ? undefined : onContextMenu}>
+    <div className={cn("group/section flex items-center gap-1 rounded-md px-2 pb-1", dropMark)} data-section={name} data-section-drop={dropInto ? "" : undefined} tabIndex={onContextMenu ? -1 : undefined} onContextMenu={naming ? undefined : onContextMenu}>
       {naming ? <>{mark}<SectionNameField {...naming} /></> : onToggle ? (
         <button
           type="button"
@@ -196,26 +192,17 @@ export function SidebarSectionHeader({
           {attentionLabel && <span className="sr-only">{attentionLabel}</span>}
         </div>
       )}
-      {onShare && !naming && (
+      {onMenu && !naming && (
         <button
           type="button"
-          onClick={onShare}
-          aria-label={t("template.saveDepartment", { name })}
-          title={t("template.saveDepartment", { name })}
-          className="flex size-6 shrink-0 items-center justify-center rounded text-ink-secondary hover:bg-raised hover:text-ink"
+          aria-label={t("team.actions", { name })}
+          title={t("team.actions", { name })}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={(event) => onMenu(event.currentTarget)}
+          className="flex size-6 shrink-0 items-center justify-center rounded text-ink-secondary opacity-0 hover:bg-raised hover:text-ink focus-visible:opacity-100 group-hover/section:opacity-100 group-focus-within/section:opacity-100 aria-expanded:bg-raised aria-expanded:opacity-100 touch:opacity-100"
         >
-          <LayoutTemplate size={13} aria-hidden="true" />
-        </button>
-      )}
-      {onDelete && !naming && (
-        <button
-          type="button"
-          onClick={onDelete}
-          aria-label={t("sidebar.section.deleteAria", { name })}
-          title={t("sidebar.section.deleteAria", { name })}
-          className="flex size-6 shrink-0 items-center justify-center rounded text-ink-secondary hover:bg-danger/10 hover:text-danger"
-        >
-          <Trash2 size={13} aria-hidden="true" />
+          <MoreHorizontal size={13} aria-hidden="true" />
         </button>
       )}
       {reorderable && (

@@ -126,7 +126,6 @@ describe("Simple-mode sidebar layout", () => {
     const lines = headers(tree);
     expect(lines.map((header) => [header.props.name, header.props.line, "count" in header.props])).toEqual([["Group chats", true, false], ["Work", true, false]]);
     expect(lines[0]!.props.onMenu).toBeUndefined();
-    expect(lines[1]!.props.onDelete).toBeUndefined();
     expect(lines[1]!.props.onMenu).toBeTypeOf("function");
     expect(labelled(tree, "Add or remove bots in Work")).toBe(false);
     const card = tree.find((node) => node.props["data-sidebar-section-id"] === userSectionId("Work"))!;
@@ -185,16 +184,18 @@ describe("Simple-mode sidebar layout", () => {
     }
   });
 
-  it("keeps Advanced's Pinned heading and rows, with the Chief as a row", () => {
+  it("lists Advanced's pinned bots right under the Chief, with no Pinned heading", () => {
     fixture.advanced = true;
     fixture.state = { ...fixture.state, bots: [bot("chief", { chiefOfStaff: true }), bot("atlas", { pinned: true }), bot("bea")] };
     const { tree } = render();
     expect(tree.some((node) => node.type === SidebarTileGrid)).toBe(false);
-    expect(sectionOrder(tree)).toContain(PINNED_SECTION_ID);
+    expect(sectionOrder(tree)).not.toContain(PINNED_SECTION_ID);
+    expect(headers(tree).map((header) => header.props.name)).not.toContain("Pinned");
+    const head = tree.find((node) => node.props["data-sidebar-head-bots"] !== undefined)!;
+    const [chief, roster] = Children.toArray(head.props.children as ReactNode) as ReactElement<Props>[];
+    expect((chief!.props.bot as Bot).id).toBe("chief");
+    expect((roster!.props as Parameters<typeof PinnedBotRoster>[0]).bots.map((candidate) => candidate.id)).toEqual(["atlas"]);
     expect(listedBots(tree)).toEqual(["chief", "bea"]);
-    const roster = tree.find((node) => node.type === PinnedBotRoster)!.props as Parameters<typeof PinnedBotRoster>[0];
-    expect(roster.bots.map((candidate) => candidate.id)).toEqual(["atlas"]);
-    expect(headers(tree).map((header) => header.props.name)).toContain("Pinned");
   });
 
   it("draws the same faint edge in both modes, with the Simple footer in Simple mode and Advanced's footer in Advanced", () => {
@@ -218,17 +219,14 @@ describe("Simple-mode sidebar layout", () => {
     expect(labelled(tree, "Add or remove bots in Work")).toBe(false);
   });
 
-  it("keeps Advanced's headings, trash button and order", () => {
+  it("keeps Advanced's headings and order, with the team menu only on a department", () => {
     fixture.advanced = true;
     const { tree } = render();
     expect(sectionOrder(tree)).toEqual([CHANNELS_SECTION_ID, BOTS_SECTION_ID, userSectionId("Work")]);
     const all = headers(tree);
     expect(all.map((header) => header.props.name)).toEqual(["Group chats", "Bots", "Work"]);
-    for (const header of all) {
-      expect(header.props.line).toBe(false);
-      expect(header.props.onMenu).toBeUndefined();
-    }
-    expect(all[2]!.props.onDelete).toBeTypeOf("function");
+    for (const header of all) expect(header.props.line).toBe(false);
+    expect(all.map((header) => typeof header.props.onMenu)).toEqual(["undefined", "undefined", "function"]);
     expect(labelled(tree, "Add or remove bots in Work")).toBe(true);
   });
 
@@ -495,7 +493,9 @@ describe("unread bots keep their place", () => {
 
     fixture.advanced = true;
     tree = render().tree;
-    expect(sectionOrder(tree)).toEqual([PINNED_SECTION_ID, CHANNELS_SECTION_ID, BOTS_SECTION_ID, userSectionId("Work")]);
+    expect(sectionOrder(tree)).toEqual([CHANNELS_SECTION_ID, BOTS_SECTION_ID, userSectionId("Work")]);
     expect(listedBots(tree)).toEqual(["chief", "bea", "cora"]);
+    const head = tree.find((node) => node.props["data-sidebar-head-bots"] !== undefined)!;
+    expect((Children.toArray(head.props.children as ReactNode).at(-1) as ReactElement<Parameters<typeof PinnedBotRoster>[0]>).props.bots.map((candidate) => candidate.id)).toEqual(["atlas"]);
   });
 });

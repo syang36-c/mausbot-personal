@@ -883,7 +883,7 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
       <div
         ref={scrollRef}
         className="glass-scroller h-full overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 [overflow-anchor:none] [scrollbar-width:none]" data-top-fade={simpleHead && !headTabs ? "" : undefined}
-        {...composerDock.cut({ scrollPaddingBottom: composerDock.pad })}
+        {...composerDock.cut({ scrollPaddingBottom: composerDock.pad, "--composer-dock-height": `${composerDock.height}px` } as CSSProperties)}
         {...scrollHandlers}
       >
         <div
@@ -978,8 +978,8 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
       <div ref={setPagePane} data-page-pane-slot className="contents" style={{ "--page-pane-bottom": `${composerDock.box}px` } as CSSProperties} />
 
       <div ref={composerDockRef} data-chat-welcome={welcome ? "" : undefined} className={welcome ? WELCOME_DOCK : "pointer-events-none absolute inset-x-0 bottom-0 z-[2] chat-column-dock"}>{welcome && <ChatWelcomeHead bot={bot} />}
-      {skillBurger && <SkillBurgerSlot botId={bot.id} threadId={bot.threadId} busy={Boolean(bot.busy)} canWrite={mayWrite} messages={messages} liveTools={liveTools} transcriptKey={transcriptKey} />}
       {showJumpToLatest && <div className="relative"><JumpToLatestButton onClick={jumpToLatest} className="pointer-events-auto bottom-2" /></div>}
+      {skillBurger && <SkillBurgerSlot botId={bot.id} threadId={bot.threadId} busy={Boolean(bot.busy)} canWrite={mayWrite} messages={messages} liveTools={liveTools} transcriptKey={transcriptKey} />}
       {atLatest && <BotExchangeLine />}{canWrite !== false && <CloudSignInLine bot={bot} />}
       <LiveCallBar bot={bot} /><CallOverlay bot={bot} />
       {canWrite === false ? (

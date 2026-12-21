@@ -34,6 +34,7 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => true }));
 
 const { Sidebar } = await import("./Sidebar");
+const { BotThreadsPane } = await import("./BotThreadsPane");
 const { BotEditorStore, initialState, reducer } = await import("@/state/store");
 const { setLocale, t } = await import("@/lib/i18n");
 
@@ -72,7 +73,9 @@ let root: Root;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 async function draw() {
   const value = { state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
-  flushSync(() => root.render(createElement(BotEditorStore, { value, children: createElement(Sidebar, { open: true, onClose: () => {} }) })));
+  // The threads pane beside the sidebar stays open on Atlas, whose threads these count.
+  const children = [createElement(Sidebar, { key: "sidebar", open: true, onClose: () => {} }), createElement(BotThreadsPane, { key: "pane", bot: bot("atlas") })];
+  flushSync(() => root.render(createElement(BotEditorStore, { value, children })));
   await settle();
 }
 const threadTitles = ["Report draft", "Budget check", "Old notes"];
@@ -108,12 +111,6 @@ beforeAll(async () => {
   document.body.append(container);
   root = createRoot(container);
   await draw();
-  const toggle = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("task.expandNamed", { name: "Atlas" })}"]`);
-  toggle!.click();
-  await settle();
-  // The older threads sit behind Other threads until it is opened.
-  document.querySelector<HTMLElement>("[data-sidebar-other-threads]")!.click();
-  await settle();
 });
 afterAll(() => {
   root.unmount();
@@ -123,7 +120,7 @@ afterAll(() => {
 });
 
 describe("sidebar rows", () => {
-  it("draws every bot row and the open thread list", () => {
+  it("draws every bot row, and the open bot's threads in the pane beside it", () => {
     for (const id of ["atlas", "scout", "pepper"]) expect(document.querySelector(`[data-sidebar-bot-row="${id}"]`)).not.toBeNull();
     for (const id of ["atlas-now", "atlas-earlier", "atlas-old"]) expect(document.querySelector(`[data-sidebar-thread-row="${id}"]`)).not.toBeNull();
     expect(document.body.textContent).toContain(t("task.updated.hours", { count: 1 }));

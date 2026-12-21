@@ -2344,7 +2344,6 @@
   "sidebar.section.expandReorder": "展開 {name}。按 Alt+上／下鍵可調整順序。",
   "sidebar.section.collapseReorder": "收合 {name}。按 Alt+上／下鍵可調整順序。",
   "sidebar.section.dragToReorder": "拖曳以調整順序",
-  "sidebar.section.deleteAria": "刪除 {name} 部門",
   "sidebar.profile.you": "你",
   "sidebar.account.automationsNeedYou": "自動化需要你處理",
   "sidebar.account.moveNeedsYou": "移至我的 Cloud 需要你處理",

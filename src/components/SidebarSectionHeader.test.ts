@@ -79,13 +79,13 @@ describe("SidebarSectionHeader", () => {
     expect(heading()).toContain("text-[13px] leading-[18px] text-ink-secondary");
   });
 
-  it.each([false, true])("keeps delete separate from collapse and the context menu, collapsed=%s", (collapsed) => {
+  it.each([false, true])("keeps the department's actions button separate from collapse and the context menu, shown on hover, collapsed=%s", (collapsed) => {
     const onContextMenu = () => {};
     const element = SidebarSectionHeader({
       name: "Work",
       collapsed,
       onToggle: () => {},
-      onDelete: () => {},
+      onMenu: () => {},
       onContextMenu,
       reorderable: true,
       dragging: false,
@@ -94,26 +94,12 @@ describe("SidebarSectionHeader", () => {
 
     expect(element.props.onContextMenu).toBe(onContextMenu);
     expect(html).toContain('tabindex="-1"');
-    expect(html).toContain('aria-label="Delete Work department"');
     expect(html).toContain(`aria-expanded="${!collapsed}"`);
     expect(html.match(/<button\b/g)).toHaveLength(2);
-    expect(html.indexOf("</button>")).toBeLessThan(html.indexOf('aria-label="Delete Work department"'));
-  });
-
-  it("offers Save as template beside Delete in Advanced, and calls it on click", () => {
-    const onShare = vi.fn();
-    const element = SidebarSectionHeader({ name: "Work", collapsed: false, onToggle: () => {}, onShare, onDelete: () => {}, reorderable: true, dragging: false });
-    const html = renderToStaticMarkup(element);
-    expect(html).toContain('aria-label="Save Work as a template"');
-    expect(html.indexOf('aria-label="Save Work as a template"')).toBeLessThan(html.indexOf('aria-label="Delete Work department"'));
-    const find = (node: ReactNode): ReactElement<{ "aria-label"?: string; onClick?: () => void }> | undefined => {
-      if (!isValidElement<{ "aria-label"?: string; children?: ReactNode }>(node)) return undefined;
-      if (node.props["aria-label"] === "Save Work as a template") return node as ReactElement<{ onClick?: () => void }>;
-      for (const child of Children.toArray(node.props.children)) { const found = find(child); if (found) return found; }
-      return undefined;
-    };
-    find(element)!.props.onClick!();
-    expect(onShare).toHaveBeenCalledOnce();
+    expect(html.indexOf("</button>")).toBeLessThan(html.indexOf('aria-label="Actions for Work department"'));
+    expect(html).toMatch(/aria-label="Actions for Work department"[^>]*class="[^"]*\bopacity-0\b[^"]*\bgroup-hover\/section:opacity-100\b/);
+    expect(html).not.toContain("lucide-trash");
+    expect(html).not.toContain("lucide-layout-template");
   });
 
   it("renders collapsed attention signals in the heading", () => {
@@ -168,7 +154,7 @@ describe("SidebarSectionHeader as a Simple-mode line", () => {
 
   it("draws a quiet 13px name with no hairline, and a ⋯ team menu button that shows on hover, with no trash or grip", () => {
     const onMenu = vi.fn();
-    const element = line({ onMenu, onDelete: () => {} });
+    const element = line({ onMenu });
     const html = renderToStaticMarkup(element);
     expect(html).toContain('data-sidebar-section-line=""');
     expect(html).toMatch(/text-\[13px\] leading-\[18px\] text-ink-secondary/);

@@ -2602,7 +2602,6 @@
   "sidebar.section.expandReorder": "ขยาย {name} กด Alt+ขึ้น/ลง เพื่อจัดลำดับใหม่",
   "sidebar.section.collapseReorder": "ยุบ {name} กด Alt+ขึ้น/ลง เพื่อจัดลำดับใหม่",
   "sidebar.section.dragToReorder": "ลากเพื่อจัดลำดับใหม่",
-  "sidebar.section.deleteAria": "ลบแผนก {name}",
   "sidebar.profile.you": "คุณ",
   "sidebar.account.automationsNeedYou": "ระบบอัตโนมัติต้องการให้คุณดำเนินการ",
   "sidebar.account.moveNeedsYou": "การย้ายไปยัง My Cloud ต้องการให้คุณดำเนินการ",

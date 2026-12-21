@@ -2599,7 +2599,6 @@
   "sidebar.section.expandReorder": "Espandi {name}. Alt+Su/Giù lo riordina.",
   "sidebar.section.collapseReorder": "Comprimi {name}. Alt+Su/Giù lo riordina.",
   "sidebar.section.dragToReorder": "Trascina per riordinare",
-  "sidebar.section.deleteAria": "Elimina il reparto {name}",
   "sidebar.profile.you": "Tu",
   "sidebar.account.automationsNeedYou": "Le automazioni ti aspettano",
   "sidebar.account.moveNeedsYou": "Il trasferimento su My Cloud ti aspetta",

@@ -2501,6 +2501,11 @@ body {
   margin-inline: auto;
   max-width: calc(var(--chat-column-max) + 2rem);
 }
+.glass-scroller[data-composer-cut]:has(~ .chat-column-dock [data-skill-burger]) {
+  --composer-cut: linear-gradient(to top, transparent var(--composer-dock-height), black calc(var(--composer-dock-height) + 12px));
+  mask-image: var(--scroller-top-mask, linear-gradient(black, black)), var(--composer-cut);
+  mask-composite: intersect;
+}
 @media (prefers-reduced-transparency: reduce) {
   .glass-bar::before {
     background: var(--glass-tint, var(--color-panel));

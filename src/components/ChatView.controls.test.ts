@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -360,6 +361,20 @@ describe("header name", () => {
 });
 
 describe("glass header", () => {
+  it("fades above the entire dock only with a skill burger and places the jump button above it", () => {
+    const markup = renderToStaticMarkup(createElement(ChatView, { bot }));
+    expect(markup).toMatch(/data-composer-cut="" style="[^"]*--composer-dock-height:\d+px/);
+    const source = readFileSync("src/components/ChatView.tsx", "utf8");
+    expect(source).toMatch(/<JumpToLatestButton [^\n]+\s+\{skillBurger && <SkillBurgerSlot /);
+    const css = readFileSync("src/styles.css", "utf8");
+    expect(markup).toMatch(/data-composer-cut=""[\s\S]*class="[^"]* chat-column-dock"/);
+    const rule = css.split(".glass-scroller[data-composer-cut]:has(~ .chat-column-dock [data-skill-burger]) {")[1]?.split("}")[0];
+    expect(rule).toContain("transparent var(--composer-dock-height)");
+    expect(rule).toContain("calc(var(--composer-dock-height) + 12px)");
+    expect(rule).toContain("mask-image: var(--scroller-top-mask");
+    expect(rule).toContain("mask-composite: intersect");
+  });
+
   it("floats the header over the transcript, which starts below it and scrolls on underneath", () => {
     const markup = renderToStaticMarkup(createElement(ChatView, { bot }));
     const frame = markup.indexOf("data-glass-frame");

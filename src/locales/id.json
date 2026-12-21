@@ -2727,7 +2727,6 @@
   "sidebar.section.expandReorder": "Perluas {name}. Alt+Up/Down mengubah urutannya.",
   "sidebar.section.collapseReorder": "Ciutkan {name}. Alt+Up/Down mengubah urutannya.",
   "sidebar.section.dragToReorder": "Seret untuk mengubah urutan",
-  "sidebar.section.deleteAria": "Hapus departemen {name}",
   "sidebar.profile.you": "Anda",
   "sidebar.account.automationsNeedYou": "Otomatisasi perlu tindakan Anda",
   "sidebar.account.moveNeedsYou": "Pemindahan ke My Cloud perlu tindakan Anda",

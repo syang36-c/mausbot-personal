@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// The real mode and thread preferences: a browser put back on Advanced mode at boot sees its thread folders in the
-// sidebar again; Simple mode keeps one conversation per bot there.
+// The real mode and thread preferences: a browser put back on Advanced mode at boot sees its thread folders again, in the
+// threads pane beside the sidebar as the app draws it; Simple mode keeps one conversation per bot in the sidebar.
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -23,6 +23,9 @@ const { settleInterfaceMode } = await import("@/lib/new-look");
 settleInterfaceMode();
 const { readAdvancedMode, setAdvancedMode } = await import("@/lib/interface-mode");
 const { Sidebar } = await import("./Sidebar");
+const { BotThreadsPane } = await import("./BotThreadsPane");
+const { useAdvancedMode } = await import("@/lib/interface-mode");
+const { useShowThreads } = await import("@/lib/thread-preferences");
 const { BotEditorStore, initialState } = await import("@/state/store");
 const { setLocale, t } = await import("@/lib/i18n");
 
@@ -39,10 +42,15 @@ const state: AppState = {
   instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test", snapshot: { state: "available" } } as InstanceInfo],
 };
 let root: Root;
+/** The sidebar, and the threads pane App draws beside it in Advanced with threads shown. */
+function Desk() {
+  const advanced = useAdvancedMode(), threads = useShowThreads(), pane = advanced && threads;
+  return [createElement(Sidebar, { key: "sidebar", open: true, onClose: () => {} }), pane && createElement(BotThreadsPane, { key: "pane", bot: atlas })];
+}
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 async function draw() {
   const value = { state, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
-  flushSync(() => root.render(createElement(BotEditorStore, { value, children: createElement(Sidebar, { open: true, onClose: () => {} }) })));
+  flushSync(() => root.render(createElement(BotEditorStore, { value, children: createElement(Desk) })));
   await settle();
 }
 // Simple mode's hover list carries the same name as the tree's disclosure, so the tree's is the one that is not the list's.
@@ -71,11 +79,7 @@ describe("thread folders after Advanced mode comes back", () => {
     expect(readAdvancedMode()).toBe(true);
     expect(stored.has("omb-show-threads")).toBe(false);
     await draw();
-    expect(folder(), "folded until opened").toBeNull();
-    flushSync(() => expand()!.click());
-    await settle();
-    flushSync(() => document.querySelector<HTMLElement>("[data-sidebar-other-threads]")!.click());
-    await settle();
+    expect(expand(), "the sidebar row is a face and a name").toBeNull();
     expect(folder()?.textContent).toContain("Taxes");
     expect(document.querySelector('[data-sidebar-thread-row="loose"]')).not.toBeNull();
   });
