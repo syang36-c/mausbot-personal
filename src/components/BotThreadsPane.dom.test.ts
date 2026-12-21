@@ -52,4 +52,11 @@ describe("the threads pane beside the sidebar", () => {
     flushSync(() => pane.querySelector<HTMLButtonElement>('button[aria-label="New thread"]')!.click());
     expect(dispatch).toHaveBeenCalledWith({ type: "newTask", botId: "atlas" });
   });
+
+  it("keeps every thread listed after one of them is opened", () => {
+    const pane = host.querySelector("[data-bot-threads-pane]")!;
+    const row = [...pane.querySelectorAll<HTMLElement>("button, [role=button], a")].find((node) => node.textContent?.includes("Budget check"))!;
+    flushSync(() => row.click());
+    for (const title of ["Report draft", "Budget check", "Old notes"]) expect(pane.textContent).toContain(title);
+  });
 });

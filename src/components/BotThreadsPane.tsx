@@ -8,11 +8,12 @@ import { BotThreadList, botRowProps } from "./Sidebar";
 import { sidebarState } from "./sidebar-state";
 
 const noMenu = () => {};
+// The pane always lists every thread: opening one must not fold the rest away as the sidebar row does.
+const ALL_THREADS: [boolean, (open: boolean) => void] = [true, () => {}];
 
 /** Desktop Advanced's middle column: the open bot's threads and folders, where the sidebar lists only its bots. */
 export function BotThreadsPane({ bot }: { bot: Bot }) {
   const state = useStoreSelector(sidebarState, sameFields), dispatch = useStoreDispatch();
-  const others = useState(true);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const row = botRowProps(state, dispatch, bot, { density: "comfortable", query: "", onMenu: noMenu });
   const button = "flex size-7 shrink-0 items-center justify-center rounded text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-1 focus-visible:ring-accent/60";
@@ -24,7 +25,7 @@ export function BotThreadsPane({ bot }: { bot: Bot }) {
         <button type="button" aria-label={t("folder.newNamed", { name: bot.name })} title={t("folder.new")} onClick={() => setCreatingFolder(true)} className={button}><FolderPlus size={16} /></button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 [scrollbar-width:thin]">
-        <BotThreadList {...row} others={others} />
+        <BotThreadList {...row} others={ALL_THREADS} />
       </div>
       {creatingFolder && <BotProjectDialog bot={bot} onClose={() => setCreatingFolder(false)} />}
     </aside>
