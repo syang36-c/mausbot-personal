@@ -124,6 +124,11 @@ describe("message-linked files", () => {
     )).toBe(true);
     expect(messageReferencesFile("<file:///Users/milind/report.md>", "/Users/milind/report.md"))
       .toBe(true);
+    // An editor's line anchor names the same file, whether the request keeps it or not.
+    const anchored = "[practice.md](file:///mnt/c/Users/admin/kb/practice.md#L10)";
+    expect(messageReferencesFile(anchored, "file:///mnt/c/Users/admin/kb/practice.md#L10")).toBe(true);
+    expect(messageReferencesFile(anchored, "/mnt/c/Users/admin/kb/practice.md")).toBe(true);
+    expect(messageReferencesFile(anchored, "/mnt/c/Users/admin/kb/other.md")).toBe(false);
 
     expect(messageReferencesFile(
       "[Open it](C:/Users/Maus/drafts/../report.md)",

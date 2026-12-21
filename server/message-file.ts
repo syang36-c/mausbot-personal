@@ -101,7 +101,8 @@ function referencedPath(
     } catch {
       throw statusError(400, "path must be a valid file link");
     }
-    if (url.protocol !== "file:" || url.username || url.password || url.port || url.search || url.hash) {
+    // A fragment (an editor's line anchor, #L10) is not part of the path, as for a plain path above.
+    if (url.protocol !== "file:" || url.username || url.password || url.port || url.search) {
       throw statusError(400, "only local file links can be downloaded here");
     }
     if (url.hostname && url.hostname !== "localhost") {
