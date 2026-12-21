@@ -18,6 +18,7 @@ import {
   supportsRichSourceToggle,
 } from "./HerdrRichPreview";
 import { canRevealOnHostClient, joinWorkspaceAbsolutePath, parseUnifiedDiffRows } from "./HerdrSideInspector";
+import { useWorkspaceFileContext, WorkspaceFileContext } from "./UniversalFilePreview";
 
 const HerdrTextEditor = lazy(() => import("./HerdrTextEditor").then((module) => ({ default: module.HerdrTextEditor })));
 
@@ -327,6 +328,9 @@ function DocumentView({
     () => (doc.cwd ? joinWorkspaceAbsolutePath(doc.cwd, doc.path, doc.machine) : doc.path),
     [doc.cwd, doc.machine, doc.path],
   );
+  // A relative link written in the file points next to the file, not into the chat's folder.
+  const outerLinks = useWorkspaceFileContext();
+  const links = useMemo(() => ({ ...outerLinks, cwd: fullPathForCopy.replace(/[\\/][^\\/]*$/, ""), machine: doc.machine ?? outerLinks.machine }), [outerLinks, fullPathForCopy, doc.machine]);
   const { state: copyState, copy } = useCopyFeedback(draft ?? content ?? doc.path);
   const { state: copyPathState, copy: copyPath } = useCopyFeedback(fullPathForCopy);
   const canReveal = canRevealOnHostClient();
@@ -365,6 +369,7 @@ function DocumentView({
   const splitLabel = isZh ? "在终端旁分屏查看" : "Split beside terminal";
 
   return (
+    <WorkspaceFileContext.Provider value={links}>
     <section
       data-testid="herdr-document-viewer"
       data-doc-kind={doc.kind}
@@ -639,5 +644,6 @@ function DocumentView({
         )}
       </div>
     </section>
+    </WorkspaceFileContext.Provider>
   );
 }

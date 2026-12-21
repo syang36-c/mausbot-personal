@@ -68,3 +68,19 @@ it("says when a diff shows only its beginning", async () => {
   await act(async () => { root.render(createElement(HerdrDocumentViewer, { doc: diff, onClose: () => {}, fetchDiffImpl })); });
   expect(host.querySelector('[role="status"]')?.textContent).toContain("This diff is large");
 });
+
+it("resolves a relative link written in a shown Markdown file from that file's folder", async () => {
+  const fetch = vi.fn(async () => new Response(JSON.stringify({ found: false }), { headers: { "content-type": "application/json" } }));
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const page: WorkspaceDocItem = { id: "file:kb", kind: "file", path: "wiki/kling.md", title: "kling.md", cwd: "/mnt/c/Users/admin/kb" };
+    const fetchFileImpl = async () => "See [the transcript](../raw/clips/kling-xhs.md).";
+    await act(async () => { root.render(createElement(HerdrDocumentViewer, { doc: page, onClose: () => {}, fetchFileImpl })); });
+    const link = await vi.waitFor(() => [...host.querySelectorAll<HTMLElement>("span, button")].find((node) => node.textContent === "the transcript")!);
+    await act(async () => { link.click(); });
+    const resolve = fetch.mock.calls.find(([url]) => String(url).includes("/api/external-agents/fs/resolve")) as unknown as [string, RequestInit] | undefined;
+    expect(JSON.parse(String(resolve![1].body))).toMatchObject({ rawRef: "../raw/clips/kling-xhs.md", cwd: "/mnt/c/Users/admin/kb/wiki" });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
