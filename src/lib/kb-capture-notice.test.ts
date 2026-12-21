@@ -40,6 +40,7 @@ class FakeNotification {
   static permission = "granted";
   static shown: FakeNotification[] = [];
   onclick: (() => void) | null = null;
+  close() {}
   constructor(readonly title: string, readonly options?: NotificationOptions) { FakeNotification.shown.push(this); }
 }
 

@@ -12,7 +12,7 @@ if (process.env.OMB_TEST_CHECK_BACK_CLOCK === "1" && dataDir) {
   const marker = JSON.stringify(join(dataDir, "check-back-clock-ms"));
   const seams = [
     ["  const now = deps.now ?? Date.now;",
-      `  const now = deps.now ?? (() => { try { return Date.now() + (Number(readFileSync(${marker}, "utf8")) || 0); } catch { return Date.now(); } });`],
+      `  const now = deps.now ?? (() => { try { return Date.now() + (Number(process.getBuiltinModule("node:fs").readFileSync(${marker}, "utf8")) || 0); } catch { return Date.now(); } });`],
     ["      if (timer) return;\n      timer = startDueTimer({",
       "      if (timer) return;\n      setInterval(() => timer?.poke(), 250).unref();\n      timer = startDueTimer({"],
   ];

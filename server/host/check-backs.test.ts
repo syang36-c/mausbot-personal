@@ -21,6 +21,8 @@ function harness(over: Partial<CheckBackDeps> = {}, dir = mkdtempSync(join(tmpdi
     lines: new Map<string, CheckBackLine>(),
     started: [] as Array<{ id: string; threadId: string; prompt: string; origin: unknown; ownerLine?: string }>,
     refuseStart: null as string | null,
+    rang: [] as string[],
+    posted: [] as string[],
   };
   let lineId = 0;
   const manager = createCheckBacks({
@@ -33,6 +35,8 @@ function harness(over: Partial<CheckBackDeps> = {}, dir = mkdtempSync(join(tmpdi
       if (h.refuseStart) throw new Error(h.refuseStart);
       h.started.push({ id: record.id, threadId: record.threadId, prompt, origin: record.origin, ownerLine: record.ownerLine });
     },
+    ring: (record) => { h.rang.push(record.note); },
+    post: (record) => { h.posted.push(record.note); },
     log: () => {},
     ...over,
   });
@@ -231,6 +235,39 @@ describe("check-backs", () => {
     expect(h.started).toEqual([]);
     expect(JSON.parse(readFileSync(join(h.dir, CHECK_BACK_FILE), "utf8")).checkBacks).toEqual([]);
     expect(manager.nextDueAt()).toBeNull();
+  });
+
+  it("tells the person a reminder at its time with no turn, and marks its line", async () => {
+    const { h, manager } = harness();
+    manager.create(asked({ note: "drink some water", remind: true }));
+    expect([...h.lines.values()]).toMatchObject([{ status: "pending", remind: true, note: "drink some water" }]);
+    await manager.tick();
+    expect(h.rang).toEqual([]);
+    h.clock += 5 * MIN;
+    await manager.tick();
+    await manager.tick();
+    expect(h).toMatchObject({ rang: ["drink some water"], posted: ["drink some water"], started: [] });
+    expect([...h.lines.values()]).toMatchObject([{ status: "started", remind: true, startedAt: T0 + 5 * MIN }]);
+    expect(manager.list("scout", "t1")).toEqual([]);
+  });
+
+  it("rings a reminder on time in a busy conversation or for a paused bot, once across a restart, and writes its message when the conversation is free", async () => {
+    const first = harness({ isPaused: () => true });
+    first.manager.create(asked({ note: "stand up", remind: true }));
+    first.h.busy.add("scout:t1");
+    first.h.clock += 5 * MIN;
+    await first.manager.tick();
+    expect(first.h).toMatchObject({ rang: ["stand up"], posted: [] });
+    expect([...first.h.lines.values()]).toMatchObject([{ status: "started", remind: true }]);
+    const [rung] = JSON.parse(readFileSync(join(first.h.dir, CHECK_BACK_FILE), "utf8")).checkBacks;
+    expect(first.manager.list("scout", "t1")).toEqual([]);
+    expect(first.manager.cancel(rung.id)).toBeNull();
+
+    const again = harness({}, first.h.dir);
+    again.h.clock = first.h.clock + BUSY_RETRY_MS;
+    await again.manager.tick();
+    expect(again.h).toMatchObject({ rang: [], posted: ["stand up"] });
+    expect(again.manager.list("scout", "t1")).toEqual([]);
   });
 
   it("waits for a busy conversation, then starts", async () => {

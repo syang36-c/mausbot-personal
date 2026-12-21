@@ -94,7 +94,7 @@ export function installDesktopNotifications({
 }) {
   // Electron drops a notification's handlers once nothing holds it, so each is held until it is replaced or dismissed.
   const live = new Map();
-  const threadOf = new WeakMap();
+  const idOf = new WeakMap();
   let waiting = null;
   let last;
   let refusedThisRun = false;
@@ -158,7 +158,7 @@ export function installDesktopNotifications({
   ipcMain.handle("desktop-notifications:show", async (event, note) => {
     const origin = askingOrigin(event);
     if (!origin || !Notification.isSupported() || !note || typeof note !== "object") return false;
-    const { title, body, tag, silent, sticky, picture, botId, threadId, capture, kbPath } = note;
+    const { title, body, tag, id, silent, sticky, picture, botId, threadId, capture, kbPath } = note;
     // A capture that had no conversation carries what its notice said to the page instead.
     const target = capture && typeof capture === "object" && ID.test(String(capture.id))
       ? { capture: { id: capture.id, title: text(capture.title), body: text(capture.body) } }
@@ -173,7 +173,7 @@ export function installDesktopNotifications({
     const image = await pictureOf(origin, picture);
     // timeoutType is Windows and Linux only (Electron 43); macOS keeps a banner up by the person's own Alerts setting.
     const shown = new Notification({ title: text(title), body: text(body), silent: silent === true, ...(sticky === true ? { timeoutType: "never" } : {}), ...(image ? { icon: image } : {}) });
-    if (!("capture" in target)) threadOf.set(shown, threadId);
+    if (typeof id === "string" && ID.test(id)) idOf.set(shown, id);
     const replaced = live.get(key);
     live.set(key, shown);
     replaced?.close();
@@ -184,12 +184,12 @@ export function installDesktopNotifications({
     return true;
   });
 
-  ipcMain.handle("desktop-notifications:dismiss", (event, threadId) => {
+  ipcMain.handle("desktop-notifications:dismiss", (event, ids) => {
     const origin = askingOrigin(event);
-    if (!origin) return false;
+    if (!origin || !Array.isArray(ids)) return false;
     const place = `${origin}\n${profile() ?? ""}\n`;
     for (const [key, banner] of live) {
-      if (!key.startsWith(place) || threadOf.get(banner) !== threadId) continue;
+      if (!key.startsWith(place) || !ids.includes(idOf.get(banner))) continue;
       live.delete(key);
       banner.close();
     }

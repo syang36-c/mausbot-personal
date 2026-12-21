@@ -3166,7 +3166,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         refreshState("config").version++;
         refreshState("instances").version++;
       }
-      if (frame.kind === "notifications.read") dismissNotifications(frame.threadId); const update = peripheralUpdate(frame);
+      if (frame.kind === "notifications.read") dismissNotifications(frame.ids); const update = peripheralUpdate(frame);
       if (update) {
         const refresh = refreshState(update.key);
         refresh.version++;

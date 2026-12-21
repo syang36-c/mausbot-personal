@@ -32,6 +32,7 @@ const LEAN: Record<NotifyKind, Lean> = {
   spend: "needs-you",
   brief: "needs-you",
   wait: "fyi",
+  reminder: "needs-you",
   notice: "fyi",
 };
 

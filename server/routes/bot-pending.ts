@@ -18,7 +18,7 @@ export interface BotPendingDeps {
 /** The bot's check-backs and waits still to come, in its own conversations the viewer sees, soonest first. */
 function pendingFor(deps: BotPendingDeps, botId: string, visible: ReturnType<BotPendingDeps["visible"]>): BotPendingItem[] {
   return [
-    ...deps.checkBacks.forBot(botId).map((record) => ({ kind: "checkBack" as const, id: record.id, threadId: record.threadId, text: record.note, at: record.dueAt })),
+    ...deps.checkBacks.forBot(botId).map((record) => ({ kind: record.remind ? "reminder" as const : "checkBack" as const, id: record.id, threadId: record.threadId, text: record.note, at: record.dueAt })),
     ...deps.waits.list(botId).map((wait) => ({ kind: "wait" as const, id: wait.id, threadId: wait.threadId, text: wait.label, at: wait.expiresAt })),
   ].filter((item) => deps.botOf(item.threadId) === botId && visible.thread(item.threadId)).sort((a, b) => a.at - b.at);
 }

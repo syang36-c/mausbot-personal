@@ -4,7 +4,7 @@ vi.mock("./notification-preferences", () => ({ notificationSoundsEnabled: () => 
 
 import { setNotificationPlace, showNotification, type NotifyFrame } from "./notify";
 
-const frame: NotifyFrame = { kind: "done", botId: "bot-1", botName: "Scout", threadId: "thread-1", title: "Scout finished", body: "All done" };
+const frame: NotifyFrame = { id: "n1", at: 1, read: false, kind: "done", botId: "bot-1", botName: "Scout", threadId: "thread-1", title: "Scout finished", body: "All done" };
 
 afterEach(() => { setNotificationPlace(null); vi.unstubAllGlobals(); });
 

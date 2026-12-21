@@ -47,6 +47,7 @@ const TITLE: Partial<Record<NotifyKind, ServerLineKey>> = {
   "delegation-settled": "server.notify.delegationSettled",
   mention: "server.notify.mention",
   wait: "server.notify.wait",
+  reminder: "server.notify.reminder",
 };
 
 export function buildNotification(
@@ -56,7 +57,7 @@ export function buildNotification(
   detail: string,
   extra?: { avatarUrl?: string; group?: { id: string; name: string }; site?: string; label?: string; app?: string; handoff?: boolean; routine?: boolean; pushLine?: string },
 ): Notification | null {
-  if (bot.notifications === false) return null;
+  if (bot.notifications === false && kind !== "reminder") return null;
 
   const body = summarize(detail);
   const language = conversationLanguage(threadId);

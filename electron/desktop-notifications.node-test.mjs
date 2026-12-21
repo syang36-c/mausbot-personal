@@ -46,7 +46,7 @@ function world({ shown = CLOUD, supported = true, mayNotify = true, picture = as
     status: (event = fromPage) => call("status", event),
     test: (event = fromPage) => call("test", event, { title: "Test", body: "It works" }),
     openSettings: (event = fromPage) => call("open-settings", event),
-    dismiss: (threadId, event = fromPage) => call("dismiss", event, threadId),
+    dismiss: (ids, event = fromPage) => call("dismiss", event, ids),
   };
 }
 
@@ -149,18 +149,18 @@ test("a banner that waits on the person never times out; any other goes by itsel
   assert.deepEqual(w.banners.map((banner) => banner.options.timeoutType), ["never", undefined]);
 });
 
-test("opening a conversation takes down its banners in that place only, and only its own page may ask", async () => {
+test("reading a notification takes down its banner in that place only, and only its own page may ask", async () => {
   const w = world();
-  await w.show();
-  await w.show({ ...NOTE, tag: "openmausbot:other", threadId: "other-thread" });
+  await w.show({ ...NOTE, id: "n-1" });
+  await w.show({ ...NOTE, tag: "openmausbot:other", id: "n-2" });
   w.at.profile = "work";
-  await w.show();
-  assert.equal(await w.dismiss("work-thread", { sender: {}, senderFrame: w.fromPage.senderFrame }), false);
+  await w.show({ ...NOTE, id: "n-1" });
+  assert.equal(await w.dismiss(["n-1"], { sender: {}, senderFrame: w.fromPage.senderFrame }), false);
   assert.deepEqual(w.banners.map((banner) => banner.closed), [false, false, false]);
-  assert.equal(await w.dismiss("work-thread"), true);
+  assert.equal(await w.dismiss(["n-1"]), true);
   assert.deepEqual(w.banners.map((banner) => banner.closed), [false, false, true]);
   w.at.profile = null;
-  await w.dismiss("work-thread");
+  await w.dismiss(["n-1"]);
   assert.deepEqual(w.banners.map((banner) => banner.closed), [true, false, true]);
 });
 

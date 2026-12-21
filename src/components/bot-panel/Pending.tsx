@@ -1,4 +1,4 @@
-import { Clock, Hourglass } from "lucide-react";
+import { AlarmClock, Clock, Hourglass } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { BotPendingItem } from "../../../shared/bot-pending";
@@ -13,6 +13,7 @@ import { ListHeading, panelCardSurfaceCls, RowIcon, rowCls, RowText } from "./ro
 
 export const PENDING_KINDS = {
   checkBack: { icon: Clock, line: "chat.checkBack.pending" },
+  reminder: { icon: AlarmClock, line: "chat.checkBack.remindPending" },
   wait: { icon: Hourglass, line: "botPanel.pending.waitUntil" },
 } as const;
 
@@ -27,6 +28,13 @@ function usePending(bot: Bot): { items: BotPendingItem[] | "error"; reload: () =
       .then((body) => { if (current) setItems(body.items ?? []); }, () => { if (current) setItems("error"); });
     return () => { current = false; };
   }, [bot.id, bot.busy, working, attempt]);
+  useEffect(() => {
+    if (items === "error") return;
+    const now = Date.now(), nextDue = Math.min(...items.map((item) => item.at).filter((at) => at > now));
+    if (nextDue === Infinity) return;
+    const timer = window.setTimeout(() => setAttempt((n) => n + 1), Math.min(nextDue - now + 5_000, 2 ** 31 - 1));
+    return () => window.clearTimeout(timer);
+  }, [items]);
   return { items, reload: () => setAttempt((n) => n + 1) };
 }
 

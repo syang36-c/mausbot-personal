@@ -22,6 +22,9 @@ const frame: NotifyFrame = {
   threadId: "thread-1",
   title: "Maus finished",
   body: "All done",
+  id: "n-1",
+  at: 0,
+  read: false,
 };
 
 function installNotification(permission: NotificationPermission, focused = false) {
@@ -90,15 +93,27 @@ describe("desktop notifications", () => {
     expect(notices).toHaveLength(3);
   });
 
+  it("rings a reminder with its conversation on screen and finished replies turned off, keeps it up until the person dismisses it, and lets later news replace neither it nor another reminder", () => {
+    const { notices } = installNotification("granted", true);
+    sounds.finished = false;
+    showNotification({ ...frame, kind: "reminder", id: "r-1" }, vi.fn(), null, frame.threadId);
+    showNotification({ ...frame, kind: "reminder", id: "r-2" }, vi.fn(), null, frame.threadId);
+    showNotification({ ...frame, kind: "question", id: "q-1" }, vi.fn());
+    expect(notices.map((notice) => [notice.options?.tag, notice.options?.requireInteraction])).toEqual([
+      ["openmausbot:bot-1:thread-1:r-1", true], ["openmausbot:bot-1:thread-1:r-2", true], ["openmausbot:bot-1:thread-1:waiting", true],
+    ]);
+    dismissNotifications(["r-1", "q-1"]);
+    expect(notices.map((notice) => notice.closed)).toEqual([false, false, true]);
+  });
+
   it("keeps a banner that waits on the person up, lets finished work go by itself, and takes both down once the conversation is opened", () => {
     const { notices } = installNotification("granted");
-    for (const kind of ["approval", "question", "sign-in", "secret"] as const) showNotification({ ...frame, kind, threadId: `waits-${kind}` }, vi.fn());
+    for (const kind of ["approval", "question", "sign-in", "secret"] as const) showNotification({ ...frame, kind, threadId: `waits-${kind}`, id: `n-${kind}` }, vi.fn());
     showNotification(frame, vi.fn());
-    showNotification({ ...frame, kind: "routine-failed", threadId: "failed" }, vi.fn());
+    showNotification({ ...frame, kind: "routine-failed", threadId: "failed", id: "n-failed" }, vi.fn());
     expect(notices.map((notice) => notice.options?.requireInteraction ?? false)).toEqual([true, true, true, true, false, false]);
 
-    dismissNotifications("waits-question");
-    dismissNotifications(frame.threadId);
+    dismissNotifications(["n-question", frame.id]);
     expect(notices.map((notice) => notice.closed)).toEqual([false, true, false, false, true, false]);
   });
 
@@ -218,7 +233,7 @@ describe("on the desktop app, where main shows the banner so its click outlives 
     showNotification(frame, vi.fn(), "/api/attachments/face.png");
     await flush();
     expect(show).toHaveBeenCalledWith({
-      title: frame.title, body: frame.body, tag: "openmausbot:bot-1:thread-1", silent: false, picture: "/api/attachments/face.png", botId: "bot-1", threadId: "thread-1",
+      title: frame.title, body: frame.body, tag: "openmausbot:bot-1:thread-1", id: frame.id, silent: false, sticky: false, picture: "/api/attachments/face.png", botId: "bot-1", threadId: "thread-1",
     });
     expect(notices).toHaveLength(0);
   });

@@ -148,3 +148,35 @@ it("keeps an exact check-back timestamp in the real tool reply, chat line and sa
     await fixture.close();
   }
 }, 120_000);
+
+it("tells the person a reminder they asked for at its time: their words as the bot's message, one notification, and no turn", async () => {
+  const fixture = await launchVerificationServer({
+    OMB_TEST_CHECK_BACK_CLOCK: "1",
+    FAKE_CLAUDE_TOOL_CALLS: JSON.stringify([{ server: "agents", name: "check_back", input: { when: "in 1 minute", note: "Time to drink some water.", remind: true } }]),
+  });
+  const api = async (method: string, path: string, body?: unknown) => {
+    const response = await fetch(fixture.info.url + path, { method, headers: { "content-type": "application/json", origin: fixture.info.url }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: response.status, body: await response.json() as any };
+  };
+  try {
+    const bot = (await api("POST", "/api/bots", { name: "Scout" })).body.bot;
+    await runControlOmb(["send", "--bot", bot.id, "--task", bot.threadId, "--text", "Remind me to drink water in a minute", "--url", fixture.info.url]);
+    await runControlOmb(["wait", "--bot", bot.id, "--timeout", "60", "--url", fixture.info.url]);
+    const transcript = async (): Promise<any[]> => (await api("GET", `/api/threads/${bot.threadId}/messages?limit=100`)).body.messages;
+    const reminders = async () => (await api("GET", "/api/notifications")).body.notifications.filter((entry: any) => entry.kind === "reminder");
+    expect((await transcript()).filter((m) => m.checkBack).map((m) => m.checkBack)).toMatchObject([{ status: "pending", remind: true, note: "Time to drink some water." }]);
+    expect(await reminders()).toEqual([]);
+    const turns = (await transcript()).filter((m) => m.role === "bot" && m.kind === "text").length;
+
+    writeFileSync(join(fixture.info.dataDir, "check-back-clock-ms"), String(60_000));
+    await expect.poll(async () => (await transcript()).at(-1)?.text, { timeout: 30_000, interval: 250 }).toBe("Time to drink some water.");
+    const rows = await transcript();
+    expect(rows.filter((m) => m.checkBack).map((m) => m.checkBack)).toMatchObject([{ status: "started", remind: true }]);
+    expect(rows.filter((m) => m.role === "bot" && m.kind === "text")).toHaveLength(turns + 1);
+    expect(await reminders()).toMatchObject([{ threadId: bot.threadId, body: "Time to drink some water.", read: false }]);
+    expect(JSON.parse(readFileSync(join(fixture.info.dataDir, "check-backs.json"), "utf8")).checkBacks).toEqual([]);
+
+  } finally {
+    await fixture.close();
+  }
+}, 120_000);

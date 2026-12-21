@@ -11,7 +11,7 @@ export async function callCheckBackTool(args: Json, context: ToolCallContext): P
 export const CHECK_BACK_TOOL_DEFINITIONS = [
   {
     name: "check_back",
-    description: 'Come back to this chat later on your own; no one is asked. No args lists; cancel: id or "all". To act when something happens, not at a time, use wait_until.',
+    description: 'Come back to this chat later on your own; no one is asked. When the person asks to be reminded or told something at a time, set remind. No args lists; cancel: id or "all". To act when something happens, not at a time, use wait_until.',
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -19,6 +19,7 @@ export const CHECK_BACK_TOOL_DEFINITIONS = [
         when: { type: "string", description: '"in 2 hours", "Fri 9am" (person\'s zone) or ISO.' },
         note: { type: "string", description: "What to check then." },
         if: { type: "string", description: "Act only if this holds then." },
+        remind: { type: "boolean", description: "The person asked for a reminder: note is shown to them then as written, in their language, with a banner. You take no turn." },
         cancel: { type: "string" },
       },
     },

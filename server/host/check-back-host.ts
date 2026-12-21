@@ -16,9 +16,10 @@ const WORDS: Record<CheckBackLine["status"], ServerLineKey> = {
 
 export function checkBackRow(record: Pick<CheckBackRecord, "dueAt" | "zone">, line: CheckBackLine, language: string | undefined): Omit<Message, "id" | "at"> {
   const when = wallClockLabel(line.startedAt ?? record.dueAt, record.zone);
+  const words = line.remind && line.status === "pending" ? "server.checkBack.remindPending" : line.remind && line.status === "started" ? "server.checkBack.reminded" : line.remind && (line.status === "cancelled" || line.status === "dropped") ? "server.checkBack.remindCancelled" : WORDS[line.status];
   return {
     role: "bot", kind: "activity",
-    tool: { name: serverLine(language, WORDS[line.status], { when }), ok: line.status !== "failed" },
+    tool: { name: serverLine(language, words, { when }), ok: line.status !== "failed" },
     checkBack: line,
   };
 }

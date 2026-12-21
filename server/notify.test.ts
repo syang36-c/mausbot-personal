@@ -66,6 +66,10 @@ describe("buildNotification", () => {
     expect(buildNotification("approval", { ...bot, notifications: true }, "thread-1", "x")).not.toBeNull();
   });
 
+  it("still tells the person a reminder they asked that bot for", () => {
+    expect(buildNotification("reminder", { ...bot, notifications: false }, "thread-1", "Call the bank")).toMatchObject({ kind: "reminder", body: "Call the bank" });
+  });
+
   it("does not buzz for a finish with nothing to say", () => {
     expect(buildNotification("done", bot, "thread-1", "   ")).toBeNull();
     expect(buildNotification("done", bot, "thread-1", "")).toBeNull();

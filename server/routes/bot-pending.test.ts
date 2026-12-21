@@ -30,7 +30,7 @@ function wait(id: string, threadId: string, label: string, expiresAt: number): W
 function setup(over: Partial<BotPendingDeps> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "omb-bot-pending-"));
   dirs.push(dir);
-  const checkBacks = createCheckBacks({ dataDir: dir, now: () => T0, alive: () => true, busy: () => false, line: () => undefined, start: async () => {}, log: () => {} });
+  const checkBacks = createCheckBacks({ dataDir: dir, now: () => T0, alive: () => true, busy: () => false, line: () => undefined, start: async () => {}, ring: () => {}, post: () => {}, log: () => {} });
   const origin = { kind: "user", request: "watch CI" } as const;
   const made = [["scout", "t1", "look at the build", T0 + 3 * HOUR], ["scout", "t2", "send the recap", T0 + HOUR], ["other", "t3", "not this bot's", T0 + HOUR]] as const;
   for (const [botId, threadId, note, dueAt] of made) expect(checkBacks.create({ botId, threadId, note, dueAt, zone: "UTC", origin }).ok).toBe(true);

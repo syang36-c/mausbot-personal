@@ -1,5 +1,5 @@
 // A check-back's quiet line: when the bot comes back, with Cancel while it waits. Nothing here asks anything.
-import { Clock } from "lucide-react";
+import { AlarmClock, Clock } from "lucide-react";
 import { useState } from "react";
 import type { CheckBackLine as Line } from "../../shared/check-back";
 import { clockOptions, namesLocale } from "@/lib/clock-time";
@@ -22,10 +22,10 @@ export function checkBackWhen(at: number, now = Date.now()): string {
 
 export function checkBackText(line: Line, now = Date.now()): string {
   switch (line.status) {
-    case "pending": return t("chat.checkBack.pending", { when: checkBackWhen(line.dueAt, now) });
-    case "started": return t("chat.checkBack.started", { when: checkBackWhen(line.startedAt ?? line.dueAt, now) });
+    case "pending": return t(line.remind ? "chat.checkBack.remindPending" : "chat.checkBack.pending", { when: checkBackWhen(line.dueAt, now) });
+    case "started": return t(line.remind ? "chat.checkBack.reminded" : "chat.checkBack.started", { when: checkBackWhen(line.startedAt ?? line.dueAt, now) });
     case "failed": return t("chat.checkBack.failed", { when: checkBackWhen(line.dueAt, now) });
-    default: return t("chat.checkBack.cancelled");
+    default: return t(line.remind ? "chat.checkBack.remindCancelled" : "chat.checkBack.cancelled");
   }
 }
 
@@ -47,8 +47,8 @@ export function CheckBackLine({ line }: { line: Line }) {
   return (
     <div data-check-back={line.status} title={line.why ? `${line.note}\n${line.why}` : line.note}
       className={cn("flex min-w-0 items-center gap-1.5 py-0.5 pl-0.5 text-[12px]", line.status === "failed" ? "text-danger" : "text-ink-tertiary")}>
-      <Clock size={12} aria-hidden="true" className="shrink-0" />
-      <span className="min-w-0 truncate">{checkBackText(line)}</span>
+      {line.remind ? <AlarmClock size={12} aria-hidden="true" className="shrink-0" /> : <Clock size={12} aria-hidden="true" className="shrink-0" />}
+      <span className="min-w-0 truncate">{checkBackText(line)}{line.remind && line.status === "pending" ? ` · ${line.note}` : ""}</span>
       {pending && (
         <>
           <span aria-hidden="true">·</span>

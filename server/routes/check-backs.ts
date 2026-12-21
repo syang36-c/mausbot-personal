@@ -4,6 +4,7 @@ import type { RequestAuth } from "../request-auth.ts";
 import { parseWhen, validZone, wallClockLabel, WHEN_HELP } from "../host/check-back-time.ts";
 import { checkBackList, CONDITION_MAX, NOTE_MAX, type CheckBacks } from "../host/check-backs.ts";
 import type { WorkOrigin } from "../peer-provenance.ts";
+import { redactSecretsInText } from "../redact.ts";
 import { refusalText } from "../user-errors.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 
@@ -18,6 +19,7 @@ const bodySchema = z.object({
   when: z.string().max(200).optional(),
   note: z.string().max(NOTE_MAX * 2).optional(),
   if: z.string().max(CONDITION_MAX * 2).optional(),
+  remind: z.boolean().optional(),
   cancel: z.string().max(200).optional(),
 }).strict();
 
@@ -80,16 +82,18 @@ export function createCheckBackToolRoutes(deps: CheckBackToolDeps): RouteHandler
       if (!stopped.length) return json(res, 404, { error: `No check-back here has that id. ${listed()}` });
       return json(res, 200, { text: `Cancelled ${stopped.length === 1 ? "it" : `${stopped.length} check-backs`}. ${listed()}` });
     }
-    const note = body.note?.replace(/\s+/g, " ").trim() ?? "";
+    const note = redactSecretsInText(body.note ?? "", botId).replace(/\s+/g, " ").trim();
     if (!note || !body.when?.trim()) return json(res, 400, { error: `check_back needs both when and note. ${WHEN_HELP}` });
     const zone = validZone(deps.zone()) ? deps.zone() : "UTC";
     const at = now();
     const when = parseWhen(body.when, at, zone);
     if (!when.ok) return json(res, 400, { error: when.error });
     const condition = body.if?.replace(/\s+/g, " ").trim();
-    const created = deps.checkBacks.create({ botId, threadId, note, ...(condition ? { condition } : {}), dueAt: when.at, zone, origin: deps.origin(), ownerLine: deps.ownerLine?.(), ...(deps.lends?.() ? { lends: true } : {}) });
+    if (body.remind && condition) return json(res, 400, { error: "A reminder takes no if: it is told to the person as it stands. Drop remind to check something then." });
+    const created = deps.checkBacks.create({ botId, threadId, note, ...(condition ? { condition } : {}), dueAt: when.at, zone, origin: deps.origin(), ownerLine: deps.ownerLine?.(), ...(deps.lends?.() ? { lends: true } : {}), ...(body.remind ? { remind: true as const } : {}) });
     if (!created.ok) return json(res, 409, { error: created.error });
     const label = wallClockLabel(when.at, zone);
+    if (body.remind) return json(res, 201, { text: `The person will be told "${created.record.note}" at ${label} (${zone}; ${new Date(when.at).toISOString()}), reminder id ${created.record.id}: a notification and your message here, with no turn of yours. Tell them in one short sentence and end your turn.` });
     return json(res, 201, {
       text: `You will be woken here at ${label} (${zone}; ${new Date(when.at).toISOString()}), check-back id ${created.record.id}. A quiet line in this chat shows it, with Cancel. Tell the person in one short sentence and end your turn; do not wait or poll. ${zone === deps.zone() ? "" : "The person's zone could not be read, so UTC was used. "}`.trim(),
     });

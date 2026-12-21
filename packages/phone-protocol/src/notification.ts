@@ -32,13 +32,19 @@ export type NotifyKind =
   | "brief"
   /** A wait a bot set up (wait_until) fired: what it was waiting for happened. */
   | "wait"
+  /** A reminder the person asked a bot for (check_back with remind) came due: the body is its words. Sent whether or
+   * not they keep the bot's notifications or those of finished replies, and shown even with its conversation on screen. */
+  | "reminder"
   /** Something OpenMausBot changed on its own that the person hears about
    * once: a tool turned off for the bots it doesn't start for. */
   | "notice";
 
-/** The kinds that wait on the person's own hands. A client keeps such a banner up until it is dismissed or its
- * conversation is opened; every other kind's banner goes by itself. */
+/** The kinds that wait on the person's own hands. A click on such a banner lands on what waits. */
 export const WAITING_KINDS: ReadonlySet<NotifyKind> = new Set(["approval", "question", "sign-in", "secret"]);
+
+/** The kinds whose banner a client keeps up: what waits on the person, until it is dismissed or read, and what they
+ * asked to be told, until they dismiss it themselves. */
+export const STAYS_UP_KINDS: ReadonlySet<NotifyKind> = new Set([...WAITING_KINDS, "reminder"]);
 
 export interface Notification {
   kind: NotifyKind;

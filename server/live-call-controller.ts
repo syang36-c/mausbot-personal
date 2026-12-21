@@ -693,7 +693,7 @@ export class LiveCallController {
       return;
     }
     if (message.kind === "burst") this.noteStarted(call, message.id, "returned");
-    if (type === "message" ? message.roomRequest?.phase === "result" : message.checkBack?.status === "started") call.returned = true;
+    if (type === "message" ? message.roomRequest?.phase === "result" : message.checkBack?.status === "started" && !message.checkBack.remind) call.returned = true;
     if (call.goodbye) return;
     if (message.kind === "options") {
       this.onCard(call, message);

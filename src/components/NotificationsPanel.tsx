@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertTriangle, AtSign, Bell, CheckCircle2, CircleHelp, HandHelping, Info, KeyRound, LogIn, Newspaper, Pin, RotateCcw, Trash2, Wallet, X, type LucideIcon } from "lucide-react";
+import { AlarmClock, AlertTriangle, AtSign, Bell, CheckCircle2, CircleHelp, HandHelping, Info, KeyRound, LogIn, Newspaper, Pin, RotateCcw, Trash2, Wallet, X, type LucideIcon } from "lucide-react";
 import { api, openThread, type Action } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -10,6 +10,7 @@ import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { rememberNotificationEntry, takeNotificationEntry } from "@/hooks/use-panel-keys";
 import { useCaptionChrome } from "./DesktopCapabilities";
 import { setNotificationTrayPinned } from "@/lib/notification-preferences";
+import { dismissNotifications } from "@/lib/notify";
 import { useShowThreads } from "@/lib/thread-preferences";
 import type { LocaleKey } from "@/locales";
 import { BotAvatar, type BotAvatarProps } from "./Avatar";
@@ -34,6 +35,7 @@ const KIND_LOOK: Record<NotifyKind, { Icon: LucideIcon; className: string; statu
   spend: { Icon: Wallet, className: "text-accent", status: "notifications.status.spend" },
   brief: { Icon: Newspaper, className: "text-accent", status: "notifications.status.brief" },
   wait: { Icon: CheckCircle2, className: "text-success", status: "notifications.status.done" },
+  reminder: { Icon: AlarmClock, className: "text-warning", status: "notifications.status.reminder" },
   notice: { Icon: Info, className: "text-accent", status: "notifications.status.notice" },
 };
 
@@ -231,6 +233,7 @@ export function NotificationsPanel({ overlay }: { overlay?: boolean }) {
   const openRow = (entry: NotificationLogEntry) => {
     if (!entry.read) {
       dispatch({ type: "notificationRead", id: entry.id });
+      dismissNotifications([entry.id]);
       void postNotificationRead(`/api/notifications/${entry.id}/read`, dispatch);
     }
     openThread(dispatch, desktopAdvanced ? entry : { botId: entry.botId, threadId: entry.threadId }, store.state(), showThreads);
@@ -244,6 +247,7 @@ export function NotificationsPanel({ overlay }: { overlay?: boolean }) {
   };
 
   const markAllRead = () => {
+    dismissNotifications(state.notifications.filter((entry) => !entry.read).map((entry) => entry.id));
     dispatch({ type: "notificationsMarkAllRead" });
     void postNotificationRead("/api/notifications/read-all", dispatch);
   };

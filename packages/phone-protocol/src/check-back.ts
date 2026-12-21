@@ -7,8 +7,10 @@ export interface CheckBackLine {
   /** When the bot comes back, epoch ms. */
   dueAt: number;
   status: CheckBackStatus;
-  /** What the bot will check, in its words. */
+  /** What the bot will check, in its words; a reminder's words to the person. */
   note: string;
+  /** A reminder the person asked for: `started` then means they were told, with no turn. */
+  remind?: true;
   /** When its turn started, epoch ms; later than `dueAt` when the computer was asleep or the app closed. */
   startedAt?: number;
   /** Why it ended without a turn, one line. */

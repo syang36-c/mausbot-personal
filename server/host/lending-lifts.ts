@@ -111,7 +111,7 @@ export function createLendingLifts(deps: LendingLiftDeps) {
   function checkBackOvertaken(threadId: string, lift: Lift): boolean {
     const lines = store.messagesFor(threadId);
     const shown = lines.findLastIndex((line) => line.card?.lendingLift?.requestMessageId === lift.requestMessageId), shownAt = lines[shown]?.at ?? 0;
-    return lines.slice(shown + 1).some(userText) || lines.some((line) => line.checkBack && line.checkBack.id !== lift.checkBack?.id && (line.checkBack.startedAt ?? -1) >= shownAt);
+    return lines.slice(shown + 1).some(userText) || lines.some((line) => line.checkBack && !line.checkBack.remind && line.checkBack.id !== lift.checkBack?.id && (line.checkBack.startedAt ?? -1) >= shownAt);
   }
 
   function carryOn(botId: string, threadId: string, lift: Lift, since: number): void {

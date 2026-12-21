@@ -16,10 +16,13 @@ Unix sockets cap their path near 104 bytes: run the e2e tests with a short `TMPD
   wall-clock hour, refusals.
 - `check-backs`: fires once at its time with nobody asked and the asker's origin; limits;
   restart and catch-up once, late; a start cut by a stop is never run again; cancel; a gone
-  conversation, bot or person drops it; a busy chat waits; a refused start is retried.
+  conversation, bot or person drops it; a busy chat waits; a refused start is retried. A
+  reminder rings at its time with no turn, in a busy chat or for a paused bot too, once
+  across a restart, and can no longer be cancelled once it rang.
 - `check-backs.e2e`: on a fixture with the fake engine, a turn sets two check-backs, Cancel
   stops one, and a minute later the same bot is woken in the same conversation with the note
-  and no card; that turn sets the next one.
+  and no card; that turn sets the next one. A reminder set with `remind` lands as the bot's
+  message with one `reminder` notification and no turn.
 - `cloud-team-check-backs.e2e`: on a Team Cloud, Ben's private chat sets one; it runs there for
   Ben's request (`origin.person` is Ben's key) and Cleo, the owner, never reads it.
 

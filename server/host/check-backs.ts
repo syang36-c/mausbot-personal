@@ -38,6 +38,10 @@ const recordSchema = z.object({
    * (host/lending-lifts.ts). Set only by the harness. */
   ownerLine: id.optional(),
   lineMessageId: id.optional(),
+  /** A reminder the person asked for: at its time `note` is told to them as it stands, and no turn runs. */
+  remind: z.literal(true).optional(),
+  /** When its banner rang; its message follows once the conversation is free. */
+  remindedAt: z.number().optional(),
   /** Set and saved right before the turn is asked for. */
   startingAt: z.number().optional(),
   tries: z.number().int().optional(),
@@ -46,7 +50,7 @@ export type CheckBackRecord = z.infer<typeof recordSchema>;
 
 export interface NewCheckBack {
   botId: string; threadId: string; note: string; condition?: string; dueAt: number; zone: string; origin: WorkOrigin; ownerLine?: string;
-  lends?: boolean;
+  lends?: boolean; remind?: true;
 }
 export type CreateResult = { ok: true; record: CheckBackRecord } | { ok: false; error: string };
 
@@ -61,6 +65,10 @@ export interface CheckBackDeps {
   line(record: CheckBackRecord, line: CheckBackLine, messageId: string | undefined): string | undefined;
   /** Asks for the turn; rejects when the server refused to start it. */
   start(record: CheckBackRecord, prompt: string): Promise<void>;
+  /** A reminder's time came: tells the person now, whatever the conversation is doing. */
+  ring(record: CheckBackRecord): void;
+  /** Writes a reminder's words into its conversation as the bot's message. */
+  post(record: CheckBackRecord): void;
   /** Someone other than the server's own person may sign in now. Security: a check-back joins the chat it was set in,
    * so while a guest could write there it neither keeps nor uses the lent computer: read when set and again at start. */
   guests?(): boolean;
@@ -79,7 +87,7 @@ export function checkBackPrompt(record: CheckBackRecord, startAt: number): strin
 }
 
 const lineOf = (record: CheckBackRecord, status: CheckBackStatus, extra: Partial<CheckBackLine> = {}): CheckBackLine => ({
-  id: record.id, dueAt: record.dueAt, status, note: record.note, ...extra,
+  id: record.id, dueAt: record.dueAt, status, note: record.note, ...(record.remind ? { remind: true as const } : {}), ...extra,
 });
 
 export function createCheckBacks(deps: CheckBackDeps) {
@@ -156,7 +164,7 @@ export function createCheckBacks(deps: CheckBackDeps) {
     const ahead = input.dueAt - at;
     if (ahead < CHECK_BACK_LIMITS.minMs - 1_000) return "That is less than a minute away: do it now in this turn instead.";
     if (ahead > CHECK_BACK_LIMITS.maxMs) return "That is more than 90 days away. Pick a time within 90 days, or make a routine with trigger.";
-    const mine = live().filter((record) => record.botId === input.botId);
+    const mine = live().filter((record) => record.botId === input.botId && waiting(record));
     if (mine.filter((record) => record.threadId === input.threadId).length >= CHECK_BACK_LIMITS.perConversation) {
       return `This conversation already has ${CHECK_BACK_LIMITS.perConversation} check-backs waiting, the most it may. Cancel one first.`;
     }
@@ -188,7 +196,19 @@ export function createCheckBacks(deps: CheckBackDeps) {
     close(record, lineOf(record, "started", { startedAt: at }));
   }
 
-  const pending = (record: CheckBackRecord) => record.startingAt === undefined && !deps.isPaused?.(record.botId, record.threadId);
+  function remindOne(record: CheckBackRecord, at: number): void {
+    if (record.remindedAt === undefined) {
+      commit(() => { record.remindedAt = at; });
+      deps.ring(record);
+      drawLine(record, lineOf(record, "started", { startedAt: at }));
+    }
+    if (deps.busy(record.botId, record.threadId)) { waitUntil.set(record.id, at + BUSY_RETRY_MS); return; }
+    deps.post(record);
+    close(record, lineOf(record, "started", { startedAt: record.remindedAt }));
+  }
+
+  const waiting = (record: CheckBackRecord) => record.startingAt === undefined && record.remindedAt === undefined;
+  const pending = (record: CheckBackRecord) => record.startingAt === undefined && (record.remind || !deps.isPaused?.(record.botId, record.threadId));
   const nextDue = (rows: CheckBackRecord[]) => rows.reduce<number | null>((soonest, record) => !pending(record) ? soonest
     : Math.min(soonest ?? Infinity, Math.max(record.dueAt, waitUntil.get(record.id) ?? 0)), null);
 
@@ -202,6 +222,7 @@ export function createCheckBacks(deps: CheckBackDeps) {
       const at = now();
       for (const record of records.slice()) {
         if (!pending(record) || at < record.dueAt || at < (waitUntil.get(record.id) ?? 0)) continue;
+        if (record.remind) { remindOne(record, at); continue; }
         if (deps.busy(record.botId, record.threadId)) { waitUntil.set(record.id, at + BUSY_RETRY_MS); continue; }
         await startOne(record, at);
       }
@@ -220,6 +241,7 @@ export function createCheckBacks(deps: CheckBackDeps) {
         id: randomUUID(), botId: input.botId, threadId: input.threadId, note: input.note.slice(0, NOTE_MAX),
         ...(input.condition ? { condition: input.condition.slice(0, CONDITION_MAX) } : {}),
         dueAt: input.dueAt, createdAt: at, zone: input.zone, origin: (input.lends && !deps.guests?.() && origin.kind === "user" && origin.person ? { ...origin, lends: true } : origin) as WorkOrigin, ...(input.ownerLine ? { ownerLine: input.ownerLine } : {}),
+        ...(input.remind ? { remind: true as const } : {}),
       };
       commit(() => { records.push(record); });
       drawLine(record, lineOf(record, "pending"));
@@ -230,23 +252,23 @@ export function createCheckBacks(deps: CheckBackDeps) {
     },
     /** Pending ones in this conversation, soonest first. */
     list(botId: string, threadId: string): CheckBackRecord[] {
-      return live().filter((record) => record.botId === botId && record.threadId === threadId && record.startingAt === undefined)
+      return live().filter((record) => record.botId === botId && record.threadId === threadId && waiting(record))
         .sort((a, b) => a.dueAt - b.dueAt).map((record) => ({ ...record }));
     },
     /** Pending ones in all of the bot's conversations. */
     forBot(botId: string): CheckBackRecord[] {
-      return live().filter((record) => record.botId === botId && record.startingAt === undefined).map((record) => ({ ...record }));
+      return live().filter((record) => record.botId === botId && waiting(record)).map((record) => ({ ...record }));
     },
     /** The bot's conversations with one pending. */
     threads(botId: string): string[] {
-      return live().filter((record) => record.botId === botId && record.startingAt === undefined).map((record) => record.threadId);
+      return live().filter((record) => record.botId === botId && waiting(record)).map((record) => record.threadId);
     },
     get(checkBackId: string): CheckBackRecord | null {
       const found = records.find((record) => record.id === checkBackId);
       return found ? { ...found } : null;
     },
     cancel(checkBackId: string): CheckBackRecord | null {
-      const found = records.find((record) => record.id === checkBackId && record.startingAt === undefined);
+      const found = records.find((record) => record.id === checkBackId && waiting(record));
       if (!found) return null;
       close(found, lineOf(found, "cancelled"));
       return { ...found };
@@ -282,5 +304,5 @@ export type CheckBacks = ReturnType<typeof createCheckBacks>;
 
 /** What the bot reads back: each pending check-back with its id, its time and its note. */
 export function checkBackList(records: readonly CheckBackRecord[]): string {
-  return records.map((record) => `- ${record.id} · ${wallClockLabel(record.dueAt, record.zone)} (${new Date(record.dueAt).toISOString()}) · ${record.note}${record.condition ? ` · only if: ${record.condition}` : ""}`).join("\n");
+  return records.map((record) => `- ${record.id} · ${wallClockLabel(record.dueAt, record.zone)} (${new Date(record.dueAt).toISOString()}) · ${record.remind ? "reminder: " : ""}${record.note}${record.condition ? ` · only if: ${record.condition}` : ""}`).join("\n");
 }
