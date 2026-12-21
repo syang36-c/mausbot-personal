@@ -7,7 +7,8 @@
  */
 export function shownBotIds(root: ParentNode | null | undefined): string[] {
   if (!root) return [];
-  const ids = [...root.querySelectorAll<HTMLElement>("[data-sidebar-bot-row]")].map((row) => row.dataset.sidebarBotRow ?? "");
+  const ids = [...root.querySelectorAll<HTMLElement>("[data-sidebar-bot-row], [data-sidebar-result-bot]")]
+    .map((row) => row.dataset.sidebarBotRow ?? row.dataset.sidebarResultBot ?? "");
   return [...new Set(ids.filter((id) => id && !id.includes(":")))];
 }
 

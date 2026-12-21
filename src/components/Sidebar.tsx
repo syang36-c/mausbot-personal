@@ -17,6 +17,7 @@ import { BotEngineMark, BotModelBadge, botTooltip } from "./BotModelBadge"; impo
 import { stateForBot } from "@/lib/mascot";
 import { cn } from "@/lib/cn";
 import { searchMatchesThreads, useSearchDisclosure } from "@/lib/search-disclosure";
+import { localizedTaskTitle } from "@/lib/task-title";
 import { useHeldMenuMotion, useMenuMotion } from "./MenuMotion";
 import { lastNonReceipt } from "@/lib/receipts";
 import { botPreview, groupPreview, lastLine, waitingPreview } from "./sidebar-preview";
@@ -236,9 +237,12 @@ function threadFold(bot: Bot, routineRuns: BotRowProps["routineRuns"]) {
   return { folded, hidden: tasks.length - folded.length, any: tasks.length > folded.length || projects.length > 0 };
 }
 
-export function BotThreadList({ bot, selected, drafting, query, pendingQueued, routineRuns, transcriptGeneration, reveal, locale, dispatch, instances, activityLabel, hidden = false, others }: BotRowProps & {
+export function BotThreadList({ bot, selected, drafting, query, pendingQueued, routineRuns, transcriptGeneration, reveal, locale, dispatch, instances, activityLabel, hidden = false, others, pane = false, searchMatches, focusAfterRenameGone }: BotRowProps & {
   activityLabel?: string;
   hidden?: boolean;
+  pane?: boolean;
+  searchMatches?: ReadonlySet<string>;
+  focusAfterRenameGone?: () => void;
   /** "Other threads" opened from the bot's own row; without it the list draws its own toggle. */
   others?: [boolean, (open: boolean) => void];
 }) {
@@ -263,24 +267,30 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
   const foldOthers = useRef(setShowAll);
   foldOthers.current = setShowAll;
   const [permissionRefresh, setPermissionRefresh] = useState<{ threadId: string; kind: "local-auto" } | null>(null);
-  const currentProjectId = tasks.find((task) => task.threadId === bot.threadId)?.projectId;
-  useOpenCurrentFolder(bot.id, selected ? bot.threadId : null, currentProjectId, reveal);
+  const currentTask = tasks.find((task) => task.threadId === bot.threadId);
+  useOpenCurrentFolder(bot.id, selected ? bot.threadId : null, currentTask?.projectId, reveal, pane && !currentTask?.pinned && bot.threadId !== bot.mainThreadId);
   useSnoozeExpiry(tasks);
   const bulk = useBulkSelect();
   const { own: ownTasks, helpers } = bulk.active ? { own: tasks, helpers: [] } : partitionHelperThreads(tasks, bot.threadId, query, projects, bot.mainThreadId);
-  const foldable = !bulk.active && !query.trim();
-  const folded = foldable && !showAll;
+  const forcedOpen = bulk.active || Boolean(query.trim());
+  const folded = !forcedOpen && !showAll;
   const fold = threadFold(bot, routineRuns);
   const foldedTasks = fold.folded.map((task) => ({ ...task, queued: Boolean(pendingQueued[task.threadId]?.length) }));
-  const otherThreads = foldable && fold.any;
-  const visibleTasks = folded ? foldedTasks : orderedThreadList(visibleSidebarThreads(ownTasks, bot.threadId, query, projects, showAll || bulk.active, routineRuns, bot.mainThreadId)), mainTask = visibleTasks.find((task) => task.threadId === bot.mainThreadId);
-  useRevealedThreadRow(reveal, selected ? bot.threadId : null);
+  const otherThreads = !forcedOpen && fold.any;
+  const visibleTasks = folded ? foldedTasks : orderedThreadList(searchMatches
+    ? ownTasks.filter((task) => searchMatches.has(task.threadId))
+    : visibleSidebarThreads(ownTasks, bot.threadId, query, projects, showAll || bulk.active, routineRuns, bot.mainThreadId));
+  const mainTask = visibleTasks.find((task) => task.threadId === bot.mainThreadId);
+  const searchOnly = Boolean(searchMatches);
   const latest = useRef(bot); latest.current = bot;
   const botId = bot.id;
   const actions = useMemo(() => ({
     onSelect: (task: { threadId: string }) => {
+      const current = latest.current;
+      if (selected && current.switchingTo === task.threadId) return;
       foldOthers.current(false);
-      openTaskRow(dispatch, latest.current, task.threadId);
+      openTaskRow(dispatch, current, task.threadId);
+      if (searchOnly && current.threadId === task.threadId && current.switchingTo === undefined) dispatch({ type: "revealThread", threadId: task.threadId });
     },
     ...threadRowActions(botId, dispatch),
     onRefreshPermissions: (task: { threadId: string }) => {
@@ -293,19 +303,24 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
       }
       dispatch({ type: "refreshTaskPermissions", botId, threadId: task.threadId });
     },
-  }), [botId, dispatch]);
-  const threadDrag = useSidebarThreadDrag({ tasks, folderIds: projects.map((project) => project.id), onMove: actions.onMove });
+  }), [botId, dispatch, selected, searchOnly]);
+  const threadDrag = useSidebarThreadDrag({ tasks, folderIds: projects.map((project) => project.id), onMove: actions.onMove, pane });
   const renderThread = (task: (typeof tasks)[number]) => {
     const thread = currentTaskBot(bot, task.threadId);
-    return <SidebarConversationRow key={task.threadId} bot={bot} instances={instances} generation={transcriptGeneration?.[task.threadId] ?? 0} task={{ ...task, busy: thread.busy, activity: thread.activity, waitingForTeammates: thread.waitingForTeammates }} ownerId={bot.id} current={selected && !drafting && task.threadId === bot.threadId} main={task.threadId === bot.mainThreadId} folders={projects}
-      activityLabel={task.threadId === bot.threadId ? activityLabel : undefined} now={stampClock(threadRecency(task), now)} locale={locale} {...actions}
+    return <SidebarConversationRow key={task.threadId} pane={pane} bot={bot} instances={instances} generation={transcriptGeneration?.[task.threadId] ?? 0} task={{ ...task, busy: thread.busy, activity: thread.activity, waitingForTeammates: thread.waitingForTeammates }} ownerId={bot.id} current={selected && !drafting && task.threadId === bot.threadId} main={task.threadId === bot.mainThreadId} folders={projects}
+      activityLabel={task.threadId === bot.threadId ? activityLabel : undefined} now={stampClock(threadRecency(task), now)} locale={locale} {...actions} focusAfterRenameGone={focusAfterRenameGone}
       selectMode={bulk.active} checked={selection.has(task.threadId)} onToggleSelect={bulk.toggle} draggable={!bulk.active && projects.length > 0 && task.threadId !== bot.mainThreadId} />;
   };
-  const ungroupedTasks = ownTasks.filter((task) => !projects.some((project) => project.id === task.projectId));
-  const ungrouped = visibleSidebarThreads(ungroupedTasks, bot.threadId, query, [], showAll || bulk.active, routineRuns, bot.mainThreadId)
-    .filter((task) => task !== mainTask);
-  const shownRows = [...(mainTask ? [mainTask] : []), ...projects.filter((project) => query || bulk.active || !isCollapsed(project.id)).flatMap((project) => visibleTasks.filter((task) => task !== mainTask && task.projectId === project.id)), ...ungrouped]
+  const ungrouped = visibleTasks.filter((task) => task !== mainTask && !projects.some((project) => project.id === task.projectId));
+  const folders = (folded ? [] : projects).map((project) => {
+    const open = forcedOpen || !isCollapsed(project.id);
+    const visible = visibleTasks.filter((task) => task !== mainTask && task.projectId === project.id && (open || task.pinned));
+    return { project, open, visible };
+  });
+  const shownRows = (folded ? visibleTasks : [...(mainTask ? [mainTask] : []), ...folders.flatMap(({ visible }) => visible), ...ungrouped])
     .map((task) => { const thread = currentTaskBot(bot, task.threadId); return { ...task, busy: thread.busy, activity: thread.activity }; });
+  const listRoot = useRef<HTMLDivElement>(null);
+  useRevealedThreadRow(reveal, selected && !hidden && shownRows.some((task) => task.threadId === bot.threadId) ? bot.threadId : null, listRoot);
   const selection = bulk.forRows(shownRows);
   const projectToEdit = projects.find((project) => project.id === editingProject);
   const projectIds = projects.map((project) => project.id);
@@ -330,10 +345,11 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
     } finally { setMarkingRead(false); }
   };
   return (
-    <div hidden={hidden} className="mb-2 space-y-0.5" role="group" aria-label={t("task.namedList", { name: bot.name })} {...threadDrag.zone}
+    <div ref={listRoot} hidden={hidden} className={cn(!pane && "mb-2", "space-y-0.5")} role="group" aria-label={t("task.namedList", { name: bot.name })} {...threadDrag.zone}
       onDragOver={(event) => { if (event.dataTransfer.types.includes(FOLDER_DRAG_TYPE)) event.stopPropagation(); else threadDrag.over(event); }}
       onDrop={(event) => { if (event.dataTransfer.types.includes(FOLDER_DRAG_TYPE)) { event.preventDefault(); event.stopPropagation(); resetFolderDrag(); } else threadDrag.drop(event); }}>
       {!hidden && <>
+      {pane && tasks.length === 0 && projects.length === 0 && <p className="px-2 py-1 text-[12px] leading-4 text-ink-tertiary">{t("task.empty")}</p>}
       {bulk.active && <BulkSelectFilters rows={shownRows} selected={selection} now={now} onChange={bulk.setSelected} onDone={bulk.finish} />}{mainTask && renderThread(mainTask)}
       {folded && visibleTasks.filter((task) => task !== mainTask).map(renderThread)}
       {otherThreads && !others && <button type="button" data-sidebar-other-threads="" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}
@@ -342,14 +358,14 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
         <span className="truncate">{t("task.otherThreads")}</span>
         {fold.hidden > 0 && <span className="shrink-0 text-[12px] opacity-50">{fold.hidden}</span>}
       </button>}
-      {(folded ? [] : projects).map((project, index) => {
+      {folders.map(({ project, open, visible }, index) => {
         const projectTasks = tasks.filter((task) => task.projectId === project.id && task.threadId !== bot.mainThreadId);
-        const visible = visibleTasks.filter((task) => task !== mainTask && task.projectId === project.id);
         if (query && visible.length === 0 && !project.name.toLowerCase().includes(query.toLowerCase())) return null;
-        const open = Boolean(query) || bulk.active || !isCollapsed(project.id);
         const waiting = projectTasks.some((task) => task.activity === "waiting-on-you");
         const working = projectTasks.some((task) => task.busy);
-        return <div key={project.id} data-sidebar-project={project.id}>
+        const dropClass = cn(threadDrag.into(project.id) && botRowDropClass("group", false),
+          folderDrop?.id === project.id && draggingFolder.current !== project.id && (folderDrop.place === "before" ? "shadow-[0_-2px_var(--color-accent)]" : "shadow-[0_2px_var(--color-accent)]"));
+        return <div key={project.id} data-sidebar-project={project.id} className={pane ? cn("rounded-lg", dropClass) : undefined}>
           <div data-sidebar-folder-row={project.id} draggable={!reordering}
             onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setFolderMenu({ projectId: project.id, left: event.clientX, top: event.clientY }); }}
             onDragStart={(event) => {
@@ -376,15 +392,21 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
               if (from) saveOrder(placeFolder(projectIds, from, project.id, event.clientY < rect.top + rect.height / 2 ? "before" : "after"));
               resetFolderDrag();
             }}
-            className={cn("group/folder flex items-center gap-0.5 rounded-md pl-0.5 text-ink-secondary hover:bg-raised/30", threadDrag.into(project.id) && botRowDropClass("group", false),
-              folderDrop?.id === project.id && draggingFolder.current !== project.id && (folderDrop.place === "before" ? "shadow-[0_-2px_var(--color-accent)]" : "shadow-[0_2px_var(--color-accent)]"))}>
-            <button type="button" aria-expanded={open} onClick={() => toggleFolder(project.id)} className="flex size-6 shrink-0 items-center justify-center rounded outline-none hover:text-ink focus-visible:ring-1 focus-visible:ring-accent/60" aria-label={t(open ? "task.collapseNamed" : "task.expandNamed", { name: project.name })}>
-              <ChevronRight aria-hidden="true" size={11} className={cn("shrink-0 transition-transform", open && "rotate-90")} />
-            </button>
-            <button type="button" aria-label={t("folder.iconNamed", { name: project.name })} title={t("folder.iconNamed", { name: project.name })} onClick={() => setEditingProject(project.id)} className="flex size-6 shrink-0 items-center justify-center rounded hover:bg-raised"><FolderIcon emoji={project.emoji} size={14} /></button>
-            <button type="button" data-sidebar-folder-label={project.id} draggable={!reordering} aria-expanded={open} onClick={() => toggleFolder(project.id)} className="flex min-h-8 min-w-0 flex-1 cursor-grab select-none items-center gap-1.5 py-1 text-left text-[13px] font-semibold active:cursor-grabbing" title={project.name}>
+            className={cn("group/folder flex items-center gap-0.5 text-ink-secondary", pane ? "rounded-lg hover:bg-raised/60" : "rounded-md pl-0.5 hover:bg-raised/30", !pane && dropClass)}>
+            {!pane && <>
+              <button type="button" aria-expanded={open} onClick={() => toggleFolder(project.id)} className="flex size-6 shrink-0 items-center justify-center rounded outline-none hover:text-ink focus-visible:ring-1 focus-visible:ring-accent/60" aria-label={t(open ? "task.collapseNamed" : "task.expandNamed", { name: project.name })}>
+                <ChevronRight aria-hidden="true" size={11} className={cn("shrink-0 transition-transform", open && "rotate-90")} />
+              </button>
+              <button type="button" aria-label={t("folder.iconNamed", { name: project.name })} title={t("folder.iconNamed", { name: project.name })} onClick={() => setEditingProject(project.id)} className="flex size-6 shrink-0 items-center justify-center rounded hover:bg-raised"><FolderIcon emoji={project.emoji} size={14} /></button>
+            </>}
+            <button type="button" data-sidebar-folder-label={project.id} draggable={!reordering} disabled={pane && forcedOpen} aria-expanded={open} onClick={() => toggleFolder(project.id)}
+              className={cn("flex min-h-8 min-w-0 flex-1 cursor-grab select-none items-center gap-1.5 py-1 text-[13px] font-semibold active:cursor-grabbing", pane ? "ps-2 text-start" : "text-left", pane && !forcedOpen && "group/label")} title={project.name}>
               <span className="truncate">{project.name}</span>
-              <span className="shrink-0 text-[12px] font-normal opacity-50">{(showAll || bulk.active || Boolean(query.trim()) ? projectTasks : projectTasks.filter((task) => !isArchived(task) || task.threadId === bot.threadId || task.pinned === true)).length}</span>
+              <span className={cn("shrink-0 text-[12px] font-normal", pane ? "text-ink-tertiary" : "opacity-50")}>{projectTasks.length}</span>
+              {pane && <span className="flex size-6 shrink-0 items-center justify-center">
+                <span className="flex group-hover/label:hidden group-focus-visible/label:hidden"><FolderIcon emoji={project.emoji} size={14} /></span>
+                <ChevronRight aria-hidden="true" size={13} className={cn("hidden group-hover/label:block group-focus-visible/label:block", open ? "rotate-90" : "rtl:-scale-x-100")} />
+              </span>}
               {!open && (waiting ? <span className="text-[12px] text-warning">{t("task.waiting")}</span> : working ? <Loader2 size={10} className="shrink-0 animate-spin text-success" /> : projectTasks.some((task) => !isArchived(task) && task.unread) ? <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-label={t("task.unreadMany")} /> : null)}
             </button>
             <button type="button" title={t("task.newIn", { name: project.name })} aria-label={t("task.newIn", { name: project.name })} onClick={() => dispatch({ type: "newTask", botId: bot.id, projectId: project.id })}
@@ -394,9 +416,9 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
               onEdit={() => setEditingProject(project.id)} onMove={(direction, onSaved) => saveOrder(moveFolder(projectIds, project.id, direction), onSaved)}
               onMarkRead={(onSaved) => { void readFolder(project.id, onSaved); }} />
           </div>
-          {(open || visible.some((task) => task.pinned === true)) && <div role="group" aria-label={t("task.namedList", { name: project.name })}>
-            {(open ? visible : visible.filter((task) => task.pinned === true)).map(renderThread)}
-            {projectTasks.length === 0 && <p className="px-2.5 py-1 text-[12px] leading-4 text-ink-tertiary">{t("task.empty")}</p>}
+          {(open || visible.length > 0) && <div role="group" className={pane ? "ps-3 space-y-0.5" : undefined} aria-label={t("task.namedList", { name: project.name })}>
+            {visible.map(renderThread)}
+            {projectTasks.length === 0 && <p className={cn("py-1 text-[12px] leading-4 text-ink-tertiary", pane ? "px-2" : "px-2.5")}>{t("task.empty")}</p>}
           </div>}
         </div>;
       })}
@@ -404,10 +426,10 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
       <span role="status" className="sr-only">{reorderStatus}</span>
       {readError && <p role="alert" className="px-2.5 py-1 text-[12px] text-danger">{readError}</p>}
       <span role="status" className="sr-only">{readStatus}</span>
-      {!folded && projects.length > 0 && ungrouped.length > 0 && <div className="pl-6 pr-3 pb-1 pt-2 text-[12px] leading-4 text-ink-tertiary">{t("task.list")}</div>}
+      {!folded && projects.length > 0 && ungrouped.length > 0 && <div className={cn("pb-1 pt-2 text-[12px] leading-4 text-ink-tertiary", pane ? "px-2" : "pl-6 pr-3")}>{t("task.list")}</div>}
       {!folded && ungrouped.map(renderThread)}{threadDrag.slot}
-      {!folded && <HelperThreadGroup tasks={orderedThreadList(helpers)} renderThread={renderThread} />}
-      {(!folded || !otherThreads) && <ThreadListFooter bulk={bulk} rows={shownRows} selected={selection} total={ownTasks.length} canSelect={tasks.length > 1}
+      {!folded && <HelperThreadGroup pane={pane} tasks={orderedThreadList(helpers)} renderThread={renderThread} />}
+      {!searchOnly && (!folded || !otherThreads) && <ThreadListFooter pane={pane} bulk={bulk} rows={shownRows} selected={selection} total={ownTasks.length} canSelect={tasks.length > 1}
         freshConversation onDelete={(threadIds) => deleteThreadsInBulk({ botId: bot.id }, threadIds, dispatch)}
         onRetitle={(threadIds) => retitleThreadsInBulk(bot.id, threadIds)} onArchive={(threadIds) => threadIds.forEach((threadId) => dispatch({ type: "updateTask", botId: bot.id, threadId, patch: { archivedAt: Date.now() } }))} />}
       <LocalComputerAutoWarning
@@ -533,6 +555,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
         {!simpleRow && working && (
           <span
             data-testid="working-dot"
+            title={compact ? t("chat.activity.working") : undefined}
             className={cn(
               "absolute -right-0.5 -bottom-0.5 rounded-full border-2 border-panel bg-success",
               iconOnly ? "size-3" : "size-2.5",
@@ -559,7 +582,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
       </span>
       <div className={cn("min-w-0 flex-1", iconOnly && "hidden")}>
         <div className={cn("flex items-baseline justify-between gap-2", simpleRow && "pe-7 group-hover:pe-[3.25rem] group-focus-within:pe-[3.25rem] touch:pe-[3.25rem] max-md:touch:pe-7")}>
-          <span className={cn("flex min-w-0 grow items-center gap-1.5 truncate text-ink", compact ? "text-[13px] leading-5" : "text-[14px] font-medium leading-5")}>
+          <span className={cn("flex min-w-0 grow items-center gap-1.5 truncate text-ink", compact ? "text-[13px] leading-5" : "text-[14px] font-medium leading-5", compact && unread && "font-semibold")}>
             {!simpleList && !compact && bot.pinned && <Pin size={12} className="shrink-0 text-ink-secondary" />}
             {placed ? <span className="truncate" title={tooltip}>{bot.name}</span> : <RenameTitle
               key={iconOnly ? "icons" : "expanded"}
@@ -601,7 +624,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
               {formatTime(last.at)}
             </span>
           )}
-          {(expanded || compact) && unread && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-label={t("task.unreadMany")} />}
+          {(expanded || compact) && unread && <span className={cn("size-1.5 shrink-0 rounded-full bg-accent", compact && "self-center")} aria-label={t("task.unreadMany")} />}
           {fold?.any && !renaming && <button type="button" data-sidebar-other-threads="" aria-expanded={othersOpen} aria-label={t("task.otherThreads")} title={t("task.otherThreads")}
             onClick={(event) => { event.stopPropagation(); setOthersOpen(!othersOpen); }} onKeyDown={(event) => event.stopPropagation()}
             className="flex h-5 shrink-0 items-center gap-0.5 self-center rounded px-1 text-[11px] tabular-nums text-ink-tertiary hover:bg-raised hover:text-ink focus-visible:ring-1 focus-visible:ring-accent/60">{fold.hidden > 0 && fold.hidden}<ChevronRight aria-hidden="true" size={11} className={cn("transition-transform", othersOpen && "rotate-90")} /></button>}
@@ -649,10 +672,10 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
         role={renaming ? undefined : "button"}
         tabIndex={renaming ? undefined : 0}
         aria-label={
-          !renaming && iconOnly
+          !renaming && (iconOnly || compact)
             ? deleting
               ? t("sidebar.bot.deletingAria", { name: bot.name })
-              : `${bot.name}${bot.title?.trim() ? ` · ${bot.title.trim()}` : ""}${bot.chiefOfStaff ? ` · ${t("sidebar.bot.chiefOfStaff")}` : ""}${onLiveCall ? ` · ${t("call.live.badge")}` : ""}${waiting ? ` · ${waitingPreview(visible)}` : working ? ` · ${t("chat.activity.working")}` : failed ? ` · ${t("sidebar.preview.failed")}` : teammateWait ? ` · ${t("sidebar.preview.waitingOnTeammate")}` : queued ? ` · ${t("task.queued")}` : ""}${unread ? ` · ${t("task.unread")}` : ""}${placeMark ? ` · ${placeMark.label}` : ""}`
+              : `${bot.name}${bot.title?.trim() ? ` · ${bot.title.trim()}` : ""}${bot.chiefOfStaff ? ` · ${t("sidebar.bot.chiefOfStaff")}` : ""}${onLiveCall ? ` · ${t("call.live.badge")}` : ""}${waiting ? ` · ${compact ? t("sidebar.preview.waiting") : waitingPreview(visible)}` : working ? ` · ${t("chat.activity.working")}` : failed ? ` · ${t("sidebar.preview.failed")}` : teammateWait ? ` · ${t("sidebar.preview.waitingOnTeammate")}` : queued ? ` · ${t("task.queued")}` : ""}${unread ? ` · ${t("task.unread")}` : ""}${placeMark ? ` · ${placeMark.label}` : ""}`
             : undefined
         }
         aria-busy={deleting || undefined} aria-keyshortcuts={drag ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
@@ -698,20 +721,21 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
         </span>
       )}
     </div>
-    {!iconOnly && <RowMoveNoteOf bot={bot} shown={!expanded} inset={simpleRow ? avatarSize + 18 : showThreads ? avatarSize + 32 : avatarSize + 22} />}{advanced && !iconOnly && !compact && threadsOpen && hasThreadList && <BotThreadList {...props} hidden={!showThreads} others={others}
+    {!iconOnly && <RowMoveNoteOf bot={bot} shown={!expanded && !compact} inset={simpleRow || compact ? avatarSize + 18 : showThreads ? avatarSize + 32 : avatarSize + 22} />}{advanced && !iconOnly && !compact && threadsOpen && hasThreadList && <BotThreadList {...props} hidden={!showThreads} others={others}
       activityLabel={liveActivityLabel(sidebarMessage(last))}
       query={bot.name.toLowerCase().includes(query.toLowerCase()) || bot.title.toLowerCase().includes(query.toLowerCase()) ? "" : query} />}
-    {simpleRow ? <SidebarThreadLabels bot={bot} selected={selected} drafting={props.drafting} rowThreadId={selected ? bot.threadId : botOpensTo(bot, showThreads)} pendingQueued={pendingQueued} dispatch={dispatch} /> : !compact && (advanced || (!iconOnly && (waiting || unread || bot.tasks?.some(runningRoutineRun)))) && <SidebarBotActivity bot={bot} rowThreadId={selected ? bot.threadId : botOpensTo(bot, showThreads)} density={density} pendingQueued={pendingQueued} dispatch={dispatch} waitingOnly={!advanced} runsOnly={expanded} />}
+    {simpleRow ? <SidebarThreadLabels bot={bot} selected={selected} drafting={props.drafting} rowThreadId={selected ? bot.threadId : botOpensTo(bot, showThreads)} pendingQueued={pendingQueued} dispatch={dispatch} /> : (advanced || (!iconOnly && (waiting || unread || bot.tasks?.some(runningRoutineRun)))) && <SidebarBotActivity bot={bot} rowThreadId={selected ? bot.threadId : botOpensTo(bot, showThreads)} density={density} pendingQueued={pendingQueued} dispatch={dispatch} waitingOnly={!advanced} runsOnly={expanded || (compact && showThreads)} />}
     {showThreads && creatingProject && <BotProjectDialog bot={bot} onClose={() => setCreatingProject(false)} />}
     </>
   );
 }, sameBotRowProps);
 
-export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapseToIcons = false, besidePanel = false }: {
+export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapseToIcons = false, besidePanel = false, threadsPane = false }: {
   open: boolean;
   onClose: () => void;
   onOpened?: () => void;
   collapseToIcons?: boolean; besidePanel?: boolean;
+  threadsPane?: boolean;
 }) {
   const state = useStoreSelector(sidebarState, sameFields), dispatch = useStoreDispatch();
   const cloudOwner = useCloudOwner(state.config?.cloudHome === true);
@@ -767,6 +791,8 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
   const [teamFeedback, setTeamFeedback] = useState<ArchiveNotice | null>(null);
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const focusSearch = useCallback(() => searchInput.current?.focus(), []);
   // Simple on a desktop is the focus layout: the rail of bot faces, and the whole sidebar pulled in from the window's edge or kept open.
   const storedDensity = useSidebarDensity(), pull = useEdgePull(), focus = !advanced && !phone;
   const density = phone ? "comfortable" : focus
@@ -862,19 +888,29 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
 
   const sideLists = useTeamSideLists(state), listedBots = sideLists.bots
     .filter((b) => !b.hidden && !isPlaceId(b.id)); // a My Cloud bot open in place is drawn as its own row of the one list
-  const matchingBots = listedBots.filter((b) => !q ||
-    b.section?.toLowerCase().includes(q) ||
-    b.name.toLowerCase().includes(q) ||
-    (b.title ?? "").toLowerCase().includes(q) ||
-    botPreview(b, visibleMessages(b), state.instances, advanced).toLowerCase().includes(q) ||
-    (showThreads && searchMatchesThreads(q, b.tasks)) ||
-    b.projects?.some((folder) => folder.name.toLowerCase().includes(q)),
-  );
+  const wideAdvanced = advanced && !phone && density !== "icons";
+  const viewerEmail = useViewerEmail(), welcoming = useWelcomingBot();
+  const titleMatches: { bot: Bot; matches?: Set<string> }[] = [], matchingBots: Bot[] = [];
+  for (const bot of listedBots) {
+    if (q && (!showThreads || wideAdvanced) && bot.id !== welcoming && !someoneElsesDefaultBot(bot, viewerEmail)) {
+      if (wideAdvanced) {
+        const folders = new Set(bot.projects?.filter((project) => project.name.toLowerCase().includes(q)).map((project) => project.id));
+        const matches = new Set(bot.tasks?.filter((task) => !task.routineRunId && (task.title.toLowerCase().includes(q)
+          || localizedTaskTitle(task.title).toLowerCase().includes(q) || (task.projectId && folders.has(task.projectId)))).map((task) => task.threadId));
+        if (matches.size || folders.size) {
+          titleMatches.push({ bot, matches });
+          continue;
+        }
+      } else if (searchMatchesThreads(q, bot.tasks)) titleMatches.push({ bot });
+    }
+    if (!q || bot.section?.toLowerCase().includes(q) ||
+      bot.name.toLowerCase().includes(q) ||
+      (bot.title ?? "").toLowerCase().includes(q) ||
+      botPreview(bot, visibleMessages(bot), state.instances, advanced).toLowerCase().includes(q) ||
+      (!wideAdvanced && searchMatchesThreads(q, showThreads ? bot.tasks : undefined, bot.projects))) matchingBots.push(bot);
+  }
   const visibleGroups = sideLists.groups.filter((g) => !q || g.section?.toLowerCase().includes(q) || groupDisplayName(g).toLowerCase().includes(q) || g.tasks?.some((task) => task.title.toLowerCase().includes(q)));
-  const viewerEmail = useViewerEmail(), placed = useOtherPlaceBots(q), placeHere = useOneListHere(), oneList = useOneList(matchingBots, placed, state.sections ?? NO_SECTIONS, dispatch, state.hydrated === true), placeList = usePlaceList(placed, matchingBots.length, q, density === "icons", sections);
-  const welcoming = useWelcomingBot();
-  const titleMatches = q && !showThreads ? listedBots.filter((bot) =>
-    bot.id !== welcoming && !someoneElsesDefaultBot(bot, viewerEmail) && searchMatchesThreads(q, bot.tasks)) : [];
+  const placed = useOtherPlaceBots(q), placeHere = useOneListHere(), oneList = useOneList(matchingBots, placed, state.sections ?? NO_SECTIONS, dispatch, state.hydrated === true), placeList = usePlaceList(placed, matchingBots.length, q, density === "icons", sections);
   const parts = partitionSidebarBots(botDrag.preview(oneList?.bots ?? matchingBots), { universalPins, viewerEmail, welcoming, searching: Boolean(q) });
   const saved = simpleDesk ? withPrimaryTile(parts, myDefaultBot(state.bots, viewerEmail)?.id) : { ...parts, primary: null };
   // Rows keep their place while the app is in use: unread, work and a wait on the person show as marks on the row, never
@@ -892,9 +928,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
 
   const sectionNames = sectionsInUse([...(onTeamSide && !q ? oneList?.sections ?? state.sections ?? [] : []), ...botDrag.pending], [...filed, ...sectionedRooms]);
   const drops = botDrag.arrange({ enabled: (sections.interactive || density === "icons") && !phone, withinList: density === "icons", main: inPlace.unsectionedBots, sectioned: inPlace.sectionedBots, departments: sectionNames, bots: state.bots, taken: departmentNames(state), floats, route: oneList?.route });
-  // Desktop Advanced lists its bots as compact rows of face and name, the pinned ones straight under the Chief with no
-  // Pinned heading; the open bot's threads are in the threads pane beside the sidebar (BotThreadsPane).
-  const wideAdvanced = advanced && !phone && density !== "icons", headPins = wideAdvanced && !universalPins && pinnedBots.length > 0 ? pinnedBots : null;
+  const headPins = wideAdvanced && !universalPins && pinnedBots.length > 0 ? pinnedBots : null;
   const naturalSectionIds = [
     ...(pinnedBots.length > 0 && !universalPins && !simpleDesk && !headPins ? [PINNED_SECTION_ID] : []),
     ...(unsectionedRooms.length > 0 ? [CHANNELS_SECTION_ID] : []),
@@ -904,7 +938,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
   ];
   const layout = sections.arrange(naturalSectionIds);
   const sectionIds = placeList && !placeList.ownShown ? [] : withUnreadSection(layout.sectionIds, unreadBots.length > 0);
-  const showPinnedCircleThreads = !simpleDesk && pinnedCircleThreadListVisible(pinnedCircles, density, pinnedBots.length);
+  const showPinnedCircleThreads = !simpleDesk && !wideAdvanced && pinnedCircleThreadListVisible(pinnedCircles, density, pinnedBots.length);
   const tiles = simpleDesk && (primary !== null || pinnedBots.length > 0);
   const unpinDrop = useTileUnpinDrop(tiles && !phone && !remoteClient, dispatch);
   const { interactive: layoutInteractive, collapsed: sectionCollapsed, toggle: toggleSection } = sections;
@@ -915,8 +949,15 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
   const attention = showAttention ? crossBotAttentionThreads(state.bots, state.pendingQueued, undefined, state.groups) : [];
   const inboxRunning = showAttention ? attentionHasRunningWork(attention) : hasCrossBotRunningWork(state.bots, state.pendingQueued, state.groups);
   const restoreBot = teamFeedback?.restoreBot, pendingUndo = teamFeedback?.undo ?? (restoreBot ? () => void undoBotArchive(restoreBot) : undefined);
-  const botRow = (bot: Bot) => isPlacedBot(bot) ? botRowProps(state, otherPlaceDispatch(bot, dispatch), bot, { density, compact: wideAdvanced, query: q, onMenu: openPlacedMenu, placeHere, ...drops.row(bot.id) }) : botRowProps(state, dispatch, bot, { density, compact: wideAdvanced, query: q, onMenu: setMenu, placeHere, renameRequest: renameRequest?.botId === bot.id ? renameRequest.nonce : 0, ...drops.row(bot.id) });
-  const headPinRoster = headPins && <PinnedBotRoster bots={headPins} density={density} circles={pinnedCircles} row={botRow} listItem={BotListItem} />;
+  const botRow = (bot: Bot) => isPlacedBot(bot) ? botRowProps(state, otherPlaceDispatch(bot, dispatch), bot, { density, compact: threadsPane, query: q, onMenu: openPlacedMenu, placeHere, ...drops.row(bot.id) }) : botRowProps(state, dispatch, bot, { density, compact: threadsPane, query: q, onMenu: setMenu, placeHere, renameRequest: renameRequest?.botId === bot.id ? renameRequest.nonce : 0, ...drops.row(bot.id) });
+  const circleDetails = wideAdvanced ? ({ bot, selected, pendingQueued, dispatch }: BotRowProps) => (
+    <div key={bot.id} role="group" aria-label={bot.name} className="has-[>:only-child]:hidden">
+      <div className="truncate px-2 py-1 text-[12px] text-ink-secondary">{bot.name}</div>
+      <RowMoveNoteOf bot={bot} shown={false} inset={24} />
+      <SidebarBotActivity bot={bot} rowThreadId={selected ? bot.threadId : botOpensTo(bot, showThreads)} density={density} pendingQueued={pendingQueued} dispatch={dispatch} runsOnly={showThreads} />
+    </div>
+  ) : undefined;
+  const headPinRoster = headPins && <PinnedBotRoster bots={headPins} density={density} circles={pinnedCircles} row={botRow} listItem={BotListItem} circleDetails={circleDetails} />;
   const plusItem = cn(MENU_ITEM, "text-ink hover:bg-menu-hover"), plusBot = state.activeView === "chat" ? state.bots.find((candidate) => candidate.id === state.selectedId) : undefined, plusRoom = state.activeView === "chat" ? state.groups.find((candidate) => candidate.id === state.selectedId && !candidate.dm) : undefined, plusRoomBusy = Boolean(plusRoom && !roomFeedShows(state.config, plusRoom) && (plusRoom.busyBotId || plusRoom.working));
   const plusControl = (
     <div ref={plusMenuRef} className="contents">
@@ -1070,6 +1111,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
         <div className={cn("flex h-8 items-center gap-2 rounded-full px-3 focus-within:ring-focus", ELEVATED_CONTROL)}>
           <Search size={15} className="shrink-0 text-ink-secondary" />
           <input
+            ref={searchInput}
             value={query}
             autoFocus={searchOpen}
             onBlur={() => { if (!q) setSearchOpen(false); }}
@@ -1091,6 +1133,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
           )}
           <PinnedBotRoster
             bots={pinnedBots}
+            circleDetails={circleDetails}
             density={density}
             circles={pinnedCircles}
             row={botRow}
@@ -1118,10 +1161,18 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
       <GlassScroller {...unpinDrop.props} data-unpin-drop={unpinDrop.over ? "" : undefined}
         className={cn("overscroll-y-none [scrollbar-width:none]", !rail && (simpleDesk ? "px-3" : "px-2"), unpinDrop.enabled && DROP_ZONE, unpinDrop.over && "bg-ink/[0.04]")}>
         <div className={cn("flex flex-col", simpleDesk ? cn("gap-0.5 pb-2", !tiles && "pt-2") : advanced ? "gap-0.5" : "gap-1 pb-2 pt-2")}>
-          {titleMatches.map((bot) => <div key={bot.id}>
-            <div className="truncate px-3 py-1 text-[12px] text-ink-secondary">{bot.name}</div>
-            <BotThreadList {...botRow(bot)} />
-          </div>)}
+          {titleMatches.map(({ bot, matches }) => {
+            const row = botRow(bot);
+            const heading = "truncate px-3 py-1 text-[12px] text-ink-secondary";
+            return <div key={bot.id}>
+              {matches && bot.name.toLowerCase().includes(q)
+                ? <button type="button" data-sidebar-result-bot={bot.id} data-sidebar-nav="" className={cn(heading, "w-full rounded-lg text-start hover:bg-raised hover:text-ink")}
+                    onClick={() => openBotRow(dispatch, bot, showThreads, row.selected)}>{bot.name}</button>
+                : <div data-sidebar-result-bot={matches ? bot.id : undefined} className={heading}>{bot.name}</div>}
+              <BotThreadList {...row} searchMatches={matches} reveal={threadsPane ? null : row.reveal} focusAfterRenameGone={matches ? focusSearch : undefined} />
+              {matches && <SidebarBotActivity bot={bot} rowThreadId={bot.threadId} density={density} pendingQueued={row.pendingQueued} dispatch={dispatch} runsOnly />}
+            </div>;
+          })}
           <SidebarWorkspaceModeBar density={density} query={query} listOnly={phone} />
           {!q && showNativeBots && <NeedsYouButton compact={rail} />}{!q && showNativeBots && onTeamSide && <SidebarPeople compact={rail} onOpened={onOpened} />}{showNativeBots && (everyoneGroup ? groupRow(everyoneGroup) : standIns && !state.groups.some(teamHub) && !state.departmentMeta.everyoneRemoved && <TeamHubDefaultRow bots={state.bots} sections={state.sections} draw={groupRow} onOpened={onOpened} />)}
           {showNativeBots && (unsectionedChief || headPins) && (!placeList || placeList.chiefAsBefore) && (phone && unsectionedChief ? (
@@ -1171,7 +1222,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
                 {...(carded && { role: "group", "aria-label": sectionLabel(id), title: sectionLabel(id), "data-sidebar-card": "" })} style={departmentCardTint(carded && sectionName ? state.departmentMeta.colors?.[sectionName] : undefined)}
                 className={cn(
                   "flex flex-col", advanced || simpleDesk ? "gap-0.5" : "gap-1",
-                  density !== "icons" && index > 0 && !simple && "pt-3", simpleDesk && "group/card", carded && "my-[3px] rounded-2xl bg-ink/[0.04] p-1 [&>[data-sidebar-section-line]]:mt-0", carded && drops.into(sectionName) && "outline outline-2 -outline-offset-2 outline-accent/70",
+                  density !== "icons" && index > 0 && !simple && (wideAdvanced ? "pt-1.5" : "pt-3"), simpleDesk && "group/card", carded && "my-[3px] rounded-2xl bg-ink/[0.04] p-1 [&>[data-sidebar-section-line]]:mt-0", carded && drops.into(sectionName) && "outline outline-2 -outline-offset-2 outline-accent/70",
                 )}
               >
                 {rail && index > 0 && <SidebarRailSeparator />}
@@ -1192,7 +1243,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
                     collapsed={collapsed}
                     attention={attention}
                     onToggle={layoutInteractive ? () => toggleSection(id) : undefined}
-                    {...layout.header(id)} {...(id === UNREAD_SECTION_ID && { ...(unreadCount > 0 && { count: unreadCount }), reorderable: false })} naming={drops.naming(sectionName)} dropInto={drops.into(sectionName)} department={sectionName !== null} color={sectionName ? state.departmentMeta.colors?.[sectionName] : undefined} quiet={placeList?.grouped === true && sectionName !== null}
+                    {...layout.header(id)} {...(id === UNREAD_SECTION_ID && { ...(unreadCount > 0 && { count: unreadCount }), reorderable: false })} naming={drops.naming(sectionName)} dropInto={drops.into(sectionName)} department={sectionName !== null} color={sectionName ? state.departmentMeta.colors?.[sectionName] : undefined} quiet={(wideAdvanced || placeList?.grouped === true) && sectionName !== null}
                   />
                 )}
                 {collapsed && queued.length > 0 && <button type="button" onClick={() => toggleSection(id)}

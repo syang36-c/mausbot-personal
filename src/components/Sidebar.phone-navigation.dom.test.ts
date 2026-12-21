@@ -110,7 +110,7 @@ it("dismisses the phone list only after landing on a message in the current chat
     const input = await search("invoice");
     expect(host.textContent).toContain("Messages");
     await act(async () => { await vi.advanceTimersByTimeAsync(251); });
-    expect(fixture.api).toHaveBeenCalledWith("/api/search?q=invoice&limit=40");
+    expect(fixture.api).toHaveBeenCalledWith("/api/search?q=invoice&limit=40&activity=0");
     expect(host.querySelector("mark")?.textContent).toBe("invoice");
     fixture.land.mockRejectedValueOnce(new Error("offline"));
     await click("mark");
@@ -159,7 +159,7 @@ it("searches messages for a single Han character after the debounce", async () =
     await open();
     await search("税");
     await act(async () => { await vi.advanceTimersByTimeAsync(250); });
-    expect(fixture.api).toHaveBeenCalledWith("/api/search?q=%E7%A8%8E&limit=40");
+    expect(fixture.api).toHaveBeenCalledWith("/api/search?q=%E7%A8%8E&limit=40&activity=0");
   } finally {
     vi.useRealTimers();
   }

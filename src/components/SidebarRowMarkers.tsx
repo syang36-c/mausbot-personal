@@ -88,10 +88,10 @@ export function titleSaysMain(title: string): boolean {
 
 /** The bot's main thread ("Set as main thread"): one mark for every list of its threads. It never shrinks, so a long
  * title is cut short before it. Beside a title that already says Main it keeps only the star. */
-export function MainThreadMark({ className, threadTitle }: { className?: string; threadTitle?: string }) {
-  const bare = threadTitle !== undefined && titleSaysMain(threadTitle);
+export function MainThreadMark({ className, threadTitle, iconOnly, description }: { className?: string; threadTitle?: string; iconOnly?: boolean; description?: string }) {
+  const bare = iconOnly || (threadTitle !== undefined && titleSaysMain(threadTitle));
   const label = t("sidebar.bot.simple.mainThread");
-  return <span role="img" data-main-thread-mark="" aria-label={label} title={label}
+  return <span role="img" data-main-thread-mark="" aria-label={label} aria-description={description} title={description ? `${label} · ${description}` : label}
     className={cn("flex shrink-0 items-center gap-1 text-[12px] font-medium leading-4 text-ink-secondary", className)}>
     <Star size={14} aria-hidden="true" className="fill-current" />{!bare && t("sidebar.threads.main")}
   </span>;

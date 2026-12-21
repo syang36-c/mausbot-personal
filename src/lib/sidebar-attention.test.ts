@@ -24,6 +24,15 @@ describe("collapsed sidebar attention", () => {
     ).toEqual({ unread: 0, waiting: 1, working: 0, needsYou: 1 });
   });
 
+  it("counts background waits before work and merges unread threads per bot", () => {
+    expect(sidebarSectionAttention([
+      { activity: "idle", tasks: [{ activity: "waiting-on-you" }, { busy: true, unread: true }] },
+      { activity: "idle", tasks: [{ activity: "working" }, { busy: true }] },
+      { tasks: [{ activity: "waiting-on-you", archivedAt: 1 }, { busy: true, routineRunId: "run" }] },
+      { tasks: [{ busy: true, archivedAt: 1 }] },
+    ], [])).toEqual({ unread: 1, waiting: 1, working: 2, needsYou: 1 });
+  });
+
   it("counts each row that needs the person once, though a waiting bot is unread too", () => {
     const attention = sidebarSectionAttention(
       [{ unread: true, activity: "waiting-on-you" }, { unread: true }, { unread: true }, { activity: "waiting-on-you" }, { busy: true }],

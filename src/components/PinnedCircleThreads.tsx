@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type DragEvent, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronRight, FolderPlus, Plus } from "lucide-react";
 import { openBotRow, visibleMessages, type Bot, type Message } from "@/state/store";
 import { avatarCropRadius, botAvatarProfile } from "../../shared/bot-avatar";
@@ -11,10 +11,9 @@ import { lastNonReceipt } from "@/lib/receipts";
 import { t } from "@/lib/i18n";
 import { BotProjectDialog } from "./BotProjects";
 import { useShowThreads } from "@/lib/thread-preferences"; import { useHasWorkspaceSelection } from "@/lib/external-agents-store";
-import { sidebarBotActivityTasks } from "./SidebarBotActivity";
 import { setPinnedCircleOrder, usePinnedCircleOrder, type SidebarDensity } from "@/lib/sidebar-preferences";
 import { PINNED_CIRCLE_DRAG_TYPE, pinnedCircleDropPlace, rankPinnedCircles, reorderPinnedCircles, type PinnedCircleDrop, type PinnedCircleDropPlace } from "@/lib/pinned-circle-order";
-import { sidebarSectionAttention } from "@/lib/sidebar-attention";
+import { sidebarBotAttention, sidebarSectionAttention } from "@/lib/sidebar-attention";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { BotListItem, BotThreadList, type BotRowProps } from "./Sidebar";
 import { useBotUnread } from "./unread-notice";
@@ -177,14 +176,13 @@ export const PinnedBotCircle = memo(function PinnedBotCircle({
   nextId,
   ...props
 }: BotRowProps & PinnedCircleDragProps & { threadsOpen?: boolean; onToggleThreads?: (botId: string) => void }) {
-  const extSelected = useHasWorkspaceSelection(), { bot, selected: propSelected, mascotMotion, pendingQueued, density, query, dispatch, onMenu } = props, selected = propSelected && !extSelected;
+  const extSelected = useHasWorkspaceSelection(), { bot, selected: propSelected, mascotMotion, density, query, dispatch, onMenu } = props, selected = propSelected && !extSelected;
   const showThreads = useShowThreads();
   const visible = useVisibleMessages(bot);
   const hasThreadList = botHasThreadList(bot, query);
-  const listShown = showThreads && threadsOpen && hasThreadList;
-  const activityTasks = sidebarBotActivityTasks(bot, pendingQueued);
-  const waiting = bot.activity === "waiting-on-you" || activityTasks.some((task) => task.activity === "waiting-on-you");
-  const working = !waiting && (Boolean(bot.busy) || activityTasks.some((task) => task.busy || task.activity === "working"));
+  const canExpand = showThreads && !props.compact && density !== "icons";
+  const listShown = canExpand && threadsOpen && hasThreadList;
+  const { waiting, working } = sidebarBotAttention(bot);
   const { unread, noticing } = useBotUnread(bot); const beat = useMotionBeat(mascotMotion?.kind, mascotMotion?.nonce ?? 0);
   const radius = avatarCropRadius(botAvatarProfile(bot).avatarCrop);
   return (
@@ -243,7 +241,7 @@ export const PinnedBotCircle = memo(function PinnedBotCircle({
         <span className="w-full truncate text-center text-[11px] leading-4 text-ink">{bot.name}</span>
       </button>
       {/* Same short slot on every circle, so a chevron on only some bots does not shift the row. */}
-      {showThreads && density !== "icons" && <div className="flex h-4 w-full items-center justify-center">
+      {canExpand && <div className="flex h-4 w-full items-center justify-center">
         {hasThreadList && <button
           type="button"
           aria-label={t(threadsOpen ? "task.collapseNamed" : "task.expandNamed", { name: bot.name })}
@@ -263,6 +261,7 @@ function PinnedCircleGridRow({
   openId,
   toggle,
   circleDrag,
+  circleDetails,
 }: {
   items: BotRowProps[];
   /** 0 until the grid has been measured: one auto-fill row is enough. */
@@ -271,6 +270,7 @@ function PinnedCircleGridRow({
   /** Stable across renders, so a circle whose own props did not change skips its render. */
   toggle: (botId: string) => void;
   circleDrag: (bot: Bot) => PinnedCircleDragProps;
+  circleDetails?: (item: BotRowProps) => ReactNode;
 }) {
   const active = items.find(({ bot, query }) => bot.id === openId && botHasThreadList(bot, query));
   return (
@@ -283,6 +283,7 @@ function PinnedCircleGridRow({
           threadsOpen={item.bot.id === openId} onToggleThreads={toggle} />)}
       </div>
       {active && <PinnedCircleThreadPanel key={active.bot.id} {...active} />}
+      {circleDetails && items.map(circleDetails)}
     </div>
   );
 }
@@ -321,19 +322,21 @@ export function PinnedBotRoster({
   circles,
   row,
   listItem: ListItem,
+  circleDetails,
 }: {
   bots: Bot[];
   density: SidebarDensity;
   circles: boolean;
   row: (bot: Bot) => BotRowProps;
   listItem: ComponentType<BotRowProps>;
+  circleDetails?: (item: BotRowProps) => ReactNode;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const circleLayout = circles && density !== "icons";
   const { ranked, dragProps: circleDrag, frameProps, moved } = usePinnedCircleDrag(bots);
-  const showThreads = useShowThreads();
   const items = ranked.map(row);
+  const showThreads = useShowThreads() && !items[0]?.compact;
   const query = items[0]?.query.trim() ?? "";
   const [openId, setOpenId] = useState<string | null>(null);
   const [searchChoice, setSearchChoice] = useState<{ id: string | null } | null>(null);
@@ -364,7 +367,7 @@ export function PinnedBotRoster({
   }
   const columns = width > 0 ? pinnedCircleColumns(width) : 0;
   const circleRows = columns > 0 ? chunkPinnedCircles(items, columns) : [items];
-  const expandedId = query
+  const expandedId = !showThreads ? null : query
     ? searchChoice ? searchChoice.id : items.find(({ bot }) => searchMatchesThreads(query, bot.tasks, bot.projects))?.bot.id ?? null
     : openId;
   toggleNow.current = (id) => choose(id === expandedId ? null : id);
@@ -372,7 +375,7 @@ export function PinnedBotRoster({
     <div className="px-1 pb-1">
       <div ref={frame} data-sidebar-pinned-circles="" className="flex flex-col gap-1" {...frameProps}>
         {circleRows.map((group) => (
-          <PinnedCircleGridRow key={group[0]?.bot.id ?? ""} items={group} columns={columns} openId={expandedId} toggle={toggle} circleDrag={circleDrag} />
+          <PinnedCircleGridRow key={group[0]?.bot.id ?? ""} items={group} columns={columns} openId={expandedId} toggle={toggle} circleDrag={circleDrag} circleDetails={circleDetails} />
         ))}
       </div>
       <span role="status" className="sr-only">{moved}</span>

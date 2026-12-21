@@ -4,10 +4,8 @@ import type { AppState } from "@/state/store";
 
 let handledReveal = 0;
 
-/** Opens the folder holding the current chat when the person moves to that chat or jumps to it (a notification,
- * an Inbox item, a #thread link), but not when the list only mounts again, so a folder they collapsed stays so. */
-export function useOpenCurrentFolder(botId: string, currentThreadId: string | null, folderId: string | undefined, reveal: AppState["revealThread"]): void {
-  const shown = useRef(`${currentThreadId}\n${folderId}`);
+export function useOpenCurrentFolder(botId: string, currentThreadId: string | null, folderId: string | undefined, reveal: AppState["revealThread"], openOnMount: boolean): void {
+  const shown = useRef(openOnMount ? null : `${currentThreadId}\n${folderId}`);
   useEffect(() => {
     const place = `${currentThreadId}\n${folderId}`;
     const moved = place !== shown.current;

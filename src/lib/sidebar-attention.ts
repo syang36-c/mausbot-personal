@@ -1,11 +1,9 @@
+import type { Task } from "@/state/store";
 import { botShowsUnread } from "./bot-unread";
 import { t } from "./i18n";
 
-export type SidebarAttentionBot = {
-  unread?: boolean;
-  busy?: boolean;
-  activity?: "working" | "waiting-on-you" | "idle" | "no-signal" | "dead" | "parked.computer";
-  tasks?: Parameters<typeof botShowsUnread>[0]["tasks"];
+export type SidebarAttentionBot = Pick<Task, "unread" | "busy" | "activity"> & {
+  tasks?: ReadonlyArray<Pick<Task, "unread" | "busy" | "activity" | "archivedAt" | "routineRunId" | "openAsks">> | null;
 };
 
 export type SidebarAttentionGroup = {
@@ -22,24 +20,30 @@ export type SidebarSectionAttention = {
   needsYou?: number;
 };
 
+export function sidebarBotAttention(bot: SidebarAttentionBot) {
+  const waiting = bot.activity === "waiting-on-you" || Boolean(bot.tasks?.some((task) =>
+    !task.routineRunId && task.activity === "waiting-on-you" && (task.archivedAt === undefined || task.busy)));
+  const working = !waiting && (bot.activity === "working" || Boolean(bot.busy) || Boolean(bot.tasks?.some((task) =>
+    !task.routineRunId && (task.busy || task.activity === "working"))));
+  return { waiting, working };
+}
+
 export function sidebarSectionAttention(
   bots: SidebarAttentionBot[],
   groups: SidebarAttentionGroup[],
 ): SidebarSectionAttention {
-  return {
-    unread:
-      bots.filter(botShowsUnread).length +
-      groups.filter((group) => Boolean(group.unread)).length,
-    waiting: bots.filter((bot) => bot.activity === "waiting-on-you").length,
-    needsYou: bots.filter((bot) => botShowsUnread(bot) || bot.activity === "waiting-on-you").length +
-      groups.filter((group) => Boolean(group.unread)).length,
-    working:
-      bots.filter(
-        (bot) =>
-          bot.activity === "working" ||
-          (Boolean(bot.busy) && bot.activity !== "waiting-on-you"),
-      ).length + groups.filter((group) => Boolean(group.busyBotId) || Boolean(group.tasks?.some((task) => task.busyBotId))).length,
-  };
+  const unread = groups.filter((group) => group.unread).length;
+  const working = groups.filter((group) => group.busyBotId || group.tasks?.some((task) => task.busyBotId)).length;
+  const counts = { unread, working, waiting: 0, needsYou: unread };
+  for (const bot of bots) {
+    const status = sidebarBotAttention(bot);
+    const hasUnread = botShowsUnread(bot);
+    if (hasUnread) counts.unread++;
+    if (status.waiting) counts.waiting++;
+    if (hasUnread || status.waiting) counts.needsYou++;
+    if (status.working) counts.working++;
+  }
+  return counts;
 }
 
 export function sidebarAttentionLabel(attention: SidebarSectionAttention): string {

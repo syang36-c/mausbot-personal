@@ -79,10 +79,10 @@ function nodes(value: ReactNode): ReactElement<Props>[] {
     return [child, ...nodes(child.props.children)];
   });
 }
-function render(collapseToIcons = false) {
+function render(collapseToIcons = false, threadsPane = false) {
   fixture.index = 0;
   fixture.effects = [];
-  const root = drawSidebar({ open: false, onClose: () => {}, collapseToIcons }) as ReactElement<Props>;
+  const root = drawSidebar({ open: false, onClose: () => {}, collapseToIcons, threadsPane }) as ReactElement<Props>;
   return { root, tree: [root, ...nodes(root.props.children)] };
 }
 const sectionOrder = (tree: ReactElement<Props>[]) => tree.map((node) => node.props["data-sidebar-section-id"]).filter(Boolean);
@@ -196,6 +196,12 @@ describe("Simple-mode sidebar layout", () => {
     expect((chief!.props.bot as Bot).id).toBe("chief");
     expect((roster!.props as Parameters<typeof PinnedBotRoster>[0]).bots.map((candidate) => candidate.id)).toEqual(["atlas"]);
     expect(listedBots(tree)).toEqual(["chief", "bea"]);
+    expect(chief!.props.compact).toBe(false);
+    const compact = render(false, true).tree;
+    expect(compact.find((node) => (node.props.bot as Bot)?.id === "chief")!.props.compact).toBe(true);
+    const pins = compact.find((node) => node.type === PinnedBotRoster)!.props as Parameters<typeof PinnedBotRoster>[0];
+    expect(pins.row(pins.bots[0]!).compact).toBe(true);
+    expect(pins.circleDetails).toBeDefined();
   });
 
   it("draws the same faint edge in both modes, with the Simple footer in Simple mode and Advanced's footer in Advanced", () => {
@@ -225,6 +231,8 @@ describe("Simple-mode sidebar layout", () => {
     expect(sectionOrder(tree)).toEqual([CHANNELS_SECTION_ID, BOTS_SECTION_ID, userSectionId("Work")]);
     const all = headers(tree);
     expect(all.map((header) => header.props.name)).toEqual(["Group chats", "Bots", "Work"]);
+    expect(all.map((header) => header.props.quiet)).toEqual([false, false, true]);
+    expect(tree.find((node) => node.props["data-sidebar-section-id"] === userSectionId("Work"))!.props.className).toContain("pt-1.5");
     for (const header of all) expect(header.props.line).toBe(false);
     expect(all.map((header) => typeof header.props.onMenu)).toEqual(["undefined", "undefined", "function"]);
     expect(labelled(tree, "Add or remove bots in Work")).toBe(true);

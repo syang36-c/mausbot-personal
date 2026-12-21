@@ -13,16 +13,18 @@ const closestData = (target: EventTarget | null, attribute: string): string | un
 
 /** Dragging a bot's thread rows into one of its folders, or out of one. A list takes only a drag that began in it, so
  * never another bot's thread. */
-export function useSidebarThreadDrag({ tasks, folderIds, onMove }: {
+export function useSidebarThreadDrag({ tasks, folderIds, onMove, pane }: {
+  pane: boolean;
   tasks: readonly { threadId: string; projectId?: string }[];
   folderIds: readonly string[];
   onMove: (task: { threadId: string }, projectId: string | null) => void;
 }) {
   const [moving, setMoving] = useState<{ threadId: string; from: Landing } | null>(null);
   const [landing, setLanding] = useState<Landing | undefined>(undefined);
-  const folderAt = (target: EventTarget | null): Landing => {
+  const folderAt = (target: EventTarget | null): Landing | undefined => {
     const id = closestData(target, "data-sidebar-project");
-    return id !== undefined && folderIds.includes(id) ? id : null;
+    if (id !== undefined && folderIds.includes(id)) return id;
+    return !pane || closestData(target, "data-thread-drop-unfiled") !== undefined ? null : undefined;
   };
   const end = () => { setMoving(null); setLanding(undefined); };
   return {
@@ -46,7 +48,7 @@ export function useSidebarThreadDrag({ tasks, folderIds, onMove }: {
       if (!carries(event)) return;
       event.stopPropagation();
       const to = folderAt(event.target);
-      if (!moving || to === moving.from) { event.dataTransfer.dropEffect = "none"; setLanding(undefined); return; }
+      if (!moving || to === undefined || to === moving.from) { event.dataTransfer.dropEffect = "none"; setLanding(undefined); return; }
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
       setLanding(to);
@@ -57,7 +59,7 @@ export function useSidebarThreadDrag({ tasks, folderIds, onMove }: {
       event.preventDefault();
       event.stopPropagation();
       const to = folderAt(event.target);
-      if (moving && to !== moving.from) onMove({ threadId: moving.threadId }, to);
+      if (moving && to !== undefined && to !== moving.from) onMove({ threadId: moving.threadId }, to);
       end();
     },
     into: (folderId: string) => landing === folderId,

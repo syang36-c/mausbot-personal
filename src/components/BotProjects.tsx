@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStoreDispatch } from "@/state/store-select";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, CheckCheck, Folder, MoreHorizontal, Pencil, Plus, X } from "lucide-react";
@@ -6,6 +6,7 @@ import { type Bot, type BotProject } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { MENU_SHEET } from "./menu-recipe";
 import { useHeldMenuMotion } from "./MenuMotion";
+import { anchoredMenuPosition } from "./SidebarPopoverMenu";
 import { t } from "@/lib/i18n";
 
 const FOLDER_EMOJI = ["📁", "💼", "🏠", "📬", "💡", "🚀", "🎨", "🧪", "📚", "🌱", "⭐", "🛠️"];
@@ -25,21 +26,48 @@ export function navigateThreadMenu(event: React.KeyboardEvent<HTMLDivElement>) {
   buttons[next]?.focus();
 }
 
+type FolderMenu = { left: number; top: number; anchored?: boolean };
+
 export function FolderActions({ project, canMoveUp, canMoveDown, canMarkRead, saving, menu, onMenuChange, onEdit, onMove, onMarkRead }: {
   project: BotProject;
   canMoveUp: boolean;
   canMoveDown: boolean;
   canMarkRead: boolean;
   saving: boolean;
-  menu: { left: number; top: number } | null;
-  onMenuChange: (menu: { left: number; top: number } | null) => void;
+  menu: FolderMenu | null;
+  onMenuChange: (menu: FolderMenu | null) => void;
   onEdit: () => void;
   onMove: (direction: -1 | 1, onSaved: () => void) => void;
   onMarkRead: (onSaved: () => void) => void;
 }) {
   const actionRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const close = () => { onMenuChange(null); actionRef.current?.focus(); };
+  const paneMenu = useRef<FolderMenu | null>(undefined);
+  const close = () => {
+    if (paneMenu.current !== undefined && paneMenu.current !== menu) return;
+    onMenuChange(null);
+    actionRef.current?.focus();
+  };
+  useLayoutEffect(() => {
+    if (!menu) return;
+    const trigger = actionRef.current, sheet = menuRef.current;
+    const pane = trigger?.closest("[data-bot-threads-scroll]");
+    if (!pane || !trigger || !sheet) return;
+    paneMenu.current = menu;
+    if (menu.anchored) {
+      const { left, top } = anchoredMenuPosition(trigger.getBoundingClientRect(),
+        { width: sheet.offsetWidth, height: sheet.offsetHeight }, { width: window.innerWidth, height: window.innerHeight },
+        getComputedStyle(trigger).direction === "rtl", "end");
+      sheet.style.left = `${left}px`;
+      sheet.style.top = `${top}px`;
+    }
+    const dismiss = () => onMenuChange(null);
+    pane.addEventListener("scroll", dismiss);
+    return () => {
+      paneMenu.current = null;
+      pane.removeEventListener("scroll", dismiss);
+    };
+  }, [menu]);
   useEffect(() => {
     if (saving && menu) menuRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
   }, [saving, menu]);
@@ -61,7 +89,7 @@ export function FolderActions({ project, canMoveUp, canMoveDown, canMarkRead, sa
   };
   return <>
     <button ref={actionRef} type="button" aria-label={t("folder.actions", { name: project.name })} title={t("folder.actions", { name: project.name })} aria-haspopup="menu" aria-expanded={Boolean(menu)}
-      onClick={(event) => { if (menu) { close(); return; } const rect = event.currentTarget.getBoundingClientRect(); onMenuChange({ left: rect.left, top: rect.bottom + 4 }); }}
+      onClick={(event) => { if (menu) { close(); return; } const rect = event.currentTarget.getBoundingClientRect(); onMenuChange({ left: rect.left, top: rect.bottom + 4, anchored: true }); }}
       className="flex size-6 shrink-0 items-center justify-center rounded opacity-0 hover:bg-raised hover:text-ink focus-visible:opacity-100 group-hover/folder:opacity-100 max-md:opacity-70 touch:opacity-70"><MoreHorizontal size={13} /></button>
     {motion.shown && position && createPortal(<div ref={menuRef} role="menu" aria-label={t("folder.actions", { name: project.name })} aria-busy={saving || undefined} data-thread-overlay style={position}
       className={cn("fixed z-50 w-[220px]", MENU_SHEET, motion.className)} {...motion.exitProps}

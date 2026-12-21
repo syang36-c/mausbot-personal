@@ -36,10 +36,13 @@ vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => true }));
 const { Sidebar } = await import("./Sidebar");
 const { BotThreadsPane } = await import("./BotThreadsPane");
 const { BotEditorStore, initialState, reducer } = await import("@/state/store");
-const { setLocale, t } = await import("@/lib/i18n");
+const { intlLocale, setLocale } = await import("@/lib/i18n");
+const { formatTime } = await import("@/lib/clock-time");
 
 const HOUR = 3_600_000;
 const NOW = new Date(2026, 9, 4, 12, 0).getTime();
+const YESTERDAY = new Date(2026, 9, 3, 10);
+const OLD = new Date(2026, 8, 4, 12);
 
 const thread = (threadId: string, title: string, updatedAt: number): Task =>
   ({ threadId, title, createdAt: 1, updatedAt, busy: false, activity: "idle", modelSelection: { instanceId: "test", model: "m" }, approvalMode: "ask" });
@@ -60,8 +63,8 @@ let state: AppState = {
   bots: [
     profile("atlas", "Atlas", [
       thread("atlas-now", "Report draft", NOW - HOUR),
-      thread("atlas-earlier", "Budget check", NOW - 2 * HOUR),
-      thread("atlas-old", "Old notes", NOW - 30 * 24 * HOUR),
+      thread("atlas-earlier", "Budget check", YESTERDAY.getTime()),
+      thread("atlas-old", "Old notes", OLD.getTime()),
     ], { messages: atlasMessages, activeLeafId: "a2" }),
     profile("scout", "Scout", [thread("scout-now", "Scout plan", NOW - HOUR), thread("scout-earlier", "Scout list", NOW - 3 * HOUR)]),
     profile("pepper", "Pepper", [thread("pepper-now", "Pepper notes", NOW - HOUR)]),
@@ -74,7 +77,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 async function draw() {
   const value = { state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
   // The threads pane beside the sidebar stays open on Atlas, whose threads these count.
-  const children = [createElement(Sidebar, { key: "sidebar", open: true, onClose: () => {} }), createElement(BotThreadsPane, { key: "pane", bot: bot("atlas") })];
+  const children = [createElement(Sidebar, { key: "sidebar", open: true, onClose: () => {}, threadsPane: true }), createElement(BotThreadsPane, { key: "pane", bot: bot("atlas") })];
   flushSync(() => root.render(createElement(BotEditorStore, { value, children })));
   await settle();
 }
@@ -101,6 +104,7 @@ const update = (next: (current: AppState) => AppState) => async () => {
   await draw();
 };
 const bot = (id: string) => state.bots.find((candidate) => candidate.id === id)!;
+const paneStamp = (id: string) => document.querySelector(`[data-sidebar-thread-row="${id}"] time`)?.textContent;
 
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
@@ -122,8 +126,9 @@ afterAll(() => {
 describe("sidebar rows", () => {
   it("draws every bot row, and the open bot's threads in the pane beside it", () => {
     for (const id of ["atlas", "scout", "pepper"]) expect(document.querySelector(`[data-sidebar-bot-row="${id}"]`)).not.toBeNull();
-    for (const id of ["atlas-now", "atlas-earlier", "atlas-old"]) expect(document.querySelector(`[data-sidebar-thread-row="${id}"]`)).not.toBeNull();
-    expect(document.body.textContent).toContain(t("task.updated.hours", { count: 1 }));
+    expect(paneStamp("atlas-now")).toBe(formatTime(NOW - HOUR));
+    expect(paneStamp("atlas-earlier")).toBe(YESTERDAY.toLocaleDateString(intlLocale(), { weekday: "short" }));
+    expect(paneStamp("atlas-old")).toBe(OLD.toLocaleDateString(intlLocale(), { month: "numeric", day: "numeric" }));
   });
 
   it("renders no row for a store event no row shows", async () => {
@@ -140,7 +145,7 @@ describe("sidebar rows", () => {
     const message = { ...reply("a3", "a2", "One more thing."), at: NOW };
     const changed = await rowRendersAfter(update((current) => reducer(current, { type: "messageAdded", threadId: "atlas-now", message })));
     expect(changed).toEqual({ bots: { Atlas: 1 }, threads: { "Report draft": 1 } });
-    expect(document.querySelector('[data-sidebar-thread-row="atlas-now"]')?.parentElement?.textContent).toContain(t("task.updated.justNow"));
+    expect(paneStamp("atlas-now")).toBe(formatTime(message.at));
   });
 
   it("renders only the renamed thread's row among the threads", async () => {
@@ -149,9 +154,9 @@ describe("sidebar rows", () => {
       .toEqual({ bots: { Atlas: 1 }, threads: { "Budget review": 1 } });
   });
 
-  it("re-renders only the thread rows with a relative stamp on the clock's tick", async () => {
+  it("re-renders only pane rows updated less than a week ago on each clock tick", async () => {
     const changed = await rowRendersAfter(() => { vi.advanceTimersByTime(30_000); });
-    expect(changed).toEqual({ bots: {}, threads: { "Report draft": 1, "Budget review": 1 } });
+    expect(changed).toEqual({ bots: {}, threads: { "Report draft": 1, [threadTitles[1]!]: 1 } });
   });
 
   it("moves the selection with exactly the two rows it changes", async () => {
@@ -167,7 +172,7 @@ describe("sidebar rows", () => {
       const changed = await rowRendersAfter(draw);
       expect(changed.bots).toEqual({ Atlas: 1, Scout: 1, Pepper: 1 });
       expect(Object.keys(changed.threads)).toHaveLength(3);
-      expect(document.querySelector('[data-sidebar-thread-row="atlas-earlier"]')?.parentElement?.textContent).toContain("vor 2 Std.");
+      expect(paneStamp("atlas-earlier")).toBe(YESTERDAY.toLocaleDateString(intlLocale(), { weekday: "short" }));
     } finally {
       setLocale("en");
       await draw();

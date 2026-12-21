@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { t } from "@/lib/i18n";
 import { archivedIds, chunkIds, clearSelection, clickRow, isTickable, olderThanIds, selectAll, summarizeDelete, type DeleteResponse, type SelectableRow } from "@/lib/bulk-select";
 import { api, type Action, type BotAnnouncement, type Group } from "@/state/store";
@@ -97,6 +97,28 @@ export function useBulkSelect() {
   return { active, start, finish, forRows, setSelected: setPicked, toggle };
 }
 
+function mountPaneSelection(button: HTMLButtonElement | null) {
+  const scroller = button?.closest<HTMLElement>("[data-bot-threads-scroll]");
+  const bar = scroller?.querySelector<HTMLElement>("[data-bulk-bar]");
+  if (!button || !scroller || !bar) return;
+  const measure = () => {
+    const height = bar.getBoundingClientRect().height;
+    scroller.style.scrollPaddingBlockEnd = `${height}px`;
+    scroller.style.paddingBottom = `${height}px`;
+    bar.style.bottom = `${-height}px`;
+    bar.style.marginBottom = `${-height}px`;
+  };
+  measure();
+  const observer = new ResizeObserver(measure);
+  observer.observe(bar, { box: "border-box" });
+  button.focus();
+  return () => {
+    observer.disconnect();
+    scroller.style.scrollPaddingBlockEnd = "";
+    scroller.style.paddingBottom = "";
+  };
+}
+
 export function BulkSelectFilters({ rows, selected, now, onChange, onDone }: {
   rows: readonly SelectableRow[];
   selected: Selection;
@@ -106,7 +128,7 @@ export function BulkSelectFilters({ rows, selected, now, onChange, onDone }: {
 }) {
   const add = (ids: string[]) => onChange(new Set([...selected, ...ids]));
   return <div className="flex flex-wrap items-center gap-1 px-2 pb-1.5 pt-1" role="group" aria-label={t("task.bulk.select")}>
-    <button type="button" className={chip} onClick={() => onChange(selectAll(rows))}>{t("task.bulk.selectAll")}</button>
+    <button ref={mountPaneSelection} type="button" className={chip} onClick={() => onChange(selectAll(rows))}>{t("task.bulk.selectAll")}</button>
     <button type="button" className={chip} onClick={() => add(olderThanIds(rows, OLDER_DAYS, now))}>{t("task.bulk.older", { days: OLDER_DAYS })}</button>
     <button type="button" className={chip} onClick={() => add(archivedIds(rows))}>{t("task.bulk.archived")}</button>
     <button type="button" className={chip} disabled={selected.size === 0} onClick={() => onChange(clearSelection())}>{t("task.bulk.clear")}</button>
@@ -114,7 +136,8 @@ export function BulkSelectFilters({ rows, selected, now, onChange, onDone }: {
   </div>;
 }
 
-export function BulkSelectBar({ rows, selected, maxDeletable, freshConversation, onChange, onDelete, onRetitle, onArchive }: {
+export function BulkSelectBar({ pane, rows, selected, maxDeletable, freshConversation, onChange, onFinish, onDelete, onRetitle, onArchive }: {
+  pane?: boolean;
   rows: readonly SelectableRow[];
   selected: Selection;
   /** A channel must keep one thread; omit for no limit. */
@@ -122,6 +145,7 @@ export function BulkSelectBar({ rows, selected, maxDeletable, freshConversation,
   /** Deleting every thread of a bot starts a new empty conversation. */
   freshConversation: boolean;
   onChange: Dispatch<SetStateAction<Selection>>;
+  onFinish?: () => void;
   onDelete: (threadIds: string[]) => Promise<BulkDeleteResult>;
   /** Names each selected thread from its conversation; omit where threads can't be renamed that way. */
   onRetitle?: (threadIds: string[]) => Promise<BulkRetitleResult>;
@@ -156,13 +180,13 @@ export function BulkSelectBar({ rows, selected, maxDeletable, freshConversation,
       setConfirming(false);
     });
   };
-  return <div className="sticky bottom-0 z-10 -mx-1 border-t border-hairline/40 bg-panel px-2 py-1.5">
+  return <div data-bulk-bar={pane ? "" : undefined} className="sticky bottom-0 z-10 -mx-1 border-t border-hairline/40 bg-panel px-2 py-1.5">
     <span role="status" className="block text-[11px] text-ink-secondary">
       {result ?? (overLimit ? t("task.bulk.channelLimit") : "")}
     </span>
-    <div className="flex items-center gap-2">
-      <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">{t("task.bulk.selected", { count })}</span>
-      <button type="button" disabled={count === 0 || pending || retitling} onClick={() => onChange(clearSelection())}
+    <div className={pane ? "grid grid-cols-2 gap-1 [&>button]:px-1 [&>button]:wrap-anywhere" : "flex items-center gap-2"}>
+      <span className={pane ? "col-span-2 text-[12px] font-medium text-ink" : "min-w-0 flex-1 truncate text-[12px] font-medium text-ink"}>{t("task.bulk.selected", { count })}</span>
+      <button type="button" disabled={(!pane && count === 0) || pending || retitling} onClick={pane ? onFinish : () => onChange(clearSelection())}
         className="rounded-md px-2.5 py-1 text-[12px] text-ink-secondary hover:bg-raised hover:text-ink disabled:opacity-40">{t("task.bulk.cancel")}</button>
       {onRetitle && <button type="button" disabled={count === 0 || pending || retitling} aria-busy={retitling || undefined} onClick={retitle}
         className="rounded-md px-2.5 py-1 text-[12px] font-medium text-ink hover:bg-raised disabled:opacity-40">
@@ -187,7 +211,8 @@ export function BulkSelectBar({ rows, selected, maxDeletable, freshConversation,
   </div>;
 }
 
-export function ThreadListFooter({ bulk, rows, selected, total, canSelect, onShowAll, maxDeletable, freshConversation, onDelete, onRetitle, onArchive }: {
+export function ThreadListFooter({ pane, bulk, rows, selected, total, canSelect, onShowAll, maxDeletable, freshConversation, onDelete, onRetitle, onArchive }: {
+  pane?: boolean;
   bulk: ReturnType<typeof useBulkSelect>;
   rows: readonly SelectableRow[];
   selected: Selection;
@@ -201,13 +226,21 @@ export function ThreadListFooter({ bulk, rows, selected, total, canSelect, onSho
   onRetitle?: (threadIds: string[]) => Promise<BulkRetitleResult>;
   onArchive?: (threadIds: string[]) => void;
 }) {
+  const select = useRef<HTMLButtonElement>(null);
+  const wasActive = useRef(false);
+  useLayoutEffect(() => {
+    if (pane && wasActive.current && !bulk.active) select.current?.focus();
+    wasActive.current = bulk.active;
+  }, [pane, bulk.active]);
   if (bulk.active) {
-    return <BulkSelectBar rows={rows} selected={selected} maxDeletable={maxDeletable} freshConversation={freshConversation} onChange={bulk.setSelected} onDelete={onDelete} onRetitle={onRetitle} onArchive={onArchive} />;
+    return <BulkSelectBar pane={pane} rows={rows} selected={selected} maxDeletable={maxDeletable} freshConversation={freshConversation} onChange={bulk.setSelected} onFinish={bulk.finish} onDelete={onDelete} onRetitle={onRetitle} onArchive={onArchive} />;
   }
   if (!onShowAll && !canSelect) return null;
-  const link = "inline-flex h-7 items-center text-[13px] font-medium leading-4 text-ink-secondary hover:text-ink";
-  return <div className="flex items-center justify-between pl-6 pr-2">
-    {onShowAll ? <button type="button" onClick={onShowAll} className={link}>{t("task.showAll", { count: total })}</button> : <span />}
-    {canSelect && <button type="button" onClick={bulk.start} className={link}>{t("task.bulk.select")}</button>}
+  const link = pane
+    ? "inline-flex h-7 items-center rounded-lg px-2 text-[12px] font-normal leading-4 text-ink-secondary hover:bg-ink/[0.06] hover:text-ink focus-visible:ring-1 focus-visible:ring-accent/60"
+    : "inline-flex h-7 items-center text-[13px] font-medium leading-4 text-ink-secondary hover:text-ink";
+  return <div className={pane ? "flex items-center justify-start" : "flex items-center justify-between pl-6 pr-2"}>
+    {onShowAll ? <button type="button" onClick={onShowAll} className={link}>{t("task.showAll", { count: total })}</button> : !pane && <span />}
+    {canSelect && <button ref={select} type="button" onClick={bulk.start} className={link}>{t("task.bulk.select")}</button>}
   </div>;
 }

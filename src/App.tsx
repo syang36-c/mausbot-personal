@@ -5,7 +5,8 @@ import { useStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import { nextShortcutBot, shortcutBots, shownBotIds } from "@/lib/sidebar-shortcut-order";
 import { useShowThreads } from "@/lib/thread-preferences";
-import { BotThreadsPane } from "@/components/BotThreadsPane";
+import { useSidebarDensity } from "@/lib/sidebar-preferences";
+import { BotThreadsPane, THREADS_PANE_WIDTH } from "@/components/BotThreadsPane";
 import { useWelcomeViewer } from "@/components/onboarding/welcome-viewer";
 import { PageViewerContext } from "@/lib/cloud-sign-in";
 import {
@@ -283,6 +284,19 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   });
   // A 320 panel leaves room for the open sidebar from 1040 up; a wider one from 1280. Narrower, the sidebar folds.
   const collapseSidebar = sidebarFoldsForPanel(sidePanels, { wide: sidebarAndPanelFit, narrow: sidebarAndNarrowPanelFit });
+  const storedDensity = useSidebarDensity();
+  const [paneFits, setPaneFits] = useState(false);
+  const measureChatArea = useCallback((area: HTMLDivElement | null) => {
+    if (!area) return;
+    const measure = () => setPaneFits(area.getBoundingClientRect().width >= THREADS_PANE_WIDTH + 440);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    return () => { observer.disconnect(); setPaneFits(false); };
+  }, []);
+  const canShowPane = advanced && showThreads && sidebarInline && !phoneLayout && storedDensity !== "icons" && !collapseSidebar
+    && Boolean(bot && !isPlaceId((shownChat ?? bot).id));
+  const threadsPane = canShowPane && paneFits;
   // Open beside a panel below 1280, the sidebar keeps to 280 so the chat keeps its 440; Simple's bot panel never moves it.
   const sidebarBesidePanel = anySidePanel(panelsMovingSidebar(sidePanels)) && !sidebarAndPanelFit;
   const notificationTray = notificationFeed && !calendarFocus;
@@ -516,6 +530,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
           sidebar too would round corners nobody can see. The card runs to the window's right and bottom edges. */}
       {!immersiveStage && <Sidebar
         collapseToIcons={collapseSidebar}
+        threadsPane={threadsPane}
         besidePanel={sidebarBesidePanel}
         open={drawerOpen}
         onClose={closeDrawer}
@@ -569,8 +584,10 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       ) : group ? (
         <GroupView key={group.id} group={group} />
       ) : bot ? (
-        <>{advanced && showThreads && sidebarInline && !phoneLayout && !isPlaceId((shownChat ?? bot).id) && <BotThreadsPane bot={shownChat ?? bot} />}
-        <HandoffExchangeHost bot={shownChat ?? bot}><ChatView bot={shownChat ?? bot} /></HandoffExchangeHost></>
+        <div ref={canShowPane ? measureChatArea : undefined} className="flex min-w-0 flex-1">
+          {canShowPane && <BotThreadsPane key={(shownChat ?? bot).id} bot={shownChat ?? bot} hidden={!paneFits} />}
+          <HandoffExchangeHost bot={shownChat ?? bot}><ChatView bot={shownChat ?? bot} /></HandoffExchangeHost>
+        </div>
       ) : noEngines ? (
         <NoEngines />
       ) : (
