@@ -134,6 +134,16 @@ it("leaves profile editing but no inline rename on the phone hero", async () => 
   expect(labels()).toContain("Edit profile");
 });
 
+it("finds the main thread by its Chinese display title and raw name without message hits", async () => {
+  setLocale("zh");
+  await open();
+  for (const query of ["主对话", "MAIN"]) {
+    await search(query);
+    expect(host.querySelector('[data-sidebar-thread-row="Ada"]')?.textContent).toContain("主对话");
+    expect(host.querySelector('[data-sidebar-thread-row="older"]')).toBeNull();
+  }
+});
+
 it("opens a folded matching title without a misleading bot destination", async () => {
   await open();
   await search("budget");

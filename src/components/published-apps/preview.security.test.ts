@@ -243,3 +243,13 @@ describe("the preview beside the chat", () => {
     expect(host.querySelector("aside")).toBeNull();
   });
 });
+
+it("places the RTL preview resize handle and header inset along the chat edge", async () => {
+  host.dir = "rtl";
+  openAppPreview({ url: SITE, title: "Bakery", loginOnly: true });
+  await act(async () => root.render(createElement(AppPreviewPanel)));
+  const panel = host.querySelector("aside")!;
+  expect(panel.querySelector('[role="separator"]')!.classList.contains("start-0")).toBe(true);
+  expect(panel.classList.contains("border-s")).toBe(true);
+  expect(panel.querySelector("header")!.classList.contains("ms-1.5")).toBe(true);
+});

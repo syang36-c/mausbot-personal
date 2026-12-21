@@ -4,28 +4,34 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { initialState, type AppState, type Bot } from "./state/store";
-import { setSidebarDensity } from "./lib/sidebar-preferences";
+import { setSidebarDensity, SIDEBAR_DENSITY_KEY, SIDEBAR_WIDTH_KEY } from "./lib/sidebar-preferences";
+import { clearWorkspaceSelection, openAgentAtelier, selectWorkspaceSpace, setSidebarWorkspaceMode } from "./lib/external-agents-store";
 import { setLocale, t } from "./lib/i18n";
 import { SidebarPinnedArea } from "./components/SidebarPinnedArea";
 import { threadPrefetch } from "./state/use-thread-prefetch";
 import { SWITCH_HOLD_MS } from "./hooks/use-switch-hold";
 import { NOTIFICATION_FEED_KEY } from "./lib/notification-preferences";
-import { ActivityPanel } from "./components/lazy-screens";
+import { ActivityPanel, ComputerPanel } from "./components/lazy-screens";
 
 const dispatch = vi.fn();
 let state: AppState;
 let wide = true;
+let showThreads = true;
+let advanced = true;
+let phone = false;
+vi.mock("./components/ExternalAgentCenterView", () => ({ ExternalAgentCenterView: () => createElement("main") }));
+vi.mock("./components/herdr/AgentAtelierPage", () => ({ AgentAtelierPage: () => createElement("main") }));
 vi.mock("./state/store", async original => ({
   ...await original<typeof import("./state/store")>(),
   StoreProvider: ({ children }: { children: unknown }) => children,
   useStore: () => ({ state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} }),
 }));
 vi.mock("./lib/analytics", () => ({ initAnalytics: () => {}, track: () => {}, emailGateDone: () => true }));
-vi.mock("./lib/interface-mode", async original => ({ ...await original<typeof import("./lib/interface-mode")>(), useAdvancedMode: () => true }));
-vi.mock("./lib/thread-preferences", async original => ({ ...await original<typeof import("./lib/thread-preferences")>(), useShowThreads: () => true }));
+vi.mock("./lib/interface-mode", async original => ({ ...await original<typeof import("./lib/interface-mode")>(), useAdvancedMode: () => advanced }));
+vi.mock("./lib/thread-preferences", async original => ({ ...await original<typeof import("./lib/thread-preferences")>(), useShowThreads: () => showThreads }));
 vi.mock("./lib/use-media-query", async original => {
   const media = await original<typeof import("./lib/use-media-query")>();
-  return { ...media, useMediaQuery: (query: string) => query === media.SIDEBAR_INLINE || (wide && query === media.SIDEBAR_AND_PANEL_FIT) };
+  return { ...media, useMediaQuery: (query: string) => phone ? query === media.PHONE_LAYOUT : query === media.SIDEBAR_INLINE || (wide && query === media.SIDEBAR_AND_PANEL_FIT) };
 });
 const { default: App } = await import("./App");
 const bot: Bot = {
@@ -39,7 +45,33 @@ const animate = vi.fn();
 const originalAnimate = Object.getOwnPropertyDescriptor(Element.prototype, "animate");
 let host: HTMLDivElement;
 let root: Root;
-let resize: (width: number) => void;
+const observed = new Map<ResizeObserver & { fire(width: number): void }, Element>();
+const area = () => host.querySelector<HTMLElement>("[data-bot-chat-area]")!;
+const sidebar = () => host.querySelector<HTMLElement>("[data-sidebar]")!;
+const edge = () => host.querySelector<HTMLElement>("[data-sidebar-resize]");
+const computer = () => host.querySelector<HTMLElement>("[data-computer-panel]");
+const resize = (width = area().offsetWidth) => flushSync(() => {
+  for (const observer of observed.keys()) observer.fire(width);
+});
+function notificationWidth() {
+  const panel = host.querySelector(`aside[aria-label="${t("notifications.title")}"]`);
+  return panel && !panel.classList.contains("absolute") ? 300 : 0;
+}
+function measureRow(room: number) {
+  const width = (node: HTMLElement): number => {
+    if (!node.isConnected) return 0;
+    if (node.hasAttribute("data-sidebar")) {
+      if (node.classList.contains("w-[80px]")) return 80;
+      return Math.min(parseFloat(node.style.getPropertyValue("--sidebar-width")), parseFloat(node.style.getPropertyValue("--sidebar-max")) || Infinity);
+    }
+    if (node.hasAttribute("data-computer-panel")) return parseFloat(node.style.width);
+    if (node.hasAttribute("data-bot-chat-area")) return Math.max(0, room - sidebar().offsetWidth - (computer()?.offsetWidth ?? 0) - notificationWidth());
+    return 0;
+  };
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return width(this); });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return new DOMRect(0, 0, width(this), 700); });
+  return (next: number) => { room = next; resize(); };
+}
 const render = () => flushSync(() => root.render(createElement(App)));
 const pane = () => host.querySelector<HTMLElement>("[data-bot-threads-pane]")!;
 const toggle = () => host.querySelector<HTMLButtonElement>("[data-threads-pane-toggle]")!;
@@ -52,6 +84,9 @@ const key = (target: Element, init: KeyboardEventInit = {}) => {
 
 beforeEach(() => {
   wide = true;
+  showThreads = true;
+  advanced = true;
+  phone = false;
   setLocale("en");
   dispatch.mockReset();
   animate.mockReset();
@@ -61,10 +96,14 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class {
     constructor(private callback: ResizeObserverCallback) {}
     observe(target: Element) {
-      if (target.hasAttribute("data-bot-chat-area")) resize = width => flushSync(() => this.callback([{ target, contentRect: new DOMRect(0, 0, width, 700) } as ResizeObserverEntry], this));
+      if (target.hasAttribute("data-bot-chat-area")) observed.set(this, target);
     }
-    unobserve() {}
-    disconnect() {}
+    fire(width: number) {
+      const target = observed.get(this)!;
+      this.callback([{ target, contentRect: new DOMRect(0, 0, target.isConnected ? width : 0, 700) } as ResizeObserverEntry], this);
+    }
+    unobserve(target: Element) { if (observed.get(this) === target) observed.delete(this); }
+    disconnect() { observed.delete(this); }
   });
   localStorage.clear();
   setSidebarDensity("comfortable");
@@ -73,6 +112,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   root.unmount();
+  observed.clear();
+  clearWorkspaceSelection();
+  setSidebarWorkspaceMode("bots");
   host.remove();
   document.documentElement.removeAttribute("data-reduced-motion");
   if (originalAnimate) Object.defineProperty(Element.prototype, "animate", originalAnimate);
@@ -115,7 +157,7 @@ it("preserves manual collapse across 696 and 695 and after remount without takin
   expect(pane().hidden).toBe(false);
 });
 
-it("keeps the same pane through icons and temporary panel folding without writing collapse", () => {
+it("keeps the same pane visible through icons and temporary panel folding without writing collapse", () => {
   render();
   resize(900);
   const original = pane();
@@ -123,18 +165,133 @@ it("keeps the same pane through icons and temporary panel folding without writin
   for (const name of ["threadspanehide", "threadspaneshow"]) original.addEventListener(name, e => { expect(e.bubbles).toBe(false); events.push(e.type); });
   toggle().focus();
   flushSync(() => setSidebarDensity("icons"));
-  expect(document.activeElement?.closest("[data-sidebar-root]")).not.toBeNull();
-  expect(toggle()).toBeNull();
+  expect(original.hidden).toBe(false);
+  expect(toggle()).not.toBeNull();
+  expect(document.activeElement).toBe(toggle());
   flushSync(() => setSidebarDensity("comfortable"));
   wide = false;
   state = { ...state, activityOpen: true };
   render();
   expect(pane()).toBe(original);
-  expect(original.hidden).toBe(true);
+  expect(original.hidden).toBe(false);
+  expect(toggle()).not.toBeNull();
   wide = true;
   render();
-  expect(events).toEqual(["threadspanehide", "threadspaneshow", "threadspanehide", "threadspaneshow"]);
+  expect(events).toEqual([]);
   expect(localStorage.getItem(collapsedKey)).toBeNull();
+});
+
+it.each(["simple", "phone", "group", "cross-place", "atelier"])("leaves the native threads pane out of %s views even with icons", view => {
+  setSidebarDensity("icons");
+  if (view === "simple") advanced = false;
+  if (view === "phone") phone = true;
+  if (view === "group") state = { ...state, selectedId: "room", groups: [{
+    id: "room", name: "Room", memberIds: [bot.id], threadId: "room-thread", defaultResponder: { kind: "mentions" },
+    messages: [], bulletin: "", createdAt: 1, unread: false,
+  }] };
+  if (view === "cross-place") state = { ...state, selectedId: "cloud:atlas", bots: [{ ...bot, id: "cloud:atlas" }] };
+  if (view === "atelier") openAgentAtelier();
+  render();
+  resize(900);
+  expect(pane()).toBeNull();
+  expect(toggle()).toBeNull();
+  expect(key(host)).toBe(false);
+});
+
+it("unbinds the old chat in a space and measures the same bot again on return", () => {
+  const change = measureRow(740);
+  localStorage.setItem(SIDEBAR_WIDTH_KEY, "320");
+  render();
+  const first = area();
+  expect(edge()?.getAttribute("aria-valuemax")).toBe("300");
+  flushSync(() => selectWorkspaceSpace("space"));
+  expect(pane()).toBeNull();
+  expect(toggle()).toBeNull();
+  expect([...observed.values()]).not.toContain(first);
+  resize(0);
+  expect(sidebar().offsetWidth).toBe(320);
+  expect(edge()?.getAttribute("aria-valuemax")).toBe("480");
+  flushSync(() => clearWorkspaceSelection());
+  expect(area()).not.toBe(first);
+  change(710);
+  expect(edge()?.getAttribute("aria-valuemax")).toBe("270");
+  expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe("320");
+});
+
+it("binds a chat opened from a mounted space with threads turned off", () => {
+  showThreads = false;
+  measureRow(700);
+  selectWorkspaceSpace("space");
+  render();
+  expect(area()).toBeNull();
+  flushSync(() => clearWorkspaceSelection());
+  expect(pane()).toBeNull();
+  expect(edge()?.getAttribute("aria-valuemax")).toBe("260");
+  key(edge()!, { key: "ArrowLeft", ctrlKey: false, shiftKey: false });
+  expect(sidebar().offsetWidth).toBe(244);
+});
+
+it("folds below a 240 sidebar cap and restores the saved width and density", () => {
+  const change = measureRow(680);
+  localStorage.setItem(SIDEBAR_WIDTH_KEY, "330");
+  render();
+  expect(sidebar().offsetWidth).toBe(240);
+  change(679);
+  expect(sidebar().offsetWidth).toBe(80);
+  expect(edge()).toBeNull();
+  change(679);
+  expect(sidebar().offsetWidth).toBe(80);
+  change(900);
+  expect(sidebar().offsetWidth).toBe(330);
+  expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe("330");
+  expect(localStorage.getItem(SIDEBAR_DENSITY_KEY)).toBe("comfortable");
+});
+
+it("prefers a folded sidebar to losing a fitting threads pane beside activity at 1280", async () => {
+  await ActivityPanel.preload();
+  state = { ...state, activityOpen: true };
+  const change = measureRow(1280 - 400);
+  render();
+  resize();
+  expect(sidebar().offsetWidth).toBe(80);
+  expect(pane().hidden).toBe(false);
+  expect(area().offsetWidth - 256).toBe(544);
+  change(976);
+  resize();
+  expect(sidebar().offsetWidth).toBe(280);
+  expect(pane().hidden).toBe(false);
+  click();
+  change(880);
+  expect(sidebar().offsetWidth).toBe(280);
+  expect(pane().hidden).toBe(true);
+});
+
+it("reserves the sidebar before the first resize notification with a wide saved computer panel", async () => {
+  await ComputerPanel.preload();
+  localStorage.setItem("omb-computer-panel-width", "720");
+  state = { ...state, computerOpen: true };
+  measureRow(1280);
+  render();
+  expect([sidebar().offsetWidth, area().offsetWidth, computer()?.offsetWidth]).toEqual([280, 440, 560]);
+});
+
+it("settles both resize observers at the sidebar target before allocating the computer panel", async () => {
+  await ComputerPanel.preload();
+  localStorage.setItem("omb-computer-panel-width", "720");
+  state = { ...state, computerOpen: true };
+  const change = measureRow(1680);
+  render();
+  expect(computer()?.offsetWidth).toBe(720);
+  expect(observed.size).toBeGreaterThanOrEqual(2);
+  change(1280);
+  for (let round = 0; round < 3; round++) {
+    resize();
+    expect([sidebar().offsetWidth, area().offsetWidth, computer()?.offsetWidth]).toEqual([280, 440, 560]);
+  }
+  expect(computer()?.querySelector("[role=separator]")?.classList.contains("start-0")).toBe(true);
+  change(1680);
+  expect(computer()?.offsetWidth).toBe(720);
+  expect(localStorage.getItem("omb-computer-panel-width")).toBe("720");
 });
 
 it("hands focus between header toggles beside activity and keeps the composer selection on shortcuts", () => {
@@ -381,4 +538,81 @@ it("targets the newly selected bot during a held chat switch and restores scroll
   state = { ...state, selectedId: bot.id };
   render();
   expect(pane().querySelector<HTMLElement>("[data-bot-threads-scroll]")!.scrollTop).toBe(95);
+});
+
+it("settles pinned notifications and a saved computer width across both observers", async () => {
+  await ComputerPanel.preload();
+  localStorage.setItem(NOTIFICATION_FEED_KEY, "1");
+  localStorage.setItem("omb-computer-panel-width", "720");
+  state = { ...state, notificationsOpen: true, notificationsPinned: true, computerOpen: true };
+  const change = measureRow(1900);
+  render();
+  expect(notificationWidth()).toBe(300);
+  expect(computer()?.offsetWidth).toBe(720);
+  expect(observed.size).toBeGreaterThanOrEqual(2);
+  for (const [width, expected] of [
+    [1440, [280, 440, 420, 300]],
+    [1380, [280, 440, 360, 300]],
+    [1379, [280, 440, 659, 0]],
+    [1440, [280, 440, 420, 300]],
+  ] as const) {
+    change(width);
+    resize();
+    for (let round = 0; round < 3; round++) {
+      resize();
+      expect([sidebar().offsetWidth, area().offsetWidth, computer()?.offsetWidth, notificationWidth()], String(width)).toEqual(expected);
+    }
+  }
+  expect(localStorage.getItem("omb-computer-panel-width")).toBe("720");
+});
+
+it.each(["pointerup", "pointercancel"])("defers automatic folding until sidebar %s", async end => {
+  await ActivityPanel.preload();
+  state = { ...state, activityOpen: true };
+  const change = measureRow(1400 - 400);
+  render();
+  const handle = edge()!;
+  const pointer = (type: string, clientX: number) => flushSync(() => handle.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX, bubbles: true })));
+  pointer("pointerdown", 280);
+  for (const width of [304, 305, 299, 305]) {
+    pointer("pointermove", width);
+    resize();
+    expect(edge() === handle).toBe(true);
+    expect(sidebar().offsetWidth).toBe(width);
+  }
+  pointer(end, 305);
+  expect(document.body.style.cursor).toBe("");
+  expect(sidebar().offsetWidth).toBe(80);
+  expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe("305");
+  change(1100);
+  expect(sidebar().offsetWidth).toBe(305);
+  expect(sidebar().classList.contains("transition-none")).toBe(false);
+});
+
+it("clears a sidebar drag when phone layout removes its handle", () => {
+  measureRow(1400);
+  render();
+  flushSync(() => edge()!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 })));
+  expect(document.body.style.cursor).toBe("col-resize");
+  phone = true;
+  render();
+  expect(edge()).toBeNull();
+  expect(document.body.style.cursor).toBe("");
+  expect(sidebar().classList.contains("transition-none")).toBe(false);
+});
+
+it("keeps the captured edge but never draws a full sidebar below 240 during a drag", () => {
+  const change = measureRow(900);
+  render();
+  const handle = edge()!;
+  const pointer = (type: string) => flushSync(() => handle.dispatchEvent(new PointerEvent(type, { pointerId: 1, bubbles: true })));
+  pointer("pointerdown");
+  change(679);
+  expect(sidebar().offsetWidth).toBe(80);
+  expect(edge() === handle).toBe(true);
+  pointer("lostpointercapture");
+  expect(document.body.style.cursor).toBe("");
+  expect(edge()).toBeNull();
+  change(900);
+  expect(sidebar().offsetWidth).toBe(280);
 });

@@ -5,7 +5,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { AgentBrandIcon, AgentStatusRing } from "@/components/herdr/AgentBrandIcon";
 import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
 import { rowSelectedSurface } from "@/components/SidebarRowMarkers";
-import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
+import { SIMPLE_ROW_FOCUS, watchSidebarSelection } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
 import {
   compactSidebarRowTitle,
@@ -156,30 +156,30 @@ export function SidebarExternalSessions({
   };
 
   if (density === "icons") {
-    const connectedAll = [...shown].sort(compareExternalAgents);
-    const activelyRunning = connectedAll.filter((a) => a.attention === "blocked" || a.attention === "working");
-    const iconItems = (activelyRunning.length > 0 ? activelyRunning : connectedAll).slice(0, 6);
     return (
       <div className="flex flex-col items-center gap-1.5 pt-2">
-        {iconItems.map((agent) => {
+        {[...matching].sort(compareExternalAgents).map((agent) => {
           const active = isChatView && selectedAgentId === agent.id;
           return (
             <button
               key={agent.id}
               type="button"
               title={agent.title}
+              ref={active ? watchSidebarSelection : undefined}
+              aria-current={active ? "page" : undefined}
               aria-label={agent.title}
               onClick={() => handleOpenAgent(agent)}
               className={cn(
-                "relative flex size-9 items-center justify-center rounded-xl transition-colors",
+                "flex w-full scroll-mt-12 scroll-mb-6 flex-col items-center gap-1 rounded-xl py-1 transition-colors",
                 SIMPLE_ROW_FOCUS,
                 active ? rowSelectedSurface : "hover:bg-raised",
               )}
             >
-              <AgentBrandIcon program={agent.program} source={agent.source} size={17} />
-              {(agent.attention === "working" || agent.attention === "blocked") && (
-                <span className={cn("absolute end-1 top-1 size-2 rounded-full", agent.attention === "blocked" ? "bg-warning" : "bg-success")} />
-              )}
+              <span className="flex items-center gap-1">
+                <AgentBrandIcon program={agent.program} source={agent.source} size={17} />
+                <AgentStatusRing attention={agent.attention} unreadDone={agent.unreadDone || agent.attention === "done"} />
+              </span>
+              <span className="w-full truncate text-[11px] leading-4">{agent.title}</span>
             </button>
           );
         })}

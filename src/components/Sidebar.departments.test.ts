@@ -528,3 +528,15 @@ describe("deleting a Chief of Staff", () => {
     expect(openDialog()!.props.alternative).toBeUndefined();
   });
 });
+
+it("uses compact people and needs-you controls and a named department action on the Advanced rail", () => {
+  fixture.advanced = true;
+  fixture.storage.set(SIDEBAR_DENSITY_KEY, "avatars");
+  const elements = render();
+  for (const name of ["SidebarPeople", "NeedsYouButton"]) {
+    expect(elements.find(node => typeof node.type === "function" && node.type.name === name)?.props.compact).toBe(true);
+  }
+  const manage = elements.find(node => node.type === "button" && String(node.props["aria-label"]).includes("Work"));
+  expect(manage?.props.title).toBeTruthy();
+  expect(Children.toArray(manage!.props.children).some(child => typeof child === "string" && child.trim())).toBe(false);
+});

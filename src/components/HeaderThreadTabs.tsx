@@ -14,6 +14,8 @@ import { reducedMotion } from "./MenuMotion";
 import { botShowsTabs, neighbourOf, openTabId, pendingTabId, sameTabs, stripTabs, tabTitle, type ThreadTab } from "./thread-tabs";
 import { useSlidingIndicator, useTabMotion } from "./thread-tab-motion";
 import { UndoToast, useUndoToast } from "./UndoToast";
+import { threadReadOnly } from "./TeamSideSwitch";
+import type { TeamSide } from "@/state/team-side";
 
 const TAB = "thread-tab group/tab relative z-[1] flex h-8.5 min-w-24 max-w-42 shrink items-center rounded-t-lg ps-3 pe-1 pb-0.5 text-[13px] leading-[18px] outline-none transition-colors duration-[120ms] focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-focus motion-reduce:transition-none";
 const CLOSE = "pointer-events-none ms-1 flex size-5 shrink-0 items-center justify-center rounded-full text-ink-tertiary opacity-0 transition-opacity duration-[120ms] hover:bg-ink/[0.08] hover:text-ink group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 touch:pointer-events-auto touch:opacity-100 motion-reduce:transition-none";
@@ -32,11 +34,11 @@ export function useBotHasThreads(botId: string): boolean {
 }
 
 /** A bot's threads as tabs in the chat header, with a + for a new one, once Thread tabs is on. */
-export function HeaderThreadTabs({ bot, panelBeside, desktopAdvanced = false }: { bot: Bot; panelBeside?: boolean; desktopAdvanced?: boolean }) {
+export function HeaderThreadTabs({ bot, panelBeside, desktopAdvanced = false, side = null }: { bot: Bot; panelBeside?: boolean; desktopAdvanced?: boolean; side?: TeamSide | null }) {
   const on = useFeature("threadTabs");
   if (!on) return null;
   // One strip per bot: another bot's tabs are not this one's closing and opening, so they must not fold away and widen in.
-  return <Strip key={bot.id} bot={bot} desktopAdvanced={desktopAdvanced} tabs={stripTabs(bot, desktopAdvanced)} active={desktopAdvanced ? bot.threadId : openTabId(bot)} panelBeside={panelBeside} />;
+  return <Strip key={bot.id} bot={bot} canWrite={!threadReadOnly(bot, side)} desktopAdvanced={desktopAdvanced} tabs={stripTabs(bot, desktopAdvanced)} active={desktopAdvanced ? bot.threadId : openTabId(bot)} panelBeside={panelBeside} />;
 }
 
 /** The mask that fades a sideways-scrolling row's edges where more of it is hidden, none when it all fits. */
@@ -50,13 +52,13 @@ export function edgeFade(element: HTMLElement, fade = FADE): string | undefined 
   return `linear-gradient(to right, ${left}, ${right})`;
 }
 
-type StripProps = { bot: Bot; tabs: ThreadTab[]; active: string; desktopAdvanced: boolean; panelBeside?: boolean };
+type StripProps = { bot: Bot; tabs: ThreadTab[]; active: string; canWrite: boolean; desktopAdvanced: boolean; panelBeside?: boolean };
 
 const sameStrip = (a: StripProps, b: StripProps) => a.active === b.active && a.desktopAdvanced === b.desktopAdvanced
   && pendingTabId(a.bot) === pendingTabId(b.bot) && a.panelBeside === b.panelBeside && sameTabs(a.tabs, b.tabs)
-  && a.bot.id === b.bot.id && a.bot.yourAccess === b.bot.yourAccess && sameDrawnBot(a.bot, b.bot);
+  && a.bot.id === b.bot.id && a.canWrite === b.canWrite && sameDrawnBot(a.bot, b.bot);
 
-const Strip = memo(function Strip({ bot, tabs, active, desktopAdvanced, panelBeside: docked }: StripProps) {
+const Strip = memo(function Strip({ bot, tabs, active, canWrite, desktopAdvanced, panelBeside: docked }: StripProps) {
   useActiveLocale();
   const dispatch = useStoreDispatch();
   const panelOpen = useStoreSelector((state) => state.settingsOpen);
@@ -68,7 +70,6 @@ const Strip = memo(function Strip({ bot, tabs, active, desktopAdvanced, panelBes
   const pending = desktopAdvanced ? pendingTabId(bot) : undefined;
   const [toast, setToast] = useUndoToast();
   const [fade, setFade] = useState<string | undefined>();
-  const canWrite = bot.yourAccess !== "view";
   const editable = canWrite && !pending;
   if (renaming && (!editable || !tabs.some((tab) => tab.threadId === renaming && tab.renamable))) setRenaming(null);
   const behindDraft = useStoreSelector((state) => state.bots.find((each) => each.id === bot.id)?.threadId);

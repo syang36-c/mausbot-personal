@@ -4,6 +4,7 @@ import { botPreview, groupPreview, lastLine, lastPreviewable, serverCardText, wa
 import { NEEDS_YOU_WINDOW_MS } from "../../shared/today";
 import { setLocale } from "@/lib/i18n";
 import { WAIT_MESSAGES, waitSourceRefusal } from "../../server/routes/waits";
+import { initialGreetingMessage } from "../../server/initial-greeting";
 
 let at = 0;
 const message = (fields: Partial<Message>): Message => ({ id: `m${++at}`, at, role: "bot", kind: "text", ...fields }) as Message;
@@ -11,6 +12,22 @@ const screen = () => message({ kind: "screen", png: "frame", mime: "image/jpeg" 
 const bot = { id: "ada", name: "Ada", messages: [], busy: false } as unknown as Bot;
 
 describe("sidebar previews", () => {
+  it("localizes only unanswered seeded greetings in bot and conversation previews", () => {
+    const seed = { ...message({}), ...initialGreetingMessage("Pepper", "en", true) };
+    const user = message({ role: "user", text: seed.text });
+    setLocale("zh");
+    try {
+      const greeting = "你好，我是 Pepper。你希望我帮你做什么？";
+      expect(botPreview(bot, [seed], [], true)).toBe(greeting);
+      expect(lastLine(bot, [seed], [], false)).toBe(greeting);
+      expect(lastLine(bot, [user, seed], [], false)).toBe(seed.text);
+      expect(lastLine(bot, [seed, user], [], false)).toBe(seed.text);
+      expect(lastLine(bot, [message({ text: seed.text })], [], true)).toBe(seed.text);
+    } finally {
+      setLocale("en");
+    }
+  });
+
   it("says what a waiting bot waits for when it handed the person a step, and the plain wait otherwise", () => {
     const waiting = { ...bot, activity: "waiting-on-you" } as Bot;
     const step = (instruction: string, fields: object = {}) => message({ kind: "signin", signIn: { url: "", site: "", place: "browser", instruction, ...fields } } as Partial<Message>);

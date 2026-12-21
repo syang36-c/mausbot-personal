@@ -13797,5 +13797,8 @@
   "alwaysOn.preventingSleep": "Sedang mencegah mode tidur",
   "model.effort.follow": "Ikuti model",
   "voice.callPause": "Jeda setelah berhenti bicara",
-  "devices.reach.relayConnecting": "Dari mana saja melalui {app} berfungsi setelah terhubung."
+  "devices.reach.relayConnecting": "Dari mana saja melalui {app} berfungsi setelah terhubung.",
+  "externalAgents.herdr.restorePane": "Pulihkan terminal: {name}",
+  "externalAgents.pane.inputCancelled": "Input untuk {name} dibatalkan.",
+  "externalAgents.pane.pasteFailed": "Tidak dapat menempelkan ke {name}."
 }

@@ -175,8 +175,8 @@ const spawnSchema = z.object({
 }).strict();
 
 const resizeSchema = z.object({
-  cols: z.number().int().min(40).max(300),
-  rows: z.number().int().min(10).max(150),
+  cols: z.number().int().min(20).max(500),
+  rows: z.number().int().min(8).max(300),
 }).strict();
 
 const labelSchema = z.object({
@@ -271,8 +271,8 @@ export function createExternalAgentsRoutes(
         }
         const agentId = decodeAgentId(ptyMatch[1]!);
         if (!agentId) return json(res, 400, { error: "Invalid external agent id." });
-        const cols = Math.max(40, Math.min(300, Number(url.searchParams.get("cols")) || 120));
-        const rows = Math.max(10, Math.min(150, Number(url.searchParams.get("rows")) || 36));
+        const cols = Number(url.searchParams.get("cols")) || 120;
+        const rows = Number(url.searchParams.get("rows")) || 36;
         const display = Object.fromEntries((["bg", "fg", "cursor"] as const).flatMap((key) => {
           const color = url.searchParams.get(key);
           return color && /^#[0-9a-f]{6}$/i.test(color) ? [[key, color]] : [];

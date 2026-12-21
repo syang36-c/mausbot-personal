@@ -36,7 +36,7 @@ function PreviewPanel({ url, title, loginOnly }: { url: string; title: string; l
   const [dragging, setDragging] = useState(false);
   return (
     <aside aria-label={t("publishedApps.preview.aria", { name: title })} data-app-preview={url} style={{ width: panelWidth }}
-      className="animate-panel-in relative flex h-full shrink-0 flex-col border-l border-hairline/40 bg-panel max-md:absolute max-md:inset-0 max-md:z-40 max-md:w-full!">
+      className="animate-panel-in relative flex h-full shrink-0 flex-col border-s border-hairline/40 bg-panel max-md:absolute max-md:inset-0 max-md:z-40 max-md:w-full!">
       <div
         ref={separatorRef}
         role="separator"
@@ -51,9 +51,9 @@ function PreviewPanel({ url, title, loginOnly }: { url: string; title: string; l
         onPointerMove={onResizeMove}
         onPointerUp={(event) => { setDragging(false); onResizeEnd(event); }}
         onPointerCancel={(event) => { setDragging(false); onResizeEnd(event); }}
-        className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize hover:bg-accent/40 focus-visible:bg-accent/60 max-md:hidden"
+        className="absolute inset-y-0 start-0 z-10 w-1.5 cursor-col-resize hover:bg-accent/40 focus-visible:bg-accent/60 max-md:hidden"
       />
-      <header {...dragProps} className="ml-1.5 flex items-center gap-1 py-2.5 pl-2.5 pr-3">
+      <header {...dragProps} className="ms-1.5 flex items-center gap-1 py-2.5 ps-2.5 pe-3">
         <div className="min-w-0 flex-1">
           <h2 dir="auto" className="truncate text-[14px] font-semibold text-ink">{title}</h2>
           <p dir="ltr" className="truncate text-[12px] text-ink-secondary" title={url}>{new URL(url).host}</p>

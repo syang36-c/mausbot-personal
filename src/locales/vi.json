@@ -7217,5 +7217,8 @@
   "botSettings.sections.memory": "Bộ nhớ",
   "keys.section.voice": "Giọng nói và cuộc gọi",
   "settings.simple.deviceNotifications": "Chỉ khi ứng dụng đang mở. Câu hỏi, yêu cầu phê duyệt và cảnh báo luôn hiển thị.",
-  "devices.reach.relayConnecting": "Kết nối ở bất kỳ đâu qua {app} sẽ hoạt động khi đã kết nối."
+  "devices.reach.relayConnecting": "Kết nối ở bất kỳ đâu qua {app} sẽ hoạt động khi đã kết nối.",
+  "externalAgents.herdr.restorePane": "Khôi phục thiết bị đầu cuối: {name}",
+  "externalAgents.pane.inputCancelled": "Đã hủy dữ liệu nhập cho {name}.",
+  "externalAgents.pane.pasteFailed": "Không thể dán vào {name}."
 }

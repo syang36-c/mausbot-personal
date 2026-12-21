@@ -4855,5 +4855,8 @@
   "settings.simple.deviceNotifications": "केवल तब, जब ऐप खुला हो। सवाल, मंज़ूरियाँ और चेतावनियाँ हमेशा दिखती हैं।",
   "settings.deviceNotifications.subtitle": "जब यह ऐप खुला हो और कोई बॉट काम पूरा करे, तो यहाँ सूचना दिखाएँ। मंज़ूरियाँ, सवाल और चेतावनियाँ हमेशा दिखती हैं।",
   "update.card.title": "अपडेट उपलब्ध है",
-  "devices.reach.relayConnecting": "{app} के ज़रिए कहीं से भी पहुँच, उसके कनेक्ट होते ही काम करेगी।"
+  "devices.reach.relayConnecting": "{app} के ज़रिए कहीं से भी पहुँच, उसके कनेक्ट होते ही काम करेगी।",
+  "externalAgents.herdr.restorePane": "टर्मिनल बहाल करें: {name}",
+  "externalAgents.pane.inputCancelled": "{name} के लिए इनपुट रद्द किया गया।",
+  "externalAgents.pane.pasteFailed": "{name} में पेस्ट नहीं हो सका।"
 }

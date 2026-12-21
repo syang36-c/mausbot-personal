@@ -126,3 +126,23 @@ describe("an empty project folder", () => {
     expect(host.textContent).not.toMatch(/[一-鿿]/);
   });
 });
+
+it("names every folded session and scrolls to the selected idle session alongside running work", async () => {
+  const agents = Array.from({ length: 7 }, (_, index) => ({ ...terminal("文档 " + index), id: "a" + index, terminalId: "t" + index }));
+  agents[0]!.attention = "working";
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+  try {
+    await act(async () => root.render(createElement(SidebarExternalSessions, {
+      density: "icons", query: "", mode: "sessions", agentsOverride: agents,
+    })));
+    expect(host.querySelectorAll("button")).toHaveLength(7);
+    for (const agent of agents) expect(host.textContent).toContain(agent.title);
+    const last = host.querySelector<HTMLButtonElement>('[title="文档 6"]')!;
+    act(() => last.click());
+    expect(getSelectedExternalAgentId()).toBe("a6");
+    expect(last.getAttribute("aria-current")).toBe("page");
+    expect(scroll.mock.contexts).toContain(last);
+  } finally {
+    scroll.mockRestore();
+  }
+});

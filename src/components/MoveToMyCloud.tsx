@@ -10,7 +10,7 @@ import { t } from "@/lib/i18n";
 import { useListedOnMyCloud } from "@/lib/place-rows";
 import type { Bot } from "@/state/store";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { MovedRow, useMoveBack } from "./MoveBack";
+import { movedButtonClass, movedListClass, MovedRow, useMoveBack } from "./MoveBack";
 import { useMoveChanges } from "./MoveChanges";
 import { NotNowButton, PRIMARY_BUTTON } from "./NoticeCard";
 
@@ -152,7 +152,7 @@ export function useMoveToMyCloud() {
 
 /** The one row the bots that moved to My Cloud leave in the sidebar: however many there are, it opens My Cloud. With moves
  * between places on, one row per bot instead, whose menu brings it back to this computer. */
-export function MovedToMyCloudRow({ bots }: { bots: readonly Bot[] }) {
+export function MovedToMyCloudRow({ bots, compact = false }: { bots: readonly Bot[]; compact?: boolean }) {
   // With the one list on, a bot that moved and that My Cloud's rows already list (it keeps its id there) is not said twice.
   const listed = useListedOnMyCloud();
   const back = useMoveBack();
@@ -161,16 +161,17 @@ export function MovedToMyCloudRow({ bots }: { bots: readonly Bot[] }) {
   const page = bridge();
   const open = () => { void page?.openMyCloud?.().catch(() => {}); };
   // With moves between places on, each bot has its own row and menu, with its way back and its move on it.
-  if (back.on) return <div className="flex flex-col px-2 pb-1">
-    {moved.map((bot) => <MovedRow key={bot.id} back={back} bot={bot} label={t("cloudSend.botMove.movedOne", { bot: bot.name })} data={{ "data-moved-to-my-cloud": 1 }}
+  if (back.on) return <div className={movedListClass(compact)}>
+    {moved.map((bot) => <MovedRow key={bot.id} compact={compact} back={back} bot={bot} label={t("cloudSend.botMove.movedOne", { bot: bot.name })} data={{ "data-moved-to-my-cloud": 1 }}
       disabled={!page?.openMyCloud} onOpen={open} />)}
     {back.dialog}
   </div>;
-  return <div className="flex flex-col px-2 pb-1">
-    <button type="button" data-moved-to-my-cloud={moved.length} disabled={!page?.openMyCloud} onClick={open}
-      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink-secondary enabled:hover:bg-menu-hover enabled:hover:text-ink">
+  const label = moved.length === 1 ? t("cloudSend.botMove.movedOne", { bot: moved[0]!.name }) : t("cloudSend.botMove.movedMany", { count: moved.length });
+  return <div className={movedListClass(compact)}>
+    <button type="button" title={label} aria-label={label} data-moved-to-my-cloud={moved.length} disabled={!page?.openMyCloud} onClick={open}
+      className={movedButtonClass(compact)}>
       <ArrowRightLeft size={14} aria-hidden="true" className="shrink-0" />
-      <span className="truncate" dir="auto">{moved.length === 1 ? t("cloudSend.botMove.movedOne", { bot: moved[0]!.name }) : t("cloudSend.botMove.movedMany", { count: moved.length })}</span>
+      <span className="max-w-full truncate" dir="auto">{compact ? moved.length === 1 ? moved[0]!.name : t("cloudSetup.myCloud") : label}</span>
     </button>
     {back.dialog}
   </div>;

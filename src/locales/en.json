@@ -14682,7 +14682,7 @@
   "externalAgents.pane.closeBusyBody": "“{names}” is still working or waiting for your answer. Closing ends it and its work in progress is lost.",
   "externalAgents.herdr.detached": "detached",
   "externalAgents.herdr.minimized": "Minimized",
-  "externalAgents.herdr.restorePane": "Put back in the split: {name}",
+  "externalAgents.herdr.restorePane": "Restore terminal: {name}",
   "externalAgents.herdr.shortcutsHint": "Ctrl+Shift+D/E split · Ctrl+Shift+Z zoom",
   "externalAgents.spaceMenu.deleteTitle": "Delete space “{name}”?",
   "externalAgents.spaceMenu.deleteBody": "Its terminals ({count}) are closed, and any agent running in them stops.",
@@ -14816,5 +14816,7 @@
   "voice.liveCall.readAloud": "In Gemini calls, replies are read word for word using the read-aloud voice above.",
   "herdr.document.pathLabel": "Document path",
   "herdr.document.viewModeLabel": "Document view mode",
-  "browser.stream.sandboxSetupSteps": "Browser sandbox setup steps"
+  "browser.stream.sandboxSetupSteps": "Browser sandbox setup steps",
+  "externalAgents.pane.inputCancelled": "Input cancelled for {name}.",
+  "externalAgents.pane.pasteFailed": "Could not paste into {name}."
 }

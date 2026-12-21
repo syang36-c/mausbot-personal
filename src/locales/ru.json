@@ -8270,5 +8270,8 @@
   "settings.usageIndicator.title": "Использование",
   "keys.section.voice": "Голос и звонки",
   "settings.simple.deviceNotifications": "Только пока приложение открыто. Вопросы, одобрения и предупреждения показываются всегда.",
-  "devices.reach.relayConnecting": "Доступ откуда угодно через {app} заработает, как только он подключится."
+  "devices.reach.relayConnecting": "Доступ откуда угодно через {app} заработает, как только он подключится.",
+  "externalAgents.herdr.restorePane": "Восстановить терминал {name}",
+  "externalAgents.pane.inputCancelled": "Ввод в {name} отменён.",
+  "externalAgents.pane.pasteFailed": "Не удалось вставить в {name}."
 }

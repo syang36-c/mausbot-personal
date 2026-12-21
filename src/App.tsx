@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, Loader2, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { CLOUD_LINK_SETTINGS, openBot, StoreProvider } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
@@ -7,10 +7,11 @@ import { nextShortcutBot, shortcutBots, shownBotIds } from "@/lib/sidebar-shortc
 import { useShowThreads } from "@/lib/thread-preferences";
 import {
   loadThreadsPaneCollapsed, loadThreadsPaneWidth, saveSidebarWidth, saveThreadsPaneCollapsed, THREADS_PANE_COLLAPSED_KEY,
-  THREADS_PANE_MAX, THREADS_PANE_MIN, THREADS_PANE_WIDTH_KEY, useSidebarDensity,
+  useSidebarDensity, SIDEBAR_MIN_WIDTH, THREADS_PANE_MAX, THREADS_PANE_MIN, THREADS_PANE_WIDTH_KEY,
 } from "@/lib/sidebar-preferences";
 import { BotThreadsPane } from "@/components/BotThreadsPane";
-import { ADVANCED_CHAT_MIN_WIDTH } from "@/components/computer-panel-resize";
+import { ADVANCED_CHAT_MIN_WIDTH, measureSidebarRoom } from "@/components/computer-panel-resize";
+import { SIDEBAR_DEFAULT_WIDTH } from "@/components/SidebarResizeHandle";
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { shortcutLabel } from "@/components/ShortcutHint";
 import { useWelcomeViewer } from "@/components/onboarding/welcome-viewer";
@@ -64,6 +65,7 @@ import { CloudAsleepStrip } from "@/components/CloudAsleepStrip";
 import { LiveConnectionStrip } from "@/components/LiveConnectionStrip";
 import { CloudSendStrip } from "@/components/CloudSendStrip";
 import { HomeLine } from "@/components/HomeLine";
+import { threadReadOnly, useConversationSide } from "@/components/TeamSideSwitch";
 import { useTeamChats } from "@/state/team-chats";
 import { needsYouVersion, useTeamPeopleLoader } from "@/state/team-people";
 import { newChatBot } from "@/state/new-chat";
@@ -277,6 +279,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const fallbackBot = desktopAdvanced ? bots.find((candidate) => !candidate.hidden) : bots[0];
   const bot = group || hasExternalStage || atelierShown || !fallbackBot ? undefined : (bots.find((b) => b.id === selectedId) ?? fallbackBot);
   const chatBot = useMemo(() => bot && newChatBot(bot, newChat), [bot, newChat]);
+  const chatSide = useConversationSide(chatBot, chatBot?.switchingTo);
   // A switch to a conversation still being read keeps the chat on screen until it lands (hooks/use-switch-hold).
   const opening = desktopAdvanced && Boolean(chatBot?.awaitingThreadSnapshot || (chatBot?.switchingTo !== undefined && chatBot.switchingTo !== chatBot.threadId));
   const drawnChat = usePrefetchedSwitch(chatBot, desktopAdvanced);
@@ -320,9 +323,6 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
     closeAppPreview();
     closeFilePreview();
   });
-  // A 320 panel leaves room for the open sidebar from 1040 up; a wider one from 1280. Narrower, the sidebar folds.
-  const collapseSidebar = sidebarFoldsForPanel(sidePanels, { wide: sidebarAndPanelFit, narrow: sidebarAndNarrowPanelFit });
-  const storedDensity = useSidebarDensity();
   const [panePositions] = useState(() => new Map<string, { top: number; nonce: number }>());
   const [paneCollapsed, setPaneCollapsed] = useState(loadThreadsPaneCollapsed);
   const [paneWidth, setPaneWidth] = useState(loadThreadsPaneWidth);
@@ -340,21 +340,41 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const extraActivity = Boolean(advancedChat && !remoteClient && activityOpen && forkPanel);
   const extraNotifications = Boolean(advancedChat && sidePanels.notifications && sidePanels.wide);
   const secondaryWidth = (extraActivity ? 400 : 0) + (extraNotifications ? 300 : 0);
+  const sidebarBesidePanel = anySidePanel(panelsMovingSidebar(sidePanels)) && !sidebarAndPanelFit;
+  const sidebarCap = computerOpen || inspectorOpen || sidebarBesidePanel ? SIDEBAR_DEFAULT_WIDTH : Infinity;
+  const railOnly = useSidebarDensity() === "icons" || !sidebarAndPanelFit;
   const [floatSecondary, setFloatSecondary] = useState(false);
   const [maxPaneWidth, setMaxPaneWidth] = useState(0);
-  const measureChatArea = useCallback((area: HTMLDivElement | null) => {
-    if (!area) return;
+  const [area, setChatArea] = useState<HTMLDivElement | null>(null);
+  const [sidebarRoom, setSidebarRoom] = useState<ReturnType<typeof measureSidebarRoom>>();
+  const measureSecondary = useEffectEvent((room: typeof sidebarRoom, available: number) => {
+    const remaining = room?.resizable
+      ? room.widthLimit - (railOnly ? 80 : Math.min(sidebarCap, room.target))
+      : available;
+    setFloatSecondary(secondaryWidth > 0 && remaining < (floatSecondary ? secondaryWidth : 0));
+  });
+  useLayoutEffect(() => {
+    const sidebar = area?.closest('[data-look="app"]')?.querySelector<HTMLElement>("[data-sidebar]");
+    if (!area || !sidebar) return;
     const measure = (width: number) => {
+      const room = measureSidebarRoom(area, sidebar, width);
+      setSidebarRoom(previous => previous && room && sameFields(previous, room) ? previous : room);
       const available = Math.floor(width) - ADVANCED_CHAT_MIN_WIDTH;
-      setFloatSecondary(floating => secondaryWidth > 0 && available < (floating ? secondaryWidth : 0));
+      measureSecondary(room, available);
       setMaxPaneWidth(available < THREADS_PANE_MIN ? 0 : Math.min(THREADS_PANE_MAX, available));
     };
     measure(area.getBoundingClientRect().width);
-    const observer = new ResizeObserver(([entry]) => measure(entry!.contentRect.width));
+    const observer = new ResizeObserver(entries => measure(entries.find(entry => entry.target === area)?.contentRect.width ?? area.getBoundingClientRect().width));
     observer.observe(area);
-    return () => { observer.disconnect(); setMaxPaneWidth(0); };
-  }, [secondaryWidth]);
-  const paneAvailable = paneHost && storedDensity !== "icons" && !collapseSidebar && maxPaneWidth >= paneWidth;
+    observer.observe(sidebar);
+    return () => { observer.disconnect(); setMaxPaneWidth(0); setSidebarRoom(undefined); };
+  }, [area, secondaryWidth]);
+  const collapseSidebar = Boolean(sidebarRoom && sidebarRoom.widthLimit < SIDEBAR_MIN_WIDTH) ||
+    sidebarFoldsForPanel(sidePanels, { wide: sidebarAndPanelFit, narrow: sidebarAndNarrowPanelFit }, paneHost && !paneCollapsed && sidebarRoom ? {
+      room: sidebarRoom.besidePanel, paneWidth,
+      sidebarWidth: Math.min(sidebarCap, sidebarRoom.target),
+    } : undefined);
+  const paneAvailable = paneHost && maxPaneWidth >= paneWidth;
   const threadsPane = !paneAvailable ? "unavailable" : paneCollapsed ? "collapsed" : "open";
   const paneVisible = threadsPane === "open";
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -391,8 +411,6 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
     className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink", SIMPLE_ROW_FOCUS, !paneVisible && "-ms-3")}>
     <ToggleIcon size={16} aria-hidden className="rtl:rotate-180" />
   </button>;
-  // Open beside a panel below 1280, the sidebar keeps to 280 so the chat keeps its 440; Simple's bot panel never moves it.
-  const sidebarBesidePanel = anySidePanel(panelsMovingSidebar(sidePanels)) && !sidebarAndPanelFit;
   const notificationTray = notificationFeed && !calendarFocus;
 
   // Only engines truly absent, never status checks that could not finish on a busy machine (onboarding.ts).
@@ -447,7 +465,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         const selected = bots.find((candidate) => candidate.id === selectedId && !candidate.hidden);
         if (
           !e.repeat && selected && chatBot && activeView === "chat"
-          && selected.yourAccess !== "view" && !chatBot.switchingTo && startFreshRefusal(chatBot) === null
+          && !threadReadOnly(selected, chatSide) && !chatBot.switchingTo && startFreshRefusal(chatBot) === null
           && !freshPending.current.has(selected.id)
         ) {
           e.preventDefault();
@@ -465,7 +483,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         e.preventDefault();
         if (e.shiftKey || newThreadKey) {
           const selected = bots.find((candidate) => candidate.id === selectedId && !candidate.hidden);
-          if (!e.repeat && selected && selected.yourAccess !== "view") dispatch({ type: "newTask", botId: selected.id });
+          if (!e.repeat && selected && !threadReadOnly(selected, chatSide)) dispatch({ type: "newTask", botId: selected.id });
         } else {
           dispatch({ type: "newBot" });
         }
@@ -485,7 +503,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [bots, selectedId, activeView, shortcutsOpen, chatBot, showThreads, dispatch, paneHost, paneBot, paneAvailable, toggleThreadsPane]);
+  }, [bots, selectedId, activeView, shortcutsOpen, chatBot, chatSide, showThreads, dispatch, paneHost, paneBot, paneAvailable, toggleThreadsPane]);
 
   useThreadCycleKeys();
   usePanelKeys({ notifications: notificationTray, uncover: drawerOpen ? closeDrawer : hideDrawer });
@@ -634,6 +652,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
           sidebar too would round corners nobody can see. The card runs to the window's right and bottom edges. */}
       {!immersiveStage && <Sidebar
         collapseToIcons={collapseSidebar}
+        widthLimit={sidebarRoom?.widthLimit}
         threadsPane={threadsPane}
         besidePanel={sidebarBesidePanel}
         open={drawerOpen}
@@ -689,7 +708,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       ) : group ? (
         <GroupView key={group.id} group={group} />
       ) : bot ? (
-        <div ref={paneHost || secondaryWidth ? measureChatArea : undefined} className="flex min-w-0 flex-1" data-bot-chat-area={advancedChat ? "advanced" : ""}
+        <div ref={advancedChat ? setChatArea : undefined} className="flex min-w-0 flex-1" data-bot-chat-area={advancedChat ? "advanced" : ""}
           onFocusCapture={event => { paneFocused.current = Boolean(event.target.closest("[data-bot-threads-pane], [data-threads-pane-toggle]")); }}
           onBlurCapture={() => { paneFocused.current = false; }}>
           {paneHost && <BotThreadsPane key={paneBot.id} bot={paneBot} hidden={!paneVisible} threadsPaneToggle={paneVisible && threadsPaneToggle}

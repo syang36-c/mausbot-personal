@@ -196,7 +196,7 @@ describe("Simple-mode sidebar layout", () => {
     expect((chief!.props.bot as Bot).id).toBe("chief");
     expect((roster!.props as Parameters<typeof PinnedBotRoster>[0]).bots.map((candidate) => candidate.id)).toEqual(["atlas"]);
     expect(listedBots(tree)).toEqual(["chief", "bea"]);
-    expect(chief!.props.compact).toBe(false);
+    expect(chief!.props.compact).toBe(true);
     const compact = render(false, "open").tree;
     expect(compact.find((node) => (node.props.bot as Bot)?.id === "chief")!.props.compact).toBe(true);
     const pins = compact.find((node) => node.type === PinnedBotRoster)!.props as Parameters<typeof PinnedBotRoster>[0];
@@ -207,13 +207,13 @@ describe("Simple-mode sidebar layout", () => {
   it("draws the same faint edge in both modes, with the Simple footer in Simple mode and Advanced's footer in Advanced", () => {
     const footer = (tree: ReactElement<Props>[]) => (tree.find((node) => node.type === SidebarFooter)!.props as Parameters<typeof SidebarFooter>[0]).simple;
     const simple = render();
-    expect(simple.root.props.className).toContain("border-r-[0.5px] border-edge");
+    expect(simple.root.props.className).toContain("border-e-[0.5px] border-edge");
     expect(simple.root.props.className).not.toContain("border-hairline");
     expect(footer(simple.tree)).toBe(true);
     fixture.values = [];
     fixture.advanced = true;
     const advanced = render();
-    expect(advanced.root.props.className).toContain("border-r-[0.5px] border-edge");
+    expect(advanced.root.props.className).toContain("border-e-[0.5px] border-edge");
     expect(footer(advanced.tree)).toBe(false);
   });
 

@@ -1,5 +1,5 @@
 import { Search, X } from "lucide-react";
-import { useRef } from "react";
+import { useRef, type Ref } from "react";
 
 import { t } from "@/lib/i18n";
 import { ELEVATED_CONTROL, ELEVATED_HOVER } from "./elevated";
@@ -33,9 +33,20 @@ export const PHONE_TOP_BUTTON = "flex size-10 shrink-0 items-center justify-cent
 
 export const SIMPLE_RAIL_BUTTON = "flex size-9 shrink-0 items-center justify-center rounded-xl text-ink-secondary hover:bg-raised/60 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
-export function SidebarIconsSearch({ onClick }: { onClick: () => void }) {
+export function watchSidebarSelection(row: HTMLElement | null) {
+  if (!row) return;
+  const reveal = () => row.scrollIntoView({ block: "nearest", inline: "nearest" });
+  reveal();
+  const list = row.closest("[data-sidebar-list]");
+  if (!list) return;
+  const observer = new ResizeObserver(reveal);
+  observer.observe(list);
+  return () => observer.disconnect();
+}
+
+export function SidebarIconsSearch({ onClick, ref }: { onClick: () => void; ref: Ref<HTMLButtonElement> }) {
   return (
-    <button type="button" onClick={onClick} aria-label={t("sidebar.searchAria")} title={t("sidebar.searchAria")}
+    <button ref={ref} type="button" onClick={onClick} aria-label={t("sidebar.searchAria")} title={t("sidebar.searchAria")}
       className="flex size-[46px] shrink-0 items-center justify-center rounded-xl text-ink-secondary hover:bg-raised hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
       <Search size={20} />
     </button>

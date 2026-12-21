@@ -1,4 +1,8 @@
 import { createServer, type Server } from "node:http";
+import { once } from "node:events";
+import { WebSocket } from "ws";
+import * as bridge from "../host/herdr-pty-bridge.ts";
+import { createUpgrades } from "./upgrades.ts";
 import { mkdirSync, mkdtempSync, readFileSync, truncateSync, appendFileSync, utimesSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -66,8 +70,9 @@ async function startFixture(authOverride?: RequestAuth, threadMachine?: (threadI
     },
   };
 
-  const routes = [createExternalAgentsRoutes(host, undefined, { threadMachine })];
-  const server = createServer(async (req, res) => {
+  const upgrades = createUpgrades();
+  const routes = [createExternalAgentsRoutes(host, upgrades, { threadMachine })];
+  const handle: Parameters<typeof upgrades.attach>[1] = async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const auth: RequestAuth = authOverride ?? ({ kind: "loopback", scopes: ["admin", "client"] } as RequestAuth);
     const handled = await dispatchRoutes(routes, {
@@ -81,7 +86,9 @@ async function startFixture(authOverride?: RequestAuth, threadMachine?: (threadI
       readBody,
     });
     if (!handled) json(res, 404, { error: "not found" });
-  });
+  };
+  const server = createServer(handle);
+  upgrades.attach(server, handle);
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;
@@ -89,6 +96,36 @@ async function startFixture(authOverride?: RequestAuth, threadMachine?: (threadI
 }
 
 describe("external-agents routes", () => {
+  it("accepts the full PTY grid on resize and rejects invalid dimensions", async () => {
+    const { base, host } = await startFixture();
+    host.resizeAgent = vi.fn(async (_id, size) => ({ ok: true, ...size }));
+    const resize = (cols: number, rows: number) => fetch(base + "/api/external-agents/t1/resize", {
+      method: "POST", body: JSON.stringify({ cols, rows }),
+    });
+    expect(await (await resize(20, 8)).json()).toEqual({ ok: true, cols: 20, rows: 8 });
+    expect(await (await resize(500, 300)).json()).toEqual({ ok: true, cols: 500, rows: 300 });
+    for (const [cols, rows] of [[19, 8], [20, 7], [501, 300], [500, 301], [40, 10.5]]) {
+      expect((await resize(cols, rows)).status).toBe(400);
+    }
+    expect(host.resizeAgent).toHaveBeenCalledTimes(2);
+  });
+
+  it("preserves the PTY grid on WebSocket attach", async () => {
+    const { base, host } = await startFixture();
+    host.ptyAddress = async () => "wsl/t1";
+    const attach = vi.spyOn(bridge, "attachHerdrPtyWebSocket").mockImplementation(async ws => {
+      ws.close();
+      return { close: vi.fn() };
+    });
+    try {
+      const ws = new WebSocket(base.replace("http:", "ws:") + "/api/external-agents/t1/pty-stream?cols=20&rows=300");
+      await once(ws, "close");
+      expect(attach).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ cols: 20, rows: 300 }));
+    } finally {
+      attach.mockRestore();
+    }
+  });
+
   it("streams a workspace video through its last byte and rejects ranges past EOF", async () => {
     const cwd = makeTempDir("video-"), path = join(cwd, "capture.mp4");
     writeFileSync(path, "");

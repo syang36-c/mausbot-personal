@@ -66,6 +66,23 @@ afterEach(() => {
 });
 
 describe("the threads pane beside the sidebar", () => {
+  it("names each running routine once and keeps its entry when opened", () => {
+    const bot = { ...atlas, tasks: [...atlas.tasks!,
+      { ...thread("run", "Morning report", 5), routineRunId: "r1", busy: true },
+      { ...thread("done", "Earlier run", 4), routineRunId: "r2" },
+    ] };
+    const runs = () => host.querySelectorAll<HTMLButtonElement>("[data-bot-threads-scroll] [data-sidebar-activity-row]");
+    render(bot);
+    expect(runs()).toHaveLength(1);
+    expect(runs()[0]!.textContent).toContain("Morning report");
+    expect(host.textContent).not.toContain("Earlier run");
+    flushSync(() => runs()[0]!.click());
+    expect(dispatch).toHaveBeenCalledWith({ type: "switchTask", botId: bot.id, threadId: "run" });
+    render({ ...bot, threadId: "run" });
+    expect(runs()).toHaveLength(1);
+    expect(runs()[0]!.getAttribute("aria-label")).toContain("Morning report");
+  });
+
   it("lists every thread of the open bot unfolded, and starts a new one from its header", () => {
     const pane = host.querySelector("[data-bot-threads-pane]")!;
     expect(pane.getAttribute("aria-label")).toBe("Thread list for Atlas");

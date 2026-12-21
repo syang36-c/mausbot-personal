@@ -13671,5 +13671,8 @@
   "model.effort.follow": "Segui il modello",
   "engineSetup.cliUpdate.showCommand": "Mostra il comando",
   "voice.callPause": "Attesa dopo la fine del parlato",
-  "devices.reach.relayConnecting": "Ovunque tramite {app} funziona appena è connesso."
+  "devices.reach.relayConnecting": "Ovunque tramite {app} funziona appena è connesso.",
+  "externalAgents.herdr.restorePane": "Ripristina terminale: {name}",
+  "externalAgents.pane.inputCancelled": "Input annullato per {name}.",
+  "externalAgents.pane.pasteFailed": "Impossibile incollare in {name}."
 }

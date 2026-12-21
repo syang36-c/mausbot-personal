@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -20,7 +20,6 @@ export const AVATARS_BELOW = 160;
  * pointer reaches that edge (`following` false), then wherever the pointer is. */
 export interface EdgeDrag { avatars: boolean; following: boolean }
 
-/** The drag after the pointer moved to `wanted` pixels from the sidebar's left; `from` is the width it opens at. */
 export function nextEdgeDrag(drag: EdgeDrag, wanted: number, from: number): EdgeDrag {
   if (wanted < AVATARS_BELOW) return { avatars: true, following: false };
   if (drag.avatars) return { avatars: false, following: false };
@@ -29,33 +28,18 @@ export function nextEdgeDrag(drag: EdgeDrag, wanted: number, from: number): Edge
 
 export type SidebarSizing = ReturnType<typeof useSidebarWidth>;
 
-export function useSidebarWidth({ simple, sidePanelOpen, sidebarRef, chatId }: {
+export function useSidebarWidth({ simple, sidePanelOpen, sidebarRef, widthLimit }: {
   simple: boolean;
   sidePanelOpen: boolean;
   sidebarRef: RefObject<HTMLElement | null>;
-  chatId?: string;
+  widthLimit?: number;
 }) {
   const key = simple ? SIMPLE_SIDEBAR_WIDTH_KEY : SIDEBAR_WIDTH_KEY;
   const defaultWidth = SIDEBAR_DEFAULT_WIDTH;
   const cap = simple ? 400 : 480;
   const limit = sidePanelOpen ? defaultWidth : cap;
   const reserve = simple ? 320 : 440;
-  const [available, setAvailable] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const sidebar = sidebarRef.current;
-    const area = !simple && document.querySelector('[data-bot-chat-area="advanced"]');
-    if (!sidebar || !area) { setAvailable(null); return; }
-    const measure = () => {
-      const width = sidebar.getBoundingClientRect().width + area.getBoundingClientRect().width;
-      setAvailable(width ? Math.floor(width) : null);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(area);
-    observer.observe(sidebar);
-    return () => observer.disconnect();
-  }, [simple, sidebarRef, chatId]);
-  const maxWidth = Math.min(limit, Math.max(80, (available ?? window.innerWidth) - reserve));
+  const maxWidth = Math.min(limit, Math.max(80, widthLimit ?? window.innerWidth - reserve));
   const [savedWidth, setSavedWidth] = useState<number | null>(() => loadSidebarWidth(undefined, key));
   const widthRef = useRef(savedWidth);
   const [resizing, setResizing] = useState(false);
@@ -70,7 +54,7 @@ export function useSidebarWidth({ simple, sidePanelOpen, sidebarRef, chatId }: {
   const current = () => Math.min(widthRef.current ?? defaultWidth, maxWidth);
   const resizeTo = (width: number) => {
     if (maxWidth < SIDEBAR_MIN_WIDTH) return null;
-    const next = clampSidebarWidth(width, available ?? window.innerWidth, limit, reserve);
+    const next = clampSidebarWidth(width, window.innerWidth, maxWidth, reserve);
     if (next === current()) return null;
     widthRef.current = next;
     sidebarRef.current?.style.setProperty("--sidebar-width", `${next}px`);
@@ -84,7 +68,7 @@ export function useSidebarWidth({ simple, sidePanelOpen, sidebarRef, chatId }: {
     width: Math.min(widthRef.current ?? defaultWidth, cap),
     defaultWidth,
     maxWidth,
-    cssMax: available !== null ? `${maxWidth}px` : sidePanelOpen ? `${defaultWidth}px` : `calc(100vw - ${reserve}px)`,
+    cssMax: widthLimit !== undefined ? `${maxWidth}px` : sidePanelOpen ? `${defaultWidth}px` : `calc(100vw - ${reserve}px)`,
     resizing,
     /** A drag just took the sidebar to its avatars or back: its width animates, mid-drag too. */
     snapping,
@@ -130,16 +114,14 @@ export function SidebarResizeHandle({ sizing, sidebarRef, avatars, avatarsWidth,
   onAvatars: (avatars: boolean) => void;
   style?: CSSProperties;
 }) {
-  const drag = useRef<{ state: EdgeDrag; from: number } | null>(null);
-  const [dragging, setDragging] = useState(false);
-  useEffect(() => () => holdPageCursor(false), []);
-  const end = () => {
-    const ended = drag.current;
+  const drag = useRef<{ state: EdgeDrag; from: number; finish: () => void } | null>(null);
+  const end = useCallback(() => {
+    if (!drag.current) return;
+    drag.current.finish();
     drag.current = null;
-    setDragging(false);
     holdPageCursor(false);
-    if (ended) sizing.finishResize();
-  };
+  }, []);
+  useEffect(() => end, [end]);
   return (
     <div
       role="separator"
@@ -149,22 +131,23 @@ export function SidebarResizeHandle({ sizing, sidebarRef, avatars, avatarsWidth,
       aria-valuemax={sizing.maxWidth}
       aria-valuenow={avatars ? avatarsWidth : sizing.valueNow}
       tabIndex={0}
-      data-sidebar-resize={dragging ? "dragging" : ""}
-      className={cn("absolute inset-y-0 -right-1.5 z-20 hidden w-3 cursor-col-resize touch-none outline-none md:block",
+      data-sidebar-resize={sizing.resizing ? "dragging" : ""}
+      className={cn("absolute inset-y-0 -end-1.5 z-20 hidden w-3 cursor-col-resize touch-none outline-none md:block",
         "after:absolute after:inset-y-0 after:left-[5px] after:w-0.5 focus-visible:after:bg-focus")}
       style={style}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { state: { avatars, following: !avatars }, from: sizing.startResize() };
-        setDragging(true);
+        drag.current = { state: { avatars, following: !avatars }, from: sizing.startResize(), finish: sizing.finishResize };
         holdPageCursor(true);
       }}
       onPointerMove={(event) => {
         const current = drag.current;
         if (!current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        const wanted = event.clientX - (sidebarRef.current?.getBoundingClientRect().left ?? 0);
+        const sidebar = sidebarRef.current!;
+        const rect = sidebar.getBoundingClientRect();
+        const wanted = getComputedStyle(sidebar).direction === "rtl" ? rect.right - event.clientX : event.clientX - rect.left;
         const next = nextEdgeDrag(current.state, wanted, current.from);
         if (next.avatars !== current.state.avatars) {
           sizing.snap();
@@ -177,10 +160,11 @@ export function SidebarResizeHandle({ sizing, sidebarRef, avatars, avatarsWidth,
       }}
       onPointerUp={end}
       onPointerCancel={end}
+      onLostPointerCapture={end}
       onKeyDown={(event) => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();
-        const wider = event.key === "ArrowRight";
+        const wider = (event.key === "ArrowRight") !== (getComputedStyle(sidebarRef.current!).direction === "rtl");
         if (avatars) { if (wider) onAvatars(false); return; }
         if (!wider && sizing.atMinimum()) onAvatars(true);
         else sizing.stepResize(wider ? 16 : -16);

@@ -5272,5 +5272,8 @@
   "settings.simple.deviceNotifications": "Лише поки застосунок відкритий. Запитання, схвалення й попередження показуються завжди.",
   "settings.deviceNotifications.subtitle": "Показувати тут сповіщення, коли бот завершує роботу, поки цей застосунок відкритий. Схвалення, запитання й попередження показуються завжди.",
   "update.card.title": "Доступне оновлення",
-  "devices.reach.relayConnecting": "Доступ звідусіль через {app} запрацює, щойно він підключиться."
+  "devices.reach.relayConnecting": "Доступ звідусіль через {app} запрацює, щойно він підключиться.",
+  "externalAgents.herdr.restorePane": "Відновити термінал {name}",
+  "externalAgents.pane.inputCancelled": "Введення в {name} скасовано.",
+  "externalAgents.pane.pasteFailed": "Не вдалося вставити в {name}."
 }

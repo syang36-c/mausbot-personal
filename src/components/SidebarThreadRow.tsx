@@ -29,7 +29,7 @@ import { focusPaneOpener, watchPaneMenu } from "./SidebarPopoverMenu";
 import { navigateThreadMenu } from "./BotProjects";
 import { markThreadsRead } from "@/lib/folder-read";
 import { useHeldText } from "./SidebarWorkingStep";
-import { localizedTaskTitle } from "@/lib/task-title";
+import { localizedTaskTitle, matchesTaskTitle } from "@/lib/task-title";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { openBotSettings } from "./bot-panel/panel-link";
 import { ShareRowItems } from "./conversation-share/ShareRowItems";
@@ -170,7 +170,7 @@ export function mainThreadFirst<T extends { threadId: string }>(tasks: T[], main
 export function visibleSidebarThreads<T extends ThreadRowTask>(tasks: T[], activeId: string, query = "", folders: BotProject[] = [], showAll = false, routineRuns: readonly Pick<RoutineRun, "routineId" | "threadId" | "createdAt">[] = [], mainId?: string, openLimit = 6): T[] {
   const needle = query.trim().toLowerCase();
   if (needle) {
-    return tasks.filter((task) => task.title.toLowerCase().includes(needle) || (task.threadId !== mainId && !task.routineRunId && folders.some((folder) => folder.id === task.projectId && folder.name.toLowerCase().includes(needle))));
+    return tasks.filter((task) => matchesTaskTitle(task.title, needle) || (task.threadId !== mainId && !task.routineRunId && folders.some((folder) => folder.id === task.projectId && folder.name.toLowerCase().includes(needle))));
   }
   if (showAll) return tasks;
   let open = 0;

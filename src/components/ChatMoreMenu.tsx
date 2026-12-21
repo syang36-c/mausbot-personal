@@ -26,7 +26,7 @@ import { MainThreadMark } from "./SidebarRowMarkers";
 import { isArchived, mainThreadFirst, orderedThreadList, threadRowActions } from "./SidebarThreadRow";
 import { openBotSettings } from "./bot-panel/panel-link";
 import { ShareBotButton, useTeamName } from "./bot-access/ShareBotButton";
-import { useConversationSide } from "./TeamSideSwitch";
+import { threadReadOnly, useConversationSide } from "./TeamSideSwitch";
 import { tasksOfSide } from "@/state/team-side";
 import { openConversationDialog, shareChoices } from "./conversation-share/conversation-share";
 import { PUBLISH_ITEM, usePublishItem } from "./publish-template";
@@ -49,7 +49,8 @@ function useChatMoreItems(profile: Bot, { phoneHeader, desktopAdvanced = false, 
   const showThreads = useShowThreads();
   const findOpen = useChatFindOpen(bot.threadId);
   const switching = desktopAdvanced && !!pendingTabId(bot);
-  const readOnly = desktopAdvanced && bot.yourAccess === "view";
+  const side = useConversationSide(profile, profile.switchingTo ?? profile.threadId);
+  const readOnly = threadReadOnly(bot, side);
   const [copyStatus, setCopyStatus] = useState<"copying" | "copied" | "failed" | null>(null);
   const [downloading, setDownloading] = useState(false);
   const copyId = useRef(0);
@@ -82,7 +83,6 @@ function useChatMoreItems(profile: Bot, { phoneHeader, desktopAdvanced = false, 
   const hasMessages = messages.length > 0;
   const contextAction = useContextAction();
   const atFreshStart = messages.at(-1)?.compaction?.fresh === true;
-  const side = useConversationSide(profile);
   const titleSwitcher = phoneHeader && !advanced;
   const threads = showThreads || titleSwitcher ? [] : mainThreadFirst(orderedThreadList((side ? tasksOfSide(profile, side) : profile.tasks ?? []).filter((task) => !task.routineRunId)), profile.mainThreadId);
   const openTask = profile.tasks?.find((task) => task.threadId === bot.threadId);
@@ -130,7 +130,7 @@ function useChatMoreItems(profile: Bot, { phoneHeader, desktopAdvanced = false, 
       onSelect: () => requestChatFind(bot.threadId),
     },
     ...phoneScreen,
-    ...(readOnly || titleSwitcher || showThreads || side === "team" ? [] : [{
+    ...(readOnly || titleSwitcher || showThreads ? [] : [{
       key: "new-thread",
       heading: t("task.list"),
       separatorBefore: true,
@@ -142,7 +142,7 @@ function useChatMoreItems(profile: Bot, { phoneHeader, desktopAdvanced = false, 
     // With one thread there is nothing to switch to.
     ...(threads.length < 2 ? [] : [{
       key: "threads",
-      ...(side === "team" ? { heading: t("task.list"), separatorBefore: true } : {}),
+      ...(readOnly ? { heading: t("task.list"), separatorBefore: true } : {}),
       label: t("task.switch"),
       icon: <List size={16} />,
       value: String(threads.length),
@@ -182,7 +182,7 @@ function useChatMoreItems(profile: Bot, { phoneHeader, desktopAdvanced = false, 
       title: isMain ? t("sidebar.bot.simple.isMainThread") : undefined,
       onSelect: () => threadRowActions(profile.id, dispatch).onSetMain({ threadId: bot.threadId }),
     } satisfies SidebarMenuItem] : []),
-    ...(!titleSwitcher && openTask && !placed && !(desktopAdvanced ? switching : bot.switchingTo) && profile.yourAccess !== "view" ? [{
+    ...(!readOnly && !titleSwitcher && openTask && !placed && !(desktopAdvanced ? switching : bot.switchingTo) ? [{
       key: "pin-thread",
       label: t(openTask.pinned === true ? "chat.unpinThread" : "chat.pinThread"),
       icon: openTask.pinned === true ? <PinOff size={16} /> : <Pin size={16} />,

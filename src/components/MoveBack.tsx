@@ -97,10 +97,17 @@ export function useMoveBack() {
   };
 }
 
+export const movedListClass = (compact: boolean) => compact ? "flex flex-col gap-1 pb-1" : "flex flex-col px-2 pb-1";
+export const movedButtonClass = (compact: boolean) => cn(
+  "flex w-full items-center rounded-lg text-ink-secondary enabled:hover:bg-menu-hover enabled:hover:text-ink",
+  compact ? "flex-col gap-1 py-1 text-[11px]" : "gap-2 px-2.5 py-1.5 text-start text-[13px]",
+);
+
 /** The row a bot that moved leaves in the sidebar, with its ⋯ menu (and right-click): "Move to ›" with this computer,
  * while the bot can come back now, and Try again or Cancel while it is on its way. While it comes, the row says how far;
  * a move that needs the person says so on a quiet line under it. With nothing to offer, the row is drawn as it is. */
-export function MovedRow({ back, bot, label, data, onOpen, disabled }: {
+export function MovedRow({ back, bot, label, data, onOpen, disabled, compact = false }: {
+  compact?: boolean;
   back: ReturnType<typeof useMoveBack>; bot: Bot; label: string; data: Record<string, string | number>; onOpen(): void; disabled?: boolean;
 }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -128,19 +135,20 @@ export function MovedRow({ back, bot, label, data, onOpen, disabled }: {
     return () => { window.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey); window.removeEventListener("blur", close); };
   }, [at]);
   const sending = going && placeMoveLine(going).kind === "sending" ? placeMoveLine(going).text : null;
-  const row = <button type="button" {...data} disabled={disabled} onClick={onOpen}
-    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink-secondary enabled:hover:bg-menu-hover enabled:hover:text-ink">
+  const description = sending ? `${label} · ${sending}` : label;
+  const row = <button type="button" {...data} title={description} aria-label={description} disabled={disabled} onClick={onOpen}
+    className={movedButtonClass(compact)}>
     {sending ? <Loader2 size={14} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none" /> : <ArrowRightLeft size={14} aria-hidden="true" className="shrink-0" />}
-    <span className="truncate" dir="auto" title={sending ?? undefined} data-moved-row-text="">{sending ?? label}</span>
+    <span className="max-w-full truncate" dir="auto" data-moved-row-text="">{compact ? bot.name : sending ?? label}</span>
   </button>;
-  if (!actions.length && !rows.length) return <>{row}<RowMoveNote move={move} /></>;
+  if (!actions.length && !rows.length) return <>{row}<RowMoveNote move={move} inset={compact ? 0 : undefined} /></>;
   const named = t("sidebar.bot.actions", { name: bot.name });
   return <>
-    <div className="group relative [&>button:first-child]:pe-9" onContextMenu={(event) => { event.preventDefault(); setAt({ x: event.clientX, y: event.clientY }); }}>
+    <div className={compact ? "flex flex-col items-center" : "group relative [&>button:first-child]:pe-9"} onContextMenu={(event) => { event.preventDefault(); setAt({ x: event.clientX, y: event.clientY }); }}>
       {row}
       <button type="button" data-moved-row-actions="" aria-label={named} title={named} aria-haspopup="menu"
         onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); setAt({ x: rect.left, y: rect.bottom }); }}
-        className={cn("absolute end-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded text-ink-secondary hover:bg-raised hover:text-ink",
+        className={compact ? "flex h-6 w-full items-center justify-center rounded text-ink-secondary hover:bg-raised" : cn("absolute end-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded text-ink-secondary hover:bg-raised hover:text-ink",
           at ? "opacity-100" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 max-md:pointer-events-auto max-md:opacity-70 touch:pointer-events-auto touch:opacity-70")}>
         <MoreHorizontal size={16} />
       </button>
@@ -150,6 +158,6 @@ export function MovedRow({ back, bot, label, data, onOpen, disabled }: {
         <MoveToFlyout rows={rows} marker="data-moved-row-menu" />
       </div>, document.body)}
     </div>
-    <RowMoveNote move={move} />
+    <RowMoveNote move={move} inset={compact ? 0 : undefined} />
   </>;
 }

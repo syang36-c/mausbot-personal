@@ -7,3 +7,7 @@ export function localizedTaskTitle(title: string): string {
   if (title === MAIN_THREAD_TITLE) return t("task.mainThread");
   return title === "New thread" ? t("task.untitledChat") : title;
 }
+
+export function matchesTaskTitle(title: string, needle: string): boolean {
+  return title.toLowerCase().includes(needle) || localizedTaskTitle(title).toLowerCase().includes(needle);
+}

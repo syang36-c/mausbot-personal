@@ -95,3 +95,14 @@ it("sends one request for presses made before the first settles", async () => {
   await press();
   expect(startFreshCalls()).toHaveLength(2);
 });
+
+it("blocks thread shortcuts on a shared chat even while the sidebar lists private chats", async () => {
+  state = { ...state, config: { team: { id: "team", name: "Team" } } as AppState["config"],
+    bots: [{ ...bot, yourAccess: "chat", tasks: [{ threadId: "side", title: "Shared", createdAt: 1, sharedChat: true }] }] };
+  rerender();
+  await press();
+  await press({ key: "t", shiftKey: false });
+  await press({ key: "N", metaKey: false, ctrlKey: true });
+  expect.soft(startFreshCalls()).toHaveLength(0);
+  expect(dispatched).not.toContainEqual({ type: "newTask", botId: bot.id });
+});

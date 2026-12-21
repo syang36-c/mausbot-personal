@@ -8733,5 +8733,8 @@
   "engineSetup.cliUpdate.showCommand": "명령 보기",
   "voice.callPause": "말을 멈춘 뒤 대기 시간",
   "settings.usageIndicator.title": "사용량",
-  "devices.reach.relayConnecting": "{app}을 통한 어디서나 연결은 연결이 완료되면 작동합니다."
+  "devices.reach.relayConnecting": "{app}을 통한 어디서나 연결은 연결이 완료되면 작동합니다.",
+  "externalAgents.herdr.restorePane": "터미널 복원: {name}",
+  "externalAgents.pane.inputCancelled": "{name} 입력이 취소되었습니다.",
+  "externalAgents.pane.pasteFailed": "{name}에 붙여넣을 수 없습니다."
 }

@@ -11,7 +11,7 @@ import { movedToPlace, moveOfRow, movesAlone, refreshPlaceMoves, usePlaceMoves, 
 import type { Bot } from "@/state/store";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useOtherPlaceBots } from "@/lib/place-rows";
-import { MovedRow, useMoveBack } from "./MoveBack";
+import { movedListClass, MovedRow, useMoveBack } from "./MoveBack";
 
 type MenuItem = (icon: ReactNode, label: string, onClick?: () => void, opts?: { disabled?: boolean; hint?: string }) => ReactNode;
 
@@ -80,14 +80,14 @@ export function useMoveToPlace() {
 /** The rows the bots that moved to a server leave in the sidebar: each says where it lives, and opens that place; its
  * menu brings the bot back to this computer. A bot that server's own rows list already (every place in one list) is not
  * said twice. */
-export function MovedToPlaceRows({ bots }: { bots: readonly Bot[] }) {
+export function MovedToPlaceRows({ bots, compact = false }: { bots: readonly Bot[]; compact?: boolean }) {
   const back = useMoveBack();
   const listed = useOtherPlaceBots("");
   const moved = bots.flatMap((bot) => { const place = movedToPlace(bot); return place && !listed.some((row) => row.id === `${place.key}:${bot.id}`) ? [{ bot, place }] : []; });
   if (!moved.length) return null;
   const page = bridge();
-  return <div className="flex flex-col px-2 pb-1">
-    {moved.map(({ bot, place }) => <MovedRow key={bot.id} back={back} bot={bot} label={t("placeMove.movedOne", { bot: bot.name, place: place.name })}
+  return <div className={movedListClass(compact)}>
+    {moved.map(({ bot, place }) => <MovedRow key={bot.id} compact={compact} back={back} bot={bot} label={t("placeMove.movedOne", { bot: bot.name, place: place.name })}
       data={{ "data-moved-to-place": place.key }} disabled={!page} onOpen={() => { void page?.open(place.key).catch(() => {}); }} />)}
     {back.dialog}
   </div>;

@@ -14457,5 +14457,8 @@
   "team.moveFrom": "Mover de {name}",
   "alwaysOn.preventingSleep": "Impedindo a suspensão agora",
   "model.effort.follow": "Seguir o modelo",
-  "devices.reach.relayConnecting": "De qualquer lugar pelo {app} funciona assim que ele se conectar."
+  "devices.reach.relayConnecting": "De qualquer lugar pelo {app} funciona assim que ele se conectar.",
+  "externalAgents.herdr.restorePane": "Restaurar terminal: {name}",
+  "externalAgents.pane.inputCancelled": "Entrada cancelada para {name}.",
+  "externalAgents.pane.pasteFailed": "Não foi possível colar em {name}."
 }

@@ -1,33 +1,45 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { HerdrSplitStageProps } from "./herdr/HerdrSplitStage";
+import type { HerdrTerminalPaneProps } from "./herdr/HerdrTerminalPane";
 import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import { ExternalAgentCenterView } from "./ExternalAgentCenterView";
 import { publishExternalAgentEvent } from "@/lib/live-events";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const { api, select, save, upsert } = vi.hoisted(() => ({ api: vi.fn(), select: vi.fn(), save: vi.fn(async () => {}), upsert: vi.fn() }));
+const { api, select, save, upsert } = vi.hoisted(() => ({ api: vi.fn(), select: vi.fn(), save: vi.fn<(_space: HerdrSpace, tabs: HerdrSpace["tabs"], id: string) => Promise<void>>(async () => {}), upsert: vi.fn() }));
 vi.mock("@/state/api", async load => ({ ...await load<typeof import("@/state/api")>(), api }));
 vi.mock("@/state/store-select", async load => ({
   ...await load<typeof import("@/state/store-select")>(), useStoreDispatch: () => vi.fn(),
-  useStoreSelector: (select: (state: unknown) => unknown) => select({ bots: [] }),
+  useStoreSelector: (select: (state: unknown) => unknown) => select({ bots: [], error: storeError }),
 }));
 vi.mock("@/lib/external-agents-store", async load => ({
   ...await load<typeof import("@/lib/external-agents-store")>(),
   useExternalAgentsStore: () => ({ agents, spaces: [space], refresh: vi.fn() }),
   selectWorkspaceSpace: select, saveWorkspaceSpaceTabs: save, upsertExternalAgentSnapshot: upsert,
 }));
-vi.mock("./herdr/HerdrSplitStage", () => ({
-  HerdrSplitStage: (props: HerdrSplitStageProps) => {
+vi.mock("./herdr/HerdrSplitStage", async load => {
+  const original = await load<typeof import("./herdr/HerdrSplitStage")>();
+  return { ...original, HerdrSplitStage: (props: HerdrSplitStageProps) => {
     stage = props;
-    return createElement("div", { id: "term" });
+    return createElement("div", { id: "term" }, createElement(original.HerdrSplitStage, props));
+  } };
+});
+vi.mock("./herdr/HerdrTerminalPane", () => ({
+  HerdrTerminalPane: (props: HerdrTerminalPaneProps) => {
+    terminals.set(props.agent.id, props);
+    useLayoutEffect(() => { if (measureOnMount) props.onMinimumSize?.({ width: 192, height: 206 }); }, []);
+    return createElement("div", { "data-terminal": props.agent.id });
   },
 }));
 
+const terminals = new Map<string, HerdrTerminalPaneProps>();
 let root: Root, host: HTMLElement, stage: HerdrSplitStageProps;
+let storeError: string | null;
+let measureOnMount = true;
 let agents: ExternalAgentRecord[], space: HerdrSpace;
 const leaf = (id: string) => ({ kind: "leaf" as const, id, terminalId: "wsl/" + id, agentId: id });
 const render = async (agentId = "right", spaceId: string | null = space.id) => {
@@ -40,6 +52,10 @@ const viewer = () => host.querySelector('[data-testid="herdr-document-viewer"]')
 const inspector = () => host.querySelector('[data-testid="herdr-side-inspector"]');
 
 beforeEach(() => {
+  terminals.clear();
+  storeError = null;
+  measureOnMount = true;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1200, 600));
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   vi.clearAllMocks();
@@ -47,7 +63,7 @@ beforeEach(() => {
     id, source: "herdr", title: id, machine: "wsl", cwd: "/" + id, program: "codex", terminalId: "wsl/" + id,
     attention: "idle", updatedAt: "", canSend: true, canKeys: true, canInterrupt: true,
   }));
-  space = { id: "wsl/a", machine: "wsl", name: "A", cwd: "/left", color: "ansi1", tabs: [
+  space = { id: "wsl/" + expect.getState().currentTestName, machine: "wsl", name: "A", cwd: "/left", color: "ansi1", tabs: [
     { id: "pair", title: "pair", root: { kind: "split", id: "s", direction: "row", ratio: 0.5, first: leaf("left"), second: leaf("right") } },
     { id: "single", title: "single", root: leaf("other") },
   ] };
@@ -208,4 +224,316 @@ it("keeps a finished conversation's unread marker until its steps have been read
   expect(seen()).toHaveLength(0);
   await act(async () => vi.advanceTimersByTimeAsync(900).then(() => {}));
   expect(seen()).toHaveLength(1);
+});
+
+it("keeps a temporary minimized terminal reachable without layout actions", async () => {
+  space.tabs.pop();
+  await render("other");
+  expect(stage.onSplitPane).toBeUndefined();
+  expect(stage.onToggleViewMode).toBeUndefined();
+  expect(stage.onMinimizePane).toBeUndefined();
+  expect(stage.focusedPaneId).toBe("pane-other");
+  expect(host.querySelector("footer")!.textContent).not.toContain("Ctrl+");
+  await openDoc();
+  expect(stage.focusedPaneId).toBeNull();
+  const tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(b => b.textContent === "other")!;
+  act(() => tab.click());
+  expect(viewer()).toBeNull();
+  expect(stage.focusedPaneId).toBe("pane-other");
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("returns to the last leaf of a named tab after a file and another tab", async () => {
+  space.tabs[0]!.named = true;
+  await render();
+  await openDoc();
+  expect(stage.focusedPaneId).toBeNull();
+  await click("pair2");
+  expect(select).toHaveBeenLastCalledWith(space.id, "right");
+  expect(stage.focusedPaneId).toBe("right");
+  await render("other");
+  await click("pair2");
+  expect(select).toHaveBeenLastCalledWith(space.id, "right");
+});
+
+it("remembers the focused leaf when another terminal tab is selected", async () => {
+  await render();
+  await render("other");
+  act(() => host.querySelector<HTMLButtonElement>('[role="tab"]')!.click());
+  expect(select).toHaveBeenLastCalledWith(space.id, "right");
+});
+
+it("marks new terminal tabs as unnamed so their titles can follow the agent", async () => {
+  await render();
+  api.mockResolvedValueOnce({ agent: { ...agents[1], id: "new", terminalId: "wsl/new" } });
+  await click("New terminal tab");
+  expect(save).toHaveBeenCalledWith(space, [...space.tabs, expect.objectContaining({ named: false })], expect.any(String));
+});
+
+it("keeps only the active tab list scrollable and labels compact actions", async () => {
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  await render();
+  await render("other");
+  const list = host.querySelector('[role="tablist"]')!;
+  expect(list.classList.contains("overflow-x-auto")).toBe(true);
+  expect(list.parentElement!.classList.contains("overflow-x-auto")).toBe(false);
+  expect(list.contains(button("New terminal tab"))).toBe(false);
+  expect(scroll.mock.instances.at(-1)).toBe(list.querySelector('[aria-selected="true"]')!.parentElement);
+  expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ inline: "nearest" }));
+  for (const label of ["Atelier", "Files", "Changes", "Pin to chat"]) {
+    const action = button(label);
+    expect(action.getAttribute("aria-label")).toBeTruthy();
+    expect(action.querySelector("span")!.className).toContain("@");
+  }
+});
+
+function reportGrid(width: number, height: number) {
+  act(() => {
+    for (const pane of terminals.values()) pane.onMinimumSize!({ width, height });
+  });
+}
+
+const divider = () => host.querySelector<HTMLElement>('[role="separator"][aria-orientation]')!;
+function dragDivider(end: "pointerup" | "pointercancel", x?: number, y = 0) {
+  const handle = divider();
+  handle.setPointerCapture = vi.fn();
+  handle.releasePointerCapture = vi.fn();
+  const event = (type: string) => act(() => {
+    handle.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: x, clientY: y }));
+  });
+  event("pointerdown");
+  if (x !== undefined) event("pointermove");
+  event(end);
+}
+
+it("keeps the divider ratio on click after switching tabs and rolls back cancellation", async () => {
+  await render();
+  space.tabs[1]!.root = { kind: "split", id: "s2", direction: "row", ratio: 0.7, first: leaf("other"), second: leaf("fourth") };
+  await render("other");
+  const basis = () => (divider().previousElementSibling as HTMLElement).style.flexBasis;
+  const original = basis();
+  dragDivider("pointerup");
+  expect(save).not.toHaveBeenCalled();
+  dragDivider("pointercancel", 300);
+  expect(basis()).toBe(original);
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("limits each split direction to the measured terminal grid and header", async () => {
+  await render("other");
+  const pane = () => terminals.get("other")!;
+  act(() => pane().onMinimumSize!({ width: 591, height: 292 }));
+  expect(pane().onSplitRight).toBeDefined();
+  expect(pane().onSplitDown).toBeUndefined();
+  expect(host.querySelector("footer")!.textContent).toContain("Ctrl+Shift+D");
+  expect(host.querySelector("footer")!.textContent).not.toContain("Ctrl+Shift+E");
+  act(() => pane().onMinimumSize!({ width: 592, height: 291 }));
+  expect(pane().onSplitRight).toBeUndefined();
+  expect(pane().onSplitDown).toBeDefined();
+  expect(host.querySelector("footer")!.textContent).toContain("Ctrl+Shift+E");
+});
+
+it("clamps a nested vertical drag to both subtree minima without persisting a resize", async () => {
+  space.tabs[0]!.root = { kind: "split", id: "s", direction: "col", ratio: 0.15, first: leaf("left"),
+    second: { kind: "split", id: "s2", direction: "col", ratio: 0.5, first: leaf("right"), second: leaf("more") } };
+  await render();
+  reportGrid(200, 175);
+  expect(save).not.toHaveBeenCalled();
+  dragDivider("pointerup", 0, 590);
+  expect(save).toHaveBeenCalledTimes(1);
+  const [, tabs] = save.mock.calls[0]!;
+  const node = tabs[0]!.root;
+  expect(node.kind === "split" && node.ratio).toBeCloseTo(1 - (175 * 2 + 6) / (600 - 6));
+});
+
+it("hides unavailable keyboard hints in single, chat, file and empty stages", async () => {
+  await render("other");
+  const footer = () => host.querySelector("footer")!;
+  expect(footer().textContent).not.toContain("Ctrl+Shift+Z");
+  expect(footer().className).toContain("@container");
+  await render();
+  expect(footer().textContent).toContain("Ctrl+Shift+Z");
+  act(() => stage.onToggleZoom("right"));
+  expect(footer().textContent).toContain("Restore");
+  act(() => stage.onToggleZoom("right"));
+  await act(async () => stage.onToggleViewMode!("right", "chat"));
+  expect(footer().textContent).not.toContain("Ctrl+");
+  await act(async () => stage.onToggleViewMode!("right", "terminal"));
+  await openDoc();
+  expect(footer().textContent).not.toContain("Ctrl+");
+  space.tabs = [];
+  await render("");
+  expect(footer().textContent).not.toContain("Ctrl+");
+});
+
+it("offers chat minimize, terminal close and restore in a pane-width toolbar", async () => {
+  await render();
+  await act(async () => stage.onToggleViewMode!("right", "chat"));
+  expect(button("Close terminal")).toBeDefined();
+  expect(button("Minimize")).toBeDefined();
+  expect(button("Close terminal").closest('[class*="@container"]')).toBeTruthy();
+  expect(button("Pane actions")).toBeDefined();
+  await click("Zoom");
+  expect(button("Restore")).toBeDefined();
+  await click("Minimize");
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(api.mock.calls.some(([path]) => path.endsWith("/close"))).toBe(false);
+});
+
+it("keeps the file alone if the terminal grid cannot fit and restores beside focus", async () => {
+  await render();
+  await openDoc();
+  const pane = () => terminals.get("right")!;
+  reportGrid(300, 220);
+  const toggle = () => viewer()!.querySelector<HTMLButtonElement>("button:has(.lucide-columns-2)");
+  expect(toggle()).toBeNull();
+  reportGrid(250, 220);
+  act(() => toggle()!.click());
+  expect(pane().focused).toBe(false);
+  act(() => pane().onFocus());
+  expect(pane().focused).toBe(true);
+  act(() => viewer()!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+  expect(pane().focused).toBe(false);
+  reportGrid(300, 220);
+  expect(host.querySelector("#term")!.parentElement!.classList.contains("hidden")).toBe(true);
+  reportGrid(250, 220);
+  expect(host.querySelector("#term")!.parentElement!.classList.contains("hidden")).toBe(false);
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("remounts the terminal when a different agent takes the same leaf", async () => {
+  await render("other");
+  const initial = host.querySelector("[data-terminal]")!;
+  space.tabs = [{ ...space.tabs[1]!, root: { ...leaf("right"), id: "other" } }];
+  await render("right");
+  expect(host.querySelector("[data-terminal]")).not.toBe(initial);
+});
+
+it("uses the measured minimum of every leaf even if a smaller pane reports last", async () => {
+  await render();
+  act(() => {
+    terminals.get("left")!.onMinimumSize!({ width: 205, height: 300 });
+    terminals.get("right")!.onMinimumSize!({ width: 192, height: 206 });
+  });
+  dragDivider("pointerup", 5);
+  const [, tabs] = save.mock.calls[0]!;
+  const node = tabs[0]!.root;
+  expect(node.kind === "split" && node.ratio).toBeCloseTo(205 / (1200 - 6), 5);
+});
+
+it("restores a minimized terminal in an unnamed tab when a split cannot fit", async () => {
+  space.tabs.pop();
+  agents[2]!.space = space.id;
+  await render();
+  reportGrid(350, 206);
+  await click("Restore terminal: other");
+  expect(save).toHaveBeenCalledWith(space, [...space.tabs, expect.objectContaining({
+    named: false, root: expect.objectContaining({ agentId: "other" }),
+  })], expect.any(String));
+});
+
+it("restores a sidebar-opened terminal beside the active space tab when it fits", async () => {
+  space.tabs.pop();
+  space.activeTabId = "pair";
+  agents[2]!.space = space.id;
+  await render("other");
+  await click("Restore terminal: other");
+  expect(save).toHaveBeenCalledWith(space, [expect.objectContaining({
+    id: "pair", root: expect.objectContaining({
+      second: expect.objectContaining({ kind: "split", first: leaf("right"), second: expect.objectContaining({ agentId: "other" }) }),
+    }),
+  })], "pair");
+});
+
+it("keeps a later tab selection while a new shell is spawning", async () => {
+  await render();
+  const spawn = Promise.withResolvers<unknown>();
+  api.mockReturnValueOnce(spawn.promise);
+  await click("New terminal tab");
+  await click("other");
+  await render("other");
+  await act(async () => spawn.resolve({ agent: { ...agents[0], id: "new", terminalId: "wsl/new" } }));
+  expect(save.mock.calls[0]![1].at(-1)!.root).toMatchObject({ agentId: "new" });
+  expect(select).toHaveBeenLastCalledWith(space.id, "other");
+  expect(save.mock.calls[0]![2]).toBe("single");
+});
+
+it("keeps a later pane selection while a split is saving", async () => {
+  await render();
+  const pending = Promise.withResolvers<void>();
+  save.mockReturnValueOnce(pending.promise);
+  api.mockResolvedValueOnce({ agent: { ...agents[0], id: "new", terminalId: "wsl/new" } });
+  await act(async () => stage.onSplitPane!("right", "row"));
+  expect(save.mock.calls[0]![1][0]!.root).toMatchObject({ second: { kind: "split" } });
+  act(() => stage.onFocusPane("left", "left"));
+  await render("left");
+  await act(async () => pending.resolve());
+  expect(select).toHaveBeenLastCalledWith(space.id, "left");
+});
+
+it("saves a spawned tab without reopening a workspace after unmount", async () => {
+  await render();
+  const pending = Promise.withResolvers<void>();
+  save.mockReturnValueOnce(pending.promise);
+  api.mockResolvedValueOnce({ agent: { ...agents[0], id: "new", terminalId: "wsl/new" } });
+  await click("New terminal tab");
+  expect(save).toHaveBeenCalledOnce();
+  act(() => root.render(null));
+  await act(async () => pending.resolve());
+  expect(select).not.toHaveBeenCalled();
+});
+
+it("requests focus again on explicit tab and sidebar selection but not refresh", async () => {
+  const { revealWorkspaceAgent } = await import("@/lib/external-agents-store");
+  await render();
+  await openDoc();
+  act(() => viewer()!.querySelector<HTMLButtonElement>("button:has(.lucide-columns-2)")!.click());
+  const pane = () => terminals.get("right")!;
+  act(() => pane().onFocus());
+  expect(pane().focused).toBe(true);
+  const before = pane().focusRequest;
+  act(() => host.querySelector<HTMLButtonElement>('[role="tab"]')!.click());
+  expect(viewer()).toBeNull();
+  expect(pane().focusRequest).not.toBe(before);
+  const tab = pane().focusRequest;
+  act(() => revealWorkspaceAgent(space.id, "right"));
+  expect(pane().focusRequest).not.toBe(tab);
+  const sidebar = pane().focusRequest;
+  space = structuredClone(space);
+  await render();
+  expect(pane().focusRequest).toBe(sidebar);
+});
+
+it("reveals a hidden tree and waits for all its grids before restoring beside it", async () => {
+  space.tabs.pop();
+  agents[2]!.space = space.id;
+  await render();
+  await openDoc();
+  act(() => root.render(null));
+  measureOnMount = false;
+  await render();
+  expect(viewer()).not.toBeNull();
+  await click("other");
+  expect(viewer()).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+  act(() => terminals.get("right")!.onMinimumSize!({ width: 192, height: 206 }));
+  expect(save).not.toHaveBeenCalled();
+  act(() => terminals.get("left")!.onMinimumSize!({ width: 192, height: 206 }));
+  expect(save).toHaveBeenCalledExactlyOnceWith(space, [expect.objectContaining({
+    id: "pair", root: expect.objectContaining({ second: expect.objectContaining({ kind: "split" }) }),
+  })], "pair");
+});
+
+it("saves the wide divider at the measured edge without snapping to twelve percent", async () => {
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 2006, 600));
+  await render();
+  dragDivider("pointerup", 5);
+  expect(save.mock.calls[0]![1][0]!.root).toMatchObject({ ratio: 192 / 2000 });
+});
+
+it("shows cancellation from the previous terminal on the active workspace", async () => {
+  await render();
+  storeError = "Input cancelled for right.";
+  await render("other");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain(storeError);
 });

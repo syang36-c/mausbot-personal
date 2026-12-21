@@ -81,6 +81,21 @@ afterEach(() => {
 });
 
 describe("the computer panel's resize edge", () => {
+  it("widens the RTL computer panel towards the right with both pointer and keys", () => {
+    act(() => root.render(createElement(Panel)));
+    const edge = host.querySelector<HTMLElement>("[role=separator]")!;
+    edge.style.direction = "rtl";
+    const at = (clientX: number) => ({ clientX, pointerId: 1, currentTarget: edge }) as Parameters<typeof handlers.onResizeStart>[0];
+    act(() => handlers.onResizeStart(at(400)));
+    act(() => handlers.onResizeMove(at(470)));
+    act(() => handlers.onResizeEnd(at(470)));
+    expect(width).toBe(470);
+    press("ArrowRight");
+    expect(width).toBe(510);
+    press("ArrowLeft");
+    expect(stored.get("omb-computer-panel-width")).toBe("470");
+  });
+
   it("starts file and site previews at 400 and remembers their widths separately from the computer", () => {
     stored.set("omb-computer-panel-width", "900");
     const show = (widthKey?: string) => act(() => root.render(createElement(Panel, { widthKey })));

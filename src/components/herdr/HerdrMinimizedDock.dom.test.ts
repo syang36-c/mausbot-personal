@@ -33,7 +33,7 @@ describe("HerdrMinimizedDock", () => {
     const dock = host.querySelector('[aria-label="已最小化"]')!;
     expect(dock.textContent).toContain("已最小化");
     const buttons = [...dock.querySelectorAll("button")];
-    expect(buttons.map((b) => b.title)).toEqual(["放回分屏：Origin 与 SaaS 集成方式", "放回分屏：shell"]);
+    expect(buttons.map((b) => b.title)).toEqual(["恢复终端：Origin 与 SaaS 集成方式", "恢复终端：shell"]);
     act(() => buttons[0]!.click());
     expect(onRestore).toHaveBeenCalledWith(origin);
   });

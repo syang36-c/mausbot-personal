@@ -4999,5 +4999,8 @@
   "settings.simple.deviceNotifications": "Uniquement quand l'app est ouverte. Les questions, approbations et avertissements s'affichent toujours.",
   "settings.deviceNotifications.subtitle": "Affiche ici une notification quand un bot a terminé, tant que cette app est ouverte. Les approbations, questions et avertissements s'affichent toujours.",
   "update.card.title": "Mise à jour disponible",
-  "devices.reach.relayConnecting": "Partout via {app} fonctionne dès que la connexion est établie."
+  "devices.reach.relayConnecting": "Partout via {app} fonctionne dès que la connexion est établie.",
+  "externalAgents.herdr.restorePane": "Restaurer le terminal {name}",
+  "externalAgents.pane.inputCancelled": "Saisie annulée pour {name}.",
+  "externalAgents.pane.pasteFailed": "Impossible de coller dans {name}."
 }

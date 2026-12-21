@@ -14579,7 +14579,7 @@
   "externalAgents.pane.closeBusyBody": "「{names}」仍在工作或等待你的回答。關閉會結束它，進行中的工作會遺失。",
   "externalAgents.herdr.detached": "分離 HEAD",
   "externalAgents.herdr.minimized": "已最小化",
-  "externalAgents.herdr.restorePane": "放回分割：{name}",
+  "externalAgents.herdr.restorePane": "還原終端機：{name}",
   "externalAgents.herdr.shortcutsHint": "Ctrl+Shift+D/E 分割 · Ctrl+Shift+Z 最大化",
   "externalAgents.spaceMenu.deleteTitle": "刪除空間「{name}」？",
   "externalAgents.spaceMenu.deleteBody": "其中的終端（{count} 個）會被關閉，在其中執行的智慧體也會停止。",
@@ -14728,5 +14728,7 @@
   "voice.providerReset": "切換服務會重設所有機器人的朗讀音色。輪流通話和逐字朗讀回覆的 Gemini 即時通話也使用這個音色。",
   "model.effort.follow": "跟隨模型",
   "voice.liveCall.readAloud": "Gemini 即時通話會用上方的朗讀音色逐字讀出回覆。",
-  "devices.reach.relayConnecting": "連上 {app} 後即可隨處連線。"
+  "devices.reach.relayConnecting": "連上 {app} 後即可隨處連線。",
+  "externalAgents.pane.inputCancelled": "已取消向 {name} 傳送待處理的輸入。",
+  "externalAgents.pane.pasteFailed": "無法貼到 {name}。"
 }

@@ -25,6 +25,8 @@ import { openTabId, pendingTabId, stripTabs, tabTitle, threadTabs, type ThreadTa
 import { UndoToast, useUndoToast } from "./UndoToast";
 import { MemoryLimitMark } from "./MemoryLimitMark";
 import { RenameTitle } from "./RenameTitle";
+import { threadReadOnly } from "./TeamSideSwitch";
+import type { TeamSide } from "@/state/team-side";
 
 /** The factory title a new conversation starts with. */
 const UNTITLED = "New thread";
@@ -96,8 +98,9 @@ function landOnOpenThread(pill: HTMLElement | null) {
  * Without `switcher` (a forked conversation's panel) there is nothing to switch to: the same pill, with no chevron, is
  * one button that opens the bot panel.
  */
-export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false, memoryAlert = null, activityDot = true, desktopAdvanced = false }: {
+export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false, memoryAlert = null, activityDot = true, desktopAdvanced = false, side = null }: {
   bot: Bot;
+  side?: TeamSide | null;
   switcher?: boolean;
   avatar: Pick<ComponentProps<typeof BotAvatar>, "state" | "motion" | "motionKey" | "animated">;
   privacy: ChatHeadPrivacy;
@@ -119,10 +122,11 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
   const title = bot.tasks?.find((task) => task.threadId === bot.threadId)?.title;
   // Simple mode calls an untitled conversation what it is, never a "thread".
   // A forked conversation's panel names the conversation in its own title, so its pill names only the bot.
-  const factoryMain = !awayFromMainThread(bot, false) && (!title || title === MAIN_THREAD_TITLE || title === SHARED_CHAT_TITLE || title === UNTITLED);
+  const onMain = side && bot.mainThreadId ? bot.threadId === bot.mainThreadId : !awayFromMainThread(bot, false);
+  const factoryMain = onMain && (!title || title === MAIN_THREAD_TITLE || title === SHARED_CHAT_TITLE || title === UNTITLED);
   const conversation = !switcher ? null : desktopAdvanced
     ? isNewChatThread(bot.threadId) ? t("task.newShort") : factoryMain ? null : localizedTaskTitle(title || UNTITLED)
-    : !awayFromMainThread(bot, false) ? (privacy?.kind === "shared" ? t("task.sharedChat") : null)
+    : onMain ? (privacy?.kind === "shared" ? t("task.sharedChat") : null)
     : !title || title === UNTITLED ? t("task.untitledChat") : localizedTaskTitle(title);
   const profileLabel = t("chat.openProfileAria", { name: bot.name });
   const working = bot.busy ? t("chat.activity.working") : null;
@@ -131,7 +135,8 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
   const dispatch = useStoreDispatch();
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
-  if (renaming && (renaming !== active || pending || bot.yourAccess === "view")) setRenaming(null);
+  const readOnly = threadReadOnly(bot, side);
+  if (renaming && (renaming !== active || pending || readOnly)) setRenaming(null);
   const pill = useRef<HTMLDivElement>(null);
   const now = useSharedClock(30_000, menuOpen);
   const { pointer, onPointerDown } = usePointerUse();
@@ -142,7 +147,8 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
   const [toast, setToast] = useUndoToast();
   const archive = (tab: ThreadTab) => {
     const { threadId } = tab;
-    const back = bot.mainThreadId && bot.mainThreadId !== threadId ? bot.mainThreadId : tabs.find((tab) => !tab.draft && tab.threadId !== threadId)?.threadId;
+    const back = tabs.find(tab => tab.threadId === bot.mainThreadId && tab.threadId !== threadId)?.threadId
+      ?? tabs.find((tab) => !tab.draft && tab.threadId !== threadId)?.threadId;
     if (back) dispatch({ type: "switchTask", botId: bot.id, threadId: back });
     dispatch({ type: "updateTask", botId: bot.id, threadId, patch: { archivedAt: Date.now() } });
     setToast({ text: desktopAdvanced ? t("task.archivedTitle", { title: tabTitle(tab) }) : t("task.archived"), undo: () => {
@@ -198,7 +204,6 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
   }
 
   const current = tabs.find((tab) => tab.threadId === active);
-  const canWrite = bot.yourAccess !== "view";
   const tasks = new Map(bot.tasks?.map((task) => [task.threadId, task]));
   const itemFor = (tab: ThreadTab): SidebarMenuItem => {
     const selected = tab.threadId === active;
@@ -235,7 +240,7 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
     folder.items[0]!.heading = folder.name;
     items.push(...folder.items);
   }
-  const editable = canWrite && current && !current.draft && !pending ? current : undefined;
+  const editable = !readOnly && current && !current.draft && !pending ? current : undefined;
   const renamable = desktopAdvanced && editable?.renamable ? editable : undefined;
   if (renamable) {
     items.push({ key: "rename-thread", separatorBefore: true, label: t("task.renameTitle"), icon: <Pencil size={16} />,
@@ -250,7 +255,7 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
   if (archivable) {
     items.push({ key: "archive-thread", separatorBefore: !renamable && !pinnable, label: t("task.archive"), icon: <Archive size={16} />, onSelect: () => archive(archivable) });
   }
-  if (canWrite) {
+  if (!readOnly) {
     items.push({ key: "new-thread", separatorBefore: !archivable && !pinnable && !renamable, label: t("botPanel.conversations.new"), icon: <SquarePen size={16} />,
       trailing: <ShortcutHint id="new-thread" />, onSelect: () => dispatch({ type: "newTask", botId: bot.id }) });
   }

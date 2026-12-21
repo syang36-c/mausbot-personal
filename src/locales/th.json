@@ -13040,5 +13040,8 @@
   "voice.callPause": "เวลารอหลังหยุดพูด",
   "settings.usageIndicator.title": "การใช้งาน",
   "devices.reach.relayConnecting": "การเชื่อมต่อจากทุกที่ผ่าน {app} จะใช้ได้เมื่อเชื่อมต่อแล้ว",
-  "voice.playbackRate": "ความเร็วในการเล่น"
+  "voice.playbackRate": "ความเร็วในการเล่น",
+  "externalAgents.herdr.restorePane": "คืนค่าเทอร์มินัล {name}",
+  "externalAgents.pane.inputCancelled": "ยกเลิกการป้อนข้อมูลสำหรับ {name} แล้ว",
+  "externalAgents.pane.pasteFailed": "วางใน {name} ไม่สำเร็จ"
 }

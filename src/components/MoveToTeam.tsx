@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ArrowRightLeft, Loader2, Users } from "lucide-react";
 import type { TeamMoveView } from "../../electron/team-move.mjs";
 import type { Bot } from "@/state/store";
+import { movedButtonClass, movedListClass } from "./MoveBack";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ipcErrorText, MY_CLOUD_TEAM, teamMoveLine, teamMoveRefusalText } from "@/lib/cloud-send";
 import { movedToPlace } from "@/lib/place-move";
@@ -82,18 +83,21 @@ export function useMoveToTeam({ blocked }: { blocked: (bot: Bot) => string | und
 }
 
 /** What a bot moved into a team leaves on My Cloud: one line that opens it there. */
-export function MovedBotRows({ bots }: { bots: readonly Bot[] }) {
+export function MovedBotRows({ bots, compact = false }: { bots: readonly Bot[]; compact?: boolean }) {
   // A bot that went to a server of the person's own has its own row (MoveToPlace.tsx), which opens that place.
   const moved = bots.filter((bot) => bot.movedTo?.state === "moved" && bot.movedTo.team.id !== MY_CLOUD_TEAM && !movedToPlace(bot));
   if (!moved.length) return null;
   const page = bridge();
-  return <div className="flex flex-col px-2 pb-1" data-moved-bots>
-    {moved.map((bot) => <button key={bot.id} type="button" data-moved-bot={bot.id} disabled={!page?.openTeam}
-      onClick={() => { void page?.openTeam?.(bot.movedTo!.team.id).catch(() => {}); }}
-      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink-secondary enabled:hover:bg-menu-hover enabled:hover:text-ink">
-      <ArrowRightLeft size={14} aria-hidden="true" className="shrink-0" />
-      <span className="truncate" dir="auto">{t("teamMove.pointer", { bot: bot.name, team: bot.movedTo!.team.name })}</span>
-    </button>)}
+  return <div className={movedListClass(compact)} data-moved-bots>
+    {moved.map((bot) => {
+      const label = t("teamMove.pointer", { bot: bot.name, team: bot.movedTo!.team.name });
+      return <button key={bot.id} type="button" title={label} aria-label={label} data-moved-bot={bot.id} disabled={!page?.openTeam}
+        onClick={() => { void page?.openTeam?.(bot.movedTo!.team.id).catch(() => {}); }}
+        className={movedButtonClass(compact)}>
+        <ArrowRightLeft size={14} aria-hidden="true" className="shrink-0" />
+        <span className="max-w-full truncate" dir="auto">{compact ? bot.name : label}</span>
+      </button>;
+    })}
   </div>;
 }
 

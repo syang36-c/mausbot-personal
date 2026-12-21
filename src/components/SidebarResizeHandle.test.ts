@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
 import { act, createElement, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setLocale } from "@/lib/i18n";
 import { SIDEBAR_WIDTH_KEY } from "@/lib/sidebar-preferences";
+import { measureSidebarRoom } from "./computer-panel-resize";
 import { AVATARS_BELOW, nextEdgeDrag, SidebarResizeHandle, useSidebarWidth } from "./SidebarResizeHandle";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -14,10 +16,10 @@ const LEFT = 36;
 let host: HTMLDivElement, root: Root | null = null;
 let seen: boolean[];
 
-function Harness({ avatars: startAvatars }: { avatars: boolean }) {
+function Harness({ avatars: startAvatars, widthLimit }: { avatars: boolean; widthLimit?: number }) {
   const sidebarRef = useRef<HTMLElement>(null);
   const [avatars, setAvatars] = useState(startAvatars);
-  const sizing = useSidebarWidth({ simple: false, sidePanelOpen: false, sidebarRef });
+  const sizing = useSidebarWidth({ simple: false, sidePanelOpen: false, sidebarRef, widthLimit });
   return createElement("aside", { ref: sidebarRef, "data-sidebar": "", style: { "--sidebar-width": `${sizing.width}px`, "--sidebar-max": sizing.cssMax } },
     createElement(SidebarResizeHandle, { sizing, sidebarRef, avatars, avatarsWidth: 80, onAvatars: (next: boolean) => { seen.push(next); setAvatars(next); } }));
 }
@@ -52,6 +54,27 @@ afterEach(async () => {
   host.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("keeps the RTL sidebar border and panel headers on the logical edges", () => {
+  const lines = readFileSync("src/styles.css", "utf8").split("\n");
+  expect(lines.find(line => line.includes("[data-sidebar]:has(~ [data-window-card])"))).toContain("border-inline-end-width: 0");
+  expect(lines.find(line => line.includes('[data-sidebar]:has(~ [data-threads-pane="open"])'))).toContain("border-inline-end: 0.5px");
+  expect(lines.filter(line => line.includes("aside.animate-panel-in:is(.border-l, .border-s)") && line.includes("[data-tour=\"computer-tabs\"]"))).toHaveLength(2);
+});
+
+it("widens the RTL sidebar towards the left with both pointer and keys", async () => {
+  await mount();
+  sidebar().style.direction = "rtl";
+  await pointer("pointerdown", 0);
+  await pointer("pointermove", -40);
+  await pointer("pointerup", -40);
+  expect(width()).toBe("320px");
+  await key("ArrowLeft");
+  expect(width()).toBe("336px");
+  await key("ArrowRight");
+  expect(width()).toBe("320px");
+  expect(edge().classList.contains("-end-1.5")).toBe(true);
 });
 
 describe("a drag of the sidebar's edge", () => {
@@ -138,44 +161,33 @@ describe("a drag of the sidebar's edge", () => {
   it("subtracts in-flow panels and the places rail for the keyboard and drag without saving automatic limits", async () => {
     vi.stubGlobal("innerWidth", 1280);
     localStorage.setItem(SIDEBAR_WIDTH_KEY, "480");
-    const area = document.createElement("div");
-    area.dataset.botChatArea = "advanced";
-    let measure!: () => void;
-    vi.stubGlobal("ResizeObserver", class {
-      constructor(callback: () => void) { measure = callback; }
-      observe() {}
-      disconnect() {}
-    });
-    let panel = 400;
-    Object.defineProperty(area, "clientWidth", { get: () => 1280 - panel - LEFT - Number.parseFloat(width()) });
-    document.body.append(area);
-    try {
-      await mount();
-      expect(sidebar().style.getPropertyValue("--sidebar-max")).toBe("404px");
-      expect(edge().getAttribute("aria-valuemax")).toBe("404");
-      expect(edge().getAttribute("aria-valuenow")).toBe("404");
-      await key("ArrowRight");
-      await pointer("pointerdown", 404);
-      await pointer("pointermove", 100);
-      await pointer("pointerup", 100);
-      await key("ArrowRight");
-      expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe("480");
-      panel = 0;
-      act(() => measure());
-      expect(edge().getAttribute("aria-valuenow")).toBe("480");
-      panel = 400;
-      act(() => measure());
-      await key("ArrowLeft");
-      expect(width()).toBe("388px");
-      await pointer("pointerdown", 388);
-      await pointer("pointermove", 520);
-      expect(edge().getAttribute("aria-valuenow")).toBe("404");
-      await pointer("pointerup", 520);
-      expect(width()).toBe("404px");
-      expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe("404");
-    } finally {
-      area.remove();
-    }
+    await mount();
+    const area = host.appendChild(document.createElement("div"));
+    const measure = (panel: number) => {
+      const room = measureSidebarRoom(area, sidebar(), 1280 - panel - LEFT - Number.parseFloat(width()))!;
+      act(() => root!.render(createElement(Harness, { avatars: false, widthLimit: room.widthLimit })));
+    };
+    measure(400);
+    expect(sidebar().style.getPropertyValue("--sidebar-max")).toBe("404px");
+    expect(edge().getAttribute("aria-valuemax")).toBe("404");
+    expect(edge().getAttribute("aria-valuenow")).toBe("404");
+    await key("ArrowRight");
+    await pointer("pointerdown", 404);
+    await pointer("pointermove", 100);
+    await pointer("pointerup", 100);
+    await key("ArrowRight");
+    expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe("480");
+    measure(0);
+    expect(edge().getAttribute("aria-valuenow")).toBe("480");
+    measure(400);
+    await key("ArrowLeft");
+    expect(width()).toBe("388px");
+    await pointer("pointerdown", 388);
+    await pointer("pointermove", 520);
+    expect(edge().getAttribute("aria-valuenow")).toBe("404");
+    await pointer("pointerup", 520);
+    expect(width()).toBe("404px");
+    expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe("404");
   });
 });
 

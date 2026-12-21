@@ -11,6 +11,21 @@
 @import "@fontsource-variable/geist-mono";
 @import "./hierarchy.css";
 
+/* xterm 6 assigns two 0.6em Geist Mono cells to a 1em CJK glyph. */
+@font-face {
+  font-family: "Herdr CJK";
+  src: local("Microsoft YaHei"), local("PingFang SC"), local("Noto Sans CJK SC");
+  size-adjust: 120%;
+  unicode-range: U+2E80-303E, U+3040-A4CF, U+AC00-D7A3, U+F900-FAFF, U+FE10-FE19, U+FE30-FE6F, U+FF01-FF60, U+FFE0-FFE6, U+20000-3FFFD;
+}
+@font-face {
+  font-family: "Herdr CJK";
+  src: local("Microsoft YaHei Bold"), local("PingFang SC Semibold"), local("Noto Sans CJK SC Bold");
+  font-weight: 700;
+  size-adjust: 120%;
+  unicode-range: U+2E80-303E, U+3040-A4CF, U+AC00-D7A3, U+F900-FAFF, U+FE10-FE19, U+FE30-FE6F, U+FF01-FF60, U+FFE0-FFE6, U+20000-3FFFD;
+}
+
 /* Phones and tablets have no hover, and Tailwind only applies `hover:` and
    `group-hover:` under `@media (hover: hover)`. A control revealed on hover
    (`opacity-0 group-hover:opacity-100`) is therefore invisible there. Pair
@@ -4428,19 +4443,19 @@ button:disabled.bg-danger {
   :root[data-chat-tabs-frame="advanced"] [data-sidebar] { border-image: linear-gradient(to bottom, transparent 54px, var(--color-edge) 54px) 1; }
   /* Framed, the chat's rounded card is the sidebar's edge; a straight line beside its curve would be a second one. The
      tabs frame keeps the line: it draws its own card's edge with it. */
-  :root:not([data-chat-tabs-frame]) [data-sidebar]:has(~ [data-window-card]) { border-right-width: 0; }
+  :root:not([data-chat-tabs-frame]) [data-sidebar]:has(~ [data-window-card]) { border-inline-end-width: 0; }
   :root[data-chat-tabs-frame] [data-window-card] { border-bottom-left-radius: 0; }
   :root:is([data-skin="midnight"], [data-skin="classic-midnight"])[data-chat-tabs-frame] { --color-frame: #0a0a0a; }
   :root:is([data-skin="midnight"], [data-skin="classic-midnight"])[data-chat-tabs-frame] :is([data-sidebar], [data-places-rail], [data-chathead-tabs], [data-bot-threads-pane]) { --color-panel: var(--color-frame); }
   [data-sidebar]:has(~ [data-threads-pane]) { transition-property: none; }
-  :root:not([data-chat-tabs-frame]) [data-sidebar]:has(~ [data-threads-pane="open"]) { border-right: 0.5px solid var(--color-edge); border-image: none; }
+  :root:not([data-chat-tabs-frame]) [data-sidebar]:has(~ [data-threads-pane="open"]) { border-inline-end: 0.5px solid var(--color-edge); border-image: none; }
   :root[data-chat-tabs-frame="advanced"] [data-sidebar]:has(~ [data-threads-pane="open"]) { border-image: linear-gradient(to bottom, transparent 42px, var(--color-edge) 42px) 1; }
   :root[data-chat-tabs-frame="advanced"] [data-bot-threads-pane] { border-image: linear-gradient(to bottom, transparent 54px, var(--color-edge) 54px) 1; }
   :root:not([data-chat-tabs-frame]) [data-sidebar]:has(~ :is([data-threads-pane="open"], [data-threads-pane="collapsed"])) [data-sidebar-top-row].h-12 { height: 64px; }
   :is([data-threads-pane="open"], [data-threads-pane="collapsed"]) [data-bot-chat-area] [data-look="chat-header"]:not([data-chathead-tabs]) { min-height: 64px; display: flex; flex-direction: column; justify-content: center; }
   [data-bot-chat-area="advanced"] ~ aside:is(.border-l, .border-s):not(.shadow-2xl, .md\:shadow-2xl) { border-left: 0; border-inline-start: 0.5px solid var(--color-edge); }
-  [data-bot-chat-area="advanced"] ~ aside.animate-panel-in.border-l:not(.shadow-2xl) > :is(div.flex.items-center:first-child, [role="separator"] + div:has([data-tour="computer-tabs"])) { min-height: 64px; align-content: center; }
-  :root[data-chat-tabs-frame="advanced"] [data-bot-chat-area="advanced"] ~ aside.animate-panel-in.border-l:not(.shadow-2xl) > :is(div.flex.items-center:first-child, [role="separator"] + div:has([data-tour="computer-tabs"])) { min-height: 42px; padding-block: 6px 0; }
+  [data-bot-chat-area="advanced"] ~ aside.animate-panel-in:is(.border-l, .border-s):not(.shadow-2xl) > :is(div.flex.items-center:first-child, [role="separator"] + div:has([data-tour="computer-tabs"])) { min-height: 64px; align-content: center; }
+  :root[data-chat-tabs-frame="advanced"] [data-bot-chat-area="advanced"] ~ aside.animate-panel-in:is(.border-l, .border-s):not(.shadow-2xl) > :is(div.flex.items-center:first-child, [role="separator"] + div:has([data-tour="computer-tabs"])) { min-height: 42px; padding-block: 6px 0; }
   :root[data-chat-tabs-frame="simple"] [data-sidebar-top-row="simple"] { padding-top: 14px; }
   :root[data-chat-tabs-frame="simple"] [data-sidebar-top-row="simple"] :is([data-rail-toggle], [data-sidebar-top-buttons] button.size-9) { width: 32px; height: 32px; }
   [data-chathead-tabs] [data-chathead-row] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; height: 100%; }

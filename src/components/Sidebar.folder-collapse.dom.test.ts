@@ -104,3 +104,14 @@ describe("a bot's collapsed chat folders", () => {
     await unmount();
   });
 });
+
+it("lets a viewer browse inline folders without creating, dragging or editing", async () => {
+  await mount({ ...bot, yourAccess: "view" });
+  try {
+    expect(host.querySelector('[data-sidebar-thread-row="filed"]')).not.toBeNull();
+    expect(host.querySelector('[draggable="true"], [aria-label="Change Taxes folder icon"], .lucide-plus, [aria-keyshortcuts]')).toBeNull();
+    expect(host.textContent).not.toContain("Select threads");
+  } finally {
+    await unmount();
+  }
+});

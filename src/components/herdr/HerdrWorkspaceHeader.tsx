@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   Building2, Check, FileText, FolderOpen, FolderTree, GitBranch, GitCompareArrows,
@@ -55,6 +55,7 @@ export function WorkspaceDocTabPills({
 export interface HerdrWorkspaceHeaderProps {
   activeSpace: HerdrSpace | null;
   syntheticTab: HerdrTab | null;
+  focusedPaneByTab?: Readonly<Record<string, string>>;
   zoomedPaneByTab?: Readonly<Record<string, string>>;
   agentsById: ReadonlyMap<string, ExternalAgentRecord>;
   agentsByTerminal: ReadonlyMap<string, ExternalAgentRecord>;
@@ -82,7 +83,7 @@ export interface HerdrWorkspaceHeaderProps {
 }
 
 export function HerdrWorkspaceHeader({
-  activeSpace, syntheticTab, zoomedPaneByTab, agentsById, agentsByTerminal, visibleDocs, activeDocId, splitDocBeside,
+  activeSpace, syntheticTab, focusedPaneByTab, zoomedPaneByTab, agentsById, agentsByTerminal, visibleDocs, activeDocId, splitDocBeside,
   spawningPane, effectiveCwd, inspectorMode, hasActiveAgent, adopting, adoptedFlash, onOpenDrawer,
   onSelectTerminalTab, onCloseTerminalTab, onSelectDoc, onCloseDoc, onAddTab, onToggleInspector,
   onAdopt, onRenameSpace, onDeleteSpace, onRevealSpace,
@@ -102,6 +103,22 @@ export function HerdrWorkspaceHeader({
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", onKey); };
   }, [spaceMenu]);
+
+  const tabList = useRef<HTMLDivElement>(null);
+  const tabs = activeSpace?.tabs ?? [];
+  const showTemporary = syntheticTab && (activeSpace || visibleDocs.length) && !tabs.some(tab => tab.id === syntheticTab.id);
+  const terminalTabs = showTemporary ? [...tabs, syntheticTab] : tabs;
+  useLayoutEffect(() => {
+    const list = tabList.current!;
+    const reveal = () => {
+      const selected = list.querySelectorAll('[role="tab"][aria-selected="true"]');
+      selected.item(selected.length - 1)?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [syntheticTab?.id, activeDocId, terminalTabs.length, visibleDocs.length]);
 
   const menuTab = activeSpace?.tabs.find(tab => tab.id === spaceMenu?.tabId);
   const openMenuAt = (clientX: number, clientY: number, tabId?: string) => {
@@ -126,8 +143,8 @@ export function HerdrWorkspaceHeader({
   };
 
   return (
-    <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5">
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+    <header className="@container flex h-10 shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
         {onOpenDrawer && (
           <button type="button" aria-label={t("app.openBotList")} onClick={onOpenDrawer} className="flex size-7 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink md:hidden">
             <Menu size={16} aria-hidden="true" />
@@ -135,24 +152,24 @@ export function HerdrWorkspaceHeader({
         )}
 
         {activeSpace && (
-          <div onContextMenu={handleSpaceContextMenu} className="group/space flex shrink-0 items-center gap-1.5 rounded-md pe-1">
+          <div onContextMenu={handleSpaceContextMenu} title={activeSpace.name} className="group/space flex max-w-[28%] shrink-0 items-center gap-1.5 rounded-md pe-1">
             <SpaceBadge name={activeSpace.name} color={activeSpace.color} size="sm" />
             {renamingSpace ? (
-              <form onSubmit={(e) => void submitSpaceRename(e)} className="flex items-center">
+              <form onSubmit={(e) => void submitSpaceRename(e)} className="flex min-w-0 items-center">
                 <input
                   type="text" dir="auto" autoFocus value={spaceNameDraft}
                   onChange={(e) => setSpaceNameDraft(e.target.value)} onBlur={() => setRenamingSpace(false)}
                   aria-label={t("externalAgents.spaceMenu.rename")}
-                  className="h-6 w-32 rounded-md border border-focus bg-inset px-1.5 text-[12px] text-ink focus:outline-none"
+                  className="h-6 w-32 min-w-0 rounded-md border border-focus bg-inset px-1.5 text-[12px] text-ink focus:outline-none"
                 />
               </form>
-            ) : <span dir="auto" className="max-w-[140px] truncate text-[13px] font-semibold text-ink">{activeSpace.name}</span>}
-            {activeSpace.detached && <span className="rounded bg-raised px-1.5 py-0.5 text-[10px] text-ink-tertiary">{t("externalAgents.herdr.detached")}</span>}
+            ) : <span dir="auto" className="hidden max-w-[140px] truncate @[520px]:inline text-[13px] font-semibold text-ink">{activeSpace.name}</span>}
+            {activeSpace.detached && <span className="hidden truncate rounded bg-raised @[680px]:inline px-1.5 py-0.5 text-[10px] text-ink-tertiary">{t("externalAgents.herdr.detached")}</span>}
             {hasSpaceActions && !renamingSpace && (
               <button
                 type="button" aria-label={t("externalAgents.spaceMenu.more")} title={t("externalAgents.spaceMenu.more")}
                 onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMenuAt(r.left, r.bottom + 4); }}
-                className="flex size-5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover/space:opacity-100 group-focus-within/space:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+                className="flex size-5 shrink-0 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover/space:opacity-100 group-focus-within/space:opacity-100 focus-visible:opacity-100 touch:opacity-100"
               >
                 <MoreHorizontal size={13} aria-hidden="true" />
               </button>
@@ -160,17 +177,18 @@ export function HerdrWorkspaceHeader({
           </div>
         )}
 
-        <div role="tablist" aria-label={activeSpace?.name ?? t("externalAgents.mode.workspace")} className="flex items-center gap-1">
-          {(activeSpace?.tabs ?? (visibleDocs.length && syntheticTab ? [syntheticTab] : [])).map((tab) => {
+        <div ref={tabList} role="tablist" aria-label={activeSpace?.name ?? t("externalAgents.mode.workspace")} className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+          {terminalTabs.map((tab) => {
             const isTabActive = syntheticTab?.id === tab.id && (!activeDocId || splitDocBeside);
             const leaves = collectHerdrLeafPanes(tab.root);
             const tabAgents = leaves
               .map((leaf) => (leaf.agentId ? agentsById.get(leaf.agentId) : undefined) ?? (leaf.terminalId ? agentsByTerminal.get(leaf.terminalId) : undefined))
               .filter((a): a is ExternalAgentRecord => Boolean(a));
-            const zoomed = leaves.find(leaf => leaf.id === zoomedPaneByTab?.[tab.id]);
-            const leadAgent = agentsById.get(zoomed?.agentId ?? "") ?? agentsByTerminal.get(zoomed?.terminalId ?? "") ?? tabAgents[0];
+            const preferred = leaves.find(leaf => leaf.id === zoomedPaneByTab?.[tab.id])
+              ?? leaves.find(leaf => leaf.id === focusedPaneByTab?.[tab.id]);
+            const leadAgent = agentsById.get(preferred?.agentId ?? "") ?? agentsByTerminal.get(preferred?.terminalId ?? "") ?? tabAgents[0];
             const tabStatus = aggregateAgentsStatus(tabAgents);
-            const tabTitle = leadAgent?.title || tab.title || "Terminal";
+            const tabTitle = (tab.named && tab.title) || leadAgent?.title || tab.title || "Terminal";
             return (
               <div
                 key={tab.id}
@@ -179,7 +197,7 @@ export function HerdrWorkspaceHeader({
                   isTabActive ? "border-edge bg-app font-medium text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
                 )}
               >
-                <button type="button" role="tab" aria-selected={isTabActive} onClick={() => onSelectTerminalTab(leadAgent?.id ?? zoomed?.agentId ?? leaves[0]?.agentId)} className="flex min-w-0 items-center gap-1.5 outline-none">
+                <button type="button" role="tab" aria-selected={isTabActive} onClick={() => onSelectTerminalTab(leadAgent?.id ?? preferred?.agentId ?? leaves[0]?.agentId)} className="flex min-w-0 items-center gap-1.5 outline-none">
                   <AgentBrandIcon program={leadAgent?.program} source={leadAgent?.source ?? "herdr"} size={13} className="shrink-0" />
                   <span dir="auto" className="max-w-[150px] truncate">{tabTitle}</span>
                   {leaves.length > 1 && <span className="rounded bg-raised px-1 text-[10px] text-ink-tertiary tabular-nums">{leaves.length}</span>}
@@ -216,38 +234,38 @@ export function HerdrWorkspaceHeader({
           type="button"
           data-testid="workspace-open-atelier-button"
           onClick={() => openAgentAtelier()}
-          title={t("externalAgents.atelier.openAria")}
+          aria-label={t("externalAgents.atelier.openAria")} title={t("externalAgents.atelier.openAria")}
           className="flex h-7 items-center gap-1.5 rounded-md border border-hairline/80 bg-raised/55 px-2 text-[12px] font-medium text-ink-secondary transition-colors hover:bg-card hover:text-ink"
         >
           <Building2 size={13} aria-hidden="true" />
-          <span>{t("externalAgents.atelier.button")}</span>
+          <span className="hidden @[760px]:inline">{t("externalAgents.atelier.button")}</span>
         </button>
         {effectiveCwd && (
           <>
             <button
-              type="button" aria-pressed={inspectorMode === "files"} onClick={() => onToggleInspector("files")}
+              type="button" aria-label={t("externalAgents.herdr.files")} title={t("externalAgents.herdr.files")} aria-pressed={inspectorMode === "files"} onClick={() => onToggleInspector("files")}
               className={cn("flex h-7 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium transition-colors", inspectorMode === "files" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink")}
             >
               <FolderTree size={13} aria-hidden="true" />
-              <span>{t("externalAgents.herdr.files")}</span>
+              <span className="hidden @[760px]:inline">{t("externalAgents.herdr.files")}</span>
             </button>
             <button
-              type="button" aria-pressed={inspectorMode === "changes"} onClick={() => onToggleInspector("changes")}
+              type="button" aria-label={t("externalAgents.herdr.changes")} title={t("externalAgents.herdr.changes")} aria-pressed={inspectorMode === "changes"} onClick={() => onToggleInspector("changes")}
               className={cn("flex h-7 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium transition-colors", inspectorMode === "changes" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink")}
             >
               <GitBranch size={13} aria-hidden="true" />
-              <span>{t("externalAgents.herdr.changes")}</span>
+              <span className="hidden @[760px]:inline">{t("externalAgents.herdr.changes")}</span>
             </button>
           </>
         )}
 
         {hasActiveAgent && (
           <button
-            type="button" disabled={adopting} onClick={onAdopt} title={t("externalAgents.openInChat")}
+            type="button" disabled={adopting} onClick={onAdopt} aria-label={adoptedFlash ? t("externalAgents.openedInChat") : t("externalAgents.openInChat")} title={t("externalAgents.openInChat")}
             className="flex h-7 items-center gap-1 rounded-md border border-hairline bg-card px-2 text-[12px] font-medium text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:opacity-50"
           >
             {adoptedFlash ? <Check size={12} aria-hidden="true" /> : <MessageSquarePlus size={12} aria-hidden="true" />}
-            <span className="hidden lg:inline">{adoptedFlash ? t("externalAgents.openedInChat") : t("externalAgents.openInChat")}</span>
+            <span className="hidden @[900px]:inline">{adoptedFlash ? t("externalAgents.openedInChat") : t("externalAgents.openInChat")}</span>
           </button>
         )}
       </div>

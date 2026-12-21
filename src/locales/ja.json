@@ -13490,5 +13490,8 @@
   "model.effort.follow": "モデルに従う",
   "engineSetup.cliUpdate.showCommand": "コマンドを表示",
   "voice.callPause": "話し終えてからの待ち時間",
-  "devices.reach.relayConnecting": "{app} 経由でどこからでも接続できるのは、接続が完了してからです。"
+  "devices.reach.relayConnecting": "{app} 経由でどこからでも接続できるのは、接続が完了してからです。",
+  "externalAgents.herdr.restorePane": "端末を復元：{name}",
+  "externalAgents.pane.inputCancelled": "{name} への入力をキャンセルしました。",
+  "externalAgents.pane.pasteFailed": "{name} に貼り付けられませんでした。"
 }

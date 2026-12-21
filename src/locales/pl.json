@@ -8218,5 +8218,8 @@
   "settings.usageIndicator.title": "Wykorzystanie",
   "keys.section.voice": "Głos i połączenia",
   "settings.simple.deviceNotifications": "Tylko gdy aplikacja jest otwarta. Pytania, zatwierdzenia i ostrzeżenia są pokazywane zawsze.",
-  "devices.reach.relayConnecting": "Dostęp z dowolnego miejsca przez {app} zadziała po połączeniu."
+  "devices.reach.relayConnecting": "Dostęp z dowolnego miejsca przez {app} zadziała po połączeniu.",
+  "externalAgents.herdr.restorePane": "Przywróć terminal: {name}",
+  "externalAgents.pane.inputCancelled": "Anulowano wprowadzanie danych do {name}.",
+  "externalAgents.pane.pasteFailed": "Nie można wkleić do {name}."
 }

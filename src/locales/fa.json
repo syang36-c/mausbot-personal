@@ -2759,5 +2759,8 @@
   "voice.playbackRate": "سرعت پخش",
   "remote.serverPairing.create": "ساخت کد جفت‌سازی",
   "update.restart.waiting": "وقتی کار بات‌هایتان تمام شود، دوباره راه‌اندازی می‌شود.",
-  "devices.route.turnOn": "روشن کن"
+  "devices.route.turnOn": "روشن کن",
+  "externalAgents.herdr.restorePane": "بازیابی پایانهٔ {name}",
+  "externalAgents.pane.inputCancelled": "ورودی {name} لغو شد.",
+  "externalAgents.pane.pasteFailed": "جای‌گذاری در {name} ممکن نشد."
 }

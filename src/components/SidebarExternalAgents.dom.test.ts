@@ -229,3 +229,64 @@ it("keeps both spaces available on the phone until a space is picked", async () 
     act(() => { clearWorkspaceSelection(); setSidebarWorkspaceMode("bots"); });
   }
 });
+
+it("lists all folded spaces, reveals the seventh and opens Add machine", async () => {
+  const { selectWorkspaceSpace } = await import("@/lib/external-agents-store");
+  const spaces = [space, ...Array.from({ length: 6 }, (_, index) => ({ ...space, id: "s" + index, name: "Space " + index, tabs: [] }))];
+  fixture.api.mockImplementation(async (path: string) => {
+    if (path === "/api/external-agents") return { agents: [agent], herdrConnected: true };
+    if (path === "/api/external-agents/spaces") return { spaces, versions: {} };
+    return { machines: [] };
+  });
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+  try {
+    await act(async () => root.render(createElement(SidebarExternalAgents, { density: "icons", query: "", mode: "workspace" })));
+    await vi.waitFor(() => expect(host.querySelectorAll("[data-sidebar-space-id]")).toHaveLength(7));
+    act(() => selectWorkspaceSpace("s5", null));
+    const current = host.querySelector('[aria-current="page"]')!;
+    expect(current.textContent).toContain("Space 5");
+    expect(scroll.mock.contexts).toContain(current);
+    const first = host.querySelector<HTMLButtonElement>('[data-sidebar-space-id="wsl/sp1"]')!;
+    expect(first.querySelector(".text-success")).not.toBeNull();
+    act(() => first.click());
+    expect(getSelectedWorkspaceSpaceId()).toBe(space.id);
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="添加机器"]')!.click());
+    expect(document.querySelector('[role="dialog"] input.font-mono')).not.toBeNull();
+  } finally {
+    scroll.mockRestore();
+    act(() => { clearWorkspaceSelection(); setSidebarWorkspaceMode("bots"); });
+  }
+});
+
+it("tracks the visible selection on widening and resize, falling back to a closed space", async () => {
+  const { selectWorkspaceSpace } = await import("@/lib/external-agents-store");
+  host.dataset.sidebarList = "";
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+  const callbacks = new Set<() => void>();
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private update: () => void) {}
+    observe(node: Element) { if (node === host) callbacks.add(this.update); }
+    disconnect() { callbacks.delete(this.update); }
+  });
+  try {
+    selectWorkspaceSpace(space.id, agent.id);
+    const draw = (density: "icons" | "comfortable") => act(async () => root.render(createElement(SidebarExternalAgents, { density, query: "", mode: "workspace" })));
+    await draw("icons");
+    scroll.mockClear();
+    await draw("comfortable");
+    const session = host.querySelector("[data-sidebar-external-agent]")!;
+    const parent = host.querySelector<HTMLButtonElement>("[data-sidebar-space-id]")!;
+    expect(scroll.mock.contexts).toEqual([session]);
+    for (const row of [session, parent]) {
+      expect(row.classList.contains("scroll-mt-12")).toBe(true);
+      scroll.mockClear();
+      callbacks.forEach(update => update());
+      expect(scroll.mock.contexts).toEqual([row]);
+      if (row === session) act(() => parent.click());
+    }
+  } finally {
+    scroll.mockRestore();
+    vi.unstubAllGlobals();
+    act(() => { clearWorkspaceSelection(); setSidebarWorkspaceMode("bots"); });
+  }
+});

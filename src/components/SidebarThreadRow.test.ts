@@ -24,13 +24,14 @@ const rowHooks = vi.hoisted(() => {
     };
     return [slots[index], setValue];
   };
-  return { begin, useState };
+  return { begin, useState, useId: () => `thread-row-${cursor++}` };
 });
 
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return {
     ...actual,
+    useId: rowHooks.useId,
     useState: rowHooks.useState as unknown as typeof actual.useState,
     useRef: ((initial: unknown) => ({ current: initial })) as unknown as typeof actual.useRef,
     useEffect: (() => undefined) as unknown as typeof actual.useEffect,

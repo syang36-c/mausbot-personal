@@ -19,6 +19,8 @@ const { setColorUserBubbles } = await import("@/lib/user-bubble-preference");
 const { BotEditorStore, initialState } = await import("@/state/store");
 const { t } = await import("@/lib/i18n");
 const { setAdvancedMode } = await import("@/lib/interface-mode");
+const { setTeamChats } = await import("@/state/team-chats");
+const { newChatThreadId } = await import("@/state/new-chat");
 
 let root: Root;
 let container: HTMLDivElement;
@@ -30,6 +32,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   root.unmount();
+  setTeamChats(null);
+  setAdvancedMode(false);
   container.remove();
   vi.unstubAllGlobals();
 });
@@ -49,6 +53,58 @@ const draw = (bot: Bot, config: Partial<NonNullable<AppState["config"]>> = { tea
   flushSync(() => root.render(createElement(BotEditorStore, { value, children: createElement(ChatView, { bot }) })));
 };
 const row = (text: string) => [...container.querySelectorAll<HTMLElement>("[data-message-row]")].find((element) => element.textContent?.includes(text))!;
+
+const sharedBot = () => luna([], { yourAccess: "chat", mainThreadId: "main", tasks: [
+  { threadId: "main", title: "Team agenda", createdAt: 3, sharedChat: true },
+  { threadId: "shared", title: "Team notes", createdAt: 2 },
+  { threadId: "mine", title: "Private notes", createdAt: 1, private: true },
+] });
+
+it("keeps team tabs read-only and replaces them immediately on a private draft or side switch", () => {
+  setAdvancedMode(true);
+  setTeamChats({ teamId: team.id, person: "ada", member: true });
+  const bot = sharedBot(), config = { team, features: { skillAuthoring: false, threadTabs: true } };
+  const ids = () => [...container.querySelectorAll<HTMLElement>("[data-tab-id]")].map(tab => tab.dataset.tabId);
+  draw({ ...bot, threadId: "shared" }, config);
+  expect(ids()).toEqual(["main", "shared"]);
+  expect(container.querySelector("[data-thread-tabs-new], [data-new-thread], [data-tab-id] button")).toBeNull();
+  const tab = container.querySelector('[data-tab-id="shared"]')!;
+  flushSync(() => tab.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true })));
+  expect(container.querySelector("[data-tab-id] input")).toBeNull();
+  draw({ ...bot, threadId: newChatThreadId(bot.id) }, config);
+  expect(ids()).toEqual([newChatThreadId(bot.id), "mine"]);
+  expect(container.querySelector("[data-thread-tabs-new]")).not.toBeNull();
+  draw({ ...bot, threadId: "mine", switchingTo: "main" }, config);
+  expect(ids()).toEqual(["main", "shared"]);
+  expect(container.querySelector("[data-thread-tabs-new]")).toBeNull();
+});
+
+it("keeps the private title in the Simple header when the main conversation is shared", () => {
+  setAdvancedMode(false);
+  setTeamChats({ teamId: team.id, person: "ada", member: true });
+  draw({ ...sharedBot(), threadId: "mine" });
+  expect(container.querySelector("[data-chathead-conversation]")?.textContent).toBe("Private notes");
+});
+
+it.each([false, true])("limits the title menu to its side and hides team and viewer edits in Advanced %s", advanced => {
+  setAdvancedMode(advanced);
+  setTeamChats({ teamId: team.id, person: "ada", member: true });
+  const bot = sharedBot();
+  const menuKeys = () => {
+    flushSync(() => container.querySelector<HTMLButtonElement>("[data-chathead-pill] [aria-haspopup=menu]")!.click());
+    const keys = [...document.querySelectorAll("[role=menu] [data-menu-key]")].map(item => item.getAttribute("data-menu-key"));
+    flushSync(() => container.querySelector<HTMLButtonElement>("[data-chathead-pill] [aria-haspopup=menu]")!.click());
+    return keys;
+  };
+  draw({ ...bot, threadId: "shared" });
+  expect(menuKeys()).toEqual(["thread:main", "thread:shared", "about"]);
+  expect(container.querySelector("[data-new-thread]")).toBeNull();
+  draw({ ...bot, threadId: "mine", yourAccess: "view" });
+  expect(menuKeys()).toEqual(["thread:mine", "about"]);
+  expect(container.querySelector("[data-new-thread]")).toBeNull();
+  draw({ ...bot, threadId: "mine" });
+  expect(menuKeys()).toContain("new-thread");
+});
 
 it("shows a teammate's line in a shared chat as theirs, with their name, and only the viewer's own in their bubble", () => {
   setColorUserBubbles(true);

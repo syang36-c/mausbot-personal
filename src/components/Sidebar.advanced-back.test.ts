@@ -31,7 +31,7 @@ const { BotThreadsPane } = await import("./BotThreadsPane");
 const { useAdvancedMode } = await import("@/lib/interface-mode");
 const { setShowThreads, useShowThreads } = await import("@/lib/thread-preferences");
 const { refreshPlaceMoves, resetPlaceMovesForTest } = await import("@/lib/place-move");
-const { setPinnedCircles } = await import("@/lib/sidebar-preferences");
+const { setPinnedCircles, setSidebarDensity, setUniversalPins } = await import("@/lib/sidebar-preferences");
 const { BotEditorStore, initialState } = await import("@/state/store");
 const { setTeamPeople } = await import("@/state/team-people");
 const { setLocale, t } = await import("@/lib/i18n");
@@ -114,14 +114,13 @@ describe("thread folders after Advanced mode comes back", () => {
     search("");
     await draw(bot, true, patch);
     await draw(bot, false, patch);
-    expect(expand()).not.toBeNull();
+    expect(expand()).toBeNull();
     expect(sidebarRoot().querySelector("[data-sidebar-thread-row]")).toBeNull();
   });
 
-  it("keeps an inline folder edit alive when the pane appears", async () => {
+  it("keeps a search folder edit alive when the pane appears", async () => {
     await draw(atlas, false);
-    flushSync(() => expand()!.click());
-    flushSync(() => sidebarRoot().querySelector<HTMLButtonElement>("[data-sidebar-other-threads]")!.click());
+    search("Taxes");
     flushSync(() => sidebarRoot().querySelector<HTMLButtonElement>('[aria-label="Change Taxes folder icon"]')!.click());
     const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
     typeInto(input, "Tax forms");
@@ -221,7 +220,7 @@ describe("thread folders after Advanced mode comes back", () => {
     flushSync(() => setPinnedCircles(true));
     try {
       await draw(atlas, true, { bots: [atlas, { ...other, pinned: true }] });
-      expect(routine()?.closest("[data-sidebar-pinned-circles]")).not.toBeNull();
+      expect(routine()?.closest("[data-sidebar-head-bots]")).not.toBeNull();
       expect(routine()).not.toBeNull();
     } finally {
       flushSync(() => setPinnedCircles(false));
@@ -256,10 +255,11 @@ describe("thread folders after Advanced mode comes back", () => {
     expect(folder()?.textContent).toContain("Taxes");
   });
 
-  it("restores expandable Advanced rows and activity when the pane does not fit", async () => {
+  it("keeps compact Advanced rows when the pane does not fit", async () => {
     await draw({ ...atlas, tasks: [...atlas.tasks!, { ...thread("pin", "Pinned chat"), pinned: true }] }, false);
-    expect(expand()).not.toBeNull();
-    expect(document.querySelector('[data-sidebar-activity-row="pin"]')).not.toBeNull();
+    expect(expand()).toBeNull();
+    expect(botRow().className).toContain("min-h-9");
+    expect(document.querySelector('[data-sidebar-activity-row="pin"]')).toBeNull();
     expect(document.querySelector("[data-bot-threads-pane]")).toBeNull();
   });
 
@@ -283,11 +283,13 @@ describe("thread folders after Advanced mode comes back", () => {
     expect(document.querySelector('[data-sidebar-thread-row="run"]')).toBeNull();
   });
 
-  it("keeps one pinned circle without a thread expander beside the pane", async () => {
+  it("keeps a named pinned row without a thread expander beside the pane", async () => {
     flushSync(() => setPinnedCircles(true));
     try {
       await draw({ ...atlas, pinned: true });
-      expect(document.querySelectorAll('[data-sidebar-pinned-circle="atlas"]')).toHaveLength(1);
+      expect(document.querySelectorAll('[data-sidebar-bot-row="atlas"]')).toHaveLength(1);
+      expect(botRow().textContent).toContain("Atlas");
+      expect(botRow().hasAttribute("data-sidebar-pinned-circle")).toBe(false);
       expect(document.querySelector("[data-sidebar-pinned-circle-threads]")).toBeNull();
       expect(expand()).toBeNull();
     } finally {
@@ -407,7 +409,7 @@ describe("thread folders after Advanced mode comes back", () => {
     }
   });
 
-  it("labels live runs and moves under a single pinned circle and shows other activity with threads off", async () => {
+  it("labels live runs and moves under a head pin and restores circles with threads off", async () => {
     flushSync(() => setPinnedCircles(true));
     const run = { ...thread("run", "Daily"), routineRunId: "daily", busy: true };
     const pinned = { ...atlas, pinned: true, tasks: [atlas.tasks![0]!, { ...thread("pin", "Pinned"), pinned: true }, run] };
@@ -415,11 +417,10 @@ describe("thread folders after Advanced mode comes back", () => {
       { bot: atlas, to: { key: "cloud", name: "Cloud" }, state: "moving", step: "copy", cancel: true },
     ] }) } });
     try {
-      const dispatch = await draw(pinned);
+      const dispatch = await draw(pinned, false);
       refreshPlaceMoves();
       await settle();
-      const grid = sidebarRoot().querySelector("[data-sidebar-pinned-circles]")!;
-      const details = grid.querySelector('[role="group"][aria-label="Atlas"]')!;
+      const details = sidebarRoot().querySelector("[data-sidebar-head-bots]")!;
       expect(details.querySelector('[data-row-move-note="moving"] [data-row-move-cancel]')).not.toBeNull();
       expect(sidebarRoot().querySelectorAll("[data-sidebar-activity-row]")).toHaveLength(1);
       flushSync(() => details.querySelector<HTMLButtonElement>('[data-sidebar-activity-row="run"]')!.click());
@@ -427,7 +428,7 @@ describe("thread folders after Advanced mode comes back", () => {
       await draw({ ...pinned, tasks: pinned.tasks.slice(0, 2) });
       expect(sidebarRoot().querySelector("[data-sidebar-activity-row]")).toBeNull();
       flushSync(() => setShowThreads(false));
-      expect(details.querySelector('[data-sidebar-activity-row="pin"]')).not.toBeNull();
+      expect(sidebarRoot().querySelector('[data-sidebar-pinned-circles] [data-sidebar-activity-row="pin"]')).not.toBeNull();
       expect(sidebarRoot().querySelectorAll('[data-sidebar-bot-row="atlas"]')).toHaveLength(1);
     } finally {
       flushSync(() => { setShowThreads(true); setPinnedCircles(false); });
@@ -435,4 +436,106 @@ describe("thread folders after Advanced mode comes back", () => {
       resetPlaceMovesForTest();
     }
   });
+});
+
+it.each(["comfortable", "icons"] as const)("orders Chief then named pins exactly once in the %s rail", async density => {
+  const bots = [
+    { ...atlas, id: "ordinary", name: "Ordinary" },
+    { ...atlas, pinned: true, tasks: [...atlas.tasks!, { ...thread("work", "Work"), busy: true }, { ...thread("run", "Run"), routineRunId: "r", busy: true }] },
+    { ...atlas, id: "chief", name: "Chief", chiefOfStaff: true, pinned: true },
+  ];
+  setUniversalPins(true);
+  setPinnedCircles(true);
+  setSidebarDensity(density);
+  try {
+    const dispatch = await draw(atlas, false, { bots });
+    expect(shownBotIds(sidebarRoot())).toEqual(["chief", "atlas", "ordinary"]);
+    expect(sidebarRoot().querySelectorAll("[data-sidebar-bot-row]")).toHaveLength(3);
+    expect(sidebarRoot().querySelector("[data-sidebar-thread-row], [data-sidebar-pinned-circle]")).toBeNull();
+    const row = botRow();
+    expect(row.querySelector(".truncate")!.closest(".hidden")).toBeNull();
+    expect(row.title).toContain("Atlas");
+    expect(row.getAttribute("aria-label")).toContain("Atlas");
+    expect(row.querySelector('[data-testid="working-dot"]')).not.toBeNull();
+    if (density === "icons") {
+      expect(row.classList.contains("flex-col")).toBe(true);
+      expect(sidebarRoot().querySelector("[data-sidebar-activity-row]")).toBeNull();
+    }
+    press(botRow("ordinary"), " ");
+    expect(dispatch).toHaveBeenCalledWith({ type: "select", id: "ordinary" });
+  } finally {
+    flushSync(() => { setPinnedCircles(false); setUniversalPins(false); setSidebarDensity("comfortable"); });
+  }
+});
+
+it.each(["team", "view"] as const)("keeps %s search results read-only even when the bot last opened a private chat", async access => {
+  const { setTeamChats } = await import("@/state/team-chats");
+  const { showTeamSide } = await import("@/state/team-side");
+  const bot: Bot = { ...atlas, yourAccess: access === "team" ? "chat" : "view", tasks: [
+    { ...thread("loose", "Private", "taxes"), private: true },
+    { ...thread("filed", "Report", "taxes"), sharedChat: true },
+  ] };
+  if (access === "team") {
+    setTeamChats({ teamId: "team", person: "ada", member: true });
+    showTeamSide("team");
+  }
+  try {
+    await draw(bot, false, { selectedId: "another", config: { team: { id: "team", name: "Team" } } as AppState["config"] });
+    search("Taxes");
+    const group = sidebarRoot().querySelector('[data-sidebar-project="taxes"]')!;
+    expect(group.querySelector('[data-sidebar-thread-row="filed"]')).not.toBeNull();
+    if (access === "team") expect(group.querySelector('[data-sidebar-thread-row="loose"]')).toBeNull();
+    expect(group.querySelector('[draggable="true"], [aria-label="Change Taxes folder icon"], .lucide-plus, [aria-keyshortcuts]')).toBeNull();
+  } finally {
+    flushSync(() => setTeamChats(null));
+  }
+});
+
+it("marks routine work on a folded avatar and leaves the named entry to the pane", async () => {
+  setSidebarDensity("icons");
+  try {
+    await draw({ ...atlas, tasks: [...atlas.tasks!, { ...thread("run", "Daily"), routineRunId: "daily", busy: true }] });
+    expect(botRow().querySelector('[data-testid="working-dot"]')).not.toBeNull();
+    expect(sidebarRoot().querySelector("[data-sidebar-activity-row]")).toBeNull();
+    expect(document.querySelector('[data-bot-threads-pane] [data-sidebar-activity-row="run"]')?.textContent).toContain("Daily");
+  } finally {
+    flushSync(() => setSidebarDensity("comfortable"));
+  }
+});
+
+it("finds group chats by the displayed main title in Advanced search", async () => {
+  setLocale("zh");
+  try {
+    await draw(atlas, false, { groups: [{
+      id: "room", name: "Room", threadId: "room-main", tasks: [{ threadId: "room-main", title: "Main", createdAt: 1 }, { threadId: "r2", title: "Other", createdAt: 2 }],
+      memberIds: ["atlas"], defaultResponder: { kind: "mentions" }, messages: [], bulletin: "", createdAt: 1, unread: false,
+    }] });
+    search("主对话");
+    expect(sidebarRoot().querySelector('[data-sidebar-group-row="room"]')).not.toBeNull();
+  } finally {
+    setLocale("en");
+  }
+});
+
+it.each([true, false])("keeps thread creation out of the team bot menu even for a private current chat, advanced %s", async advanced => {
+  const { setTeamChats } = await import("@/state/team-chats");
+  const { showTeamSide } = await import("@/state/team-side");
+  const bot: Bot = { ...atlas, yourAccess: "chat", tasks: [
+    { ...thread("loose", "Private"), private: true },
+    { ...thread("filed", "Team"), sharedChat: true },
+  ] };
+  setAdvancedMode(advanced);
+  setTeamChats({ teamId: "team", person: "ada", member: true });
+  showTeamSide("team");
+  try {
+    await draw(bot, false, { config: { team: { id: "team", name: "Team" } } as AppState["config"] });
+    flushSync(() => botRow().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
+    const menu = document.querySelector("[data-bot-menu]")!;
+    expect(menu).not.toBeNull();
+    for (const name of [t("task.newShort"), t("folder.new"), t("task.folder.new"), t("task.deleteAll")]) expect(menu.textContent).not.toContain(name);
+    flushSync(() => showTeamSide("me"));
+    expect(menu.textContent).toContain(t("task.newShort"));
+  } finally {
+    flushSync(() => { setTeamChats(null); setAdvancedMode(true); });
+  }
 });

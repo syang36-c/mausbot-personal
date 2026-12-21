@@ -280,6 +280,7 @@ export async function attachHerdrPtyWebSocket(
     let readySettled = false;
     let mode: "line" | "framed" = "line";
     let readBuf = Buffer.alloc(0);
+    let ready: Extract<HerdrPtyServerMessage, { type: "ready" }> | undefined;
 
     const settleReady = () => {
       if (!readySettled) {
@@ -306,7 +307,6 @@ export async function attachHerdrPtyWebSocket(
     activeStream.readable.on("close", () => {
       const remaining = decoder.end();
       if (remaining && !disposed) sendWsJson(ws, { type: "data", data: remaining });
-      if (!disposed) sendWsJson(ws, { type: "exit", reason: "disconnected" });
       cleanup(true);
       settleReady();
     });
@@ -369,16 +369,11 @@ export async function attachHerdrPtyWebSocket(
             streamChannel = assignedCh;
             const readyCols = rpc.result?.terminal?.cols ?? initialCols;
             const readyRows = rpc.result?.terminal?.rows ?? initialRows;
-            sendWsJson(ws, { type: "ready", terminal, cols: readyCols, rows: readyRows });
+            ready = { type: "ready", terminal, cols: readyCols, rows: readyRows };
             const resizeBuf = Buffer.alloc(4);
             resizeBuf.writeUInt16LE(initialCols, 0);
             resizeBuf.writeUInt16LE(initialRows, 2);
-            activeStream.write(
-              Buffer.concat([
-                encodeFrame(assignedCh, FRAME_FOCUS, Buffer.from([1])),
-                encodeFrame(assignedCh, FRAME_RESIZE, resizeBuf),
-              ]),
-            );
+            activeStream.write(encodeFrame(assignedCh, FRAME_RESIZE, resizeBuf));
             while (queuedClientFrames.length > 0) {
               forwardClientItem(queuedClientFrames.shift()!);
             }
@@ -401,6 +396,10 @@ export async function attachHerdrPtyWebSocket(
                 credit.writeUInt32LE(sent, 0);
                 stream.write(encodeFrame(ch, FRAME_CREDIT, credit));
               });
+              if (ready) {
+                sendWsJson(ws, ready);
+                ready = undefined;
+              }
             }
           } else if (kind === FRAME_CLOSE) {
             const tail = decoder.end();

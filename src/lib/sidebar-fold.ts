@@ -47,10 +47,12 @@ export function botPanelFloats(panels: OpenSidePanels, fits: boolean): boolean {
   return simpleBotPanel(panels) && !fits;
 }
 
-/** Whether the sidebar folds to its column of avatars: only while a side panel that moves it is open and the window is
- * too narrow for the sidebar, a chat of at least 440 and that panel. */
-export function sidebarFoldsForPanel(open: OpenSidePanels, fits: { wide: boolean; narrow: boolean }): boolean {
+export function sidebarFoldsForPanel(open: OpenSidePanels, fits: { wide: boolean; narrow: boolean },
+  threads?: { room: number; sidebarWidth: number; paneWidth: number }): boolean {
   const panels = panelsMovingSidebar(open);
-  if (!anySidePanel(panels) || fits.wide) return false;
-  return !(fits.narrow && onlyNarrowSidePanels(panels));
+  if (!anySidePanel(panels)) return false;
+  if (!fits.wide && !(fits.narrow && onlyNarrowSidePanels(panels))) return true;
+  if (!threads) return false;
+  const remaining = threads.room - threads.paneWidth;
+  return remaining >= 80 && remaining < threads.sidebarWidth;
 }

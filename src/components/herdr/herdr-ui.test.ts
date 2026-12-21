@@ -30,7 +30,6 @@ import {
   extractClipboardImageItem,
   formatStagedTerminalPaste,
   resolveTerminalContextMenuState,
-  stripBracketedPasteWrapper,
 } from "./HerdrTerminalPane";
 import { SidebarExternalSessions } from "./SidebarExternalSessions";
 import { SidebarAtelierTopPill, SidebarWorkspaceModeBar } from "./SidebarWorkspaceModeBar";
@@ -772,7 +771,6 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     expect(extractClipboardImageItem([{ types: ["text/plain"] }])).toBeNull();
     expect(formatStagedTerminalPaste({ shellText: "/tmp/openmausbot-clipboard/paste-1.png " })).toBe("/tmp/openmausbot-clipboard/paste-1.png ");
     expect(formatStagedTerminalPaste({ path: "/tmp/p.png" })).toBe("/tmp/p.png ");
-    expect(stripBracketedPasteWrapper("\x1b[200~/tmp/openmausbot-clipboard/paste-1.png \x1b[201~")).toBe("/tmp/openmausbot-clipboard/paste-1.png ");
 
     // 2. Relaxed frontend fallback & /screen polling intervals
     expect(resolveStoreFallbackPollMs(true)).toBe(30_000);

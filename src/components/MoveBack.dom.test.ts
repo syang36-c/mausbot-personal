@@ -211,3 +211,20 @@ it("the confirm of a bot carried on always says this computer carries it, in bot
   expect(carriedLines(facts, names, true, false)).toEqual(["Sign-ins and connected apps stay on Mac mini.", "This computer carries it, so keep it awake until the move is done."]);
   expect(carriedLines(null, names, true, true), "webhooks come on at My Cloud: nothing to say of them").toEqual(["Sign-ins and connected apps stay on Mac mini.", "This computer carries it, so keep it awake until the move is done."]);
 });
+
+it("shows short names and destination tips on folded move rows and keeps cancellation reachable", async () => {
+  state.now.moves = [{ bot: { id: "rover", name: "Rover" }, to: { key: "computer", name: "Work laptop" }, from: MINI, state: "moving", step: "copy", cancel: true }];
+  await show(createElement(Fragment, null,
+    createElement(MovedToPlaceRows, { bots: [onMini("rover", "Rover")] as never, compact: true }),
+    createElement(MovedToMyCloudRow, { bots: [onCloud("ada", "Ada")] as never, compact: true }),
+  ));
+  const server = q("[data-moved-to-place]")!, cloud = q("[data-moved-to-my-cloud]")!;
+  expect(server.textContent).toBe("Rover");
+  expect(server.title).toContain("Mac mini");
+  expect(server.getAttribute("aria-label")).toContain("Moving Rover");
+  expect(cloud.textContent).toBe("Ada");
+  expect(cloud.title).toContain("My Cloud");
+  await click(q("[data-moved-row-actions]"));
+  await click(q("[data-move-action=cancel]"));
+  expect(page.cancel).toHaveBeenCalledWith("rover");
+});

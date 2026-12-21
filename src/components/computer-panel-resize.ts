@@ -21,9 +21,7 @@ export function readPanelWidth(key: string, fallback: number): number {
 
 /** The panel and the chat beside it share the room in the window's row, so the
  * panel can take everything but the chat's minimum width. */
-function measureMaxWidth(panel: HTMLElement, chat: HTMLElement | null, chatMin = CHAT_MIN_WIDTH): number {
-  if (!chat) return PANEL_MAX_WIDTH;
-  const minimum = chat.dataset.botChatArea === "advanced" ? ADVANCED_CHAT_MIN_WIDTH : chatMin;
+function measureRoom(panel: HTMLElement, chat: HTMLElement): number {
   let room = panel.offsetWidth + chat.offsetWidth;
   if (!chat.offsetWidth) {
     let occupied = 0;
@@ -37,7 +35,20 @@ function measureMaxWidth(panel: HTMLElement, chat: HTMLElement | null, chatMin =
       if (getComputedStyle(row).display !== "contents") break;
     }
   }
-  return Math.max(PANEL_MIN_WIDTH, room - minimum);
+  return room;
+}
+
+export function measureSidebarRoom(area: HTMLElement, sidebar: HTMLElement, areaWidth: number) {
+  const sidebarWidth = sidebar.getBoundingClientRect().width;
+  if (!sidebarWidth) return;
+  const target = parseFloat(sidebar.style.getPropertyValue("--sidebar-width"));
+  const panel = area.parentElement!.querySelector<HTMLElement>(":scope > aside[data-resize-width]");
+  if (panel) {
+    const room = Math.floor(sidebarWidth + measureRoom(panel, area)) - ADVANCED_CHAT_MIN_WIDTH;
+    return { target, resizable: true, widthLimit: room - PANEL_MIN_WIDTH, besidePanel: room - Number(panel.dataset.resizeWidth) };
+  }
+  const widthLimit = Math.floor(sidebarWidth + areaWidth) - ADVANCED_CHAT_MIN_WIDTH;
+  return { target, resizable: false, widthLimit, besidePanel: widthLimit };
 }
 
 /** The computer panel's drag edge: a pointer drag or the arrow keys resize the
@@ -55,7 +66,7 @@ export function useComputerPanelResize({ key = PANEL_WIDTH_KEY, defaultWidth = P
   const panelWidth = Math.min(chosenWidth, maxWidth);
   const clamp = (width: number) => Math.min(maxWidth, Math.max(PANEL_MIN_WIDTH, width));
   // A drag belongs to the key it started under: a new key ends it, so it never resizes or saves under another key.
-  const resizeFrom = useRef<{ x: number; width: number } | null>(null);
+  const resizeFrom = useRef<{ x: number; width: number; direction: number } | null>(null);
   useLayoutEffect(() => {
     resizeFrom.current = null;
   }, [key]);
@@ -66,12 +77,13 @@ export function useComputerPanelResize({ key = PANEL_WIDTH_KEY, defaultWidth = P
     }
   };
   const onResizeStart = (event: PointerEvent<HTMLDivElement>) => {
-    resizeFrom.current = { x: event.clientX, width: panelWidth };
+    resizeFrom.current = { x: event.clientX, width: panelWidth, direction: direction() };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onResizeMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!resizeFrom.current) return;
-    setChosenWidth(clamp(resizeFrom.current.width + (resizeFrom.current.x - event.clientX)));
+    const { x, width, direction } = resizeFrom.current;
+    setChosenWidth(clamp(width + direction * (x - event.clientX)));
   };
   const onResizeEnd = (event: PointerEvent<HTMLDivElement>) => {
     if (!resizeFrom.current) return;
@@ -85,7 +97,12 @@ export function useComputerPanelResize({ key = PANEL_WIDTH_KEY, defaultWidth = P
     persistPanelWidth(next);
   };
   const separatorRef = useRef<HTMLDivElement>(null);
+  const direction = () => getComputedStyle(separatorRef.current!).direction === "rtl" ? -1 : 1;
   const [separatorWidth, setSeparatorWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const panel = separatorRef.current?.closest("aside");
+    if (panel) panel.dataset.resizeWidth = String(chosenWidth);
+  }, [chosenWidth]);
   useLayoutEffect(() => {
     const panel = separatorRef.current?.closest("aside");
     const row = panel?.parentElement;
@@ -104,7 +121,10 @@ export function useComputerPanelResize({ key = PANEL_WIDTH_KEY, defaultWidth = P
         chat = current;
       }
       setSeparatorWidth(panel.offsetWidth);
-      if (panel.offsetWidth > 0) setMaxWidth(measureMaxWidth(panel, chat, chatMinRef.current));
+      if (panel.offsetWidth > 0) {
+        const minimum = chat?.dataset.botChatArea === "advanced" ? ADVANCED_CHAT_MIN_WIDTH : chatMinRef.current;
+        setMaxWidth(chat ? Math.max(PANEL_MIN_WIDTH, measureRoom(panel, chat) - minimum) : PANEL_MAX_WIDTH);
+      }
     };
     const resizes = new ResizeObserver(read);
     resizes.observe(panel);
@@ -123,7 +143,7 @@ export function useComputerPanelResize({ key = PANEL_WIDTH_KEY, defaultWidth = P
     const widen = event.key === "ArrowLeft" ? PANEL_RESIZE_STEP : event.key === "ArrowRight" ? -PANEL_RESIZE_STEP : null;
     if (widen === null || separatorWidth === null) return;
     event.preventDefault();
-    onResizeBy(widen);
+    onResizeBy(direction() * widen);
   };
   return { panelWidth, maxWidth, separatorRef, separatorWidth, onSeparatorKeyDown, onResizeStart, onResizeMove, onResizeEnd };
 }

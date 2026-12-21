@@ -23,6 +23,8 @@ vi.mock("react", async (original) => {
       if (fixture.capturing) fixture.effects.push(effect);
       else actual.useEffect(effect, dependencies);
     },
+    useSyncExternalStore: (subscribe: Parameters<typeof actual.useSyncExternalStore>[0], snapshot: () => unknown, server?: () => unknown) =>
+      fixture.capturing ? snapshot() : actual.useSyncExternalStore(subscribe, snapshot, server),
     useMemo: <T,>(factory: () => T, dependencies: unknown[]) => fixture.capturing ? factory() : actual.useMemo(factory, dependencies),
   };
 });

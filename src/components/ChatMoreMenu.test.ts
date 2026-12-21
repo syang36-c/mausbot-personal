@@ -50,6 +50,7 @@ vi.mock("./SidebarPopoverMenu", async (importOriginal) => ({
 }));
 
 const { ChatMoreMenu, ChatHeaderMenu } = await import("./ChatMoreMenu");
+const { setTeamChats } = await import("@/state/team-chats");
 afterAll(() => vi.unstubAllGlobals());
 
 const task = (threadId: string, title: string, at: number, extra: Partial<Task> = {}): Task => ({
@@ -215,6 +216,13 @@ describe("ChatMoreMenu, the round ⋯ for the bot panel", () => {
 });
 
 describe("the phone header's ⋯", () => {
+  it("keeps browsing and exports without thread edits for a phone viewer", () => {
+    fixture.advanced = true;
+    fixture.threadsChosen = false;
+    const items = menuOf(createElement(ChatMoreMenu, { bot: { ...bot, yourAccess: "view" }, phoneHeader: true })).items;
+    expect(keys(items)).toEqual(["profile", "find", "computer", "threads", "copy", "download", "activity", "inspector"]);
+  });
+
   it("keeps thread switching, creation and pinning in the Simple title only", () => {
     const items = menuOf(createElement(ChatMoreMenu, { bot, phoneHeader: true })).items;
     expect(keys(items).filter((key) => ["threads", "pin-thread", "new-thread"].includes(key))).toEqual([]);
@@ -223,6 +231,22 @@ describe("the phone header's ⋯", () => {
 });
 
 describe("ChatHeaderMenu, Advanced mode's header ⋯", () => {
+  it("offers only shared thread navigation and no writes on the team side", () => {
+    fixture.advanced = fixture.team = fixture.ownerOrAdmin = true;
+    fixture.threadsChosen = false;
+    setTeamChats({ teamId: "acme", person: "ada", member: true });
+    try {
+      const shared: Bot = { ...bot, yourAccess: "chat", tasks: [
+        task("main", "Agenda", 1, { sharedChat: true }), task("side", "Trip plan", 3), task("own", "Private", 2, { private: true }),
+      ] };
+      const items = menuOf(createElement(ChatHeaderMenu, { bot: shared })).items;
+      expect(keys(items)).toEqual(["find", "threads", "copy", "download", "activity", "inspector"]);
+      expect(keys(items.find(item => item.key === "threads")!.submenu!)).toEqual(["thread:main", "thread:side"]);
+    } finally {
+      setTeamChats(null);
+    }
+  });
+
   it("keeps main's items and uses an end-aligned anchored menu for keyboard access", () => {
     fixture.advanced = true;
     const menu = menuOf(createElement(ChatHeaderMenu, { bot }));

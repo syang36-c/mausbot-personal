@@ -1,4 +1,5 @@
 import { approvalCardOutcome } from "./ApprovalCard";
+import { localizedGreeting } from "./SetupOffer";
 import type { Bot, Group, InstanceInfo, Message } from "@/state/store";
 import type { RoutineRunCardData } from "../../shared/routine-run";
 import { automationNote, automationNoteTitle, knownWaits } from "@/lib/automation-note";
@@ -72,7 +73,7 @@ function optionCardPreview(last: Message, name: string, chiefOfStaff: boolean, a
 export function lastLine(bot: Bot, visible: Message[], instances: InstanceInfo[], advanced: boolean): string {
   const newest = lastPreviewable(visible);
   if (!newest) return "";
-  const last = quotedLine(visible, newest, advanced);
+  const last = localizedGreeting(quotedLine(visible, newest, advanced), visible);
   if (last.kind === "options" && last.card) return optionCardPreview(last, bot.name, Boolean(bot.chiefOfStaff), advanced);
   if (last.kind === "activity" && last.tool) return activityPreview(last.tool, botEngine(bot, instances), last.dataResult, advanced);
   if (last.kind === "connector" && last.connector) return sidebarConnectorPreview(last.connector, t);

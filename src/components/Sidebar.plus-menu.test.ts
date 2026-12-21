@@ -175,3 +175,9 @@ describe("the sidebar's + menu with a room open", () => {
     expect(withRoom({ dm: true }).filter((node) => node.props.role === "menuitem").map((node) => words(node.props.children))).not.toContain("New topic in Launch room");
   });
 });
+
+it("hides the current bot conversation action from a viewer in Simple", () => {
+  const bot = { id: "guest", threadId: "t", name: "Guest", title: "", messages: [], tasks: [], yourAccess: "view" };
+  const items = openPlusMenu(false, false, { bots: [bot], selectedId: bot.id, activeView: "chat" }).filter(item).map(itemWords);
+  expect(items).not.toContain("New conversation with Guest");
+});

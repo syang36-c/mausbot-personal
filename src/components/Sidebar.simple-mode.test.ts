@@ -135,7 +135,7 @@ describe("bot-first sidebar", () => {
     fixture.showThreads = false;
     const markup = renderToStaticMarkup(createElement(BotListItem, rowProps("comfortable", { ...bot, tasks: [], projects: [] })));
     const name = markup.match(/<span class="flex min-w-0 grow items-center gap-1\.5 truncate text-ink ([^"]*)"/)?.[1];
-    expect(name).toBe("text-[14px] font-medium leading-5");
+    expect(name).toBe("text-[14px] leading-5 font-medium");
     expect(markup).toContain("truncate text-[13px] leading-[18px]");
   });
 

@@ -2,12 +2,13 @@ import {
   useCallback, useEffect, useMemo, useRef, useState,
   type DragEvent as ReactDragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode,
 } from "react";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerm, type IBufferLine, type ILinkHandler } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import {
   CheckSquare, ClipboardPaste, Columns2, Copy, Eraser, Maximize2, MessageSquareText, Minimize2, Minus,
-  MoreHorizontal, Pencil, Rows2, Square, Terminal as TerminalIcon, Trash2, X,
+  MoreHorizontal, Pencil, Rows2, Terminal as TerminalIcon, Trash2,
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { openExternalLink } from "@/lib/app-links";
@@ -17,6 +18,7 @@ import { shortenAgentHomePath } from "@/lib/external-agents-store";
 import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/store";
+import { useStoreDispatch } from "@/state/store-select";
 import { externalAgentMachineName, type ExternalAgentPasteImageResult, type ExternalAgentRecord } from "../../../shared/external-agents";
 import { findTerminalFileLinks, openFileReferenceOnClick, useWorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
 import { buildSkinXtermTheme, terminalDisplayColors } from "./xterm-skin-theme";
@@ -24,11 +26,14 @@ import { buildSkinXtermTheme, terminalDisplayColors } from "./xterm-skin-theme";
 export interface HerdrTerminalPaneProps {
   agent: ExternalAgentRecord;
   focused: boolean;
+  focusRequest?: number;
+  onPendingInput?: (pending: boolean) => void;
   zoomed?: boolean;
   canSplit?: boolean;
   brandIcon?: ReactNode;
   statusIndicator?: ReactNode;
   onFocus: () => void;
+  onMinimumSize?: (size: { width: number; height: number }) => void;
   onSplitRight?: () => void;
   onSplitDown?: () => void;
   onToggleZoom?: () => void;
@@ -39,6 +44,13 @@ export interface HerdrTerminalPaneProps {
   /** Takes the pane off the stage and leaves its terminal running. */
   onMinimize?: () => void;
 }
+
+const FONT_FAMILY = '"Geist Mono Variable", "Herdr CJK", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+const FONT_SIZE = 13;
+const MIN_COLS = 20;
+const MIN_ROWS = 8;
+// xterm 6 FitAddon reserves 14px for the scrollbar when scrollback is enabled.
+const SCROLLBAR_WIDTH = 14;
 
 type TerminalToastState = "copied" | "image-ok" | "image-err" | "uploading" | null;
 
@@ -172,12 +184,6 @@ export function guessInputBoxRows(lines: readonly string[], cols: number): { top
   return null;
 }
 
-export function stripBracketedPasteWrapper(raw: string): string {
-  return String(raw ?? "")
-    .replaceAll(`${ESC_CHAR}[200~`, "")
-    .replaceAll(`${ESC_CHAR}[201~`, "");
-}
-
 function normalizeImageMimeType(rawType: string | undefined, fileName?: string): string {
   const lower = String(rawType ?? "").trim().toLowerCase();
   if (lower === "image/png" || lower === "image/jpeg" || lower === "image/webp" || lower === "image/gif") return lower;
@@ -188,73 +194,27 @@ function normalizeImageMimeType(rawType: string | undefined, fileName?: string):
   return "image/png";
 }
 
-async function pasteImageBlobIntoTerminal(
-  term: XTerm,
-  agentId: string,
-  blob: Blob,
-  fileName: string | undefined,
-  onToast: (next: TerminalToastState) => void,
-): Promise<void> {
-  onToast("uploading");
-  try {
-    const buffer = await blob.arrayBuffer();
-    const dataBase64 = encodeBytesToBase64(new Uint8Array(buffer));
-    const mimeType = normalizeImageMimeType(blob.type, fileName);
-    const res = await api<ExternalAgentPasteImageResult>(
-      `/api/external-agents/${encodeURIComponent(agentId)}/paste-image`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          mimeType,
-          dataBase64,
-          ...(fileName ? { fileName } : {}),
-        }),
-      },
-    );
-    const staged = formatStagedTerminalPaste(res);
-    if (staged) {
-      term.focus();
-      term.paste(staged);
-      onToast("image-ok");
-    } else {
-      onToast("image-err");
-    }
-  } catch {
-    onToast("image-err");
-  }
-}
-
-async function pasteClipboardIntoTerminal(
-  term: XTerm,
-  agentId: string,
-  onToast: (next: TerminalToastState) => void,
-): Promise<void> {
+async function readTerminalClipboard(): Promise<string | Blob> {
   try {
     if (typeof navigator.clipboard?.read === "function") {
-      const items = await navigator.clipboard.read();
-      const matched = extractClipboardImageItem(items);
-      if (matched && typeof matched.item.getType === "function") {
-        const blob = await matched.item.getType(matched.mimeType);
-        await pasteImageBlobIntoTerminal(term, agentId, blob, undefined, onToast);
-        return;
-      }
+      const matched = extractClipboardImageItem(await navigator.clipboard.read());
+      if (matched) return await matched.item.getType(matched.mimeType);
     }
   } catch { /* fall through to readText */ }
-
-  try {
-    const text = await navigator.clipboard?.readText?.();
-    if (text) term.paste(text);
-  } catch { /* clipboard read unavailable */ }
+  return navigator.clipboard.readText();
 }
 
 export function HerdrTerminalPane({
-  agent, focused, zoomed = false, canSplit = true, brandIcon, statusIndicator,
-  onFocus, onSplitRight, onSplitDown, onToggleZoom, onToggleViewMode, onRename, onClosePane, onMinimize,
+  agent, focused, focusRequest, onPendingInput, zoomed = false, canSplit = true, brandIcon, statusIndicator,
+  onFocus, onMinimumSize, onSplitRight, onSplitDown, onToggleZoom, onToggleViewMode, onRename, onClosePane, onMinimize,
 }: HerdrTerminalPaneProps) {
+  const dispatch = useStoreDispatch();
+  const pasteRef = useRef<((source?: string | Blob) => void) | null>(null);
+  const cancelInputRef = useRef<(() => void) | null>(null);
   const xtermHostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-  const pendingInputsRef = useRef<string[]>([]);
+  const [fontsReady, setFontsReady] = useState(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [renaming, setRenaming] = useState(false);
@@ -262,13 +222,14 @@ export function HerdrTerminalPane({
   const [toastState, setToastState] = useState<TerminalToastState>(null);
   const [dragOverImage, setDragOverImage] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<TerminalContextMenuState | null>(null);
-  const [reconnecting, setReconnecting] = useState(false);
+  const [connection, setConnection] = useState<"live" | "reconnecting" | "exited">("live");
   const [attachError, setAttachError] = useState<string | null>(null);
-  const [exited, setExited] = useState(false);
+  const finished = agent.attention === "finished";
   const { onOpenInWorkbench } = useWorkspaceFileContext();
 
-  const callbacksRef = useRef({ onSplitRight, onSplitDown, onToggleZoom, onClosePane });
-  callbacksRef.current = { onSplitRight, onSplitDown, onToggleZoom, onClosePane };
+  const callbacks = { onSplitRight: canSplit && onSplitRight, onSplitDown: canSplit && onSplitDown, onToggleZoom, onClosePane, onMinimumSize, focused, finished, onPendingInput, dispatch, name: agent.title || agent.id };
+  const callbacksRef = useRef(callbacks);
+  callbacksRef.current = callbacks;
   const agentContext = { cwd: agent.cwd, machine: externalAgentMachineName(agent), program: agent.program, onOpenInWorkbench };
   const agentContextRef = useRef(agentContext);
   agentContextRef.current = agentContext;
@@ -303,13 +264,20 @@ export function HerdrTerminalPane({
   }, [ctxMenu]);
 
   useEffect(() => {
+    void Promise.allSettled([
+      document.fonts.load(`${FONT_SIZE}px ${FONT_FAMILY}`, "W中，"),
+      document.fonts.load(`bold ${FONT_SIZE}px ${FONT_FAMILY}`, "W中，"),
+    ]).then(() => document.fonts.ready).then(() => setFontsReady(true));
+  }, []);
+
+  useEffect(() => {
     const host = xtermHostRef.current;
-    if (!host) return;
+    if (!host || !fontsReady) return;
 
     const term = new XTerm({
-      allowProposedApi: false, convertEol: false, cursorBlink: true, cursorStyle: "block",
-      fontFamily: '"Geist Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-      fontSize: 13, lineHeight: 1.32, scrollback: 3000, theme: buildSkinXtermTheme(),
+      allowProposedApi: true, convertEol: false, cursorBlink: true, cursorStyle: "block",
+      fontFamily: FONT_FAMILY, fontSize: FONT_SIZE, lineHeight: 1.32, scrollback: 3000, theme: buildSkinXtermTheme(),
+      disableStdin: callbacksRef.current.finished,
       linkHandler: terminalLinks((path, event) => {
         const { cwd, machine, onOpenInWorkbench } = agentContextRef.current;
         void openFileReferenceOnClick(path, { enabled: true, cwd, machine, onOpenInWorkbench }, event);
@@ -317,10 +285,31 @@ export function HerdrTerminalPane({
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = "11";
     term.open(host);
     termRef.current = term;
 
-    try { fitAddon.fit(); } catch { /* zero-size guard */ }
+    const screen = host.querySelector<HTMLElement>(".xterm-screen");
+    const pane = host.closest<HTMLElement>("[data-herdr-pane]");
+    const measureMinimum = () => {
+      if (!screen?.offsetWidth || !screen.offsetHeight || !pane) return;
+      const chrome = pane.offsetHeight + Math.max(0, pane.scrollHeight - pane.clientHeight) - host.offsetHeight;
+      callbacksRef.current.onMinimumSize?.({
+        width: Math.ceil(screen.offsetWidth / term.cols * MIN_COLS + SCROLLBAR_WIDTH + pane.offsetWidth - host.offsetWidth),
+        height: Math.ceil(screen.offsetHeight / term.rows * MIN_ROWS + chrome),
+      });
+    };
+    const fit = () => {
+      if (host.offsetWidth && host.offsetHeight) {
+        const size = fitAddon.proposeDimensions();
+        if (size && Number.isFinite(size.cols) && Number.isFinite(size.rows)) {
+          term.resize(Math.max(MIN_COLS, Math.min(500, size.cols)), Math.max(MIN_ROWS, Math.min(300, size.rows)));
+        }
+      }
+      measureMinimum();
+    };
+    fit();
 
     const selectionSub = term.onSelectionChange(() => {
       const sel = term.getSelection();
@@ -360,10 +349,11 @@ export function HerdrTerminalPane({
         const fileMatch = extractClipboardImageItem(data.files);
         if (fileMatch) imageFile = fileMatch.item;
       }
-      if (!imageFile) return;
+      const source = imageFile ?? data.getData("text/plain");
+      if (!source) return;
       ev.preventDefault();
       ev.stopPropagation();
-      void pasteImageBlobIntoTerminal(term, agent.id, imageFile, imageFile.name || undefined, flashToast);
+      pasteRef.current?.(source);
     };
     host.addEventListener("paste", onPasteCapture, true);
     // A CLI with mouse reporting on (Claude Code) pastes on a right-button press: keep those presses from it,
@@ -387,7 +377,7 @@ export function HerdrTerminalPane({
           ev.preventDefault();
           return false;
         }
-        if (k === "v") { ev.preventDefault(); void pasteClipboardIntoTerminal(term, agent.id, flashToast); return false; }
+        if (k === "v") { ev.preventDefault(); pasteRef.current?.(); return false; }
       }
 
       if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && !ev.metaKey) {
@@ -400,7 +390,7 @@ export function HerdrTerminalPane({
           ev.preventDefault();
           return false;
         }
-        if (k === "v") { ev.preventDefault(); void pasteClipboardIntoTerminal(term, agent.id, flashToast); return false; }
+        if (k === "v") { ev.preventDefault(); pasteRef.current?.(); return false; }
       }
       return true;
     });
@@ -408,73 +398,144 @@ export function HerdrTerminalPane({
     let disposed = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let receivedStreamData = false;
-    // The bridge attaches the terminal after the socket opens; input before its `ready` waits here.
-    let attached = false;
-    let exitedByBridge = false;
-
-    const sendWsJson = (payload: Record<string, unknown>) => {
-      const sock = wsRef.current;
-      if (sock && sock.readyState === WebSocket.OPEN) { sock.send(JSON.stringify(payload)); return true; }
-      return false;
+    let exited = false;
+    let ready = false;
+    let pasting = false;
+    let pending = false;
+    let uploads = new AbortController();
+    type Paste = { text?: string; image?: boolean };
+    const queue: (string | Paste)[] = [];
+    const report = (key: "externalAgents.pane.inputCancelled" | "externalAgents.pane.pasteFailed", name: string) => {
+      callbacksRef.current.dispatch({ type: "error", message: t(key, { name }) });
     };
-
-    const postFallbackKeys = (raw: string) => {
-      const cleanData = stripBracketedPasteWrapper(raw);
-      if (!cleanData) return;
-      void api(`/api/external-agents/${encodeURIComponent(agent.id)}/keys`, {
-        method: "POST", background: true, body: JSON.stringify({ keys: [cleanData] }),
-      }).catch(() => {});
+    const cancelInput = () => {
+      if (!queue.length) return;
+      uploads.abort();
+      queue.length = 0;
+      pending = false;
+      callbacksRef.current.onPendingInput?.(false);
+      report("externalAgents.pane.inputCancelled", agent.title || agent.id);
     };
-
-    const dataSub = term.onData((data) => {
-      const sock = wsRef.current;
-      if (sock && sock.readyState === WebSocket.OPEN && attached) { sock.send(JSON.stringify({ type: "input", data })); return; }
-      if (sock && (sock.readyState === WebSocket.CONNECTING || sock.readyState === WebSocket.OPEN)) {
-        pendingInputsRef.current.push(data);
-        return;
+    cancelInputRef.current = cancelInput;
+    const send = (data: string) => wsRef.current!.send(JSON.stringify({ type: "input", data }));
+    const drain = () => {
+      while (queue.length && ready && !term.options.disableStdin && wsRef.current?.readyState === WebSocket.OPEN) {
+        const item = queue[0]!;
+        if (typeof item === "string") send(item);
+        else {
+          if (item.text === undefined) break;
+          if (item.text) {
+            pasting = true;
+            try { term.paste(item.text); } finally { pasting = false; }
+            if (item.image) flashToast("image-ok");
+          }
+        }
+        queue.shift();
       }
-      postFallbackKeys(data);
+      if (pending === Boolean(queue.length)) return;
+      pending = Boolean(queue.length);
+      callbacksRef.current.onPendingInput?.(pending);
+    };
+    const dataSub = term.onData((data) => {
+      if (term.options.disableStdin) return;
+      if (pasting) { send(data); return; }
+      queue.push(data);
+      drain();
     });
+    pasteRef.current = async source => {
+      if (term.options.disableStdin) return;
+      if (uploads.signal.aborted) uploads = new AbortController();
+      const { signal } = uploads;
+      const { name } = callbacksRef.current;
+      const paste: Paste = {};
+      queue.push(paste);
+      drain();
+      try {
+        const value = source ?? await readTerminalClipboard();
+        if (signal.aborted) return;
+        if (typeof value === "string") paste.text = value;
+        else {
+          paste.image = true;
+          flashToast("uploading");
+          const fileName = value instanceof File ? value.name : undefined;
+          const dataBase64 = encodeBytesToBase64(new Uint8Array(await value.arrayBuffer()));
+          if (signal.aborted) return;
+          const staged = await api<ExternalAgentPasteImageResult>(
+            `/api/external-agents/${encodeURIComponent(agent.id)}/paste-image`, {
+              method: "POST", signal,
+              body: JSON.stringify({ mimeType: normalizeImageMimeType(value.type, fileName), dataBase64, fileName }),
+            });
+          paste.text = formatStagedTerminalPaste(staged) ?? "";
+          if (!paste.text) throw new Error();
+        }
+      } catch {
+        if (signal.aborted) return;
+        paste.text = "";
+        if (paste.image) flashToast("image-err");
+        report("externalAgents.pane.pasteFailed", name);
+      }
+      if (!signal.aborted) drain();
+    };
 
     const connectStream = () => {
-      if (disposed) return;
-      const cols = Math.max(40, term.cols || 100);
-      const rows = Math.max(12, term.rows || 30);
+      if (disposed || exited) return;
+      const { cols, rows } = term;
       const query = new URLSearchParams({ cols: String(cols), rows: String(rows), ...terminalDisplayColors(term.options.theme ?? {}) });
       const ws = new WebSocket(buildPtySocketUrl(`/api/external-agents/${encodeURIComponent(agent.id)}/pty-stream?${query}`));
       ws.binaryType = "arraybuffer";
       wsRef.current = ws;
-      attached = false;
+      let writes = 0;
+      let attached = false;
+      const enableInput = () => {
+        if (!attached || writes || disposed || exited || ws !== wsRef.current || ws.readyState !== WebSocket.OPEN) return;
+        ready = true;
+        setConnection("live");
+        setAttachError(null);
+        term.options.disableStdin = callbacksRef.current.finished;
+        drain();
+      };
+      const write = (data: string | Uint8Array) => {
+        receivedStreamData = true;
+        if (ready) { term.write(data); return; }
+        writes++;
+        term.write(data, () => { writes--; enableInput(); });
+      };
 
       ws.addEventListener("open", () => {
         if (disposed) { ws.close(); return; }
-        try { fitAddon.fit(); ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows })); } catch { /* ignore */ }
+        ws.send(JSON.stringify({ type: "focus", focused: callbacksRef.current.focused }));
+        fit();
+        ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
       });
 
       ws.addEventListener("message", (ev) => {
-        if (disposed) return;
-        if (ev.data instanceof ArrayBuffer) { receivedStreamData = true; term.write(new Uint8Array(ev.data)); return; }
+        if (disposed || exited || ws !== wsRef.current) return;
+        if (ev.data instanceof ArrayBuffer) { write(new Uint8Array(ev.data)); return; }
         if (typeof ev.data === "string") {
           try {
             const msg = JSON.parse(ev.data) as { type?: string; data?: string; message?: string };
-            if (msg.type === "data" && typeof msg.data === "string") { receivedStreamData = true; term.write(msg.data); }
+            if (msg.type === "data" && typeof msg.data === "string") { write(msg.data); }
             else if (msg.type === "ready") {
               attached = true;
-              setReconnecting(false);
-              setAttachError(null);
-              for (const chunk of pendingInputsRef.current.splice(0)) ws.send(JSON.stringify({ type: "input", data: chunk }));
-            } else if (msg.type === "error") setAttachError(msg.message ?? null);
-            else if (msg.type === "exit") { exitedByBridge = true; setExited(true); }
-          } catch { receivedStreamData = true; term.write(ev.data); }
+              enableInput();
+            } else if (msg.type === "error") {
+              term.options.disableStdin = true;
+              setAttachError(msg.message ?? null);
+            } else if (msg.type === "exit") {
+              exited = true;
+              cancelInput();
+              term.options.disableStdin = true;
+              setConnection("exited");
+            }
+          } catch { write(ev.data); }
         }
       });
 
       ws.addEventListener("close", () => {
         if (disposed) return;
-        if (exitedByBridge) { pendingInputsRef.current = []; return; }
-        if (pendingInputsRef.current.length > 0) {
-          for (const chunk of pendingInputsRef.current.splice(0)) postFallbackKeys(chunk);
-        }
+        ready = false;
+        if (exited || callbacksRef.current.finished) return;
+        term.options.disableStdin = true;
         if (!receivedStreamData) {
           void api<{ screenText?: string }>(`/api/external-agents/${encodeURIComponent(agent.id)}/screen`, { background: true })
             .then((res) => {
@@ -482,12 +543,12 @@ export function HerdrTerminalPane({
             })
             .catch(() => {});
         }
-        setReconnecting(true);
+        setConnection("reconnecting");
         reconnectTimer = setTimeout(connectStream, 2_500);
       });
     };
 
-    setExited(false);
+    setConnection("live");
     setAttachError(null);
     connectStream();
 
@@ -496,15 +557,12 @@ export function HerdrTerminalPane({
       ? new ResizeObserver(() => {
           if (resizeTimer) clearTimeout(resizeTimer);
           resizeTimer = setTimeout(() => {
-            if (disposed) return;
-            try {
-              fitAddon.fit();
-              if (!sendWsJson({ type: "resize", cols: term.cols, rows: term.rows })) {
-                void api(`/api/external-agents/${encodeURIComponent(agent.id)}/resize`, {
-                  method: "POST", background: true, body: JSON.stringify({ cols: term.cols, rows: term.rows }),
-                }).catch(() => {});
-              }
-            } catch { /* ignore */ }
+            if (disposed || exited) return;
+            fit();
+            const socket = wsRef.current;
+            if (socket?.readyState === WebSocket.OPEN) {
+              socket.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+            }
           }, 90);
         })
       : null;
@@ -519,6 +577,9 @@ export function HerdrTerminalPane({
 
     return () => {
       disposed = true;
+      cancelInput();
+      cancelInputRef.current = null;
+      pasteRef.current = null;
       host.removeEventListener("paste", onPasteCapture, true);
       host.removeEventListener("mousedown", holdRightButton, true);
       host.removeEventListener("mouseup", holdRightButton, true);
@@ -532,17 +593,25 @@ export function HerdrTerminalPane({
       dataSub.dispose();
       wsRef.current?.close();
       wsRef.current = null;
-      pendingInputsRef.current = [];
+      term.options.disableStdin = true;
       term.dispose();
       termRef.current = null;
     };
-  }, [agent.id, flashCopied, flashToast]);
+  }, [agent.id, fontsReady, flashCopied, flashToast]);
+
+  useEffect(() => {
+    if (finished) cancelInputRef.current?.();
+    if (termRef.current) termRef.current.options.disableStdin = finished || connection !== "live" || !!attachError;
+  }, [finished, connection, attachError]);
 
   useEffect(() => {
     const sock = wsRef.current;
     if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: "focus", focused }));
+  }, [focused, agent.id, fontsReady]);
+
+  useEffect(() => {
     if (focused) termRef.current?.focus();
-  }, [focused]);
+  }, [focused, agent.id, fontsReady, focusRequest]);
 
   const handleHeaderContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -565,7 +634,7 @@ export function HerdrTerminalPane({
       if (box && row >= box.top && row <= box.bottom && e.clientX >= rect.left && e.clientX <= rect.right) {
         onFocus();
         term.focus();
-        void pasteClipboardIntoTerminal(term, agent.id, flashToast);
+        pasteRef.current?.();
         return;
       }
     }
@@ -596,11 +665,7 @@ export function HerdrTerminalPane({
     const term = termRef.current;
     if (!term) return;
     term.focus();
-    void (async () => {
-      for (const file of files) {
-        await pasteImageBlobIntoTerminal(term, agent.id, file, file.name || undefined, flashToast);
-      }
-    })();
+    for (const file of files) pasteRef.current?.(file);
   };
 
   const submitRename = async (e: FormEvent) => {
@@ -629,6 +694,16 @@ export function HerdrTerminalPane({
             ? (isZh ? "粘贴图片失败" : "Image paste failed")
             : null;
 
+  const actions = [
+    { label: t("externalAgents.center.steps"), icon: MessageSquareText, run: onToggleViewMode },
+    { label: t("externalAgents.pane.splitRight"), icon: Columns2, run: callbacks.onSplitRight, shortcut: "D" },
+    { label: t("externalAgents.pane.splitDown"), icon: Rows2, run: callbacks.onSplitDown, shortcut: "E" },
+    { label: zoomed ? t("window.restore") : t("externalAgents.pane.zoom"), icon: zoomed ? Minimize2 : Maximize2, run: onToggleZoom, shortcut: "Z", pressed: zoomed },
+    { label: t("window.minimize"), icon: Minus, run: onMinimize },
+    { label: t("externalAgents.pane.rename"), icon: Pencil, run: () => { setRenameDraft(agent.title || agent.program); setRenaming(true); } },
+    { label: t("externalAgents.closeTerminal"), icon: Trash2, run: onClosePane, shortcut: "X", danger: true },
+  ];
+
   return (
     <div
       data-herdr-pane={agent.id}
@@ -638,7 +713,7 @@ export function HerdrTerminalPane({
       onDrop={handleDrop}
       onContextMenu={(e) => { if (e.shiftKey) handleHeaderContextMenu(e); }}
       className={cn(
-        "relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-app transition-shadow duration-[120ms] motion-reduce:transition-none",
+        "@container/terminal relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-app transition-shadow duration-[120ms] motion-reduce:transition-none",
         dragOverImage ? "border-accent ring-2 ring-accent/35" : focused ? "border-focus ring-1 ring-focus/30" : "border-hairline",
       )}
     >
@@ -656,66 +731,28 @@ export function HerdrTerminalPane({
                 type="text" dir="auto" autoFocus value={renameDraft}
                 onChange={(e) => setRenameDraft(e.target.value)} onBlur={() => setRenaming(false)}
                 aria-label={t("externalAgents.editTitle")}
-                className="h-6 min-w-[120px] rounded-md border border-focus bg-inset px-1.5 text-[12px] text-ink focus:outline-none"
+                className="h-6 min-w-0 flex-1 rounded-md border border-focus bg-inset px-1.5 text-[12px] text-ink focus:outline-none"
               />
             </form>
           ) : (
             <>
               <span className="truncate font-medium text-ink">{agent.title || agent.program}</span>
-              {agent.cwd && <span className="hidden truncate text-ink-tertiary sm:inline">{shortenAgentHomePath(agent.cwd) ?? agent.cwd}</span>}
+              {agent.cwd && <span className="hidden truncate text-ink-tertiary @lg/terminal:inline">{shortenAgentHomePath(agent.cwd) ?? agent.cwd}</span>}
             </>
           )}
           {statusIndicator}
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5 text-ink-tertiary">
-          {onToggleViewMode && (
-            <button type="button" onClick={(e) => { e.stopPropagation(); onToggleViewMode(); }}
-              aria-label={t("externalAgents.center.steps")} title={t("externalAgents.center.steps")}
-              className="ui-icon-button size-6 min-h-0 rounded-md p-1">
-              <MessageSquareText size={13} aria-hidden="true" />
-            </button>
-          )}
-          {canSplit && onSplitRight && (
-            <button type="button" onClick={(e) => { e.stopPropagation(); onSplitRight(); }}
-              aria-label={t("externalAgents.pane.splitRight")} title={`${t("externalAgents.pane.splitRight")} (Ctrl+Shift+D)`}
-              className="ui-icon-button size-6 min-h-0 rounded-md p-1">
-              <Columns2 size={13} aria-hidden="true" />
-            </button>
-          )}
-          {canSplit && onSplitDown && (
-            <button type="button" onClick={(e) => { e.stopPropagation(); onSplitDown(); }}
-              aria-label={t("externalAgents.pane.splitDown")} title={`${t("externalAgents.pane.splitDown")} (Ctrl+Shift+E)`}
-              className="ui-icon-button size-6 min-h-0 rounded-md p-1">
-              <Rows2 size={13} aria-hidden="true" />
-            </button>
-          )}
-          {onToggleZoom && (
-            <button type="button" aria-pressed={zoomed} onClick={(e) => { e.stopPropagation(); onToggleZoom(); }}
-              aria-label={t("externalAgents.pane.zoom")} title={`${t("externalAgents.pane.zoom")} (Ctrl+Shift+Z)`}
-              className={cn("ui-icon-button size-6 min-h-0 rounded-md p-1", zoomed && "text-ink")}>
-              {zoomed ? <Minimize2 size={13} aria-hidden="true" /> : <Maximize2 size={13} aria-hidden="true" />}
-            </button>
-          )}
-          {onMinimize && (
-            <button type="button" onClick={(e) => { e.stopPropagation(); onMinimize(); }}
-              aria-label={t("window.minimize")} title={t("window.minimize")}
-              className="ui-icon-button size-6 min-h-0 rounded-md p-1">
-              <Minus size={13} aria-hidden="true" />
-            </button>
-          )}
-          <button type="button" onClick={(e) => { e.stopPropagation(); setRenameDraft(agent.title || agent.program); setRenaming(true); }}
-            aria-label={t("externalAgents.pane.rename")} title={t("externalAgents.pane.rename")}
-            className="ui-icon-button size-6 min-h-0 rounded-md p-1">
-            <Pencil size={13} aria-hidden="true" />
-          </button>
-          {onClosePane && (
-            <button type="button" onClick={(e) => { e.stopPropagation(); onClosePane(); }}
-              aria-label={t("externalAgents.pane.close")} title={`${t("externalAgents.pane.close")} (Ctrl+Shift+X)`}
-              className="ui-icon-button size-6 min-h-0 rounded-md p-1 hover:text-danger">
-              <Trash2 size={13} aria-hidden="true" />
-            </button>
-          )}
+          <div className="hidden items-center gap-0.5 @sm/terminal:flex">
+            {actions.map(({ label, icon: Icon, run, shortcut, pressed, danger }) => run && (
+              <button key={label} type="button" aria-pressed={pressed} onClick={(e) => { e.stopPropagation(); run(); }}
+                aria-label={label} title={shortcut ? `${label} (Ctrl+Shift+${shortcut})` : label}
+                className={cn("ui-icon-button size-6 min-h-0 rounded-md p-1", pressed && "text-ink", danger && "hover:text-danger")}>
+                <Icon size={13} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
           <button
             type="button" aria-label={t("externalAgents.pane.actions")} title={t("externalAgents.pane.actions")}
             onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); openMenuAt(r.right - 220, r.bottom + 4); }}
@@ -726,12 +763,12 @@ export function HerdrTerminalPane({
         </div>
       </div>
 
-      {(agent.attention === "finished" || exited || reconnecting || attachError) && (
+      {(finished || connection !== "live" || attachError) && (
         <div role="status" className="shrink-0 border-b border-hairline/60 bg-warning/10 px-3 py-1 text-[12px] leading-4 text-ink-secondary">
-          {agent.attention === "finished" || exited ? t("externalAgents.pane.exited") : attachError ?? t("externalAgents.pane.reconnecting")}
+          {finished || connection === "exited" ? t("externalAgents.pane.exited") : attachError ?? t("externalAgents.pane.reconnecting")}
         </div>
       )}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden" onContextMenu={handleTerminalContextMenu}>
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-2 py-1.5" onContextMenu={handleTerminalContextMenu}>
         {toastLabel && (
           <span
             role="status"
@@ -744,12 +781,12 @@ export function HerdrTerminalPane({
             {toastLabel}
           </span>
         )}
-        <div ref={xtermHostRef} className="min-h-0 flex-1 overflow-hidden px-2 py-1.5 tracking-normal [text-spacing-trim:space-all]" />
+        <div ref={xtermHostRef} onFocus={focused ? undefined : onFocus} className="min-h-0 flex-1 overflow-hidden tracking-normal [text-spacing-trim:space-all]" />
       </div>
 
       {ctxMenu && typeof document !== "undefined" && createPortal(
         <div role="menu" data-testid="herdr-terminal-context-menu" style={menuStyle} onMouseDown={(e) => e.stopPropagation()}
-          className="fixed z-[90] min-w-[232px] rounded-xl border border-hairline bg-card p-1.5 text-[13px] text-ink shadow-lg">
+          className="fixed z-[90] max-h-[calc(100dvh-16px)] min-w-[232px] overflow-y-auto rounded-xl border border-hairline bg-card p-1.5 text-[13px] text-ink shadow-lg">
           <button
             type="button"
             role="menuitem"
@@ -761,7 +798,7 @@ export function HerdrTerminalPane({
                 void copyText(sel).then((res) => { if (res === "copied") flashCopied(); });
               }
             }}
-            className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06] disabled:pointer-events-none disabled:opacity-40"
+            className="flex h-7 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06] disabled:pointer-events-none disabled:opacity-40"
           >
             <Copy size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
             <span className="flex-1">{isZh ? "复制" : "Copy"}</span>
@@ -770,15 +807,16 @@ export function HerdrTerminalPane({
           <button
             type="button"
             role="menuitem"
+            disabled={finished || connection !== "live" || !!attachError}
             onClick={() => {
               closeMenu();
               const term = termRef.current;
               if (term) {
                 term.focus();
-                void pasteClipboardIntoTerminal(term, agent.id, flashToast);
+                pasteRef.current?.();
               }
             }}
-            className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]"
+            className="flex h-7 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]"
           >
             <ClipboardPaste size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
             <span className="flex-1">{isZh ? "粘贴到命令行" : "Paste"}</span>
@@ -788,7 +826,7 @@ export function HerdrTerminalPane({
             type="button"
             role="menuitem"
             onClick={() => { closeMenu(); termRef.current?.selectAll(); }}
-            className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]"
+            className="flex h-7 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]"
           >
             <CheckSquare size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
             <span className="flex-1">{isZh ? "全选" : "Select all"}</span>
@@ -797,53 +835,20 @@ export function HerdrTerminalPane({
             type="button"
             role="menuitem"
             onClick={() => { closeMenu(); termRef.current?.clear(); }}
-            className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]"
+            className="flex h-7 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]"
           >
             <Eraser size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
             <span className="flex-1">{isZh ? "清空屏幕" : "Clear terminal"}</span>
           </button>
           <div className="my-1 border-t border-hairline/60" role="separator" />
-          <button type="button" role="menuitem"
-            onClick={() => { closeMenu(); setRenameDraft(agent.title || agent.program); setRenaming(true); }}
-            className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]">
-            <Pencil size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-            <span className="flex-1">{t("externalAgents.pane.rename")}</span>
-          </button>
-          {canSplit && onSplitRight && (
-            <button type="button" role="menuitem" onClick={() => { closeMenu(); onSplitRight(); }}
-              className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]">
-              <Columns2 size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-              <span className="flex-1">{t("externalAgents.pane.splitRight")}</span>
-              <span className="font-mono text-[11px] text-ink-tertiary">ctrl-shift-d</span>
+          {actions.map(({ label, icon: Icon, run, shortcut, danger }) => run && (
+            <button key={label} type="button" role="menuitem" onClick={() => { closeMenu(); run(); }}
+              className={cn("flex h-7 w-full items-center gap-2.5 rounded-lg px-2.5 text-start", danger ? "text-danger hover:bg-danger/10" : "hover:bg-ink/[0.06]")}>
+              <Icon size={14} className="shrink-0" aria-hidden="true" />
+              <span className="flex-1">{label}</span>
+              {shortcut && <span className="font-mono text-[11px] text-ink-tertiary">ctrl-shift-{shortcut.toLowerCase()}</span>}
             </button>
-          )}
-          {canSplit && onSplitDown && (
-            <button type="button" role="menuitem" onClick={() => { closeMenu(); onSplitDown(); }}
-              className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]">
-              <Rows2 size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-              <span className="flex-1">{t("externalAgents.pane.splitDown")}</span>
-              <span className="font-mono text-[11px] text-ink-tertiary">ctrl-shift-e</span>
-            </button>
-          )}
-          {onToggleZoom && (
-            <button type="button" role="menuitem" onClick={() => { closeMenu(); onToggleZoom(); }}
-              className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]">
-              <Square size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-              <span className="flex-1">{t("externalAgents.pane.zoom")}</span>
-              <span className="font-mono text-[11px] text-ink-tertiary">ctrl-shift-z</span>
-            </button>
-          )}
-          {onClosePane && (
-            <>
-              <div className="my-1 border-t border-hairline/60" role="separator" />
-              <button type="button" role="menuitem" onClick={() => { closeMenu(); onClosePane(); }}
-                className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-ink hover:bg-danger/10 hover:text-danger">
-                <X size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-                <span className="flex-1">{t("externalAgents.pane.close")}</span>
-                <span className="font-mono text-[11px] text-ink-tertiary">ctrl-shift-x</span>
-              </button>
-            </>
-          )}
+          ))}
         </div>,
         document.body,
       )}

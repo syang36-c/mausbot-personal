@@ -119,6 +119,7 @@ import { StepDetailsContext } from "@/lib/transcript-follow";
 import { JumpToLatestButton } from "./JumpToLatestButton";
 import { BOT_BUBBLE_FINISH, isBotTextRow, joinedCorners, needsStamp, quietRow, simpleRowLayout, SIMPLE_BOT_BUBBLE, SIMPLE_BUBBLE_MAX, SIMPLE_BUBBLE_TEXT, SIMPLE_STACKED, SIMPLE_USER_BUBBLE, type BubbleJoin } from "./chat-bubble";
 import { ThreadGoals } from "./ThreadGoals";
+import { useThreadAccess } from "./TeamSideSwitch";
 type EditSession = { id: string; draft: RefObject<string | null>; initial?: string };
 
 function editableRequest(message: Message, viewer: string | null): boolean {
@@ -645,6 +646,10 @@ function useChatFileContext(botId: string, threadId: string): WorkspaceFileConte
 
 export const ChatView = memo(function ChatView({ bot: profile, opening, inForkPanel = false, threadsPaneToggle, panelBeside }: { bot: Bot; opening?: "holding" | "target"; inForkPanel?: boolean; threadsPaneToggle?: ReactNode; panelBeside?: boolean }) {
   const bot = useMemo(() => currentTaskBot(profile), [profile]);
+  const { bot: listed, side, readOnly } = useThreadAccess(bot);
+  const headerBot = side && bot.switchingTo && !listed.tasks?.some(task => task.threadId === bot.threadId)
+    ? { ...listed, threadId: bot.switchingTo, awaitingThreadSnapshot: true }
+    : listed;
   const state = useStoreSelector((s) => ({ computerStart: s.computerStarts[profile.id], mascotMotion: s.mascotMotion?.botId === profile.id ? s.mascotMotion : null, instances: s.instances, config: s.config, focusMessage: s.focusMessage, forkPanelOpen: s.forkPanel !== null, settingsOpen: s.settingsOpen, computerOpen: s.computerOpen, error: s.error, notice: s.notice }), sameFields), dispatch = useStoreDispatch(), store = useStoreRef();
   const showThreads = useShowThreads();
   const remoteClient = window.ogb?.remoteClient?.active === true;
@@ -883,10 +888,10 @@ export const ChatView = memo(function ChatView({ bot: profile, opening, inForkPa
           <div className="contents" inert={frozen}>{activityControls}</div>
         </div> : activityControls}
         <div data-chathead-identity inert={holdingOtherBot} className={cn("flex min-w-0 items-center gap-2", phone ? "flex-1" : "col-start-2 justify-center-safe", simpleHead && phone && "justify-center")} style={headerNoDragStyle}>
-          <div data-chathead-primary className="contents">
-          {headTabs && <HeaderThreadTabs desktopAdvanced={desktopAdvanced} bot={bot} panelBeside={panelBeside} />}
+          <div key={`${side}:${readOnly}`} data-chathead-primary className="contents">
+          {headTabs && <HeaderThreadTabs desktopAdvanced={desktopAdvanced} bot={headerBot} side={side} panelBeside={panelBeside} />}
           <ChatHeadPill desktopAdvanced={desktopAdvanced}
-            bot={bot} switcher={!inForkPanel} memoryAlert={advanced ? null : memoryAlert} activityDot={simpleHead}
+            bot={headerBot} side={side} switcher={!inForkPanel} memoryAlert={advanced ? null : memoryAlert} activityDot={simpleHead}
             avatar={{ state: stateForBot({ ...bot, messages }), motion: headerMotion, motionKey: mascotMotion?.nonce ?? 0, animated: headerAnimated }}
             privacy={!simpleHead ? null : privateChat ? { kind: "private" } : ownHelper ? { kind: "ownHelper" } : sharedChat && team ? { kind: "shared", team: team.name, onlyPeopleAdded: bot.onlyPeopleAdded, department: sharedDepartmentName(bot), plusPeople: bot.departmentPlusPeople, sharedWith: currentTask?.sharedWith?.name } : null}
             onToggle={() => { const open = !state.settingsOpen; dispatch({ type: "toggleSettings", open, section: open && memoryAlert ? "memory" : undefined }); }}
@@ -895,7 +900,7 @@ export const ChatView = memo(function ChatView({ bot: profile, opening, inForkPa
           {advanced && memoryAlert && <MemoryLimitMark label={memoryAlert} onOpen={() => dispatch({ type: "toggleSettings", open: true, section: "memory" })} />}{!simpleHead && chiefOfStaffBadge(bot)}
           {!phone && !simpleHead && <ChatHeadRole bot={bot} />}<span role="status" className="sr-only" data-chathead-status>{[bot.busy ? t("sidebar.preview.working") : "", memoryAlert].filter(Boolean).join(" ")}</span>{!simpleHead && privateChat && <TeamPrivateHeader />}{!simpleHead && ownHelper && <TeamOwnHelperHeader />}{!simpleHead && sharedChat && team && <TeamSharedHeader team={team} onlyPeopleAdded={bot.onlyPeopleAdded} department={sharedDepartmentName(bot)} plusPeople={bot.departmentPlusPeople} sharedWith={currentTask?.sharedWith?.name} />}
           {!simpleHead && !bot.busy && bot.waitingForTeammates && <span className="truncate text-[12px] text-ink-secondary" role="status">{t("chat.teammatesWorking")}</span>}
-          {(advanced || remoteClient) && awayFromMainThread(profile, showThreads) && (
+          {(advanced || remoteClient) && awayFromMainThread(headerBot, showThreads) && (
             <button
               type="button"
               data-chathead-back
@@ -925,13 +930,13 @@ export const ChatView = memo(function ChatView({ bot: profile, opening, inForkPa
             onUnpin={canPin ? () => dispatch({ type: "updateTask", botId: bot.id, threadId: bot.threadId, patch: { pinnedMessageId: "" } }) : undefined}
           />
           {!simpleDesktop && computerButton}
-          {!isPlaceId(bot.id) && <HeaderShare desktopAdvanced={desktopAdvanced} bot={bot} />}{!inForkPanel && <NewThreadHeaderButton desktopAdvanced={desktopAdvanced} yourAccess={bot.yourAccess} botId={bot.id} />}{isPlaceId(bot.id) ? null : phoneMenu ? <ChatMoreMenu bot={bot} phoneHeader /> : (advanced || remoteClient) && <ChatHeaderMenu opening={switching} inForkPanel={inForkPanel} onComputer={desktopAdvanced && !switching ? onComputer : undefined} computerLabel={computerLabel} key={`menu:${bot.threadId}`} bot={bot} />}
+          {!isPlaceId(bot.id) && <HeaderShare desktopAdvanced={desktopAdvanced} bot={bot} />}{!inForkPanel && !readOnly && <NewThreadHeaderButton desktopAdvanced={desktopAdvanced} yourAccess={bot.yourAccess} botId={bot.id} />}{isPlaceId(bot.id) ? null : phoneMenu ? <ChatMoreMenu bot={bot} phoneHeader /> : (advanced || remoteClient) && <ChatHeaderMenu opening={switching} inForkPanel={inForkPanel} onComputer={desktopAdvanced && !switching ? onComputer : undefined} computerLabel={computerLabel} key={`menu:${bot.threadId}`} bot={bot} />}
         </div>
         </div>
       </div>
 
       <div className="contents" inert={frozen}>
-      {(advanced || remoteClient) && <BotActivityPicker bot={bot} />}{privateChat && team && <TeamPrivateFirstLine key={team.id} team={team} />}
+      {(advanced || remoteClient) && <BotActivityPicker bot={headerBot} />}{privateChat && team && <TeamPrivateFirstLine key={team.id} team={team} />}
       {routineExecution && <div className="mx-5 mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-hairline/40 bg-inset px-3 py-2 text-[12px] text-ink-secondary">
         <span className="min-w-0 flex-1 truncate">{t("routines.executionDetails", { name: routineExecution.routineName })}</span>
         {canOpenResults && resultsThreadId && <button type="button" onClick={() => openThread(dispatch, { botId: bot.id, threadId: resultsThreadId }, store.state(), showThreads)} className="rounded px-2 py-1 text-accent hover:bg-raised">{t("routines.results.back")}</button>}

@@ -68,7 +68,7 @@ import {
   type HerdrTab,
 } from "../../shared/herdr-workspace-types";
 import { rowSelectedSurface } from "./SidebarRowMarkers";
-import { SIMPLE_ROW_FOCUS } from "./SidebarSimpleTop";
+import { SIMPLE_ROW_FOCUS, watchSidebarSelection } from "./SidebarSimpleTop";
 
 export { SidebarAtelierTopPill, SidebarWorkspaceModeBar } from "@/components/herdr/SidebarWorkspaceModeBar";
 export { SidebarExternalSessions } from "@/components/herdr/SidebarExternalSessions";
@@ -389,32 +389,6 @@ export function SidebarExternalAgents({
     await refreshWorkspaceSpaces();
   };
 
-  if (iconOnly) {
-    return (
-      <div className="flex flex-col items-center gap-1.5 pt-2">
-        {spaces.slice(0, 6).map((space) => {
-          const active = isChatView && selectedSpaceId === space.id;
-          return (
-            <button
-              key={space.id}
-              type="button"
-              title={`${space.name} · ${space.cwd}`}
-              aria-label={space.name}
-              onClick={() => openSpace(space)}
-              className={cn(
-                "flex size-9 items-center justify-center rounded-xl transition-colors",
-                SIMPLE_ROW_FOCUS,
-                active ? rowSelectedSurface : "hover:bg-raised",
-              )}
-            >
-              <SpaceBadge name={space.name} color={space.color} size="md" />
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-
   const renderSpaceRow = (space: HerdrSpace) => {
     const active = isChatView && selectedSpaceId === space.id;
     const sessions = (isSearchMode ? searchSessionsBySpace.get(space.id) : sessionsBySpace.get(space.id)) ?? [];
@@ -489,12 +463,13 @@ export function SidebarExternalAgents({
           <button
             type="button"
             data-sidebar-space-id={space.id}
+            ref={active && !(expanded && shown.some(agent => agent.id === selectedAgentId)) ? watchSidebarSelection : undefined}
             onClick={() => (foldable ? toggleSpaceCollapsed(space.id) : openSpace(space))}
             title={space.cwd}
             aria-expanded={foldable ? expanded : undefined}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "relative flex min-h-8 w-full items-center gap-2 rounded-lg ps-5 pe-14 py-1 text-start text-[14px] leading-[18px] transition-colors",
+              "relative flex min-h-8 w-full scroll-mt-12 items-center gap-2 rounded-lg ps-5 pe-14 py-1 text-start text-[14px] leading-[18px] transition-colors",
               SIMPLE_ROW_FOCUS,
               active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
             )}
@@ -586,11 +561,12 @@ export function SidebarExternalAgents({
           onDragStart={(e) => startHerdrPaneDrag(e, agent)}
           onDragEnd={() => { endHerdrPaneDrag(); setPaneDropSpaceId(null); }}
           data-sidebar-external-agent={agent.id}
+          ref={active ? watchSidebarSelection : undefined}
           aria-current={active ? "page" : undefined}
           onClick={() => openAgent(agent)}
           title={`${info.title}${info.subtitle ? ` — ${info.subtitle}` : ""}`}
           className={cn(
-            "flex min-h-8 w-full items-center gap-2 rounded-lg py-1 ps-11 pe-2.5 text-start transition-colors",
+            "flex min-h-8 w-full scroll-mt-12 items-center gap-2 rounded-lg py-1 ps-11 pe-2.5 text-start transition-colors",
             canClose && "touch:pe-8",
             SIMPLE_ROW_FOCUS,
             active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
@@ -635,9 +611,43 @@ export function SidebarExternalAgents({
     );
   };
 
+  const addMachine = (
+    <button
+      type="button"
+      onClick={() => setSpawnPresets({ machine: "wsl", program: "shell", addMachine: true })}
+      title={t("externalAgents.herdr.addMachine")} aria-label={t("externalAgents.herdr.addMachine")}
+      className={cn("flex items-center gap-1.5 rounded-lg text-[12px] text-ink-tertiary hover:bg-raised hover:text-ink-secondary",
+        iconOnly ? "h-9 justify-center" : "mt-0.5 h-7 px-2.5")}
+    >
+      <Plus size={iconOnly ? 17 : 12} aria-hidden="true" />
+      {!iconOnly && <span>{t("externalAgents.herdr.addMachine")}</span>}
+    </button>
+  );
+
   return (
     <div className="flex flex-col gap-2 pt-1" data-herdr-sidebar="">
-      {!isSearchMode && (
+      {iconOnly ? (
+        <section aria-label={t("externalAgents.herdr.spaces")} className="flex flex-col gap-1">
+          {filteredSpaces.map(space => {
+            const active = isChatView && selectedSpaceId === space.id;
+            const status = aggregateAgentsStatus(sessionsBySpace.get(space.id) ?? []);
+            return (
+              <button key={space.id} type="button" data-sidebar-space-id={space.id}
+                ref={active ? watchSidebarSelection : undefined} aria-current={active ? "page" : undefined}
+                title={`${space.name} · ${space.machine} · ${space.cwd}`} aria-label={space.name}
+                onClick={() => openSpace(space)}
+                className={cn("flex scroll-mt-12 scroll-mb-6 flex-col items-center gap-1 rounded-xl py-1", SIMPLE_ROW_FOCUS, active ? rowSelectedSurface : "hover:bg-raised")}>
+                <span className="flex items-center gap-1">
+                  <SpaceBadge name={space.name} color={space.color} size="md" />
+                  <AgentStatusRing {...status} />
+                </span>
+                <span className="w-full truncate text-[11px] leading-4">{space.name}</span>
+              </button>
+            );
+          })}
+          {!isSearchMode && addMachine}
+        </section>
+      ) : !isSearchMode && (
         <section aria-label={t("externalAgents.herdr.spaces")} className="flex flex-col gap-0.5">
           <div className="flex h-6 items-center justify-between px-2.5">
             <span className="text-[11px] font-medium tracking-wide text-ink-tertiary">
@@ -721,20 +731,11 @@ export function SidebarExternalAgents({
               {remote.spaces.map(renderSpaceRow)}
             </div>
           ))}
-
-          {/* + 添加机器 */}
-          <button
-            type="button"
-            onClick={() => setSpawnPresets({ machine: "wsl", program: "shell", addMachine: true })}
-            className="mt-0.5 flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-start text-[12px] text-ink-tertiary transition-colors hover:bg-raised hover:text-ink-secondary"
-          >
-            <Plus size={12} aria-hidden="true" />
-            <span>{t("externalAgents.herdr.addMachine")}</span>
-          </button>
+          {addMachine}
         </section>
       )}
 
-      {isSearchMode && filteredSpaces.length > 0 && (
+      {!iconOnly && isSearchMode && filteredSpaces.length > 0 && (
         <section aria-label={t("externalAgents.herdr.spaces")} className="flex flex-col gap-0.5">
           <div className="px-2.5 pt-1 text-[11px] font-medium tracking-wide text-ink-tertiary">{t("externalAgents.herdr.spaces")}</div>
           {filteredSpaces.map(renderSpaceRow)}

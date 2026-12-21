@@ -353,12 +353,11 @@ export function updateHerdrSplitRatio(
   splitId: string,
   ratio: number,
 ): HerdrPaneNode {
-  const clamped = Math.max(0.12, Math.min(0.88, ratio));
   if (root.kind === "leaf") return root;
-  if (root.id === splitId) return { ...root, ratio: clamped };
+  if (root.id === splitId) return { ...root, ratio };
   return {
     ...root,
-    first: updateHerdrSplitRatio(root.first, splitId, clamped),
-    second: updateHerdrSplitRatio(root.second, splitId, clamped),
+    first: updateHerdrSplitRatio(root.first, splitId, ratio),
+    second: updateHerdrSplitRatio(root.second, splitId, ratio),
   };
 }

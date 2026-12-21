@@ -7036,5 +7036,8 @@
   "botSettings.sections.memory": "Bellek",
   "keys.section.voice": "Ses ve aramalar",
   "settings.simple.deviceNotifications": "Yalnızca uygulama açıkken. Sorular, onaylar ve uyarılar her zaman gösterilir.",
-  "devices.reach.relayConnecting": "{app} üzerinden her yerden erişim, bağlantı kurulunca çalışır."
+  "devices.reach.relayConnecting": "{app} üzerinden her yerden erişim, bağlantı kurulunca çalışır.",
+  "externalAgents.herdr.restorePane": "Terminali geri yükle: {name}",
+  "externalAgents.pane.inputCancelled": "{name} için giriş iptal edildi.",
+  "externalAgents.pane.pasteFailed": "{name} içine yapıştırılamadı."
 }

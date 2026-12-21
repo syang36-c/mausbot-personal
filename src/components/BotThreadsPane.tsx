@@ -3,7 +3,6 @@ import { FolderPlus, ListChecks, MoreHorizontal, SquarePen } from "lucide-react"
 import type { Bot } from "@/state/store";
 import { isNewChatThread } from "@/state/new-chat";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import { botForSide } from "@/state/team-side";
 import { t } from "@/lib/i18n";
 import { localizedTaskTitle } from "@/lib/task-title";
 import { liveActivityLabel, sidebarMessage } from "@/lib/live-activity";
@@ -18,7 +17,8 @@ import { shortcutLabel } from "./ShortcutHint";
 import { BotThreadList, botRowProps, useVisibleMessages } from "./Sidebar";
 import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
 import { SIMPLE_ROW_FOCUS } from "./SidebarSimpleTop";
-import { useConversationSide } from "./TeamSideSwitch";
+import { useThreadAccess } from "./TeamSideSwitch";
+import { SidebarBotActivity } from "./SidebarBotActivity";
 import { sidebarState } from "./sidebar-state";
 
 const noMenu = () => {};
@@ -36,12 +36,8 @@ type PaneProps = {
 };
 
 export function BotThreadsPane({ bot, ...props }: PaneProps) {
-  const target = bot.switchingTo ?? bot.threadId;
-  const side = useConversationSide(bot, target);
-  const shown = side && (isNewChatThread(target) ? "me" : side);
-  const readOnly = shown === "team" || bot.yourAccess === "view";
+  const { side: shown, readOnly, bot: filtered } = useThreadAccess(bot);
   const scope = `${bot.id}:${shown ?? ""}`;
-  const filtered = shown ? botForSide(bot, shown) : bot;
   const freshConversation = !shown || bot.tasks?.filter(task => !task.routineRunId).length === filtered.tasks?.filter(task => !task.routineRunId).length;
   return <ThreadPane key={`${scope}:${readOnly}`} {...props} scope={scope} bot={filtered} readOnly={readOnly} freshConversation={freshConversation} />;
 }
@@ -136,6 +132,7 @@ function ThreadPane({ bot, hidden = false, threadsPaneToggle, width = THREADS_PA
       <div ref={list} data-bot-threads-scroll="" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 [scrollbar-width:thin]">
         <BotThreadList {...row} reveal={reveal} activityLabel={liveActivityLabel(sidebarMessage(lastNonReceipt(visible)))} others={ALL_THREADS}
           pane paneHidden={hidden} paneReadOnly={readOnly} freshConversation={freshConversation} bulkRequest={bulkRequest} onBulkActiveChange={setSelecting} />
+        <SidebarBotActivity bot={bot} rowThreadId={bot.threadId} density={row.density} pendingQueued={row.pendingQueued} dispatch={dispatch} runsOnly showingRun={false} />
       </div>
       {creatingFolder && <BotProjectDialog bot={bot} onCreated={project => { createdFolder.current = project.id; }} onClose={() => setCreatingFolder(false)} />}
       {!hidden && onWidthChange && maxWidth > THREADS_PANE_MIN && <div role="separator" tabIndex={0} aria-orientation="vertical"

@@ -110,13 +110,15 @@ describe("herdr-pty-bridge", () => {
       }),
     });
 
-    expect(ws.sent[0]).toEqual({ type: "ready", terminal: "wsl/t36", cols: 110, rows: 32 });
+    expect(ws.sent).toEqual([]);
 
     // Split a 6-byte UTF-8 Chinese string ("中文") mid-character across two DATA frames on channel 5
     const beforeData = clientToCore.length;
     const utf8Bytes = Buffer.from("中文\r\n", "utf8");
     serverOut.write(encodeFrame(5, 0, utf8Bytes.subarray(0, 2)));
+    expect(ws.sent).toEqual([]);
     serverOut.write(encodeFrame(5, 0, utf8Bytes.subarray(2)));
+    expect(ws.sent[1]).toEqual({ type: "ready", terminal: "wsl/t36", cols: 110, rows: 32 });
 
     expect(clientToCore).toHaveLength(beforeData);
     ws.writes.shift()!();
@@ -172,4 +174,54 @@ describe("herdr-pty-bridge", () => {
     // Kind 2 = CLOSE on ws disconnect
     expect(ch5Frames.some((f) => f.kind === 2)).toBe(true);
   });
+});
+
+it("attaches a background pane without a foreground pulse and distinguishes transport loss from exit", async () => {
+  const ws = new FakeWebSocket();
+  const readable = new PassThrough();
+  const frames: Buffer[] = [];
+  const attached = attachHerdrPtyWebSocket(ws as unknown as WebSocket, {
+    terminalOrAgentId: "t1",
+    endpoint: { kind: "socket", path: "/fixture", hostKind: "wsl-local" },
+    openRawStream: () => ({
+      readable,
+      write: (chunk, cb) => { if (Buffer.isBuffer(chunk)) frames.push(chunk); cb?.(); },
+      close: () => readable.end(),
+    }),
+  });
+  ws.clientSendJson({ type: "focus", focused: false });
+  await Promise.resolve();
+  readable.write('{"result":{"framed":true}}\n');
+  readable.write(encodeFrame(0, 0, Buffer.from('{"id":2,"result":{"channel":7}}')));
+  await attached;
+  expect(frames.slice(1)).toEqual([
+    encodeFrame(7, 3, Buffer.from([120, 0, 36, 0])),
+    encodeFrame(7, 4, Buffer.from([0])),
+  ]);
+  readable.emit("close");
+  expect(ws.closed).toBe(true);
+  expect(ws.sent.some(message => message.type === "exit")).toBe(false);
+});
+
+it("announces ready only after forwarding the initial terminal state", async () => {
+  const ws = new FakeWebSocket();
+  const readable = new PassThrough();
+  const attached = attachHerdrPtyWebSocket(ws as unknown as WebSocket, {
+    terminalOrAgentId: "t1",
+    endpoint: { kind: "socket", path: "/fixture", hostKind: "wsl-local" },
+    openRawStream: () => ({ readable, write: (_chunk, cb) => cb?.(), close: () => readable.end() }),
+  });
+  await Promise.resolve();
+  readable.write('{"result":{"framed":true}}\n');
+  readable.write(encodeFrame(0, 0, Buffer.from('{"id":2,"result":{"channel":7}}')));
+  const bridge = await attached;
+  expect(ws.sent).toEqual([]);
+  readable.write(encodeFrame(7, 0, Buffer.from("\x1b[?2004h")));
+  readable.write(encodeFrame(7, 0, Buffer.from("next")));
+  expect(ws.sent).toEqual([
+    { type: "data", data: "\x1b[?2004h" },
+    { type: "ready", terminal: "t1", cols: 120, rows: 36 },
+    { type: "data", data: "next" },
+  ]);
+  bridge.close();
 });

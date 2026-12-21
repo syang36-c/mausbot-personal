@@ -13397,7 +13397,7 @@
   "externalAgents.pane.closeBusyBody": "「{names}」仍在工作或等待你的回答。关闭会结束它，进行中的工作会丢失。",
   "externalAgents.herdr.detached": "分离 HEAD",
   "externalAgents.herdr.minimized": "已最小化",
-  "externalAgents.herdr.restorePane": "放回分屏：{name}",
+  "externalAgents.herdr.restorePane": "恢复终端：{name}",
   "externalAgents.herdr.shortcutsHint": "Ctrl+Shift+D/E 分屏 · Ctrl+Shift+Z 最大化",
   "externalAgents.spaceMenu.deleteTitle": "删除空间「{name}」？",
   "externalAgents.spaceMenu.deleteBody": "其中的终端（{count} 个）会被关闭，在其中运行的智能体也会停止。",
@@ -14816,5 +14816,7 @@
   "native.cloud.copy.otherCloud": "已登录另一个账号，因此拷贝已停止。",
   "herdr.document.pathLabel": "文档路径",
   "herdr.document.viewModeLabel": "文档视图模式",
-  "browser.stream.sandboxSetupSteps": "浏览器沙盒设置步骤"
+  "browser.stream.sandboxSetupSteps": "浏览器沙盒设置步骤",
+  "externalAgents.pane.inputCancelled": "已取消向 {name} 发送待处理的输入。",
+  "externalAgents.pane.pasteFailed": "无法粘贴到 {name}。"
 }

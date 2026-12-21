@@ -251,6 +251,13 @@ describe("the pill's conversations menu", () => {
     vi.restoreAllMocks();
   });
 
+  it("stays on the private side after archiving when the main thread is outside the menu", () => {
+    render(pepper([task("a", "Private notes", 3, { private: true }), task("b", "Trip", 1, { private: true })], "a"));
+    act(() => trigger().click());
+    act(() => q('[data-menu-key="archive-thread"]')!.click());
+    expect(sent()[0]).toEqual({ type: "switchTask", botId: "pepper", threadId: "b" });
+  });
+
   it("offers no Archive on the main thread, a thread at work, or to a view-only person", () => {
     for (const [bot, why] of [
       [pepper(THREADS, "sales"), "the main thread"],

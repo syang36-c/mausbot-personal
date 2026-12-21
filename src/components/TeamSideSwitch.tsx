@@ -6,7 +6,8 @@ import { hiddenFromSidebar } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { openBot, type AppState, type Bot, type Group } from "@/state/store";
-import { listedSide, setTeamSide, showTeamSide, sideOfThread, teamSide, teamSideView, useTeamSide, type TeamSide } from "@/state/team-side";
+import { botForSide, listedSide, setTeamSide, showTeamSide, sideOfThread, teamSide, teamSideView, useTeamSide, type TeamSide } from "@/state/team-side";
+import { isNewChatThread } from "@/state/new-chat";
 import { useStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { markTeamPrivateChatsLineSaid } from "./TeamPrivateChatsLine";
@@ -32,10 +33,21 @@ export function useTeamSideLists(state: Pick<AppState, "bots" | "groups" | "conf
 }
 
 /** The side the conversation a bot has on screen is listed on, on a team's Cloud; null anywhere else. */
-export function useConversationSide(bot: Bot, threadId = bot.threadId): TeamSide | null {
+export function useConversationSide(bot: Bot | undefined, threadId?: string): TeamSide | null {
   const onTeam = useStoreSelector((state) => Boolean(state.config?.team));
   const { team } = useTeamSide();
-  return onTeam && team ? listedSide(bot, threadId) : null;
+  if (!onTeam || !team || !bot) return null;
+  const id = threadId ?? bot.threadId;
+  return isNewChatThread(id) ? "me" : listedSide(bot, id);
+}
+
+export function threadReadOnly(bot: Bot, side: TeamSide | null): boolean {
+  return side === "team" || bot.yourAccess === "view";
+}
+
+export function useThreadAccess(bot: Bot) {
+  const side = useConversationSide(bot, bot.switchingTo ?? bot.threadId);
+  return { side, readOnly: threadReadOnly(bot, side), bot: side ? botForSide(bot, side) : bot };
 }
 
 /** The private chats' own sentence says what the switch's tooltip says, so the switch being seen counts as it said. */

@@ -5466,5 +5466,8 @@
   "settings.simple.deviceNotifications": "Nur solange die App geöffnet ist. Fragen, Freigaben und Warnungen erscheinen immer.",
   "settings.deviceNotifications.subtitle": "Zeigt hier eine Benachrichtigung, wenn ein Bot fertig ist, solange diese App geöffnet ist. Freigaben, Fragen und Warnungen erscheinen immer.",
   "update.card.title": "Update verfügbar",
-  "devices.reach.relayConnecting": "Überall über {app} funktioniert, sobald die Verbindung steht."
+  "devices.reach.relayConnecting": "Überall über {app} funktioniert, sobald die Verbindung steht.",
+  "externalAgents.herdr.restorePane": "Terminal wiederherstellen: {name}",
+  "externalAgents.pane.inputCancelled": "Eingabe für {name} abgebrochen.",
+  "externalAgents.pane.pasteFailed": "Einfügen in {name} fehlgeschlagen."
 }

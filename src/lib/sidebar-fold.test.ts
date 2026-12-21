@@ -10,6 +10,16 @@ const fitsAt = (width: number) => ({ wide: width >= minWidth(SIDEBAR_AND_PANEL_F
 const folds = (panels: Partial<OpenSidePanels>, width: number) => sidebarFoldsForPanel({ ...none, ...panels }, fitsAt(width));
 
 describe("when the sidebar folds beside a side panel", () => {
+  it("prefers the rail only when it makes room for the requested threads pane", () => {
+    const withRoom = (room: number) => sidebarFoldsForPanel({ ...none, simple: false, wide: true }, fitsAt(1280), {
+      room, sidebarWidth: 280, paneWidth: 320,
+    });
+    expect(withRoom(399)).toBe(false);
+    expect(withRoom(400)).toBe(true);
+    expect(withRoom(599)).toBe(true);
+    expect(withRoom(600)).toBe(false);
+  });
+
   it("sets the narrow fit at the open sidebar, a 440 chat and a 320 panel", () => {
     expect(minWidth(SIDEBAR_AND_NARROW_PANEL_FIT)).toBe(280 + 440 + 320);
   });

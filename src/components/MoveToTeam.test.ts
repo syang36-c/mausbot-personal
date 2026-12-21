@@ -197,3 +197,11 @@ it("a new page and an older main without the coded bridge: main's English", asyn
   expect(page.moveToTeamCoded).toBeUndefined();
   expect((await confirmMove()).html).toContain("You're not in that team.");
 });
+
+it("names a folded team pointer and keeps the destination in its tooltip", () => {
+  const bots = [{ ...SCOUT, hidden: true, movedTo: { team: ACME, state: "moved", at: 1 } }] as Bot[];
+  const rows = () => MovedBotRows({ bots, compact: true });
+  expect(html(rows)).toContain('title="Scout moved to Acme"');
+  button(rows, "Scout")!.props.onClick!();
+  expect(page.openTeam).toHaveBeenCalledWith("team-acme");
+});

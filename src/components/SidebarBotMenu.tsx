@@ -29,6 +29,8 @@ import { useMoveToPlace } from "./MoveToPlace";
 import { moveActions, moveToRows } from "./MoveTo";
 import { useMoveToTeam } from "./MoveToTeam";
 import type { MenuState } from "./Sidebar";
+import type { TeamSide } from "@/state/team-side";
+import { threadReadOnly } from "./TeamSideSwitch";
 import { departmentNames, moveBotsToSection, useMayMoveBots } from "./bot-sections";
 import { tilePinned } from "@/lib/sidebar-layout";
 import { withSidebarMove } from "./sidebar-move";
@@ -43,6 +45,7 @@ const sameStrings = (a: readonly string[], b: readonly string[]) => a.length ===
 type Flyout = "more" | "move" | "publish" | "place";
 
 export function BotContextMenu({
+  side = null,
   menu,
   onClose,
   onArchive,
@@ -54,6 +57,7 @@ export function BotContextMenu({
   onNewSection,
   tiles,
 }: {
+  side?: TeamSide | null;
   menu: MenuState | null;
   onClose: () => void;
   onArchive: (bot: Bot) => void;
@@ -191,6 +195,7 @@ export function BotContextMenu({
   });
 
   if (!motion.shown || !bot || !shown) return <>{clearThreads.dialog}{moveToTeam.dialog}{moveToCloud.dialog}{moveToPlace.dialog}</>;
+  const readOnly = threadReadOnly(bot, side);
   const canCoordinate = engine?.capabilities?.agentsMcp === true;
   const archiveBlocked = visibleBotCount <= 1;
   const archiveHint = archiveBlocked ? t("sidebar.bot.archiveBlockedLast") : undefined;
@@ -352,7 +357,7 @@ export function BotContextMenu({
       if (!store.state().settingsOpen) dispatch({ type: "toggleSettings", open: true });
     });
     const owner = team && mayChangeOwner(bot, team) ? item(<Users size={16} className="text-ink-secondary" />, ownerMenuLabel(bot, team), () => pickOwnerOf(bot, team, shown)) : null;
-    const rows = member ? [] : allThreadRows(bot);
+    const rows = member || readOnly ? [] : allThreadRows(bot);
     const threadDeletes = [
       ...(rows.length >= 2 ? [item(<Trash2 size={16} />, t("task.deleteAllConversations"), () => clearThreads.ask(bot.id), { danger: true })] : []),
       ...(closedThreadRows(rows).length > 0 ? [item(<Trash2 size={16} />, t("task.deleteClosedConversations"), () => clearThreads.ask(bot.id, "closed"), { danger: true })] : []),
@@ -378,13 +383,13 @@ export function BotContextMenu({
       ...deleteAll,
     ];
     // Simple view hides the thread list: start one, see them all (the panel's Threads page), and choose the one it opens.
-    const newThread = bot.yourAccess === "view" ? null : item(<SquarePen size={16} className="text-ink-secondary" />, t("task.newShort"), () => dispatch({ type: "newTask", botId: bot.id }), { trailing: newThreadHint });
+    const newThread = readOnly ? null : item(<SquarePen size={16} className="text-ink-secondary" />, t("task.newShort"), () => dispatch({ type: "newTask", botId: bot.id }), { trailing: newThreadHint });
     const viewThreads = item(<List size={16} className="text-ink-secondary" />, t("sidebar.bot.simple.viewThreads"), () => {
       openForSettings();
       openBotSettings(dispatch, "history", { botId: bot.id, page: "threads" });
     });
     const openTask = selectedIsBot ? bot.tasks?.find((task) => task.threadId === bot.threadId) : undefined;
-    const setMain = remoteClient || admin !== true || !openTask || openTask.routineRunId || openTask.private || isArchived(openTask) ? null : item(
+    const setMain = readOnly || remoteClient || admin !== true || !openTask || openTask.routineRunId || openTask.private || isArchived(openTask) ? null : item(
       <Star size={16} className="text-ink-secondary" />, t("sidebar.bot.simple.setMainThread"),
       () => dispatch({ type: "updateBot", botId: bot.id, patch: { mainThreadChoice: bot.threadId } }),
       bot.mainThreadId === bot.threadId ? { disabled: true, hint: t("sidebar.bot.simple.isMainThread") } : undefined,
@@ -441,13 +446,13 @@ export function BotContextMenu({
       style={{ top: shown.y, left: shown.x }}
       className={cn("fixed z-40 max-h-[calc(100dvh-16px)] w-max min-w-[198px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain", MENU_SHEET, motion.className)} {...motion.exitProps}
     >
-      {showThreads && bot.yourAccess !== "view" && <>
+      {showThreads && !readOnly && <>
         {item(<SquarePen size={16} className="text-ink-secondary" />, t("task.newShort"), () => dispatch({ type: "newTask", botId: bot.id }), { trailing: newThreadHint })}
         {admin && item(<FolderOpen size={16} className="shrink-0 text-ink-secondary" />, t("task.folder.new"), () => onNewTaskFolder(bot.id))}
         {item(<FolderPlus size={16} className="text-ink-secondary" />, t("folder.new"), () => onNewFolder(bot.id))}
       </>}
-      {!member && item(<Trash2 size={16} />, t("task.deleteAll"), () => clearThreads.ask(bot.id), { danger: true })}
-      {!member && closedThreadRows(allThreadRows(bot)).length > 0 && item(<Trash2 size={16} />, t("task.deleteClosed"), () => clearThreads.ask(bot.id, "closed"), { danger: true })}
+      {!member && !readOnly && item(<Trash2 size={16} />, t("task.deleteAll"), () => clearThreads.ask(bot.id), { danger: true })}
+      {!member && !readOnly && closedThreadRows(allThreadRows(bot)).length > 0 && item(<Trash2 size={16} />, t("task.deleteClosed"), () => clearThreads.ask(bot.id, "closed"), { danger: true })}
       {divider("threads")}
       {team && mayChangeOwner(bot, team) && item(<Users size={16} className="text-ink-secondary" />, ownerMenuLabel(bot, team), () => pickOwnerOf(bot, team, shown))}
       {remoteClient ? [
