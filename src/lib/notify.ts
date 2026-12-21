@@ -34,8 +34,8 @@ export function showNotification(
   if (!spend && !reminder && document.hasFocus() && visibleThreadId === frame.threadId) return;
   if (Notification.permission !== "granted") return;
 
-  // Entries saved before the harness spoke plain text still carry Markdown.
-  const body = plainPreviewText(frame.body);
+  // Entries saved before the harness spoke plain text still carry Markdown; a reminder is the person's own words, whole.
+  const body = reminder ? frame.body : plainPreviewText(frame.body);
   const sticky = STAYS_UP_KINDS.has(frame.kind);
   // The conversation's later news replaces neither a banner that stays up nor another reminder.
   const tag = spend ? "openmausbot:spend" : `openmausbot:${frame.botId}:${frame.threadId}${reminder ? `:${frame.id}` : sticky ? ":waiting" : ""}`;

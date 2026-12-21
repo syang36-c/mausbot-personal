@@ -442,6 +442,14 @@ class DecodingTest {
     }
 
     @Test
+    fun decodesWhichNotificationsWereRead() {
+        val stream = CompanionJson.decodeFromString<StreamFrame>(
+            """{"kind":"notifications.read","seq":13,"threadId":"t1","ids":["n1","n2"]}""",
+        )
+        assertEquals(Frame.NotificationsRead("t1", listOf("n1", "n2")), stream.frame)
+    }
+
+    @Test
     fun unknownMessageKindDecodesAndKeepsItsText() {
         val message = CompanionJson.decodeFromString<Message>(
             """{"id":"m1","role":"bot","kind":"webhook","at":1,"text":"Stripe fired"}""",

@@ -108,6 +108,8 @@ class InMemoryRosterSnapshotStore : RosterSnapshotStore {
 /** Local notification surface fed by live/replayed notify frames. */
 interface NotificationSink {
     fun deliver(notification: NotificationFrame, sequence: Int?)
+    /** Takes down what was shown for these notifications. A reminder's stays until the person dismisses it. */
+    fun dismiss(ids: List<String>) = Unit
     fun setBadge(count: Int)
 }
 

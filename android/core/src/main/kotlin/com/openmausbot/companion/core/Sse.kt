@@ -161,6 +161,7 @@ object SseDiagnostics {
         "departmentMeta",
         "sections",
         "notify",
+        "notifications.read",
         "screen",
         "computer",
         "config",

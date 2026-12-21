@@ -22,6 +22,7 @@ function harness(over: Partial<CheckBackDeps> = {}, dir = mkdtempSync(join(tmpdi
     started: [] as Array<{ id: string; threadId: string; prompt: string; origin: unknown; ownerLine?: string }>,
     refuseStart: null as string | null,
     rang: [] as string[],
+    failed: [] as string[],
     posted: [] as string[],
   };
   let lineId = 0;
@@ -36,6 +37,7 @@ function harness(over: Partial<CheckBackDeps> = {}, dir = mkdtempSync(join(tmpdi
       h.started.push({ id: record.id, threadId: record.threadId, prompt, origin: record.origin, ownerLine: record.ownerLine });
     },
     ring: (record) => { h.rang.push(record.note); },
+    failed: (record, why) => { h.failed.push(`${record.note}: ${why}`); },
     post: (record) => { h.posted.push(record.note); },
     log: () => {},
     ...over,
@@ -210,6 +212,7 @@ describe("check-backs", () => {
     await again.manager.tick();
     expect(again.h.started).toEqual([]);
     expect([...again.h.lines.values()][0]).toMatchObject({ status: "failed" });
+    expect(again.h.failed).toEqual(["see if CI passed: MausBot stopped while it was starting this; it was not started again."]);
   });
 
   it("cancels: the line says so and nothing runs", async () => {
@@ -307,6 +310,7 @@ describe("check-backs", () => {
     stored.h.clock += START_RETRY_MS;
     await stored.manager.tick();
     expect([...stored.h.lines.values()].at(-1)).toMatchObject({ status: "failed", why: "This bot is paused." });
+    expect(stored.h.failed).toEqual(["see if CI passed: This bot is paused."]);
     expect(stored.manager.nextDueAt()).toBeNull();
   });
 

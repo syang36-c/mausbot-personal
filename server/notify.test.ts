@@ -68,6 +68,7 @@ describe("buildNotification", () => {
 
   it("still tells the person a reminder they asked that bot for", () => {
     expect(buildNotification("reminder", { ...bot, notifications: false }, "thread-1", "Call the bank")).toMatchObject({ kind: "reminder", body: "Call the bank" });
+    expect(buildNotification("reminder", bot, "thread-1", "```git push```")?.body).toBe("```git push```");
   });
 
   it("does not buzz for a finish with nothing to say", () => {

@@ -95,6 +95,7 @@ export function installDesktopNotifications({
   // Electron drops a notification's handlers once nothing holds it, so each is held until it is replaced or dismissed.
   const live = new Map();
   const idOf = new WeakMap();
+  const loading = new Set();
   let waiting = null;
   let last;
   let refusedThisRun = false;
@@ -170,10 +171,14 @@ export function installDesktopNotifications({
     const click = wantsPage ? { kbPath } : target;
     const place = { origin, profile: profile() };
     const key = `${origin}\n${place.profile ?? ""}\n${text(tag) || ("capture" in target ? target.capture.id : threadId)}`;
+    const known = typeof id === "string" && ID.test(id), loads = `${origin}\n${place.profile ?? ""}\n${id}`;
+    if (known) loading.add(loads);
     const image = await pictureOf(origin, picture);
+    // Read while its picture loaded: it has done its work.
+    if (known && !loading.delete(loads)) return true;
     // timeoutType is Windows and Linux only (Electron 43); macOS keeps a banner up by the person's own Alerts setting.
     const shown = new Notification({ title: text(title), body: text(body), silent: silent === true, ...(sticky === true ? { timeoutType: "never" } : {}), ...(image ? { icon: image } : {}) });
-    if (typeof id === "string" && ID.test(id)) idOf.set(shown, id);
+    if (known) idOf.set(shown, id);
     const replaced = live.get(key);
     live.set(key, shown);
     replaced?.close();
@@ -188,6 +193,7 @@ export function installDesktopNotifications({
     const origin = askingOrigin(event);
     if (!origin || !Array.isArray(ids)) return false;
     const place = `${origin}\n${profile() ?? ""}\n`;
+    for (const id of ids) loading.delete(`${place}${id}`);
     for (const [key, banner] of live) {
       if (!key.startsWith(place) || !ids.includes(idOf.get(banner))) continue;
       live.delete(key);

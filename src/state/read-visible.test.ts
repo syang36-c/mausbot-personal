@@ -289,3 +289,17 @@ describe("a blank new chat of the bot whose conversation is still open underneat
     expect(visibleNotificationThread({ ...blank, groups: [] } as never, "main")).toBeNull();
   });
 });
+
+describe("the app's settings open over a conversation", () => {
+  const covered = { selectedId: "bot", activeView: "chat", forkPanel: null, appSettingsOpen: true, groups: [],
+    bots: [{ id: "bot", threadId: "main" }] } as unknown as AppState;
+
+  it("neither reads the conversation behind them nor holds back a notification for it", () => {
+    const read: string[] = [];
+    const announced = { id: "bot", unread: true, tasks: [{ threadId: "main", unread: true, updatedAt: 10 }] } as unknown as BotAnnouncement;
+    markVisibleBotThreadsRead(covered, announced, true, (_path, threadId) => read.push(threadId));
+    expect(read).toEqual([]);
+    expect(visibleNotificationThread(covered, "main")).toBeNull();
+    expect(visibleNotificationThread({ ...covered, appSettingsOpen: false }, "main")).toBe("main");
+  });
+});

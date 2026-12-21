@@ -164,6 +164,16 @@ test("reading a notification takes down its banner in that place only, and only 
   assert.deepEqual(w.banners.map((banner) => banner.closed), [true, false, true]);
 });
 
+test("a notification read while its picture loads shows no banner", async () => {
+  let loaded;
+  const w = world({ picture: () => new Promise((resolve) => { loaded = resolve; }) });
+  const shown = w.show({ ...NOTE, id: "n-1", picture: "/avatar.png" });
+  await w.dismiss(["n-1"]);
+  loaded("png");
+  assert.equal(await shown, true);
+  assert.equal(w.banners.length, 0);
+});
+
 test("one banner per tag, as a page's tag does; the one replaced no longer opens anything", async () => {
   const w = world();
   await w.show();

@@ -50,9 +50,17 @@ export function createNotificationRoutes(deps: {
   recent: (reader) => recentNotificationLog(undefined, reader),
   markRead: markNotificationLogRead,
   clear: clearNotificationLog,
-}, listed: NotificationListed = notificationListedFor()): RouteHandler {
+}, listed: NotificationListed = notificationListedFor(), broadcast: (payload: Record<string, unknown>, options?: { person?: string }) => void = () => {}): RouteHandler {
   const visible = (listing: NotificationListing) => deps.recent(listing.reader).filter(listing);
-  const markRead = (ids: string[], reader: string | undefined) => (reader === undefined ? deps.markRead(ids) : deps.markRead(ids, reader));
+  /** Every open app of the reader's drops what they read here, as it does for a conversation they open. */
+  const markRead = (entries: NotificationLogEntry[], reader: string | undefined) => {
+    const ids = entries.map((entry) => entry.id);
+    if (reader === undefined) deps.markRead(ids); else deps.markRead(ids, reader);
+    for (const threadId of new Set(entries.map((entry) => entry.threadId))) {
+      const payload = { kind: "notifications.read", threadId, ids: entries.filter((entry) => entry.threadId === threadId).map((entry) => entry.id) };
+      if (reader === undefined) broadcast(payload); else broadcast(payload, { person: reader });
+    }
+  };
   const clear = (ids: string[], reader: string | undefined) => (reader === undefined ? deps.clear(ids) : deps.clear(ids, reader));
   return async ({ res, url, path, method, auth, json }) => {
     if (method === "GET" && path === "/api/notifications") {
@@ -61,7 +69,7 @@ export function createNotificationRoutes(deps: {
     if (method !== "POST") return PASS;
     const listing = listed(auth);
     if (path === "/api/notifications/read-all") {
-      const unread = visible(listing).filter((entry) => !entry.read).map((entry) => entry.id);
+      const unread = visible(listing).filter((entry) => !entry.read);
       if (unread.length) markRead(unread, listing.reader);
       return json(res, 200, { ok: true });
     }
@@ -75,8 +83,9 @@ export function createNotificationRoutes(deps: {
     }
     const m = path.match(/^\/api\/notifications\/([\w-]+)\/read$/);
     if (!m) return PASS;
-    if (!visible(listing).some((entry) => entry.id === m[1])) return json(res, 404, userError("serverError.notification.missing"));
-    markRead([m[1]!], listing.reader);
+    const entry = visible(listing).find((candidate) => candidate.id === m[1]);
+    if (!entry) return json(res, 404, userError("serverError.notification.missing"));
+    markRead([entry], listing.reader);
     return json(res, 200, { ok: true });
   };
 }

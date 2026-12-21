@@ -37,6 +37,13 @@ class NotificationMappingTest {
     }
 
     @Test
+    fun aReadElsewhereTakesDownAnythingButAReminder() {
+        assertEquals("n1", NotificationMapping.readableId(frame("done").copy(id = "n1")))
+        assertEquals(null, NotificationMapping.readableId(frame("reminder").copy(id = "n1")))
+        assertTrue(NotificationMapping.isHighImportance(frame("reminder")))
+    }
+
+    @Test
     fun dedupeIdMatchesIosContract() {
         val notification = frame("approval", threadId = "thread-9", title = "Allow?")
         assertEquals("openmaus.thread-9.42", NotificationMapping.dedupeId(notification, 42))

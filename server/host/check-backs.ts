@@ -69,6 +69,8 @@ export interface CheckBackDeps {
   ring(record: CheckBackRecord): void;
   /** Writes a reminder's words into its conversation as the bot's message. */
   post(record: CheckBackRecord): void;
+  /** It could not be started and will not be tried again: tells the person. */
+  failed(record: CheckBackRecord, why: string): void;
   /** Someone other than the server's own person may sign in now. Security: a check-back joins the chat it was set in,
    * so while a guest could write there it neither keeps nor uses the lent computer: read when set and again at start. */
   guests?(): boolean;
@@ -149,6 +151,7 @@ export function createCheckBacks(deps: CheckBackDeps) {
     commit(() => { records = records.filter((other) => other.id !== record.id); });
     waitUntil.delete(record.id);
     drawLine(record, line);
+    if (line.status === "failed" && deps.alive(record.botId, record.threadId)) deps.failed(record, line.why ?? "");
   }
 
   /** Pending ones whose bot and chat are still here; the others are dropped, so nothing of a gone chat stays on disk. */

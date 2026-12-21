@@ -22,7 +22,8 @@ async function serve(
   reaches?: (auth: RequestAuth, entry: NotificationLogEntry) => boolean,
 ) {
   const deps = { recent: vi.fn(() => entries), markRead: vi.fn(), clear: vi.fn() };
-  const routes = [createNotificationRoutes(deps, notificationListedFor(shown, reaches))];
+  const announced = vi.fn();
+  const routes = [createNotificationRoutes(deps, notificationListedFor(shown, reaches), announced)];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const handled = await dispatchRoutes(routes, {
@@ -34,7 +35,7 @@ async function serve(
   servers.push(server);
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { deps, base };
+  return { deps, base, announced };
 }
 
 describe("notification routes", () => {
@@ -46,12 +47,13 @@ describe("notification routes", () => {
   });
 
   it("marks one entry read, and all entries read", async () => {
-    const { base, deps } = await serve();
+    const { base, deps, announced } = await serve();
     expect((await fetch(`${base}/api/notifications/n1/read`, { method: "POST" })).status).toBe(200);
     expect(deps.markRead).toHaveBeenLastCalledWith(["n1"]);
     expect((await fetch(`${base}/api/notifications/read-all`, { method: "POST" })).status).toBe(200);
     expect(deps.markRead).toHaveBeenLastCalledWith(["n1"]);
     expect(deps.markRead).toHaveBeenCalledTimes(2);
+    expect(announced.mock.calls).toEqual([[{ kind: "notifications.read", threadId: "t1", ids: ["n1"] }], [{ kind: "notifications.read", threadId: "t1", ids: ["n1"] }]]);
   });
 
   it("marks read only what the viewer's own list shows", async () => {

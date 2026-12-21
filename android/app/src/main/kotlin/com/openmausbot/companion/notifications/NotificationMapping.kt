@@ -31,7 +31,10 @@ object NotificationMapping {
         return "openmaus.${notification.threadId}.$suffix"
     }
 
-    fun isHighImportance(notification: NotificationFrame): Boolean = notification.isBlocking
+    fun isHighImportance(notification: NotificationFrame): Boolean = notification.isBlocking || notification.kind == "reminder"
+
+    /** The id a read elsewhere takes this notification down by; none for a reminder, which only the person dismisses. */
+    fun readableId(notification: NotificationFrame): String? = notification.id.takeUnless { notification.kind == "reminder" }
 
     /**
      * Shade title: the bot's name only. The server's sentence-style `title`

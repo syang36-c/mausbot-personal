@@ -404,7 +404,7 @@ function NotificationRow({ entry, title, now, bot, threadName, onOpen }: { entry
           )}
           <span className={cn("shrink-0 text-[11px] font-medium", className)}>{t(status)}</span>
         </span>
-        {entry.body && <span className="mt-0.5 block truncate text-[12px] text-ink-secondary">{plainPreviewText(entry.body)}</span>}
+        {entry.body && <span className="mt-0.5 block truncate text-[12px] text-ink-secondary">{entry.kind === "reminder" ? entry.body : plainPreviewText(entry.body)}</span>}
         <span className="mt-0.5 block text-[11px] text-ink-tertiary">{threadUpdatedLabel(entry.at, now)}</span>
       </span>
     </button>

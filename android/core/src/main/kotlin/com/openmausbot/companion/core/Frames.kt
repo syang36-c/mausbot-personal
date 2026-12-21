@@ -34,6 +34,7 @@ data class NotificationFrame(
     val threadId: String,
     val title: String,
     val body: String,
+    val id: String? = null,
 ) {
     /** A bot is stopped on the person: an approval, a question, a password or a sign-in. */
     val isBlocking: Boolean get() = kind in BLOCKING_KINDS
@@ -151,6 +152,8 @@ sealed interface Frame {
     /** The desktop's sidebar section order, whole. */
     data class Sections(val sections: List<String> = emptyList()) : Frame
     data class Notify(val notification: NotificationFrame) : Frame
+    /** Notifications the person read, here or in another app of theirs. */
+    data class NotificationsRead(val threadId: String, val ids: List<String>) : Frame
     data class Screen(val botId: String, val png: String, val mime: String) : Frame
     data class Computer(val botId: String, val state: String) : Frame
     data object Config : Frame
@@ -178,6 +181,7 @@ val Frame.threadId: String?
         is Frame.MessagePatch -> threadId
         is Frame.Thread -> threadId
         is Frame.Notify -> notification.threadId
+        is Frame.NotificationsRead -> threadId
         is Frame.Runtime -> event.threadId
         else -> null
     }
@@ -236,6 +240,10 @@ object FrameSerializer : KSerializer<Frame> {
                 NotificationFrame.serializer(),
                 objectValue.required("notification"),
             ))
+            "notifications.read" -> Frame.NotificationsRead(
+                objectValue.requiredString("threadId"),
+                objectValue.required("ids").jsonArray.mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+            )
             "screen" -> Frame.Screen(
                 botId = objectValue.requiredString("botId"),
                 png = objectValue.requiredString("png"),
@@ -415,6 +423,11 @@ private fun Frame.toJsonObject(output: JsonEncoder): JsonObject = buildJsonObjec
         is Frame.Notify -> {
             put("kind", "notify")
             put("notification", output.json.encodeToJsonElement(NotificationFrame.serializer(), notification))
+        }
+        is Frame.NotificationsRead -> {
+            put("kind", "notifications.read")
+            put("threadId", threadId)
+            put("ids", JsonArray(ids.map(::JsonPrimitive)))
         }
         is Frame.Screen -> {
             put("kind", "screen")

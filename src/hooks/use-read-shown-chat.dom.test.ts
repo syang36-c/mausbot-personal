@@ -16,8 +16,8 @@ const bot = (unread: boolean, updatedAt = 10): Bot => ({
   tasks: [{ threadId: "shown", title: "Shown", createdAt: 1, updatedAt, unread }],
 });
 
-function Shell() {
-  useReadShownChatOnFocus();
+function Shell({ covered = false }: { covered?: boolean }) {
+  useReadShownChatOnFocus(covered);
   return null;
 }
 
@@ -78,4 +78,19 @@ it("keeps a room thread open beside the room when the window gets focus back and
 
   store.dispatch({ type: "select", id: "brand" });
   expect(store.state.forkPanel).toBeNull();
+});
+
+it("leaves the chat behind the app's settings unread on focus, and reads it once they close", () => {
+  const dispatched: Action[] = [];
+  store.dispatch = (action) => dispatched.push(action as Action);
+  store.state = { ...initialState, activeView: "chat", selectedId: "reviewer", bots: [bot(true)] };
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  root = createRoot(document.createElement("div"));
+  flushSync(() => root!.render(createElement(Shell, { covered: true })));
+  window.dispatchEvent(new Event("focus"));
+  expect(dispatched).toEqual([]);
+
+  flushSync(() => root!.render(createElement(Shell, { covered: false })));
+  expect(dispatched).toEqual([{ type: "select", id: "reviewer", keepPanel: true }]);
+  vi.restoreAllMocks();
 });

@@ -507,7 +507,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
 
   useThreadCycleKeys();
   usePanelKeys({ notifications: notificationTray, uncover: drawerOpen ? closeDrawer : hideDrawer });
-  useReadShownChatOnFocus();
+  useReadShownChatOnFocus(appSettingsOpen);
   useEffect(() => {
     if (window.ogb?.setUnreadCount) window.ogb.setUnreadCount(unreadCount);
     else showBrowserUnread(unreadCount);

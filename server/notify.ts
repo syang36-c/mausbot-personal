@@ -59,7 +59,7 @@ export function buildNotification(
 ): Notification | null {
   if (bot.notifications === false && kind !== "reminder") return null;
 
-  const body = summarize(detail);
+  const body = kind === "reminder" ? detail : summarize(detail);
   const language = conversationLanguage(threadId);
   const who = extra?.group ? serverLine(language, "server.notify.inRoom", { bot: bot.name, room: extra.group.name }) : bot.name;
   const title = kind === "secret" ? serverLine(language, "server.notify.secret", { who, label: extra?.label ?? "" })

@@ -1065,6 +1065,7 @@ class Session(
                                 if (payload is Frame.Notify) {
                                     notificationSink.deliver(payload.notification, frame.seq)
                                 }
+                                if (payload is Frame.NotificationsRead) notificationSink.dismiss(payload.ids)
                             }
                         }
                     }

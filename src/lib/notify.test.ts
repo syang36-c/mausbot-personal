@@ -96,12 +96,13 @@ describe("desktop notifications", () => {
   it("rings a reminder with its conversation on screen and finished replies turned off, keeps it up until the person dismisses it, and lets later news replace neither it nor another reminder", () => {
     const { notices } = installNotification("granted", true);
     sounds.finished = false;
-    showNotification({ ...frame, kind: "reminder", id: "r-1" }, vi.fn(), null, frame.threadId);
+    showNotification({ ...frame, kind: "reminder", id: "r-1", body: "```git push```" }, vi.fn(), null, frame.threadId);
     showNotification({ ...frame, kind: "reminder", id: "r-2" }, vi.fn(), null, frame.threadId);
     showNotification({ ...frame, kind: "question", id: "q-1" }, vi.fn());
     expect(notices.map((notice) => [notice.options?.tag, notice.options?.requireInteraction])).toEqual([
       ["openmausbot:bot-1:thread-1:r-1", true], ["openmausbot:bot-1:thread-1:r-2", true], ["openmausbot:bot-1:thread-1:waiting", true],
     ]);
+    expect(notices[0]?.options?.body).toBe("```git push```");
     dismissNotifications(["r-1", "q-1"]);
     expect(notices.map((notice) => notice.closed)).toEqual([false, false, true]);
   });

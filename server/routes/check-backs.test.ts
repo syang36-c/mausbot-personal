@@ -25,7 +25,7 @@ function ctx(path: string, method: string, body?: unknown) {
 function setup(refusal: string | null = null, ownerLine?: string, lends?: boolean) {
   const dir = mkdtempSync(join(tmpdir(), "omb-check-back-routes-"));
   dirs.push(dir);
-  const checkBacks = createCheckBacks({ dataDir: dir, now: () => T0, alive: () => true, busy: () => false, line: (record) => `line-${record.id}`, start: async () => {}, ring: () => {}, post: () => {}, log: () => {} });
+  const checkBacks = createCheckBacks({ dataDir: dir, now: () => T0, alive: () => true, busy: () => false, line: (record) => `line-${record.id}`, start: async () => {}, ring: () => {}, failed: () => {}, post: () => {}, log: () => {} });
   let body: unknown;
   const tool = createCheckBackToolRoutes({
     checkBacks, requireActive: () => {}, botId: () => "scout", threadId: () => "t1", refusal: () => refusal, zone: () => "America/New_York",

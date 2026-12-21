@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -79,14 +80,24 @@ class LocalNotificationPoster(
                 },
             )
             .setCategory(
-                if (notification.isBlocking) NotificationCompat.CATEGORY_ALARM
-                else NotificationCompat.CATEGORY_STATUS,
+                when {
+                    notification.isBlocking -> NotificationCompat.CATEGORY_ALARM
+                    notification.kind == "reminder" -> NotificationCompat.CATEGORY_REMINDER
+                    else -> NotificationCompat.CATEGORY_STATUS
+                },
             )
+        NotificationMapping.readableId(notification)?.let { builder.addExtras(Bundle().apply { putString(EXTRA_NOTIFICATION_ID, it) }) }
         try {
             manager.notify(NotificationMapping.dedupeId(notification, sequence), 0, builder.build())
         } catch (_: SecurityException) {
             // Permission can be revoked between canPost() and notify(). A missed
             // local banner is safer than crashing the live companion session.
+        }
+    }
+
+    override fun dismiss(ids: List<String>) {
+        for (shown in manager.activeNotifications) {
+            if (shown.notification.extras.getString(EXTRA_NOTIFICATION_ID) in ids) manager.cancel(shown.tag, shown.id)
         }
     }
 
@@ -208,6 +219,7 @@ class LocalNotificationPoster(
         const val EXTRA_THREAD_ID = "openmaus.threadId"
         const val EXTRA_BOT_ID = "openmaus.botId"
         const val EXTRA_KIND = "openmaus.kind"
+        private const val EXTRA_NOTIFICATION_ID = "openmaus.notificationId"
 
         /** Permission string for the UI pass's launcher contract. */
         const val POST_NOTIFICATIONS_PERMISSION = Manifest.permission.POST_NOTIFICATIONS

@@ -1888,6 +1888,9 @@ class SessionTest {
         runCurrent()
         assertEquals(1, notifications.delivered.size)
         assertEquals(42, notifications.delivered.single().second)
+        hang.tryEmit(StreamFrame(Frame.NotificationsRead("t1", listOf("n1")), seq = 43))
+        runCurrent()
+        assertEquals(listOf("n1"), notifications.dismissed)
     }
 
     @Test
@@ -2166,8 +2169,12 @@ private class RecordingNotifications : NotificationSink {
     val delivered = mutableListOf<Pair<NotificationFrame, Int?>>()
     var lastBadge = 0
         private set
+    val dismissed = mutableListOf<String>()
     override fun deliver(notification: NotificationFrame, sequence: Int?) {
         delivered += notification to sequence
+    }
+    override fun dismiss(ids: List<String>) {
+        dismissed += ids
     }
     override fun setBadge(count: Int) {
         lastBadge = count
