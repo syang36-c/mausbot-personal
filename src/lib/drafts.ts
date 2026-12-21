@@ -5,7 +5,6 @@ import type { BrowserPick } from "../../shared/browser-pick.js";
 import type { ScreenPick } from "../../shared/screen-pick.js";
 import type { DemonstrationPick } from "../../shared/demonstration.js";
 import { isAttachment, type Attachment } from "./composer-attachments.js";
-import type { Message } from "@/state/store";
 
 const KEY = "omb-drafts";
 const ATTACHMENTS_KEY = "omb-draft-attachments";
@@ -53,7 +52,7 @@ export interface ComposerSendSnapshot extends Omit<FailedComposerSendInput, "rea
   draftId: string;
   revision: number;
   attachments: Attachment[];
-  reply?: Message | null;
+  reply?: { id: string } | null;
 }
 const failedSends = new Map<string, FailedComposerSend[]>();
 const failedSendListeners = new Map<string, Set<(sends: FailedComposerSend[]) => void>>();
@@ -230,18 +229,18 @@ export function discardReplyDraft(draftId: string, threadId: string): void {
   clearReplyDraft(threadId);
 }
 
-export function useReplyDraft(
+export function useReplyDraft<T extends { id: string }>(
   threadId: string,
   draftId: string,
-  messages: Message[],
+  messages: T[],
 ) {
   const resolveReplyMessage = () => {
     const id = replyDraft(threadId);
     if (!id) return null;
     const reply = restoredSends.get(draftId)?.reply;
-    return messages.find((message) => message.id === id) ?? (reply?.id === id ? reply : null);
+    return messages.find((message) => message.id === id) ?? (reply?.id === id ? reply as T : null);
   };
-  const [replyState, setReplyState] = useState<{ threadId: string; message: Message | null }>(() => ({
+  const [replyState, setReplyState] = useState<{ threadId: string; message: T | null }>(() => ({
     threadId,
     message: resolveReplyMessage(),
   }));
@@ -258,7 +257,7 @@ export function useReplyDraft(
     });
   }, [messages, threadId, draftId]);
 
-  const selectReply = useCallback((message: Message) => {
+  const selectReply = useCallback((message: T) => {
     selectReplyDraft(draftId, threadId, message.id);
     setReplyState({ threadId, message });
   }, [draftId, threadId]);
@@ -273,7 +272,7 @@ export function useReplyDraft(
     setReplyState({ threadId, message: null });
   }, [threadId]);
 
-  const restoreReply = useCallback((message: Message, targetThreadId: string) => {
+  const restoreReply = useCallback((message: T, targetThreadId: string) => {
     const currentId = replyDraft(targetThreadId);
     if (currentId && currentId !== message.id) return;
     // Persist before touching React state: this view may have unmounted mid-request.
@@ -693,7 +692,8 @@ export function forgetPendingSend(sendId: string): void {
 export function recoverPendingSends(): void {
   const store = getStore();
   const pending = Object.values(read(getSession(), PENDING_SENDS_KEY)) as ComposerSendSnapshot[];
-  const byDraft = Map.groupBy(pending, (sent) => sent.draftId);
+  const byDraft = new Map<string, ComposerSendSnapshot[]>();
+  for (const sent of pending) byDraft.set(sent.draftId, [...(byDraft.get(sent.draftId) ?? []), sent]);
   for (const [id, sends] of byDraft) {
     for (const sent of sends) {
       if (failedComposerSends(id).some((failed) => failed.sendId === sent.sendId)) continue;

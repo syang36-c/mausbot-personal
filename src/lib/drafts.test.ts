@@ -637,7 +637,7 @@ describe("a send still unanswered when the page reloads", () => {
     rememberPendingSend({ ...sent(id, "answer"), threadId, replyToId: reply.id, reply });
     recoverPendingSends();
     function Target() {
-      return useReplyDraft(threadId, id, []).replyTo?.text;
+      return useReplyDraft<typeof reply>(threadId, id, []).replyTo?.text;
     }
     expect(renderToStaticMarkup(createElement(Target))).toBe("Earlier question");
     expect(takeRestoredSend(id, [])).toMatchObject({ sendId: "answer", replyToId: "old" });

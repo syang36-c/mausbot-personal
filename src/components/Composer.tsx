@@ -209,7 +209,7 @@ export function Composer({
     forgetPendingSend(sent.sendId);
     if (outcome === "restored") {
       picks.restore(sent.draftId, sent.text);
-      if (sent.reply) onRestoreReply?.(sent.reply, sent.threadId);
+      if (sent.reply) onRestoreReply?.(sent.reply as Message, sent.threadId);
     }
     return outcome;
   };
