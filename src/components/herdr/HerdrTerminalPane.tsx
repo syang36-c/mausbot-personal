@@ -4,6 +4,7 @@ import {
 } from "react";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal as XTerm, type IBufferLine, type ILinkHandler } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import {
@@ -51,6 +52,23 @@ const MIN_COLS = 20;
 const MIN_ROWS = 8;
 // xterm 6 FitAddon reserves 14px for the scrollbar when scrollback is enabled.
 const SCROLLBAR_WIDTH = 14;
+
+let acceleratedWebgl: boolean | undefined;
+
+function hasAcceleratedWebgl2(): boolean {
+  if (acceleratedWebgl !== undefined) return acceleratedWebgl;
+  acceleratedWebgl = false;
+  const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+  if (!gl) return false;
+  try {
+    // Chromium 158 can accept failIfMajorPerformanceCaveat on SwiftShader.
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    acceleratedWebgl = !info || !gl.getParameter(info.UNMASKED_RENDERER_WEBGL).includes("SwiftShader");
+    return acceleratedWebgl;
+  } finally {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+}
 
 type TerminalToastState = "copied" | "image-ok" | "image-err" | "uploading" | null;
 
@@ -308,7 +326,24 @@ export function HerdrTerminalPane({
         }
       }
       measureMinimum();
+      const socket = wsRef.current;
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+      }
     };
+    let webgl: WebglAddon | undefined;
+    try {
+      if (hasAcceleratedWebgl2()) {
+        webgl = new WebglAddon();
+        term.loadAddon(webgl);
+        webgl.onContextLoss(() => {
+          webgl?.dispose();
+          fit();
+        });
+      }
+    } catch {
+      webgl?.dispose();
+    }
     fit();
 
     const selectionSub = term.onSelectionChange(() => {
@@ -505,7 +540,6 @@ export function HerdrTerminalPane({
         if (disposed) { ws.close(); return; }
         ws.send(JSON.stringify({ type: "focus", focused: callbacksRef.current.focused }));
         fit();
-        ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
       });
 
       ws.addEventListener("message", (ev) => {
@@ -559,10 +593,6 @@ export function HerdrTerminalPane({
           resizeTimer = setTimeout(() => {
             if (disposed || exited) return;
             fit();
-            const socket = wsRef.current;
-            if (socket?.readyState === WebSocket.OPEN) {
-              socket.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
-            }
           }, 90);
         })
       : null;

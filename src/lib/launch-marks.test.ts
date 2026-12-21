@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { GIVE_UP_AFTER_MS, pageHostKind, SETTLE_AFTER_CHAT_MS, startLaunchMarks, type LaunchMarkDeps, type PageLaunchPart } from "./launch-marks";
+import { GIVE_UP_AFTER_MS, pageHostKind, SETTLE_AFTER_CHAT_MS, startDesktopLaunchMarks, startLaunchMarks, type LaunchMarkDeps, type PageLaunchPart } from "./launch-marks";
 
 const OWN = "http://127.0.0.1:8799";
 
@@ -21,6 +21,7 @@ function page(overrides: Partial<LaunchMarkDeps> = {}) {
   startLaunchMarks({
     has: (selector) => state.present.has(selector),
     watch(changed) { state.changed = changed; state.watching = true; return () => { state.watching = false; }; },
+    stopLongTasks() {},
     now: () => state.clock, timeOrigin: 1_800_000_000_860, origin: OWN,
     entries: (type) => entries[type] ?? [],
     later: (run, ms) => { state.timers.push({ run, ms }); },
@@ -76,6 +77,42 @@ describe("the page's launch marks", () => {
     expect(broken.posts).toEqual([]);
     const refused = page({ post: () => { throw new Error("offline"); } });
     expect(() => refused.timers[0]!.run()).not.toThrow();
+  });
+});
+
+describe("desktop launch marks", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(["after chat settles", "at timeout", "when posting fails"])("disconnects both observers %s", (ending) => {
+    const chat = ending !== "at timeout";
+    const connected = new Set<object>();
+    class Observer {
+      observe() { connected.add(this); }
+      disconnect() { connected.delete(this); }
+    }
+    class LongTasks extends Observer {}
+    const post = vi.fn<typeof fetch>();
+    if (ending === "when posting fails") post.mockRejectedValue(new Error("offline"));
+    else post.mockResolvedValue(new Response());
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("window", { ogb: {} });
+    vi.stubGlobal("location", new URL("http://localhost"));
+    vi.stubGlobal("document", { body: {}, querySelector: (selector: string) => chat && selector === "[data-mid]" ? {} : null });
+    vi.stubGlobal("MutationObserver", Observer);
+    vi.stubGlobal("PerformanceObserver", LongTasks);
+    vi.stubGlobal("fetch", post);
+
+    startDesktopLaunchMarks();
+    vi.advanceTimersByTime((chat ? 1_500 : GIVE_UP_AFTER_MS) - 1);
+    expect(post).not.toHaveBeenCalled();
+    expect(connected.size).toBe(chat ? 1 : 2);
+    expect([...connected]).toContainEqual(expect.any(LongTasks));
+    vi.advanceTimersByTime(1);
+    expect(post).toHaveBeenCalledOnce();
+    expect(connected.size).toBe(0);
   });
 });
 

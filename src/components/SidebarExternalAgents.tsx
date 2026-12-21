@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ChevronRight,
   FolderOpen,
@@ -30,7 +30,6 @@ import {
   compactSidebarRowTitle,
   compareExternalAgents,
   formatAgentDisplay,
-  formatRelativeAge,
   isExternalAgentTombstoned,
   moveAgentToSpace,
   normalizeWorkspaceMachineBucket,
@@ -51,6 +50,7 @@ import {
 } from "@/lib/external-agents-store";
 import { draggedHerdrPane, endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
+import { useActiveLocale } from "@/lib/use-active-locale";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
 import { closeInbox } from "@/state/inbox";
@@ -67,6 +67,7 @@ import {
   type HerdrSpace,
   type HerdrTab,
 } from "../../shared/herdr-workspace-types";
+import { AgentAge } from "./herdr/SidebarExternalSessions";
 import { rowSelectedSurface } from "./SidebarRowMarkers";
 import { SIMPLE_ROW_FOCUS, watchSidebarSelection } from "./SidebarSimpleTop";
 
@@ -100,17 +101,48 @@ function readCollapsedSpaces(): Set<string> {
   }
 }
 
-export function SidebarExternalAgents({
-  density,
-  query,
-  mode = "bots",
-  onOpened,
-}: {
+export function createSidebarSpaceResolver(): typeof resolveSpaceForAgent {
+  const byAgent = new WeakMap<ExternalAgentRecord, { spaces: readonly HerdrSpace[]; space: HerdrSpace | undefined }>();
+  return (agent, spaces) => {
+    const known = byAgent.get(agent);
+    if (known?.spaces === spaces) return known.space;
+    const space = resolveSpaceForAgent(agent, spaces);
+    byAgent.set(agent, { spaces, space });
+    return space;
+  };
+}
+
+interface WorkspaceProps {
   density: SidebarDensity;
   query: string;
   mode?: SidebarWorkspaceMode;
   onOpened?: () => void;
-}) {
+  spaceForAgent?: typeof resolveSpaceForAgent;
+}
+
+function useWorkspaceState() {
+  return {
+    spawnPresets: useState<SpawnDialogPresets | null>(null),
+    closingAgentId: useState<string | null>(null),
+    closingBusy: useState<ExternalAgentRecord | null>(null),
+    menu: useState<SidebarMenu | null>(null),
+    collapsedSpaceIds: useState(readCollapsedSpaces),
+    showAllSpaceIds: useState<ReadonlySet<string>>(() => new Set()),
+    renamingSpaceId: useState<string | null>(null),
+    renameDraft: useState<string>(""),
+    paneDropSpaceId: useState<string | null>(null),
+    deletingSpace: useState<HerdrSpace | null>(null),
+  };
+}
+
+export const SidebarExternalAgents = memo(function SidebarExternalAgents(props: WorkspaceProps) {
+  const ui = useWorkspaceState();
+  if (props.mode !== "workspace" && !props.query.trim()) return null;
+  return <WorkspaceList {...props} ui={ui} />;
+});
+
+function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceForAgent, ui }: WorkspaceProps & { ui: ReturnType<typeof useWorkspaceState> }) {
+  const locale = useActiveLocale();
   const advanced = useAdvancedMode();
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
@@ -118,27 +150,21 @@ export function SidebarExternalAgents({
   const selectedAgentId = useSelectedExternalAgentId();
   const selectedSpaceId = useSelectedWorkspaceSpaceId();
 
-  const [spawnPresets, setSpawnPresets] = useState<SpawnDialogPresets | null>(null);
-  const [closingAgentId, setClosingAgentId] = useState<string | null>(null);
-  const [closingBusy, setClosingBusy] = useState<ExternalAgentRecord | null>(null);
-  const [menu, setMenu] = useState<SidebarMenu | null>(null);
-  const [collapsedSpaceIds, setCollapsedSpaceIds] = useState(readCollapsedSpaces);
-  const [showAllSpaceIds, setShowAllSpaceIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [renamingSpaceId, setRenamingSpaceId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState<string>("");
-  const [paneDropSpaceId, setPaneDropSpaceId] = useState<string | null>(null);
-  const [deletingSpace, setDeletingSpace] = useState<HerdrSpace | null>(null);
-  const [, setClockTick] = useState(0);
+  const {
+    spawnPresets: [spawnPresets, setSpawnPresets],
+    closingAgentId: [closingAgentId, setClosingAgentId],
+    closingBusy: [closingBusy, setClosingBusy],
+    menu: [menu, setMenu],
+    collapsedSpaceIds: [collapsedSpaceIds, setCollapsedSpaceIds],
+    showAllSpaceIds: [showAllSpaceIds, setShowAllSpaceIds],
+    renamingSpaceId: [renamingSpaceId, setRenamingSpaceId],
+    renameDraft: [renameDraft, setRenameDraft],
+    paneDropSpaceId: [paneDropSpaceId, setPaneDropSpaceId],
+    deletingSpace: [deletingSpace, setDeletingSpace],
+  } = ui;
 
   const q = query.trim().toLowerCase();
   const isSearchMode = Boolean(q);
-  const visibleInSidebar = mode === "workspace" || isSearchMode;
-
-  useEffect(() => {
-    if (!available || !visibleInSidebar) return;
-    const timer = setInterval(() => setClockTick((n) => n + 1), 30_000);
-    return () => clearInterval(timer);
-  }, [available, visibleInSidebar]);
 
   useEffect(() => {
     if (!menu) return;
@@ -160,14 +186,14 @@ export function SidebarExternalAgents({
       && !isExternalAgentTombstoned(a.id));
     const bySpace = new Map<string, ExternalAgentRecord[]>();
     for (const agent of listed.sort(compareExternalAgents)) {
-      const space = resolveSpaceForAgent(agent, spaces);
+      const space = spaceForAgent(agent, spaces);
       if (!space) continue;
       const sessions = bySpace.get(space.id);
       if (sessions) sessions.push(agent);
       else bySpace.set(space.id, [agent]);
     }
     return bySpace;
-  }, [agents, spaces]);
+  }, [agents, spaces, spaceForAgent]);
 
   const searchSessionsBySpace = useMemo(() => {
     const matches = new Map<string, ExternalAgentRecord[]>();
@@ -210,17 +236,30 @@ export function SidebarExternalAgents({
     return { winSpaces, wslSpaces, winConnected: herdrConnected, wslConnected, remotes: [...remoteMap.values()] };
   }, [filteredSpaces, machines, herdrConnected]);
 
-  if (!visibleInSidebar) return null;
+  const ensureChatView = useCallback(() => {
+    if (!isChatView) dispatch({ type: "showChat" });
+    closeInbox();
+  }, [dispatch, isChatView]);
+
+  const openAgent = useCallback((agent: ExternalAgentRecord, spaceId: string) => {
+    ensureChatView();
+    if (agent.unreadDone) {
+      const seenPayload = typeof agent.turn === "number" ? { seenTurn: agent.turn } : {};
+      void api(`/api/external-agents/${encodeURIComponent(agent.id)}/seen`, {
+        method: "POST",
+        body: JSON.stringify(seenPayload),
+        background: true,
+      }).catch(() => {});
+    }
+    revealWorkspaceAgent(spaceId, agent.id);
+    onOpened?.();
+  }, [ensureChatView, onOpened]);
+
   if (!available && !isSearchMode) return null;
   if (isSearchMode && filteredSpaces.length === 0) return null;
 
   const iconOnly = density === "icons";
   const menuAgent = menu?.kind === "agent" ? agents.find((a) => a.id === menu.agentId) ?? null : null;
-
-  const ensureChatView = () => {
-    if (!isChatView) dispatch({ type: "showChat" });
-    closeInbox();
-  };
 
   const openSpace = (space: HerdrSpace) => {
     ensureChatView();
@@ -266,20 +305,6 @@ export function SidebarExternalAgents({
     }
   };
 
-  const openAgent = (agent: ExternalAgentRecord) => {
-    ensureChatView();
-    if (agent.unreadDone) {
-      const seenPayload = typeof agent.turn === "number" ? { seenTurn: agent.turn } : {};
-      void api(`/api/external-agents/${encodeURIComponent(agent.id)}/seen`, {
-        method: "POST",
-        body: JSON.stringify(seenPayload),
-        background: true,
-      }).catch(() => {});
-    }
-    revealWorkspaceAgent(resolveSpaceForAgent(agent, spaces)?.id ?? null, agent.id);
-    onOpened?.();
-  };
-
   const requestCloseTerminal = (agent: ExternalAgentRecord) => {
     setMenu(null);
     if (agent.attention === "working" || agent.attention === "blocked") setClosingBusy(agent);
@@ -290,7 +315,7 @@ export function SidebarExternalAgents({
     if (closingAgentId) return;
     setClosingAgentId(agent.id);
     try {
-      const ownerSpace = resolveSpaceForAgent(agent, spaces);
+      const ownerSpace = spaceForAgent(agent, spaces);
       const detached = ownerSpace ? detachHerdrAgentPane(ownerSpace.tabs, agent.id, agent.terminalId) : null;
       await closeExternalAgent(agent.id);
       if (ownerSpace && detached) await saveWorkspaceSpaceTabs(ownerSpace, detached.tabs);
@@ -530,7 +555,12 @@ export function SidebarExternalAgents({
           </div>
         </div>
 
-        {expanded && shown.map((agent) => renderAgentRow(agent, space))}
+        {expanded && shown.map((agent) => (
+          <SpaceAgentRow key={agent.id} agent={agent} spaceId={space.id} spaceName={space.name}
+            active={isChatView && selectedAgentId === agent.id} advanced={advanced} locale={locale}
+            menuOpen={menu?.kind === "agent" && menu.agentId === agent.id}
+            openAgent={openAgent} setMenu={setMenu} setPaneDropSpaceId={setPaneDropSpaceId} />
+        ))}
         {expanded && canToggleShowAll && (
           <button
             type="button"
@@ -540,71 +570,6 @@ export function SidebarExternalAgents({
             {hiddenCount > 0
               ? t("externalAgents.sidebar.showMore", { count: hiddenCount })
               : t("externalAgents.sidebar.showLess")}
-          </button>
-        )}
-      </div>
-    );
-  };
-
-  const renderAgentRow = (agent: ExternalAgentRecord, space: HerdrSpace) => {
-    const active = isChatView && selectedAgentId === agent.id;
-    const info = formatAgentDisplay(agent, advanced);
-    const isUnreadDone = Boolean(agent.unreadDone) || agent.attention === "done";
-    const showRing = agent.attention === "working" || agent.attention === "blocked" || agent.attention === "error" || isUnreadDone;
-    const canClose = agent.source === "herdr" && Boolean(agent.terminalId);
-
-    return (
-      <div key={agent.id} className="group relative flex items-center">
-        <button
-          type="button"
-          draggable={canClose}
-          onDragStart={(e) => startHerdrPaneDrag(e, agent)}
-          onDragEnd={() => { endHerdrPaneDrag(); setPaneDropSpaceId(null); }}
-          data-sidebar-external-agent={agent.id}
-          ref={active ? watchSidebarSelection : undefined}
-          aria-current={active ? "page" : undefined}
-          onClick={() => openAgent(agent)}
-          title={`${info.title}${info.subtitle ? ` — ${info.subtitle}` : ""}`}
-          className={cn(
-            "flex min-h-8 w-full scroll-mt-12 items-center gap-2 rounded-lg py-1 ps-11 pe-2.5 text-start transition-colors",
-            canClose && "touch:pe-8",
-            SIMPLE_ROW_FOCUS,
-            active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
-          )}
-        >
-          <AgentBrandIcon program={agent.program} source={agent.source} size={14} className="shrink-0" />
-          <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "text-ink/90")}>
-            {compactSidebarRowTitle(agent, space.name)}
-          </span>
-          {showRing && (
-            <AgentStatusRing
-              attention={agent.attention}
-              unreadDone={isUnreadDone}
-              size={13}
-              className="shrink-0"
-              label={t(`externalAgents.status.${agent.attention === "idle" ? "done" : agent.attention}`)}
-            />
-          )}
-          <span className={cn("shrink-0 text-[12px] text-ink-tertiary tabular-nums", canClose && "group-hover:invisible group-focus-within:invisible touch:visible")}>
-            {formatRelativeAge(agent.updatedAt)}
-          </span>
-        </button>
-
-        {canClose && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              const rect = e.currentTarget.getBoundingClientRect();
-              setMenu({ kind: "agent", agentId: agent.id, x: rect.left, y: rect.bottom + 4 });
-            }}
-            aria-haspopup="menu"
-            aria-expanded={menu?.kind === "agent" && menu.agentId === agent.id}
-            title={t("sidebar.bot.more")}
-            aria-label={`${compactSidebarRowTitle(agent, space.name)} · ${t("sidebar.bot.more")}`}
-            className="absolute end-1.5 flex size-5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
-          >
-            <MoreHorizontal size={13} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -869,3 +834,79 @@ export function SidebarExternalAgents({
     </div>
   );
 }
+
+const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, active, advanced, menuOpen, openAgent, setMenu, setPaneDropSpaceId }: {
+  agent: ExternalAgentRecord;
+  spaceId: string;
+  spaceName: string;
+  active: boolean;
+  advanced: boolean;
+  locale: string;
+  menuOpen: boolean;
+  openAgent: (agent: ExternalAgentRecord, spaceId: string) => void;
+  setMenu: (menu: SidebarMenu) => void;
+  setPaneDropSpaceId: (id: string | null) => void;
+}) {
+  const title = compactSidebarRowTitle(agent, spaceName);
+  const info = formatAgentDisplay(agent, advanced);
+  const isUnreadDone = Boolean(agent.unreadDone) || agent.attention === "done";
+  const showRing = agent.attention === "working" || agent.attention === "blocked" || agent.attention === "error" || isUnreadDone;
+  const canClose = agent.source === "herdr" && Boolean(agent.terminalId);
+
+  return (
+    <div className="group relative flex items-center">
+      <button
+        type="button"
+        draggable={canClose}
+        onDragStart={(e) => startHerdrPaneDrag(e, agent)}
+        onDragEnd={() => { endHerdrPaneDrag(); setPaneDropSpaceId(null); }}
+        data-sidebar-external-agent={agent.id}
+        ref={active ? watchSidebarSelection : undefined}
+        aria-current={active ? "page" : undefined}
+        onClick={() => openAgent(agent, spaceId)}
+        title={`${info.title}${info.subtitle ? ` — ${info.subtitle}` : ""}`}
+        className={cn(
+          "flex min-h-8 w-full scroll-mt-12 items-center gap-2 rounded-lg py-1 ps-11 pe-2.5 text-start transition-colors",
+          canClose && "touch:pe-8",
+          SIMPLE_ROW_FOCUS,
+          active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
+        )}
+      >
+        <AgentBrandIcon program={agent.program} source={agent.source} size={14} className="shrink-0" />
+        <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "text-ink/90")}>
+          {title}
+        </span>
+        {showRing && (
+          <AgentStatusRing
+            attention={agent.attention}
+            unreadDone={isUnreadDone}
+            size={13}
+            className="shrink-0"
+            label={t(`externalAgents.status.${agent.attention === "idle" ? "done" : agent.attention}`)}
+          />
+        )}
+        <span className={cn("shrink-0 text-[12px] text-ink-tertiary tabular-nums", canClose && "group-hover:invisible group-focus-within:invisible touch:visible")}>
+          <AgentAge updatedAt={agent.updatedAt} />
+        </span>
+      </button>
+
+      {canClose && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            setMenu({ kind: "agent", agentId: agent.id, x: rect.left, y: rect.bottom + 4 });
+          }}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          title={t("sidebar.bot.more")}
+          aria-label={`${title} · ${t("sidebar.bot.more")}`}
+          className="absolute end-1.5 flex size-5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+        >
+          <MoreHorizontal size={13} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+});

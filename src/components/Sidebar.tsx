@@ -108,7 +108,7 @@ import { PinnedBotRoster, PinnedCircleThreadSection } from "./PinnedCircleThread
 import { archiveBotWithNotice, currentArchivableBot, onArchiveNotice, type ArchiveNotice } from "./bot-archive";
 import { ArchivedBotsPanel, botConfirmProps, type BotConfirmKind } from "./ArchivedBotsPanel"; import { MovedBotRows } from "./MoveToTeam"; import { MovedToMyCloudRow } from "./MoveToMyCloud"; import { MovedToPlaceRows } from "./MoveToPlace"; import { RowMoveLine, RowMoveNoteOf } from "./MoveTo";
 import { NewRoomPanel, SearchResults } from "./lazy-views";
-import { SectionPicker } from "./SidebarSectionPicker"; import { SidebarAtelierTopPill, SidebarExternalAgents, SidebarExternalSessions, SidebarWorkspaceModeBar } from "./SidebarExternalAgents"; import { clearWorkspaceSelection, hasWorkspaceSelection, openNewProjectSessionDialog, useHasWorkspaceSelection, useSidebarWorkspaceMode } from "@/lib/external-agents-store";
+import { SectionPicker } from "./SidebarSectionPicker"; import { createSidebarSpaceResolver, SidebarAtelierTopPill, SidebarExternalAgents, SidebarExternalSessions, SidebarWorkspaceModeBar } from "./SidebarExternalAgents"; import { clearWorkspaceSelection, hasWorkspaceSelection, openNewProjectSessionDialog, useHasWorkspaceSelection, useSidebarWorkspaceMode } from "@/lib/external-agents-store";
 
 export { PinnedBotCircle, PinnedCircleThreadPanel, PinnedCircleThreadSection } from "./PinnedCircleThreads";
 export { ArchivedBotRow, ArchivedBotsPanel, archivedDeleteAllCopy, botConfirmCopy, type BotConfirmKind } from "./ArchivedBotsPanel";
@@ -1017,10 +1017,11 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
 
   const toggleList = advanced && !phone && sidebarWorkspaceMode !== "bots" && (density === "icons" || listOpen)
     ? () => setTemporary(listOpen ? null : "list") : undefined;
-  const externalOpened = () => {
+  const spaceForAgent = useMemo(createSidebarSpaceResolver, []);
+  const externalOpened = useCallback(() => {
     if (listOpen) setTemporary(null);
     onOpened?.();
-  };
+  }, [listOpen, onOpened]);
   useEffect(() => {
     if (density === "icons") setQuery("");
     if (listOpen && (!advanced || phone || sidebarWorkspaceMode === "bots")) setTemporary(null);
@@ -1523,8 +1524,8 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
               </div>
             );
           })}
-          <SidebarExternalSessions density={density} query={query} mode={sidebarWorkspaceMode} onOpened={externalOpened} />
-          <SidebarExternalAgents density={density} query={query} mode={sidebarWorkspaceMode} onOpened={externalOpened} />
+          <SidebarExternalSessions density={density} query={query} mode={sidebarWorkspaceMode} spaceForAgent={spaceForAgent} onOpened={externalOpened} />
+          <SidebarExternalAgents density={density} query={query} mode={sidebarWorkspaceMode} spaceForAgent={spaceForAgent} onOpened={externalOpened} />
           {showNativeBots && <>
             {placeList && <PlaceGroups list={placeList} simple={simple} dispatch={dispatch} row={botRow} Item={BotListItem} />}
             <OtherPlaceLine query={query} icons={density === "icons"} /><PlacedBotMenuHost />

@@ -16,6 +16,18 @@ const term = vi.hoisted(() => ({
   typed: (data: string) => term.current!.input(data, true),
   width: 464, height: 388,
 }));
+const webgl = vi.hoisted(() => ({
+  activate: vi.fn((terminal: Terminal) => terminal.element),
+  onContextLoss: vi.fn<(listener: () => void) => void>(),
+  dispose: vi.fn(),
+}));
+vi.mock("@xterm/addon-webgl", () => ({
+  WebglAddon: class {
+    activate = webgl.activate;
+    onContextLoss = webgl.onContextLoss;
+    dispose = webgl.dispose;
+  },
+}));
 vi.mock("@xterm/xterm", async (original) => {
   const { Terminal } = await original<typeof import("@xterm/xterm")>();
   return {
@@ -84,8 +96,24 @@ let root: Root;
 const render = (props: Partial<HerdrTerminalPaneProps> = {}) =>
   root.render(createElement(HerdrTerminalPane, { agent, focused: true, onFocus: () => {}, ...props }));
 const fonts = { load: vi.fn(async () => [] as FontFace[]) };
+const loseContext = vi.fn();
+function probeContext(renderer?: string) {
+  return {
+    getExtension(name: string) {
+      if (name === "WEBGL_lose_context") return { loseContext };
+      if (name === "WEBGL_debug_renderer_info" && renderer) return { UNMASKED_RENDERER_WEBGL: 0x9246 };
+      return null;
+    },
+    getParameter: () => renderer,
+  } as unknown as WebGL2RenderingContext;
+}
 
 beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(probeContext());
+  loseContext.mockClear();
+  webgl.activate.mockClear();
+  webgl.onContextLoss.mockClear();
+  webgl.dispose.mockClear();
   term.current = null;
   term.focus.mockClear();
   term.paste.mockClear();
@@ -112,6 +140,52 @@ afterEach(() => {
 });
 
 const notice = () => host.querySelector('[role="status"]')?.textContent ?? "";
+
+it.each([
+  ["major performance caveat", null, 0],
+  ["software rendering", "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)", 0],
+  ["hardware rendering", "ANGLE (Intel, Intel Graphics)", 2],
+  ["renderer info unavailable", undefined, 2],
+] as const)("probes WebGL2 once across panes with %s", async (_, renderer, activations) => {
+  vi.resetModules();
+  const { HerdrTerminalPane: Pane } = await import("./HerdrTerminalPane");
+  const gl = renderer === null ? null : probeContext(renderer);
+  const getContext = vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(gl);
+  await act(async () => root.render(["first", "second"].map(id =>
+    createElement(Pane, { key: id, agent: { ...agent, id }, focused: id === "first", onFocus: () => {} }))));
+  expect(getContext.mock.calls).toEqual([["webgl2", { failIfMajorPerformanceCaveat: true }]]);
+  expect(loseContext).toHaveBeenCalledTimes(gl ? 1 : 0);
+  expect(webgl.activate).toHaveBeenCalledTimes(activations);
+  expect(FakeSocket.all).toHaveLength(2);
+});
+
+it("loads WebGL after open and refits the same terminal on context loss", async () => {
+  await act(async () => render());
+  expect(webgl.activate.mock.results[0]?.value).toBe(host.querySelector(".xterm-screen"));
+  const socket = FakeSocket.all[0]!;
+  socket.open();
+  const terminal = term.current!;
+  terminal.element!.parentElement!.style.width = "574px";
+  act(() => webgl.onContextLoss.mock.calls[0]![0]());
+  expect(webgl.dispose).toHaveBeenCalledOnce();
+  expect(terminal.cols).toBe(70);
+  expect(JSON.parse(socket.sent.at(-1)!)).toEqual({ type: "resize", cols: 70, rows: 19 });
+  expect(FakeSocket.all).toHaveLength(1);
+});
+
+it("keeps the DOM terminal live when WebGL activation fails", async () => {
+  webgl.activate.mockImplementationOnce(() => { throw new Error("WebGL2 not supported"); });
+  await act(async () => render());
+  expect(webgl.dispose).toHaveBeenCalledOnce();
+  const socket = FakeSocket.all[0]!;
+  socket.open();
+  socket.say({ type: "data", data: "Ready" });
+  socket.say({ type: "ready" });
+  await act(async () => { await vi.runAllTimersAsync(); });
+  expect(term.current!.buffer.active.getLine(0)!.translateToString(true)).toBe("Ready");
+  act(() => term.typed("pwd\r"));
+  expect(socket.inputs()).toEqual(["pwd\r"]);
+});
 
 it("holds typed input until the bridge has attached", async () => {
   await act(async () => render());

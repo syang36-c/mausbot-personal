@@ -36,6 +36,7 @@ export interface LaunchMarkDeps {
   has(selector: string): boolean;
   /** Calls `changed` whenever the document's tree changes; returns how to stop. */
   watch(changed: () => void): () => void;
+  stopLongTasks(): void;
   now(): number;
   timeOrigin: number;
   origin: string;
@@ -53,6 +54,7 @@ export function startLaunchMarks(deps: LaunchMarkDeps): void {
     if (sent) return;
     sent = true;
     stop();
+    deps.stopLongTasks();
     try {
       const until = marks.chatDrawn ?? deps.now();
       const response = deps.entries("navigation")[0]?.responseStart;
@@ -90,9 +92,14 @@ export function startDesktopLaunchMarks(): void {
   if (!("ogb" in window) || !/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
   try {
     const longtasks: PerformanceEntry[] = [];
-    try { new PerformanceObserver((list) => { longtasks.push(...list.getEntries()); }).observe({ type: "longtask", buffered: true }); } catch {}
+    let longTaskObserver: PerformanceObserver | undefined;
+    try {
+      longTaskObserver = new PerformanceObserver((list) => { longtasks.push(...list.getEntries()); });
+      longTaskObserver.observe({ type: "longtask", buffered: true });
+    } catch {}
     startLaunchMarks({
       has: (selector) => document.querySelector(selector) !== null,
+      stopLongTasks: () => longTaskObserver?.disconnect(),
       watch(changed) {
         const observer = new MutationObserver(changed);
         observer.observe(document.body, { childList: true, subtree: true });

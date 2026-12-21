@@ -4,18 +4,20 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
 import { getSelectedExternalAgentId, clearWorkspaceSelection } from "@/lib/external-agents-store";
+import { publishExternalAgentEvent } from "@/lib/live-events";
+import * as icons from "./AgentBrandIcon";
 import { setLocale } from "@/lib/i18n";
 import { addSessionProject } from "@/lib/session-projects";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const fixture = vi.hoisted(() => ({ api: vi.fn() }));
+const fixture = vi.hoisted(() => ({ api: vi.fn(), dispatch: vi.fn() }));
 vi.mock("@/state/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/state/api")>(), api: fixture.api,
 }));
 vi.mock("@/state/store-select", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/state/store-select")>(),
-  useStoreDispatch: () => vi.fn(),
+  useStoreDispatch: () => fixture.dispatch,
   useStoreSelector: (select: (state: unknown) => unknown) => select({ activeView: "chat" }),
 }));
 import { SidebarExternalSessions } from "./SidebarExternalSessions";
@@ -41,8 +43,65 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  vi.restoreAllMocks();
   clearWorkspaceSelection();
   document.body.innerHTML = "";
+});
+
+it("redraws only the changed project session in the list and icon rail", async () => {
+  const agents = Array.from({ length: 5 }, (_, i) => ({ ...terminal("Session " + i), id: "p" + i, terminalId: "t" + i }));
+  const brand = vi.spyOn(icons, "AgentBrandIcon");
+  for (const density of ["comfortable", "icons"] as const) {
+    await act(async () => root.render(createElement(SidebarExternalSessions, { mode: "sessions", density, query: "" })));
+    act(() => publishExternalAgentEvent({ type: "external_agent.updated", agents, at: "" }));
+    expect(host.textContent).toContain("Session 4");
+    brand.mockClear();
+    const changed = { ...agents[2], title: "Updated " + density };
+    act(() => publishExternalAgentEvent({ type: "external_agent.updated", agent: changed, at: "" }));
+    expect(host.textContent).toContain(changed.title);
+    expect(brand).toHaveBeenCalledOnce();
+  }
+});
+
+async function openIdleSessionMenu() {
+  const agent = terminal("排查同步");
+  await act(async () => root.render(createElement(SidebarExternalSessions, { mode: "sessions", density: "comfortable", query: "" })));
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agent, at: "" }));
+  act(() => host.querySelector<HTMLButtonElement>(`[aria-label="${agent.title} · 更多"]`)!.click());
+  expect(document.querySelector('[role="menu"]')).not.toBeNull();
+  return agent;
+}
+
+it("dismisses the project session menu when the session is removed", async () => {
+  const agent = await openIdleSessionMenu();
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", removedId: agent.id, at: "" }));
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+});
+
+it("asks before closing a project session that started working after its menu opened", async () => {
+  const agent = await openIdleSessionMenu();
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agent: { ...agent, attention: "working" }, at: "" }));
+  const close = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent === "关闭终端")!;
+  await act(async () => close.click());
+  expect(fixture.api.mock.calls.some(([path]) => path.endsWith("/close"))).toBe(false);
+  expect(document.body.textContent).toContain("关闭正在工作的智能体？");
+});
+
+it("preserves an in-progress rename while another sidebar mode is shown", async () => {
+  const options = { density: "comfortable", query: "", agentsOverride: [terminal("原名")] } as const;
+  const show = (mode: "sessions" | "workspace") => act(async () =>
+    root.render(createElement(SidebarExternalSessions, { ...options, mode })));
+  await show("sessions");
+  const input = await openRename("原名");
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "草稿");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await show("workspace");
+  expect(host.querySelector("input")).toBeNull();
+  await show("sessions");
+  expect(host.querySelector("input")?.value).toBe("草稿");
+  expect(labelCalls()).toEqual([]);
 });
 
 const labelCalls = () => fixture.api.mock.calls.filter(([path]) => String(path).endsWith("/label"));

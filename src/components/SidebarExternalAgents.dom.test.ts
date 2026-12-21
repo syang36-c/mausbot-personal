@@ -1,25 +1,27 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import { setLocale } from "@/lib/i18n";
+import * as external from "@/lib/external-agents-store";
+import { publishExternalAgentEvent } from "@/lib/live-events";
 import { clearWorkspaceSelection, getSelectedWorkspaceSpaceId, getSidebarWorkspaceMode, setSidebarWorkspaceMode, upsertExternalAgentSnapshot } from "@/lib/external-agents-store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const fixture = vi.hoisted(() => ({ api: vi.fn() }));
+const fixture = vi.hoisted(() => ({ api: vi.fn(), dispatch: vi.fn() }));
 vi.mock("@/state/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/state/api")>(), api: fixture.api,
 }));
 vi.mock("@/state/store-select", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/state/store-select")>(),
-  useStoreDispatch: () => vi.fn(),
+  useStoreDispatch: () => fixture.dispatch,
   useStoreSelector: (select: (state: unknown) => unknown) => select({ activeView: "chat" }),
 }));
 import { SpawnExternalAgentDialog } from "./herdr/SpawnExternalAgentDialog";
-import { SidebarExternalAgents, SidebarWorkspaceModeBar } from "./SidebarExternalAgents";
+import { createSidebarSpaceResolver, SidebarExternalAgents, SidebarExternalSessions, SidebarWorkspaceModeBar } from "./SidebarExternalAgents";
 
 const agent: ExternalAgentRecord = {
   id: "herdr:wsl:t1", source: "herdr", machine: "wsl", program: "claude", title: "HKU 连接器 faraday 代码版本",
@@ -33,9 +35,11 @@ const space: HerdrSpace = {
 
 let root: Root;
 let host: HTMLDivElement;
+let spaceForAgent: typeof external.resolveSpaceForAgent;
 beforeEach(() => {
   setLocale("zh");
   localStorage.clear();
+  spaceForAgent = createSidebarSpaceResolver();
   fixture.api.mockImplementation(async (path: string) => {
     if (path === "/api/external-agents") return { agents: [agent], herdrConnected: true };
     if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
@@ -49,6 +53,131 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+const projectAgent = { ...agent, space: undefined, id: "herdr:wsl:p", terminalId: "wsl/p", title: "Project review", attention: "idle" as const };
+
+function lists(mode: external.SidebarWorkspaceMode, query = "", density: "comfortable" | "icons" = "comfortable") {
+  const options = { mode, query, density, spaceForAgent };
+  return act(async () => root.render(createElement(Fragment, null,
+    createElement(SidebarExternalSessions, options), createElement(SidebarExternalAgents, options))));
+}
+
+it("subscribes only the visible list, searches both and restores the folded project", async () => {
+  const read = vi.spyOn(external, "useExternalAgentsStore");
+  const workspace = vi.spyOn(external, "formatAgentDisplay");
+  await lists("bots");
+  expect(read).not.toHaveBeenCalled();
+  await lists("sessions");
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agents: [agent, projectAgent], at: "" }));
+  expect(workspace).not.toHaveBeenCalled();
+  const folder = () => host.querySelector<HTMLButtonElement>("[data-sidebar-external-sessions] section button[aria-expanded]")!;
+  act(() => folder().click());
+  expect(folder().getAttribute("aria-expanded")).toBe("false");
+  await lists("workspace");
+  read.mockClear();
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agent: { ...projectAgent, title: "New review" }, at: "" }));
+  expect(read).toHaveBeenCalledOnce();
+  expect(host.querySelector("[data-sidebar-external-sessions]")).toBeNull();
+  await lists("bots", "claude");
+  expect(host.textContent).toContain("New review");
+  expect(host.querySelector("[data-sidebar-external-agent]")?.textContent).toContain(agent.title);
+  await lists("sessions");
+  expect(folder().getAttribute("aria-expanded")).toBe("false");
+  read.mockClear();
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agent: { ...agent, title: "Space only" }, at: "" }));
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it("resolves each session once across both search lists and rechecks membership on a layout change", async () => {
+  await lists("bots", "claude");
+  const resolve = vi.spyOn(external, "resolveSpaceForAgent");
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agents: [agent, projectAgent], at: "" }));
+  expect(resolve.mock.calls.map(([item]) => item.id)).toEqual([projectAgent.id]);
+  expect(host.querySelector("[data-sidebar-external-sessions]")?.textContent).toContain(projectAgent.title);
+  resolve.mockClear();
+  const renamed = { ...agent, title: "Renamed" };
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agent: renamed, at: "" }));
+  expect(resolve.mock.calls.map(([item]) => item.id)).toEqual([agent.id]);
+  expect(host.querySelector("[data-sidebar-external-agent]")?.textContent).toContain(renamed.title);
+  resolve.mockClear();
+  act(() => external.upsertWorkspaceSpace({ ...space, tabs: [
+    ...space.tabs, { id: "tab2", title: "p", root: { kind: "leaf", id: "p2", terminalId: projectAgent.terminalId } },
+  ] }));
+  expect(resolve.mock.calls.map(([item]) => item.id)).toEqual([agent.id, projectAgent.id]);
+  expect(host.querySelector("[data-sidebar-external-sessions]")).toBeNull();
+  expect(host.querySelectorAll("[data-sidebar-external-agent]")).toHaveLength(2);
+});
+
+it("regroups a moved session with one layout read when detail arrives before the matching event", async () => {
+  vi.useFakeTimers();
+  await lists("workspace");
+  const target = { ...space, id: "wsl/sp2", name: "Second", tabs: [] };
+  act(() => external.upsertWorkspaceSpace(target));
+  const owner = () => host.querySelector("[data-sidebar-external-agent]")?.closest("[data-sidebar-space-group]")?.getAttribute("data-sidebar-space-group");
+  expect(owner()).toBe(space.id);
+  fixture.api.mockClear();
+  fixture.api.mockResolvedValueOnce({ spaces: [{ ...space, tabs: [] }, { ...target, tabs: space.tabs }] });
+  const moved = { ...agent, space: target.id };
+  act(() => upsertExternalAgentSnapshot(moved));
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agent: { ...moved }, at: "" }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(fixture.api.mock.calls.filter(([path]) => path === "/api/external-agents/spaces")).toHaveLength(1);
+  expect(owner()).toBe(target.id);
+});
+
+it("redraws only the changed space session and uses its new turn when opened", async () => {
+  const display = vi.spyOn(external, "formatAgentDisplay");
+  const agents = Array.from({ length: 5 }, (_, i) => ({ ...agent, id: "session" + i, terminalId: "wsl/t" + (i + 1) }));
+  await lists("workspace");
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agents, at: "" }));
+  expect(host.querySelectorAll("[data-sidebar-external-agent]")).toHaveLength(5);
+  display.mockClear();
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agent: { ...agents[1] }, at: "" }));
+  expect(display).not.toHaveBeenCalled();
+  const changed = { ...agents[1], title: "Updated", turn: 3, unreadDone: true };
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agent: changed, at: "" }));
+  expect(display.mock.calls.map(([record]) => record.id)).toEqual([changed.id]);
+  const button = host.querySelector<HTMLButtonElement>('[data-sidebar-external-agent="session1"]')!;
+  expect(button.textContent).toContain("Updated");
+  act(() => button.click());
+  expect(fixture.api).toHaveBeenCalledWith("/api/external-agents/session1/seen", expect.objectContaining({ body: JSON.stringify({ seenTurn: 3 }) }));
+  act(() => { clearWorkspaceSelection(); setSidebarWorkspaceMode("bots"); });
+});
+
+it("ticks only visible ages including search results and stops with folded rows or icons", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(Date.parse(agent.updatedAt) + 100_000);
+  const display = vi.spyOn(external, "formatAgentDisplay");
+  const title = vi.spyOn(external, "compactSidebarRowTitle");
+  const store = vi.spyOn(external, "useExternalAgentsStore");
+  const age = vi.spyOn(external, "formatRelativeAge");
+  await lists("workspace");
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agents: [agent, projectAgent], at: "" }));
+  const tick = () => {
+    display.mockClear();
+    title.mockClear();
+    store.mockClear();
+    age.mockClear();
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(store).not.toHaveBeenCalled();
+    expect(title).not.toHaveBeenCalled();
+    expect(display).not.toHaveBeenCalled();
+    return age.mock.calls.length;
+  };
+  expect(tick()).toBe(1);
+  expect(host.querySelector("[data-sidebar-external-agent]")?.textContent).toContain("2m");
+  act(() => host.querySelector<HTMLButtonElement>("[data-sidebar-space-id]")!.click());
+  expect(tick()).toBe(0);
+  await lists("workspace", "", "icons");
+  expect(tick()).toBe(0);
+  await lists("bots", "claude");
+  expect(tick()).toBe(2);
+  expect(host.querySelector("[data-sidebar-external-sessions]")?.textContent).toContain("3m");
+  await lists("bots");
+  expect(tick()).toBe(0);
 });
 
 describe("a space's agent row", () => {

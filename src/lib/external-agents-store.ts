@@ -3,6 +3,7 @@ import { saveHerdrLayout } from "./herdr-layout";
 import { t } from "@/lib/i18n";
 import { listenExternalAgentEvents, livePhase } from "@/lib/live-events";
 import { api } from "@/state/api";
+import { sameJson } from "@/state/same-json";
 import {
   cleanExternalAgentSpace, cleanExternalAgentTitle, DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
   externalAgentMachineName, extractExternalAgentFolder, humanizeExternalProgram, isLiveExternalAgent,
@@ -497,6 +498,27 @@ let providersInflight: Promise<void> | null = null;
 let spacesInflight: Promise<void> | null = null;
 let spacesRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
+function publish(changes: Partial<Snapshot>) {
+  if ((Object.keys(changes) as (keyof Snapshot)[]).every(key => changes[key] === snapshot[key])) return;
+  snapshot = { ...snapshot, ...changes };
+  for (const sub of subscribers) sub();
+}
+
+function shareRows<T>(previous: T[], incoming: T[], key: keyof T): T[] {
+  const known = new Map(previous.map(row => [row[key], row]));
+  const rows = incoming.map(row => {
+    const old = known.get(row[key]);
+    return old && sameJson(old, row) ? old : row;
+  });
+  return rows.length === previous.length && rows.every((row, i) => row === previous[i]) ? previous : rows;
+}
+
+function listedAgents(agents: ExternalAgentRecord[]) {
+  const now = Date.now();
+  for (const id of recentlyClosedAgentIds.keys()) isExternalAgentTombstoned(id, now);
+  return shareRows(snapshot.agents, agents.filter(a => !recentlyClosedAgentIds.has(a.id)), "id");
+}
+
 export async function refreshWorkspaceSpaces(): Promise<void> {
   if (spacesInflight) return spacesInflight;
   spacesInflight = Promise.all([
@@ -505,9 +527,9 @@ export async function refreshWorkspaceSpaces(): Promise<void> {
   ])
     .then(([spacesRes, machinesRes]) => {
       if (spacesRes?.spaces || machinesRes?.machines) {
-        const nextSpaces = spacesRes?.spaces ?? snapshot.spaces, nextMachines = machinesRes?.machines ?? snapshot.machines;
-        snapshot = { ...snapshot, spaces: nextSpaces, machines: nextMachines, available: snapshot.available || nextSpaces.length > 0 };
-        notify();
+        const spaces = spacesRes?.spaces ? shareRows(snapshot.spaces, spacesRes.spaces, "id") : snapshot.spaces;
+        const machines = machinesRes?.machines ? shareRows(snapshot.machines, machinesRes.machines, "name") : snapshot.machines;
+        publish({ spaces, machines, available: snapshot.available || spaces.length > 0 });
       }
     })
     .finally(() => { spacesInflight = null; });
@@ -524,17 +546,18 @@ function scheduleWorkspaceSpacesRefresh(): void {
   }, 350);
 }
 
-export function upsertWorkspaceSpace(space: HerdrSpace): void {
+export function upsertWorkspaceSpace(space: HerdrSpace): HerdrSpace {
+  const idx = snapshot.spaces.findIndex(s => s.id === space.id);
+  const current = snapshot.spaces[idx];
+  if (current && sameJson(current, space)) return current;
   const spaces = [...snapshot.spaces];
-  const idx = spaces.findIndex(s => s.id === space.id);
   spaces[idx < 0 ? spaces.length : idx] = space;
-  snapshot = { ...snapshot, spaces, available: true };
-  notify();
+  publish({ spaces, available: true });
+  return space;
 }
 
 export async function saveWorkspaceSpaceTabs(space: HerdrSpace, tabs: HerdrTab[], activeTabId?: string) {
-  const optimistic = { ...space, tabs, activeTabId: activeTabId ?? space.activeTabId };
-  upsertWorkspaceSpace(optimistic);
+  const optimistic = upsertWorkspaceSpace({ ...space, tabs, activeTabId: activeTabId ?? space.activeTabId });
   try {
     const saved = await saveHerdrLayout(space, tabs, activeTabId);
     if (saved && snapshot.spaces.includes(optimistic)) upsertWorkspaceSpace(saved);
@@ -575,21 +598,20 @@ export async function moveAgentToSpace(agent: ExternalAgentRecord, target: Herdr
 
 export function upsertExternalAgentSnapshot(updated: ExternalAgentRecord): void {
   if (isExternalAgentTombstoned(updated.id)) return;
-  const idx = snapshot.agents.findIndex((a) => a.id === updated.id);
-  const current = idx === -1 ? undefined : snapshot.agents[idx];
-  if (
-    current &&
-    current.attention === updated.attention &&
-    current.updatedAt === updated.updatedAt &&
-    current.statusMessage === updated.statusMessage &&
-    current.tokensUsed === updated.tokensUsed &&
-    current.unreadDone === updated.unreadDone
-  ) {
-    return;
+  const idx = snapshot.agents.findIndex(a => a.id === updated.id);
+  const current = snapshot.agents[idx];
+  if (current && sameJson(current, updated)) return;
+  if (!current || current.cwd !== updated.cwd || current.space !== updated.space || current.tab !== updated.tab) {
+    scheduleWorkspaceSpacesRefresh();
   }
-  const next = idx === -1 ? [updated, ...snapshot.agents] : snapshot.agents.map((item, i) => (i === idx ? updated : item));
-  snapshot = { ...snapshot, agents: next, available: true, loading: false };
-  notify();
+  const agents = current ? snapshot.agents.slice() : [updated, ...snapshot.agents];
+  if (current) agents[idx] = updated;
+  publish({ agents, available: true, loading: false });
+}
+
+function removeAgent(agentId: string) {
+  const agents = snapshot.agents.filter(a => a.id !== agentId);
+  if (agents.length !== snapshot.agents.length) publish({ agents });
 }
 
 export function removeExternalAgentOptimistically(agentId: string): void {
@@ -598,8 +620,7 @@ export function removeExternalAgentOptimistically(agentId: string): void {
     selectedExternalAgentId = null;
     emitSelectionChange();
   }
-  snapshot = { ...snapshot, agents: snapshot.agents.filter((a) => a.id !== agentId) };
-  notify();
+  removeAgent(agentId);
 }
 
 /** Hides the terminal's row at once and closes it. A failed close shows the row again from a fresh read, then rethrows. */
@@ -619,12 +640,12 @@ export function removeWorkspaceSpace(spaceId: string): void {
     selectedWorkspaceSpaceId = null;
     emitSelectionChange();
   }
-  snapshot = { ...snapshot, spaces: snapshot.spaces.filter((s) => s.id !== spaceId) };
-  notify();
+  const spaces = snapshot.spaces.filter(s => s.id !== spaceId);
+  if (spaces.length !== snapshot.spaces.length) publish({ spaces });
 }
 
-function notify() {
-  for (const sub of subscribers) sub();
+function publishProviders(providers: ExternalDesktopProvidersConfig) {
+  if (!sameJson(snapshot.providers, providers)) publish({ providers });
 }
 
 function normalizeProviders(raw: Partial<ExternalDesktopProvidersConfig> | undefined): ExternalDesktopProvidersConfig {
@@ -639,10 +660,7 @@ async function fetchDesktopProviders(): Promise<void> {
   if (providersInflight) return providersInflight;
   providersInflight = api<{ providers?: Partial<ExternalDesktopProvidersConfig> }>("/api/external-agents/providers", { background: true })
     .then((res) => {
-      if (res?.providers) {
-        snapshot = { ...snapshot, providers: normalizeProviders(res.providers) };
-        notify();
-      }
+      if (res?.providers) publishProviders(normalizeProviders(res.providers));
     })
     .catch(() => {})
     .finally(() => { providersInflight = null; });
@@ -653,21 +671,18 @@ async function fetchDesktopProviders(): Promise<void> {
 export async function updateExternalDesktopProviders(patch: Partial<ExternalDesktopProvidersConfig>): Promise<ExternalDesktopProvidersConfig> {
   const previous = snapshot.providers;
   const optimistic = normalizeProviders({ ...previous, ...patch });
-  snapshot = { ...snapshot, providers: optimistic };
-  notify();
+  publishProviders(optimistic);
   try {
     const res = await api<{ ok?: boolean; providers?: Partial<ExternalDesktopProvidersConfig> }>("/api/external-agents/providers", {
       method: "POST",
       body: JSON.stringify(patch),
     });
     const saved = res?.providers ? normalizeProviders(res.providers) : optimistic;
-    snapshot = { ...snapshot, providers: saved };
-    notify();
+    publishProviders(saved);
     await fetchSnapshot();
     return saved;
   } catch (cause) {
-    snapshot = { ...snapshot, providers: previous };
-    notify();
+    publishProviders(previous);
     throw cause;
   }
 }
@@ -678,16 +693,16 @@ async function fetchSnapshot(): Promise<void> {
     .then((res) => {
       if (res && Array.isArray(res.agents)) {
         const available = res.agents.length > 0 || Boolean(res.herdrConnected) || Boolean(res.agyConnected) || snapshot.spaces.length > 0;
-        const filteredAgents = res.agents.filter((a) => !isExternalAgentTombstoned(a.id));
-        snapshot = { ...snapshot, agents: filteredAgents, agyProjects: res.agyProjects ?? [], herdrConnected: Boolean(res.herdrConnected), agyConnected: Boolean(res.agyConnected), available, loading: false, loadFailed: false };
-        notify();
+        publish({
+          agents: listedAgents(res.agents), agyProjects: shareRows(snapshot.agyProjects, res.agyProjects ?? [], "id"),
+          herdrConnected: Boolean(res.herdrConnected), agyConnected: Boolean(res.agyConnected), available, loading: false, loadFailed: false,
+        });
         if (available || sidebarWorkspaceMode === "workspace") void refreshWorkspaceSpaces();
       } else {
-        snapshot = { ...snapshot, loading: false, loadFailed: true };
-        notify();
+        publish({ loading: false, loadFailed: true });
       }
     })
-    .catch(() => { snapshot = { ...snapshot, loading: false, loadFailed: true }; notify(); })
+    .catch(() => publish({ loading: false, loadFailed: true }))
     .finally(() => { inflight = null; });
   return inflight;
 }
@@ -709,30 +724,17 @@ function attachSharedSubscription() {
   unsubEvents = listenExternalAgentEvents((event) => {
     if (event.docsChanged) scheduleWorkspaceSpacesRefresh();
     if (Array.isArray(event.agents)) {
-      snapshot = { ...snapshot, agents: event.agents.filter((a) => !isExternalAgentTombstoned(a.id)), available: true, loading: false, loadFailed: false };
-      notify();
+      publish({ agents: listedAgents(event.agents), available: true, loading: false, loadFailed: false });
       scheduleWorkspaceSpacesRefresh();
       return;
     }
     if (event.removedId) {
       if (selectedExternalAgentId === event.removedId) selectExternalAgent(null);
-      snapshot = { ...snapshot, agents: snapshot.agents.filter((a) => a.id !== event.removedId) };
-      notify();
+      removeAgent(event.removedId);
       scheduleWorkspaceSpacesRefresh();
       return;
     }
-    if (event.agent) {
-      const updated = event.agent;
-      if (isExternalAgentTombstoned(updated.id)) return;
-      const idx = snapshot.agents.findIndex((a) => a.id === updated.id);
-      const previous = snapshot.agents[idx];
-      if (!previous || previous.cwd !== updated.cwd || previous.space !== updated.space || previous.tab !== updated.tab) {
-        scheduleWorkspaceSpacesRefresh();
-      }
-      const next = idx === -1 ? [updated, ...snapshot.agents] : snapshot.agents.map((item, i) => (i === idx ? updated : item));
-      snapshot = { ...snapshot, agents: next, available: true, loading: false };
-      notify();
-    }
+    if (event.agent) upsertExternalAgentSnapshot(event.agent);
   });
   scheduleFallbackPoll();
 }
