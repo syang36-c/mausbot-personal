@@ -224,3 +224,16 @@ describe("scheduled report notifications preference", () => {
     expect(preference.reportNotificationsEnabled()).toBe(false);
   });
 });
+
+describe("the desktop's sound switch", () => {
+  it("is told at start and on every change", async () => {
+    const told: boolean[] = [];
+    vi.resetModules();
+    vi.stubGlobal("window", { ogb: { desktopNotifications: { todoSounds: (on: boolean) => told.push(on) } }, addEventListener() {}, removeEventListener() {} });
+    await import("./notify");
+    const { setNotificationSounds } = await import("./notification-preferences");
+    setNotificationSounds(false);
+    expect(told).toEqual([true, false]);
+    vi.unstubAllGlobals();
+  });
+});

@@ -29,7 +29,7 @@ const OWN_PAGES = {
   // The desktop viewer: a separate top-level window for a provider's desktop page (VNC token exchange), never a place.
   "desktop-viewer-window.mjs": { "viewer": 6 },
   // The knowledge-base capture toast: a small window of its own showing a data: page.
-  "kb-capture.mjs": { "win": 1 },
+  "kb-capture.mjs": { "win": 2 },
   // A reminder over the whole screen: a window of its own showing a data: page.
   "reminder-overlay.mjs": { "target": 2 },
   // The startup screen's own splash window (a data: page), shown before the place window.

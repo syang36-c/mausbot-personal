@@ -73,6 +73,7 @@ function parse(raw) {
     ...(typeof record.talkShortcut === "boolean" ? { talkShortcut: record.talkShortcut } : {}),
     ...(isTalkKey(record.talkKey) ? { talkKey: record.talkKey } : {}),
     ...(typeof record.kbCaptureKey === "string" && record.kbCaptureKey.length <= 40 && record.kbCaptureKey.trim() ? { kbCaptureKey: record.kbCaptureKey } : {}),
+    ...(typeof record.todoHaltedEpoch === "string" && record.todoHaltedEpoch.length <= 128 ? { todoHaltedEpoch: record.todoHaltedEpoch } : {}),
     ...(typeof record.railHidden === "boolean" ? { railHidden: record.railHidden } : {}),
     ...(typeof record.windowFrame === "boolean" ? { windowFrame: record.windowFrame } : {}),
     ...(typeof record.autoUpdates === "boolean" ? { autoUpdates: record.autoUpdates } : {}),
@@ -152,6 +153,9 @@ export function createDesktopPrefs({ read, write }) {
       const parsed = typeof server === "string" ? parseChat(chat) : null;
       if (parsed) save({ ...current(), quickAsks: { ...current().quickAsks, [server]: parsed } });
     },
+    /** The restore whose "turn reminders back on?" was answered, so it is asked once. */
+    todoHaltedEpoch: () => current().todoHaltedEpoch ?? null,
+    setTodoHaltedEpoch(todoHaltedEpoch) { save({ ...current(), todoHaltedEpoch }); },
     /** The window's rail of places is shown until the person hides it. */
     railHidden: () => current().railHidden === true,
     setRailHidden(hidden) {

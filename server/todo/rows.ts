@@ -80,9 +80,18 @@ export function readSteps(db: DatabaseSync, parentId: string): TodoRow[] {
   return db.prepare("SELECT * FROM todos WHERE parent_id = ? ORDER BY sort, no").all(parentId).map((row) => decode<TodoRow>(row));
 }
 
+/** The ones that can still ring. */
+export function readOpenTodos(db: DatabaseSync): TodoRow[] {
+  return db.prepare("SELECT * FROM todos WHERE state = 'open' AND deleted_at IS NULL").all().map((row) => decode<TodoRow>(row));
+}
+
 export function updateTodo(db: DatabaseSync, id: string, patch: Partial<TodoRow>): void {
+  update(db, "todos", id, patch);
+}
+
+function update(db: DatabaseSync, table: string, id: string, patch: object): void {
   const entries = Object.entries(patch);
-  db.prepare(`UPDATE todos SET ${entries.map(([name]) => `${column(name)} = ?`).join(", ")} WHERE id = ?`)
+  db.prepare(`UPDATE ${table} SET ${entries.map(([name]) => `${column(name)} = ?`).join(", ")} WHERE id = ?`)
     .run(...entries.map(([name, value]) => encode(name, value)), id);
 }
 
@@ -93,6 +102,54 @@ export function readMeta(db: DatabaseSync, key: string): unknown {
 
 export function initMeta(db: DatabaseSync, key: string, value: unknown): void {
   db.prepare("INSERT OR IGNORE INTO todo_meta(key, value) VALUES (?, ?)").run(key, JSON.stringify(value));
+}
+
+export function writeMeta(db: DatabaseSync, key: string, value: unknown): void {
+  db.prepare("INSERT INTO todo_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
+}
+
+export interface RingRow {
+  id: string;
+  todoId: string;
+  kind: string;
+  def: string;
+  wall: string;
+  dueAt: number;
+  state: "waiting" | "ringing" | "answered" | "void";
+  attempt: number;
+  closedAttempt: number | null;
+  shownAt: number | null;
+  shownOn: string | null;
+  shownAttempt: number | null;
+}
+
+export function readRing(db: DatabaseSync, id: string): RingRow | null {
+  const row = db.prepare("SELECT * FROM todo_rings WHERE id = ?").get(id);
+  return row ? decode<RingRow>(row) : null;
+}
+
+export function updateRing(db: DatabaseSync, id: string, patch: object): void {
+  update(db, "todo_rings", id, patch);
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Never drawn on any screen, and due more than a day ago: only counted. */
+export const missedLongAgo = (ring: { shownAt: number | null; dueAt: number }, now: number) => ring.shownAt === null && now - ring.dueAt > DAY_MS;
+
+/** The person saw how many `missedLongAgo` there are; true when there were any. */
+export function answerMissed(db: DatabaseSync, now: number, device: string | null): boolean {
+  return db.prepare("UPDATE todo_rings SET state = 'answered', answer = 'older', answered_at = ?1, answered_by = ?2, next_at = NULL, updated_at = ?1 WHERE state = 'ringing' AND shown_at IS NULL AND due_at < ?3")
+    .run(now, device, now - DAY_MS).changes > 0;
+}
+
+export function insertRing(db: DatabaseSync, row: object): void {
+  insert(db, "todo_rings", row);
+}
+
+/** A snooze stands for the plan it was pressed on; it goes when that changes. */
+export function voidSnoozes(db: DatabaseSync, todoId: string, answer: string, now: number): void {
+  db.prepare("UPDATE todo_rings SET state = 'void', answer = ?, next_at = NULL, updated_at = ? WHERE todo_id = ? AND kind = 'snooze' AND state IN ('waiting', 'ringing')").run(answer, now, todoId);
 }
 
 /** Every row, or with `since` the ones a later history entry touched. */
@@ -116,7 +173,7 @@ export function readPast(db: DatabaseSync, view: "done" | "trash", before: [numb
 }
 
 export function readHistory(db: DatabaseSync, todoId: string, before: number, limit: number): Array<Pick<TodoEvent, "seq" | "at" | "actor" | "kind" | "before" | "after" | "batchId">> {
-  return db.prepare("SELECT seq, at, actor, kind, before, after, batch_id FROM todo_events WHERE todo_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?")
+  return db.prepare("SELECT seq, at, actor, kind, before, after, batch_id FROM todo_events WHERE todo_id = ? AND seq < ? AND kind <> 'ring' ORDER BY seq DESC LIMIT ?")
     .all(todoId, before, limit).map((row) => decode(row));
 }
 

@@ -1,6 +1,6 @@
 import { STAYS_UP_KINDS, type NotificationLogEntry } from "../../shared/notification";
 import { plainPreviewText } from "../../shared/plain-preview";
-import { finishedNotificationsEnabled, notificationSoundsEnabled, reportNotificationsEnabled } from "./notification-preferences";
+import { finishedNotificationsEnabled, notificationSoundsEnabled, reportNotificationsEnabled, subscribeNotificationPreferences } from "./notification-preferences";
 import { reminderPopups } from "./reminder-popups";
 
 export type NotifyFrame = NotificationLogEntry;
@@ -21,6 +21,13 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   } catch {
     return Notification.permission;
   }
+}
+
+/** The desktop's todo popup beeps from main, which cannot read this page's sound switch. */
+if (typeof window !== "undefined" && window.ogb?.desktopNotifications) {
+  const tell = () => window.ogb?.desktopNotifications?.todoSounds?.(notificationSoundsEnabled());
+  tell();
+  subscribeNotificationPreferences(tell);
 }
 
 /** A reminder's banner goes by an id of its own: reading the notification leaves it up, answering the popup takes it down. */
@@ -52,7 +59,7 @@ export function showNotification(
  * what its notice said. */
 export type NotificationSendTarget = (NotificationTarget & { kbPath?: string }) | { capture: { id: string; title: string; body: string } };
 /** What a click opens: the same, or the saved page alone, as the desktop's click hands it back. */
-export type NotificationOpenTarget = NotificationSendTarget | { kbPath: string };
+export type NotificationOpenTarget = NotificationSendTarget | { kbPath: string } | { threadId?: string; todoId?: string; messageId?: string };
 
 /** The page's own banners by notification id, held so reading one anywhere can take its banner down. */
 const pageBanners = new Map<string, { close(): void }>();

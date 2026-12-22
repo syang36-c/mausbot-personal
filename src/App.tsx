@@ -88,6 +88,7 @@ import { cloudFirstRun, cloudWelcomeVisible, useCloudWelcome } from "@/lib/cloud
 import { engineReady } from "@/components/EngineLibrary";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ReminderPopup } from "@/components/ReminderPopup";
+import { ReminderPopup as TodoReminderPopup } from "@/components/todos/ReminderPopup";
 import { ProjectSessionDialogHost } from "@/components/herdr/NewProjectSessionDialog";
 import { t } from "@/lib/i18n";
 import { botCycleStep, isFocusComposerShortcut, isMacPlatform, isThreadsPaneToggle, navigationBlocked, shouldOpenKeyboardShortcuts } from "@/lib/keyboard-shortcuts";
@@ -792,6 +793,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         if (appSettingsOpen) dispatch({ type: "toggleAppSettings", open: false });
         openNotificationTarget(dispatch, target, store.state(), showThreads);
       }} />
+      <TodoReminderPopup />
       {/* Blink resolves -webkit-app-region in DOM order, so this no-drag twin after the headers cuts the drawer button back out. */}
       {!immersiveStage && <span
         aria-hidden

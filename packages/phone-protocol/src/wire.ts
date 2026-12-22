@@ -2,7 +2,7 @@
  * here is one the server emits in every response and SSE frame that carries
  * the shape. */
 import type { PresenceFrame } from "./team-presence.ts"; import type { DefaultGroupKind, DepartmentMetaSnapshot } from "./departments.ts"; import type { BoardItemFrame } from "./board.ts"; import type { KbFrame } from "./kb-capture.ts"; import type { HandoffCardFields } from "./sign-in-request.ts";
-import type { DataBroadcast } from "./data-surface.ts";
+import type { DataBroadcast } from "./data-surface.ts"; import type { TodoAlerts } from "./todo.ts";
 import type { OutboundCall } from "./outbound.ts";
 import type { ApprovalMode } from "./approval-mode.ts";
 import type { ToolScope } from "./tool-scope.ts"; import type { ToolGroup } from "./tool-groups.ts";
@@ -958,7 +958,7 @@ export type ServerFrame =
   | { kind: "bot"; bot: WireBot; /** Only on a stream opened with `?frames=thread`: `bot.tasks` holds just the changed threads; keep the rest. */ tasksPartial?: true }
   | { kind: "group"; group: WireGroup }
   | { kind: "notify"; notification: NotificationLogEntry }
-  | { kind: "todos"; todoSeq: number }
+  | { kind: "todos"; todoSeq: number } | { kind: "todo.alerts"; data: TodoAlerts }
   | { kind: "notifications.read"; threadId: string; ids: string[] }
   | { kind: "group.deleted"; groupId: string }
   | { kind: "routine"; routine: Routine }

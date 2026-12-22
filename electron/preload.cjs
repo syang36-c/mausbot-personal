@@ -870,6 +870,7 @@ const bridge = {
     status: () => ipcRenderer.invoke("desktop-notifications:status"),
     test: (note) => ipcRenderer.invoke("desktop-notifications:test", note),
     openSettings: () => ipcRenderer.invoke("desktop-notifications:open-settings"),
+    todoSounds: (on) => { void ipcRenderer.invoke("desktop-notifications:todo-sounds", on); },
     onOpen: (cb) => {
       notificationOpenListeners.add(cb);
       if (pendingNotificationOpen) {
@@ -879,6 +880,14 @@ const bridge = {
       }
       return () => notificationOpenListeners.delete(cb);
     },
+    // Another server's todos ring on this computer; its page sends the answers on and says what came back.
+    todoAlerts: (alerts) => ipcRenderer.invoke("desktop-notifications:todo-alerts", alerts),
+    onTodoOps: (run) => {
+      const listener = (_event, ask) => run(ask);
+      ipcRenderer.on("desktop-notifications:todo-ops", listener);
+      return () => ipcRenderer.removeListener("desktop-notifications:todo-ops", listener);
+    },
+    todoOpsResult: (answer) => void ipcRenderer.invoke("desktop-notifications:todo-ops-result", answer),
   },
   desktopLanguage: {
     choice: () => {

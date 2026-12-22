@@ -7,7 +7,8 @@ import { validZone } from "../host/check-back-time.ts";
 import { durableTransaction, withCommandReceipt } from "../message-db.ts";
 import type { Store } from "../store.ts";
 import { currentTimeZone } from "../time-zone.ts";
-import { changedAfter, changedWithParent, eraseTodo, initMeta, insertEvent, insertTodo, isPurged, personChangedSince, readBatch, readHistory, readMeta, readPast, readPurged, readTodos, readSteps, readTodo, updateTodo, valueAfter, type TodoRow } from "./rows.ts";
+import { addDays, localWall, planRings, syncRings, tomorrowSlot } from "./rings.ts";
+import { answerMissed, changedAfter, changedWithParent, eraseTodo, initMeta, insertEvent, insertTodo, isPurged, personChangedSince, readBatch, readHistory, readMeta, readPast, readPurged, readTodos, readSteps, readTodo, insertRing, readRing, updateRing, updateTodo, voidSnoozes, valueAfter, writeMeta, type RingRow, type TodoRow } from "./rows.ts";
 
 /** Filled in by the server only, never from the request. */
 export interface TodoContext {
@@ -88,6 +89,15 @@ class Refused extends Error {
 }
 
 const PERSON_ONLY = new Set(["delete", "restore", "purge"]);
+// Commands on the list as a whole, with no todo of their own.
+const GLOBAL = new Set(["alerts_enable", "meta_set", "older_seen"]);
+// Answers to a ring, which leave the todo itself as it is.
+const RING_ANSWERS = new Set(["snooze", "close", "shown"]);
+const wall = z.iso.datetime({ local: true, precision: -1 }).nullable().optional();
+const settings = z.strictObject({ ringsPausedUntil: wall, hideContentUntil: wall });
+const SETTING_KEYS = { ringsPausedUntil: "rings_paused_until", hideContentUntil: "hide_content_until" } as const;
+const snoozeFields = z.object({ minutes: z.number().int().min(1).max(1440) });
+const shownFields = z.object({ on: z.enum(["desktop", "web", "phone"]) });
 // Fields that only make sense together: an undo puts back all of a group or none of it.
 const PLAN = ["planDate", "planTime", "planZone", "timeAssumed"], DUE = ["dueDate", "dueTime", "dueZone"];
 const RESCHEDULES = [...PLAN, ...DUE];
@@ -121,6 +131,7 @@ function change(tx: Tx, op: TodoOp, row: TodoRow, patch: Partial<TodoRow>, undoe
   const pick = (from: Partial<TodoRow>) => Object.fromEntries(names.map((name) => [name, from[name] ?? null]));
   const stamped = { ...pick(patch), rev: row.rev + 1, updatedAt: op.at } as Partial<TodoRow>;
   updateTodo(tx.db, row.id, stamped);
+  if (names.some((name) => RESCHEDULES.includes(name) || name === "insist" || name === "once" || name === "reminders")) voidSnoozes(tx.db, row.id, "elsewhere", tx.now);
   tx.rows.set(row.id, { ...row, ...stamped });
   record(tx, op, op.kind, row.id, pick(row), pick(patch), undoes);
   return true;
@@ -278,6 +289,16 @@ function trash(tx: Tx, op: TodoOp, row: TodoRow): TodoOpResult["status"] {
   return "applied";
 }
 
+/** Takes a snooze back, and the ring it was pressed on returns. One that has rung or been answered since stays. */
+function unsnooze(tx: Tx, op: TodoOp, row: TodoRow, event: { before: object | null; after: object }, batchId: string): boolean {
+  const snooze = readRing(tx.db, (event.after as { snoozeId: string }).snoozeId), ring = readRing(tx.db, (event.before as { ringId: string }).ringId);
+  if (snooze?.state !== "waiting" || !ring || row.state !== "open" || row.deletedAt !== null) return false;
+  updateRing(tx.db, snooze.id, { state: "void", answer: "undone", nextAt: null, updatedAt: tx.now });
+  updateRing(tx.db, ring.id, { state: "ringing", answer: null, answeredAt: null, answeredBy: null, nextAt: tx.now, updatedAt: tx.now });
+  record(tx, op, "ring", row.id, null, null, batchId);
+  return true;
+}
+
 /** A new batch that puts back each field nothing has changed since; undoing it redoes. */
 function undo(tx: Tx, op: TodoOp): TodoOpResult {
   const batchId = (op.fields as { batchId?: unknown } | undefined)?.batchId;
@@ -294,6 +315,10 @@ function undo(tx: Tx, op: TodoOp): TodoOpResult {
     const row = readTodo(tx.db, event.todoId);
     if (!row) continue;
     all.add(row.id);
+    if (event.kind === "ring") {
+      changed = unsnooze(tx, op, row, event, batchId) || changed;
+      continue;
+    }
     const untouched = (name: string) => same(row[name as keyof TodoRow], valueAfter(tx.db, event, name, row));
     const names = event.before ? Object.keys(event.after) : [...Object.keys(todoFields.shape), "state"];
     const restorable = names.filter((name) => (GROUPS.find((group) => group.includes(name)) ?? [name]).every(untouched));
@@ -315,12 +340,89 @@ function undo(tx: Tx, op: TodoOp): TodoOpResult {
   return { opId: op.opId, status: changed ? "applied" : "already", text };
 }
 
+function global(tx: Tx, op: TodoOp): TodoOpResult {
+  if (op.kind === "meta_set") {
+    const given = settings.safeParse(op.fields ?? {});
+    if (!given.success) throw new Refused("unsupported");
+    for (const [name, value] of Object.entries(given.data)) writeMeta(tx.db, SETTING_KEYS[name as keyof typeof SETTING_KEYS], value);
+  } else if (tx.context.actor === "bot") {
+    throw new Refused("not_allowed");
+  } else if (op.kind === "older_seen") {
+    if (!answerMissed(tx.db, tx.now, tx.context.device ?? null)) return { opId: op.opId, status: "already" };
+  } else {
+    if (readMeta(tx.db, "alerts_halted") !== true) return { opId: op.opId, status: "already" };
+    writeMeta(tx.db, "alerts_halted", false);
+  }
+  record(tx, op, op.kind, null, null, null);
+  return { opId: op.opId, status: "applied" };
+}
+
+const live = (ring: RingRow) => ring.state === "waiting" || ring.state === "ringing";
+
+function answerRing(tx: Tx, ring: RingRow, answer: string): void {
+  updateRing(tx.db, ring.id, { state: "answered", answer, answeredAt: tx.now, answeredBy: tx.context.device ?? null, nextAt: null, updatedAt: tx.now });
+}
+
+/** Snooze, close and shown: what the person or a screen did with one ring. */
+function ringAnswer(tx: Tx, op: TodoOp, row: TodoRow, ring: RingRow): TodoOpResult["status"] {
+  const attempt = op.target?.attempt ?? Math.max(ring.attempt, 1);
+  if (op.kind === "shown") {
+    // Shown changes nothing anyone has to redraw, so it moves no history.
+    const given = shownFields.safeParse(op.fields);
+    if (!given.success) throw new Refused("invalid");
+    updateRing(tx.db, ring.id, { shownAt: ring.shownAt ?? op.at, shownOn: ring.shownOn ?? given.data.on, shownAttempt: Math.max(ring.shownAttempt ?? 0, attempt) });
+    return "applied";
+  }
+  if (row.state !== "open" || row.deletedAt !== null || ring.state === "void") return "ignored";
+  if (ring.state === "answered") return "already";
+  if (op.kind === "close") {
+    if (!row.insist) answerRing(tx, ring, "close");
+    else {
+      // Only ever upwards: a late close of an earlier sound leaves the later one closed or ringing as it was.
+      const closed = Math.min(attempt, ring.attempt);
+      if (closed <= (ring.closedAttempt ?? 0)) return "already";
+      updateRing(tx.db, ring.id, { closedAttempt: closed, updatedAt: tx.now });
+    }
+  } else {
+    const given = snoozeFields.safeParse(op.fields);
+    if (!given.success) throw new Refused("invalid");
+    const dueAt = op.at + given.data.minutes * 60_000;
+    answerRing(tx, ring, `snooze${given.data.minutes}`);
+    voidSnoozes(tx.db, row.id, "replaced", tx.now);
+    insertRing(tx.db, {
+      id: op.opId, todoId: row.id, seriesId: row.seriesId, occurrenceDate: row.occurrenceDate, kind: "snooze", def: `snooze:${op.opId}`,
+      wall: localWall(dueAt, currentTimeZone()), dueAt, state: "waiting", nextAt: dueAt, createdAt: tx.now, updatedAt: tx.now,
+    });
+  }
+  const undoable = op.kind === "snooze";
+  record(tx, op, "ring", row.id, undoable ? { ringId: ring.id } : null, undoable ? { snoozeId: op.opId } : null);
+  return "applied";
+}
+
+/** "Tomorrow": from a ring it takes a time with it, from a list only the date moves. */
+function tomorrow(tx: Tx, op: TodoOp, row: TodoRow, ring: RingRow | null): TodoOpResult["status"] {
+  if (row.state !== "open" || (ring && !live(ring))) return "ignored";
+  const zone = currentTimeZone();
+  if (!ring) return set(tx, { ...op, fields: { planDate: addDays(localWall(op.at, zone).slice(0, 10), 1) } }, row);
+  const { planDate, planTime } = tomorrowSlot(row, op.at, zone);
+  // Reminders of its own that name no moment on the new day would leave it silent.
+  const rings = planRings({ todos: [{ ...row, planDate, planTime }], series: [], now: tx.now, zone, haltedUntil: null }).some((each) => each.kind === "plan");
+  answerRing(tx, ring, "tomorrow");
+  record(tx, op, "ring", row.id, null, null);
+  set(tx, { ...op, fields: { planDate, planTime, timeAssumed: row.timeAssumed, ...(rings ? {} : { reminders: [...(row.reminders ?? []), { base: "plan", minutes: 0 }] }) } }, row);
+  return "applied";
+}
+
 function run(tx: Tx, op: TodoOp, newId: () => string): TodoOpResult {
   if (op.at < tx.now - OFFLINE_WINDOW_MS) throw new Refused("too_old");
   if (tx.context.actor === "bot" && PERSON_ONLY.has(op.kind)) throw new Refused("not_allowed");
   if (op.kind === "undo") return undo(tx, op);
-  if (op.kind !== "create" && op.kind !== "set" && !(op.kind in MOVES) && !PERSON_ONLY.has(op.kind)) throw new Refused("unsupported");
-  const id = op.target?.id ?? (op.kind === "create" ? newId() : undefined);
+  if (GLOBAL.has(op.kind)) return global(tx, op);
+  if (op.kind !== "create" && op.kind !== "set" && op.kind !== "tomorrow" && !(op.kind in MOVES) && !PERSON_ONLY.has(op.kind) && !RING_ANSWERS.has(op.kind)) throw new Refused("unsupported");
+  const ring = op.target?.ringId ? readRing(tx.db, op.target.ringId) : null;
+  if (op.target?.ringId && !ring) throw new Refused("not_found");
+  if (RING_ANSWERS.has(op.kind) && !ring) throw new Refused("invalid");
+  const id = ring?.todoId ?? op.target?.id ?? (op.kind === "create" ? newId() : undefined);
   if (!id) throw new Refused("invalid");
   if (isPurged(tx.db, id)) return { opId: op.opId, status: "gone", todoId: id };
   if (op.kind === "create") return create(tx, op, id);
@@ -328,12 +430,16 @@ function run(tx: Tx, op: TodoOp, newId: () => string): TodoOpResult {
   if (!row) throw new Refused("not_found");
   const result = (status: TodoOpResult["status"]) => ({ opId: op.opId, status, todoId: id });
   if (PERSON_ONLY.has(op.kind)) return result(trash(tx, op, row));
+  if (RING_ANSWERS.has(op.kind)) return result(ringAnswer(tx, op, row, ring!));
   // Nothing done to a todo in the trash brings it back.
   if (row.deletedAt !== null) {
-    record(tx, op, "ignored", id, null, op.kind === "set" ? op.fields ?? {} : { state: MOVES[op.kind as keyof typeof MOVES].to });
+    record(tx, op, "ignored", id, null, op.kind === "set" ? op.fields ?? {} : op.kind in MOVES ? { state: MOVES[op.kind as keyof typeof MOVES].to } : {});
     return result("ignored");
   }
-  return result(op.kind === "set" ? set(tx, op, row) : move(tx, op, row, op.kind as keyof typeof MOVES));
+  if (op.kind === "set") return result(set(tx, op, row));
+  if (op.kind === "tomorrow") return result(tomorrow(tx, op, row, ring));
+  if (op.kind === "done" && ring && live(ring)) answerRing(tx, ring, "done");
+  return result(move(tx, op, row, op.kind as keyof typeof MOVES));
 }
 
 export function createTodos({ store, now, newId, changed }: { store: Store; now: () => number; newId: () => string; changed: (todoSeq: number) => void }) {
@@ -350,6 +456,7 @@ export function createTodos({ store, now, newId, changed }: { store: Store; now:
         const tx: Tx = { db, batchId, context, now: now(), rows: new Map() };
         const result = ops.map((op) => once(tx, op));
         seq = tx.seq;
+        if (seq !== undefined) syncRings(db, tx.now, currentTimeZone());
         const card = tx.rows.size ? context.card?.(result, [...tx.rows.values()]) : null;
         return { result, messages: card ? [{ threadId: card.threadId, message: { role: "bot" as const, kind: "todo" as const, text: card.text, todo: card.card } }] : [] };
       });
@@ -362,6 +469,11 @@ export function createTodos({ store, now, newId, changed }: { store: Store; now:
   }
 
   return {
+    /** Lays the ring rows out again: a new day brings new rounds in range, a new zone new instants. */
+    replan(zone: string): void {
+      durableTransaction((db) => syncRings(db, now(), zone));
+    },
+
     apply(request: TodoOpsRequest, context: TodoContext): TodoOpResult[] {
       if (request.ops.length > MAX_OPS) return request.ops.map((op) => ({ opId: op.opId, status: "rejected", code: "too_many_at_once" }));
       // The sender's clock may be off: `sentAt` says by how much, and no press lands in the future.
@@ -373,7 +485,7 @@ export function createTodos({ store, now, newId, changed }: { store: Store; now:
     },
 
     /** Everything, unless `since` is a point of this `epoch` that the history still reaches. */
-    sync(since?: number, epoch?: string): TodoSync {
+    sync(since?: number, epoch?: string): Omit<TodoSync, "alerts"> {
       return durableTransaction((db) => {
         initMeta(db, "epoch", newId());
         const current = String(readMeta(db, "epoch"));
@@ -383,7 +495,6 @@ export function createTodos({ store, now, newId, changed }: { store: Store; now:
           epoch: current, seq, full: from === null, personZone: currentTimeZone(), serverNow: now(),
           todos: readTodos(db, from), series: [], lists: [], deleted: readPurged(db, from),
           rings: [], ringsThrough: "",
-          alerts: { kind: "todo.alerts", epoch: current, seq, hideContent: false, older: 0, alerts: [], yields: [], notices: [] },
           settings: {}, stuck: [], daily: { morningStopped: false, wrapupQuiet: false }, phones: [], hints: [],
         };
       });

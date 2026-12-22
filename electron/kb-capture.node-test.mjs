@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { clipboardLink, createKbToast, installKbCapture } from "./kb-capture.mjs";
@@ -94,7 +95,7 @@ test("a refused or non-202 request shows the reason and no success", async () =>
 function toastHarness() {
   const made = [];
   class Win {
-    constructor(options) { Object.assign(this, { options, urls: [], calls: [], closed: false }); made.push(this); }
+    constructor(options) { Object.assign(this, { options, urls: [], calls: [], closed: false, webContents: new EventEmitter() }); made.push(this); }
     setAlwaysOnTop(...args) { this.calls.push(["setAlwaysOnTop", ...args]); }
     loadURL(url) { this.urls.push(url); return Promise.resolve(); }
     showInactive() { this.calls.push(["showInactive"]); }
@@ -102,7 +103,7 @@ function toastHarness() {
     close() { this.closed = true; }
   }
   const screen = { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1000, height: 800 } }) };
-  return { made, toast: createKbToast({ BrowserWindow: Win, screen }) };
+  return { made, screen, Win, toast: createKbToast({ BrowserWindow: Win, screen }) };
 }
 
 test("the toast is an unfocusable window that closes after 3 seconds", () => {
@@ -120,6 +121,29 @@ test("the toast is an unfocusable window that closes after 3 seconds", () => {
     assert.equal(made[0].closed, false);
     mock.timers.tick(1);
     assert.equal(made[0].closed, true);
+  } finally { mock.timers.reset(); }
+});
+
+test("a lifted toast leaves the corner free for the other one", () => {
+  const { made, screen, Win } = toastHarness();
+  const lifted = createKbToast({ BrowserWindow: Win, screen, lift: true }), corner = createKbToast({ BrowserWindow: Win, screen });
+  lifted.show("甲");
+  corner.show("乙");
+  assert.ok(made[0].options.y + made[0].options.height <= made[1].options.y);
+  lifted.close();
+  corner.close();
+});
+
+test("a toast with an action stays 6 seconds and runs it once when pressed", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const { made, toast } = toastHarness();
+    let ran = 0;
+    toast.show("已完成", { action: "撤销", run: () => ran++ });
+    mock.timers.tick(5999);
+    assert.equal(made[0].closed, false);
+    made[0].webContents.emit("will-navigate", { preventDefault() {} });
+    assert.deepEqual([ran, made[0].closed], [1, true]);
   } finally { mock.timers.reset(); }
 });
 

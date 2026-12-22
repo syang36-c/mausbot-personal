@@ -70,13 +70,15 @@ export interface LiveEventsHandlers {
 }
 
 /** `screens: false` asks the server to leave out live screen frames; `window=1` tells it an app window is open;
- * `frames=thread` that this client keeps a bot's other threads when a bot frame says `tasksPartial`. */
+ * `frames=thread` that this client keeps a bot's other threads when a bot frame says `tasksPartial`; `todos=1` that it
+ * takes the todos ringing now (`todo.alerts`). */
 export function liveEventsUrl(options?: { since?: string | null; screens?: boolean }): string {
   const params = new URLSearchParams();
   if (options?.since) params.set("since", options.since);
   if (options?.screens === false) params.set("screens", "off");
   params.set("window", "1");
   params.set("frames", "thread");
+  params.set("todos", "1");
   return `${LIVE_EVENTS_PATH}?${params}`;
 }
 

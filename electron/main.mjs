@@ -12,7 +12,7 @@ import { startCua, stopCua, registerCuaIpc, requestComputerUse, setCuaStateListe
 import { createAndroidDeviceController } from "./android-device.mjs";
 import { finishSpeech, speechBusy, speechMicStatus, startSpeech, stopSpeech } from "./speech.mjs";
 import { installTalk, isTalkPanel, pointAtMenu } from "./talk-main.mjs";
-import { createKbToast, installKbCapture } from "./kb-capture.mjs"; import { createReminderOverlay } from "./reminder-overlay.mjs";
+import { createKbToast, installKbCapture } from "./kb-capture.mjs"; import { createReminderOverlay } from "./reminder-overlay.mjs"; import { createTodoAlertsPanel } from "./todo-alerts.mjs"; import { createPresenting } from "./presenting.mjs";
 import { openBlankTerminal } from "./terminal-launch.mjs";
 import { disableWaylandColorManager, linuxDisablesGpu, SOFTWARE_RENDERING_ARG } from "./linux-gpu.mjs";
 import { contextMenuTemplate, createMediaDownloads } from "./context-menu.mjs";
@@ -302,7 +302,7 @@ const serverSupervisor = createServerSupervisor({
   stop: stopUtilityServer, keepTrying: () => !registryRecovery.stopFor(runningDataDir)?.needsPerson,
   onReady(proc) {
     serverProc = proc;
-    serverReady = true;
+    serverReady = true; todoAlerts.desktop();
     setLocalOrigin(rendererOrigin());
     slog(`server ready pid=${proc.pid} port=${SERVER_PORT}`); launchRecord.serverReady();
     void readCloudOfferBrand();
@@ -1142,7 +1142,7 @@ async function startServerOn(port, dataDir = runningDataDir ?? startupEnvironmen
       if (browserPanes.receive(proc, message) || trustedApprovalMode.receive(proc, message)) return;
       if (managedDesktopRelay.receive(proc, message) || extensionLogin.receive(message)) return;
       if (orgLibrary?.receive(message)) return;
-      if (desktopNotifications.receive(message)) return;
+      if (desktopNotifications.receive(message) || todoAlerts.receive(message)) return;
       if (boatSignInStore.receive(proc, message) || receivePhoneSecretSave(proc, message) || oneHome.receive(proc, message) || tailnetShare.receive(message)) return;
     } catch (error) {
       slog(`desktop private sync rejected: ${error?.message ?? error}`);
@@ -2384,7 +2384,7 @@ const railActs = (event, id) => chromeRail.owns(event) || (senderIsLocal(event) 
   add: { choices: () => ({ cloud: cloudOffersAllowed(), link: !desktopRemoteAccess, address: !desktopRemoteAccess && !homeWindow.cloudOrigin(), account: !desktopRemoteAccess && Boolean(accounts.view().active) }),
     probe: serverConnect.probe, tailscalePeers: () => listTailscalePeers(), run: (choice, link, code) => (choice === "link" ? (link ? (code === null ? connectHostedWorkspace(link) : serverConnect.connect(link, code)) : addServerFromClipboard()) : choice === "address" ? openWorkspaceSettings() : homeWindow.cloudOrigin() ? undefined : openCloudAdd("app_menu")) } });
 const announceAddedCloud = createAddedCloudNotice({ t: nativeT, Notification, focused: () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()), sheetOpen: rail.sheetOpen,
-  open: id => { if (!desktopTray?.show()) activateExistingWindow(appWindows()); void openOwnCloud(id); }, shown: () => cloudAccount?.addDone() }); const reminderOverlay = createReminderOverlay({ BrowserWindow, screen, t: nativeT, gaveUp: reminder => desktopNotifications.gaveUp(reminder) }), desktopNotifications = installDesktopNotifications({ popups: reminderOverlay, localOrigin: rendererOrigin, ipcMain, Notification, nativeImage, fetch: (...args) => session.defaultSession.fetch(...args), window: () => mainWindow, mayNotify: (contents, url) => appPermissions?.check(contents, "notifications", url, { isMainFrame: true }) === true, reveal: revealForLink, profile: () => cleanWorkspace.profile(), openPlace: (origin, profile) => (origin === homeWindow.cloudOrigin() ? showHome({ place: "cloud" }) : origin === rendererOrigin() && environmentsState.activeId === LOCAL_ID && profile !== cleanWorkspace.profile() ? workspaceMenuAction(async () => { if ((profile ? await localProfiles.open(profile) : await localProfiles.computer()) === false) throw new Error(nativeT("native.places.profileFailed")); }) : workspaceMenuAction(() => switchEnvironment(origin === rendererOrigin() ? LOCAL_ID : environmentsState.environments.find(entry => entry.origin === origin)?.id))), openExternal: url => shell.openExternal(url), stateFile: () => path.join(app.getPath("userData"), "desktop-notifications.json"), popupFile: () => path.join(app.getPath("userData"), "reminder-popups.json"), log: slog });
+  open: id => { if (!desktopTray?.show()) activateExistingWindow(appWindows()); void openOwnCloud(id); }, shown: () => cloudAccount?.addDone() }); const reminderOverlay = createReminderOverlay({ BrowserWindow, screen, t: nativeT, gaveUp: reminder => desktopNotifications.gaveUp(reminder), shortcuts: globalShortcut, language: nativeText.intlTag }), todoAlerts = createTodoAlertsPanel({ overlay: reminderOverlay, presenting: createPresenting(), prefs: nativeText.prefs, t: nativeT, toast: createKbToast({ BrowserWindow, screen }), holdBox: createKbToast({ BrowserWindow, screen, lift: true }), operating: async () => { if (computerSharing?.operatingScreen()) return true; try { const response = await localServerRequest("/api/desktop/shared-computer-control", { signal: AbortSignal.timeout(1_500) }); return response.ok && (await response.json()).inUse === true; } catch { return false; } }, beep: () => shell.beep(), banner: ({ title, body, open }) => { const note = new Notification({ title, body, silent: true, timeoutType: "never" }); note.on("click", open); note.show(); return note; }, open: (target, key) => desktopNotifications.openTodo(target, key), send: message => serverProc?.postMessage(message), idleMs: () => powerMonitor.getSystemIdleTime() * 1000, request: async body => { const response = await localServerRequest("/api/todos/ops", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(5_000) }); if (!response.ok) throw new Error(`todo ops answered ${response.status}`); return response.json(); } }); for (const [signal, locked] of [["lock-screen", true], ["unlock-screen", false], ["resume"]]) powerMonitor.on(signal, () => todoAlerts.desktop({ locked })); const desktopNotifications = installDesktopNotifications({ popups: reminderOverlay, todos: todoAlerts, localOrigin: rendererOrigin, ipcMain, Notification, nativeImage, fetch: (...args) => session.defaultSession.fetch(...args), window: () => mainWindow, mayNotify: (contents, url) => appPermissions?.check(contents, "notifications", url, { isMainFrame: true }) === true, reveal: revealForLink, profile: () => cleanWorkspace.profile(), openPlace: (origin, profile) => (origin === homeWindow.cloudOrigin() ? showHome({ place: "cloud" }) : origin === rendererOrigin() && environmentsState.activeId === LOCAL_ID && profile !== cleanWorkspace.profile() ? workspaceMenuAction(async () => { if ((profile ? await localProfiles.open(profile) : await localProfiles.computer()) === false) throw new Error(nativeT("native.places.profileFailed")); }) : workspaceMenuAction(() => switchEnvironment(origin === rendererOrigin() ? LOCAL_ID : environmentsState.environments.find(entry => entry.origin === origin)?.id))), openExternal: url => shell.openExternal(url), stateFile: () => path.join(app.getPath("userData"), "desktop-notifications.json"), popupFile: () => path.join(app.getPath("userData"), "reminder-popups.json"), log: slog });
 // A place's colour (place-look.mjs): the Admin's for a Cloud, this app's for This computer and a server connected by
 // hand; changed on the place's own page or from the window's rail, whatever that server runs.
 installPlaceLook({ ipcMain, guard: workspaceOnly, place: () => savedPlace(environmentsState), session: () => ({ clouds: desktopRemoteAccess ? null : cloudAccount?.state().clouds ?? null, homeOrigin: myCloud() }),
@@ -2852,7 +2852,7 @@ process.once("SIGINT", requestSignalQuit);
 process.once("SIGTERM", requestSignalQuit);
 
 app.on("before-quit", (e) => {
-  talk.close(); reminderOverlay.close(); kbCapture?.close(); kbToast?.close(); browserPanes.closeAll();
+  talk.close(); todoAlerts.close(); reminderOverlay.close(); kbCapture?.close(); kbToast?.close(); browserPanes.closeAll();
   desktopShutdownStarted = true;
   startupScreen?.dispose();
   companyBackupSchedule?.close();

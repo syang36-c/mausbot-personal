@@ -192,7 +192,10 @@ export function openNotificationTarget(
 ): void {
   if ("kbPath" in target) dispatch({ type: "showKb", path: target.kbPath });
   else if ("capture" in target) dispatch({ type: "notice", notice: { kind: "note", botName: null, text: captureNoticeText(target) } });
-  else openThread(dispatch, target, state, threadsShown);
+  else if ("botId" in target) openThread(dispatch, target, state, threadsShown);
+  // A todo popup or banner names a chat without its bot, or nothing but the todo.
+  else if (target.threadId) openThread(dispatch, { botId: "", threadId: target.threadId }, state, threadsShown);
+  else dispatch({ type: "showTodos" });
 }
 
 /** The one way a click on a bot's message reaches its thread, wherever the thread is and whoever started it: a room's, or

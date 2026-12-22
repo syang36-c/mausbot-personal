@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
+import nativeText from "./native-text.cjs";
 import { createReminderOverlay, reminderPage, SETTLE_MS } from "./reminder-overlay.mjs";
+import { createTodoAlertsPanel } from "./todo-alerts.mjs";
 import { isTalkPanel } from "./talk-panel.mjs";
 
 function world() {
@@ -118,4 +120,146 @@ test("a reopened popup is answered as usual, and quitting opens no more", () => 
   w.overlay.close();
   w.advance(60_000);
   assert.equal(w.windows.length, 3);
+});
+
+const { t } = nativeText.createNativeText({ saved: "zh" });
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function todos({ registers = true } = {}) {
+  const windows = [], keys = new Map(), at = { now: 0 }, sent = [], prefs = { asked: null };
+  class Window extends EventEmitter {
+    dead = false; focused = 0;
+    webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, focus: () => {} });
+    constructor() { super(); windows.push(this); }
+    setAlwaysOnTop() {}
+    showInactive() {}
+    focus() { this.focused++; }
+    async loadURL(url) { this.page = decodeURIComponent(url); }
+    isDestroyed() { return this.dead; }
+    destroy() { this.dead = true; }
+  }
+  const overlay = createReminderOverlay({
+    BrowserWindow: Window, t, language: () => "zh-CN", now: () => at.now, gaveUp: () => {}, setTimer: () => null, clearTimer: () => {},
+    screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }), getDisplayNearestPoint: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } }) },
+    shortcuts: { register: (key, run) => registers && Boolean(keys.set(key, run)), unregister: (key) => keys.delete(key) },
+  });
+  const panel = () => createTodoAlertsPanel({
+    overlay, t, now: () => at.now, setTimer: () => null, clearTimer: () => {}, beep: () => {}, banner: () => ({}), toast: { show() {}, close() {} },
+    prefs: { todoHaltedEpoch: () => prefs.asked, setTodoHaltedEpoch: (epoch) => { prefs.asked = epoch; } },
+    request: async (body) => { sent.push(...body.ops); return { results: body.ops.map(() => ({ status: "applied" })) }; },
+  });
+  const win = () => windows.at(-1);
+  const links = () => [...win().page.matchAll(/<a ([^>]*)href="https:\/\/reminder\.invalid\/(todo\/([\w-]+)\/[^"]*)"[^>]*>(.*?)<\/a>/g)]
+    .map(([, before, path, action, label]) => ({ path, action, label: label.replace(/<[^>]*>/g, ""), autofocus: before.includes("autofocus") }));
+  const visit = (action) => {
+    const link = links().find((one) => one.action === action);
+    assert.ok(link, `no ${action}`);
+    win().webContents.emit("will-navigate", { preventDefault() {} }, `https://reminder.invalid/${link.path}`);
+  };
+  const settle = () => { win().webContents.emit("did-finish-load"); at.now += SETTLE_MS; };
+  const escape = () => win().webContents.emit("before-input-event", {}, { type: "keyDown", key: "Escape" });
+  return { overlay, panel, windows, keys, win, links, visit, settle, escape, sent, prefs };
+}
+
+const ringing = (id, title, over = {}) => ({
+  key: id, id, attempt: 1, title, when: "15:00", missed: false, open: { todoId: id, threadId: "th" },
+  buttons: [{ action: "done", label: "完成" }, { action: "snooze10", label: "10 分钟后" }, { action: "snooze60", label: "1 小时后" }, { action: "tomorrow", label: "明天 15:00" }, { action: "close", label: "关闭" }],
+  ...over,
+});
+const view = (rows, over = {}) => ({ rows, hideContent: false, older: 0, act: () => {}, drawn: () => {}, gaveUp: () => {}, ...over });
+
+test("hidden content shows only the count until asked, then waits again", () => {
+  const w = todos();
+  const acted = [];
+  w.overlay.sync(view([ringing("a", "给妈妈打电话")], { hideContent: true, act: (...args) => acted.push(args) }));
+  assert.ok(w.win().page.includes("有 1 件待办到时间了"));
+  assert.ok(!w.win().page.includes("给妈妈打电话"));
+  assert.deepEqual(w.links().map((link) => link.label), ["10 分钟后", "显示内容", "关闭 Esc"]);
+  w.settle(); w.visit("reveal");
+  assert.ok(w.win().page.includes("给妈妈打电话"));
+  w.win().webContents.emit("did-finish-load");
+  w.visit("done");
+  assert.deepEqual(acted, []);
+  w.settle(); w.visit("done");
+  assert.deepEqual(acted, [["done", "a"]]);
+});
+
+test("several are one list in order, a missed one only backfills or closes", () => {
+  const w = todos();
+  w.overlay.sync(view([ringing("a", "寄发票"), ringing("b", "给妈妈打电话"), ringing("c", "吃药")]));
+  const { page } = w.win();
+  assert.ok(page.includes("3 件到时间了"));
+  assert.ok(page.indexOf("寄发票") < page.indexOf("给妈妈打电话") && page.indexOf("给妈妈打电话") < page.indexOf("吃药"));
+  assert.ok(page.includes("<details>") && page.includes("都推迟 10 分钟") && page.includes("全部关闭（3 件）"));
+
+  const late = todos();
+  late.overlay.sync(view([ringing("m", "吃药", { missed: true, when: "原定 昨天 20:00", buttons: [{ action: "backfill", label: "补记完成" }, { action: "close", label: "关闭" }] })]));
+  assert.deepEqual(late.links().map((link) => link.label), ["补记完成", "关闭 Esc"]);
+});
+
+test("the panel appends a later arrival at the end", () => {
+  const w = todos();
+  const panel = w.panel();
+  const frame = (seq, alerts) => panel.receive({ type: "todo.alerts", data: { epoch: "e", seq, alerts, notices: [], older: 0, hideContent: false } });
+  const of = (id, title, dueAt) => ({ ...ringing(id, title), todoId: id, dueAt });
+  frame(1, [of("late", "寄发票", 20), of("early", "吃药", 10)]);
+  frame(2, [of("new", "给妈妈打电话", 5), of("late", "寄发票", 20), of("early", "吃药", 10)]);
+  const { page } = w.win();
+  assert.ok(page.indexOf("吃药") < page.indexOf("寄发票") && page.indexOf("寄发票") < page.indexOf("给妈妈打电话"));
+});
+
+test("after a restore it asks once per epoch, and enables at once when nothing is held", async () => {
+  const halted = (epoch, count) => ({ type: "todo.alerts", data: { epoch, seq: 1, alerts: [], notices: [], older: 0, hideContent: false, halted: { reason: "restored", count, backupAt: new Date(2026, 11, 18, 12).getTime() } } });
+  const w = todos();
+  w.panel().receive(halted("e1", 47));
+  assert.ok(w.win().page.includes("47 件提醒先停着") && w.win().page.includes("周五 12/18"));
+  w.settle(); w.visit("enable"); await tick();
+  assert.deepEqual(w.sent.map((op) => op.kind), ["alerts_enable"]);
+  assert.ok(w.win().dead);
+
+  const later = todos();
+  later.panel().receive(halted("e2", 3));
+  later.settle(); later.visit("later");
+  assert.ok(later.win().dead);
+  later.panel().receive(halted("e2", 3));
+  assert.equal(later.windows.length, 1);
+  assert.deepEqual(later.sent, []);
+
+  const none = todos();
+  none.panel().receive(halted("e3", 0)); await tick();
+  assert.deepEqual([none.windows.length, none.sent.map((op) => op.kind)], [0, ["alerts_enable"]]);
+});
+
+test("Ctrl+Alt+R is taken while it is up and lands on 10 minutes; Esc closes", () => {
+  const w = todos();
+  const acted = [];
+  w.overlay.sync(view([ringing("a", "吃药")], { act: (...args) => acted.push(args) }));
+  assert.ok(w.win().page.includes("Ctrl+Alt+R"));
+  w.settle();
+  w.keys.get("Control+Alt+R")();
+  assert.equal(w.win().focused, 1);
+  assert.deepEqual(w.links().filter((link) => link.autofocus).map((link) => link.label), ["10 分钟后"]);
+  w.escape();
+  assert.deepEqual(acted, [["all-close", ""]]);
+  w.overlay.sync(null);
+  assert.equal(w.keys.size, 0);
+
+  const taken = todos({ registers: false });
+  taken.overlay.sync(view([ringing("a", "吃药")]));
+  assert.ok(!taken.win().page.includes("Ctrl+Alt+R"));
+});
+
+test("a new attempt with the same words loads again and waits out a click again", () => {
+  const w = todos();
+  const acted = [], act = (...args) => acted.push(args);
+  w.overlay.sync(view([ringing("a", "吃药")], { act }));
+  w.settle();
+  let loads = 0;
+  w.win().loadURL = async () => { loads++; };
+  w.overlay.sync(view([ringing("a", "吃药", { attempt: 2 })], { act }));
+  assert.equal(loads, 1);
+  w.visit("done");
+  assert.deepEqual(acted, []);
+  w.settle(); w.visit("done");
+  assert.deepEqual(acted, [["done", "a"]]);
 });

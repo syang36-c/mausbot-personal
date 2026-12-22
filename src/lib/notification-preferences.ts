@@ -44,7 +44,7 @@ function onStorage(event: StorageEvent) {
   notify();
 }
 
-function subscribe(listener: () => void): () => void {
+export function subscribeNotificationPreferences(listener: () => void): () => void {
   listeners.add(listener);
   if (listeners.size === 1 && typeof window !== "undefined") {
     window.addEventListener("storage", onStorage);
@@ -71,7 +71,7 @@ export function setNotificationSounds(enabled: boolean): void {
 }
 
 export function useNotificationSounds(): boolean {
-  return useSyncExternalStore(subscribe, notificationSoundsEnabled, () => true);
+  return useSyncExternalStore(subscribeNotificationPreferences, notificationSoundsEnabled, () => true);
 }
 
 export function notificationFeedEnabled(): boolean {
@@ -97,7 +97,7 @@ export function setNotificationFeed(enabled: boolean): void {
 }
 
 export function useNotificationFeed(): boolean {
-  return useSyncExternalStore(subscribe, notificationFeedEnabled, () => false);
+  return useSyncExternalStore(subscribeNotificationPreferences, notificationFeedEnabled, () => false);
 }
 
 /** Per device: "done" notices only; approvals, questions and warnings always show. */
@@ -124,7 +124,7 @@ export function setFinishedNotifications(enabled: boolean): void {
 }
 
 export function useFinishedNotifications(): boolean {
-  return useSyncExternalStore(subscribe, finishedNotificationsEnabled, () => true);
+  return useSyncExternalStore(subscribeNotificationPreferences, finishedNotificationsEnabled, () => true);
 }
 
 /** Per device: the "done" notices of scheduled routine runs. Until the person sets it, it follows the finished switch. */
@@ -151,7 +151,7 @@ export function setReportNotifications(enabled: boolean): void {
 }
 
 export function useReportNotifications(): boolean {
-  return useSyncExternalStore(subscribe, reportNotificationsEnabled, () => true);
+  return useSyncExternalStore(subscribeNotificationPreferences, reportNotificationsEnabled, () => true);
 }
 
 /** Per device: the notification tray stays open while the person switches chats. */

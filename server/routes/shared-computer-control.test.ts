@@ -13,8 +13,10 @@ function setup(opts: {
   enabled?: () => boolean;
   refusal?: string | null;
   acquireResult?: string | undefined;
+  inUse?: boolean;
 } = {}) {
   const control = {
+    inUse: vi.fn(() => opts.inUse ?? false),
     acquire: vi.fn(() => opts.acquireResult),
     release: vi.fn(),
     renew: vi.fn(),
@@ -27,11 +29,18 @@ function setup(opts: {
   return { route, control };
 }
 
+describe("GET /api/desktop/shared-computer-control", () => {
+  it("tells this computer alone whether a bot has its screen, with lending off too", async () => {
+    const { route } = setup({ enabled: () => false, inUse: true });
+    expect(await callRoute(route, { method: "GET", path: PATH, auth: loopback })).toEqual({ status: 200, body: { inUse: true } });
+    expect((await callRoute(route, { method: "GET", path: PATH, auth: pairedSession })).status).toBe(403);
+  });
+});
+
 describe("POST /api/desktop/shared-computer-control", () => {
   it("passes through when disabled or when method/path do not match", async () => {
     const disabled = setup({ enabled: () => false });
     expect((await callRoute(disabled.route, { method: "POST", path: PATH, body: { id: randomUUID(), action: "acquire" }, auth: loopback })).status).toBe(404);
-    expect((await callRoute(setup().route, { method: "GET", path: PATH, auth: loopback })).status).toBe(404);
     expect((await callRoute(setup().route, { method: "POST", path: "/api/desktop/other", auth: loopback })).status).toBe(404);
   });
 
