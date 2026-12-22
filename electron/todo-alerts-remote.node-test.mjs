@@ -21,7 +21,7 @@ function world() {
   const webContents = Object.assign(new EventEmitter(), { mainFrame: { url: `${REMOTE}/` }, url: `${REMOTE}/`, isLoadingMainFrame: () => false, getURL() { return this.url; }, send: (channel, ask) => { assert.equal(channel, "desktop-notifications:todo-ops"); asks.push(ask); } });
   installDesktopNotifications({
     ipcMain: { handle: (channel, run) => handlers.set(channel, run) }, Notification: class {}, nativeImage: {}, fetch: async () => {},
-    window: () => ({ isDestroyed: () => false, webContents }), mayNotify: () => true, popups: { add() {}, drop() {} }, localOrigin: () => COMPUTER,
+    window: () => ({ isDestroyed: () => false, webContents }), mayNotify: () => true, localOrigin: () => COMPUTER,
     reveal: () => {}, openPlace: () => {}, todos: panel, setTimer, clearTimer,
   });
   const fromPage = { sender: webContents, senderFrame: webContents.mainFrame };

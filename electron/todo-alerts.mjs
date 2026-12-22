@@ -24,7 +24,7 @@ export function createTodoAlertsPanel({
   send = () => {}, idleMs = () => 0, open = () => {}, prefs, presenting, operating, holdBox = toast,
 }) {
   const sources = new Map(), timers = new Set();
-  const sounded = new Set(), reported = new Set(), gone = new Set(), noticed = new Set();
+  const sounded = new Set(), reported = new Set(), gone = new Set(), noticed = new Set(), shownLeftovers = new Set();
   /** The banners up, by what they are for: one goes when that no longer rings. */
   const banners = new Map();
   let rows = [], locked = false, sound = true;
@@ -125,7 +125,7 @@ export function createTodoAlertsPanel({
 
   function drawn(keys) {
     const bySource = new Map();
-    for (const row of rows) if (keys.includes(row.key)) report(row.source, row.alert, bySource);
+    for (const row of rows) if (keys.includes(row.key) && !row.alert.leftover) report(row.source, row.alert, bySource);
     for (const [source, ops] of bySource) post(source, ops);
   }
   function report(source, alert, bySource) {
@@ -151,6 +151,10 @@ export function createTodoAlertsPanel({
   /** One batch per source, so one undo takes it all back; more than a batch holds have no undo. */
   function answer(list, action) {
     const [kind, fields] = COMMANDS[action];
+    // A leftover popup is no todo: its answer stays on this computer.
+    const leftovers = list.filter((row) => row.alert.leftover);
+    for (const row of leftovers) { remove(row); row.alert.answered(); }
+    if (leftovers.length) { list = list.filter((row) => !row.alert.leftover); settle(); paint(); }
     for (const [source, all] of Map.groupBy(list, (row) => row.source)) for (const mine of chunks(all)) {
       const sent = mine.map((row) => ({ row, attempt: row.alert.attempt, key: soundKey(source, row.alert), op: op(kind, { target: target(row.alert), ...(fields ? { fields } : {}) }) }));
       // A row that has rung again since is a new question: the old answer's news is not about it.
@@ -300,6 +304,17 @@ export function createTodoAlertsPanel({
       if (message?.type !== "todo.alerts") return false;
       frame(message.data, from);
       return true;
+    },
+    /** Old reminder popups of another server: "got it" or "open chat", nothing else. `key`: the place, for `open`. */
+    leftovers(list) {
+      for (const { id, title, body, target: chat, key, answered } of list) {
+        const rowKey = `leftover ${key} ${id}`;
+        if (shownLeftovers.has(rowKey)) continue;
+        shownLeftovers.add(rowKey);
+        const alert = { id, title: body || title, step: title, when: "", leftover: true, missed: false, open: chat, buttons: [{ action: "close", label: t("native.reminder.gotIt") }], answered };
+        rows.push({ key: rowKey, source: { key, older: 0 }, alert });
+      }
+      if (list.length) release();
     },
     /** The page's "notification sounds" switch. */
     sounds(on) { sound = on; },

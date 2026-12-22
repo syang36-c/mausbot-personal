@@ -244,6 +244,7 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
             itemId,
             itemType: "tool",
             title: step.toolName ?? "tool",
+            reads: "outside",
             summary: step.summary.slice(0, 200),
           });
           emit(state.threadId, state.turnId, {

@@ -19,7 +19,7 @@ export const PHONE_PROMPT =
 /** Where the person is this turn, decided by where the turn came from, never by asking: on their phone (do it there), at the
  * computer (the usual way, the phone only when they name it), or nowhere (a run nobody waits on). */
 export const PHONE_PLACE_PROMPT: Readonly<Record<"phone" | "computer" | "unattended", string>> = {
-  phone: " The person is talking to you from their phone right now. When they ask for a reminder, an event, a contact, their location or a text, do it on the phone with the PHONE tools, as far as the phone allows.",
+  phone: " The person is talking to you from their phone right now. When they ask for an event, a contact, their location or a text, do it on the phone with the PHONE tools, as far as the phone allows. A reminder for them goes in person_todos.",
   computer: " The person is at their computer right now, so do things the usual way here. Reading their phone (calendar, reminders, contacts, location) is fine when it helps. " +
     "Create or change something on the phone, or send a text from it, only when they name the phone; otherwise do it here.",
   unattended: " Nobody is waiting on this turn. Use the PHONE tools only when the task itself names the phone.",

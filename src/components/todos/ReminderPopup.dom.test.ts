@@ -187,14 +187,14 @@ it("opens the todos from the popup, which takes the ring down, and from a banner
   await press("Open todos");
   expect(posted.at(-1)!.body.ops[0].kind).toBe("close");
   expect(popup()).toBeNull();
-  expect(dispatch.mock.calls).toContainEqual([{ type: "showTodos" }]);
+  expect(dispatch.mock.calls).toContainEqual([{ type: "showTodos", todoId: "todo-1" }]);
   dispatch.mockClear();
 
   const data = ringing(1, "Bins out", { epoch: "e9" });
   data.alerts[0]!.loud = "banner";
   await frame(data);
   await act(async () => opened.at(-1)!());
-  expect(dispatch.mock.calls).toContainEqual([{ type: "showTodos" }]);
+  expect(dispatch.mock.calls).toContainEqual([{ type: "showTodos", todoId: "todo-1" }]);
 });
 
 it("says a page out of sight showed nothing until it is seen or a banner is out, and takes the banner down with the ring", async () => {

@@ -230,6 +230,10 @@ const instanceConfigSchema = z.object({
   config: z.json().optional(),
 });
 const instanceConfigMapSchema = z.record(z.string(), instanceConfigSchema);
+/** `config.json` `todoAdmission`, by `<instance>/<model>`: the models that passed the to-do capture check. `write`: may
+ * write; `seesToolReads`: its tool calls are all seen, else each write is confirmed; `inputs`: what else than typing was
+ * checked. A model with no entry only reads. */
+const todoAdmissionSchema = z.record(z.string(), z.strictObject({ write: z.boolean(), seesToolReads: z.boolean(), inputs: z.array(z.enum(["voice", "pasted", "image"])) }));
 const automaticRecoverySchema = z.object({
   enabled: z.boolean(),
   backup: defaultModelSelectionSchema.optional(),
@@ -258,6 +262,7 @@ const appConfigSchema = z.object({
   signIn: z.object({ admins: z.array(z.string().max(320)).max(500).optional(), members: z.array(z.string().max(320)).max(5000).optional() }).optional(),
   defaultModelSelection: defaultModelSelectionSchema.optional(),
   automaticRecovery: automaticRecoverySchema.optional(),
+  todoAdmission: todoAdmissionSchema.optional(),
   cacheKeepWarm: cacheKeepWarmSchema.optional(),
   newBotDefaults: newBotDefaultsSchema.optional(),
   /** CLI launch preferences; never enables remote access implicitly. */
@@ -379,7 +384,7 @@ const appConfigPatchSchema = appConfigSchema.omit({ instances: true, mcpServers:
     }).optional(), threads: threadsPatchSchema.optional(), imageGen: imageGenPatchSchema.optional(), videoGen: videoGenPatchSchema, browserEngine: browserEnginePatchSchema.optional(), decider: deciderPatchSchema.optional(), ...configSwitchesPatchShape }); export const CONFIG_PATCH_FIELDS = appConfigPatchSchema.shape;
 const jsonObjectSchema = z.record(z.string(), z.json());
 
-export interface AppConfig extends HelperConfig, Pick<z.output<typeof appConfigSchema>, "rooms" | "mcp" | "threadTitles" | "memory" | "kb" | "features" | "onboarding" | "teammateSkills" | "maxTurnToolCalls"> {
+export interface AppConfig extends HelperConfig, Pick<z.output<typeof appConfigSchema>, "rooms" | "mcp" | "threadTitles" | "memory" | "kb" | "features" | "onboarding" | "teammateSkills" | "maxTurnToolCalls" | "todoAdmission"> {
   customDomain?: string;
   signIn?: { admins?: string[]; members?: string[] };
   /** Preferred selection for newly created bots; existing bots keep theirs. */

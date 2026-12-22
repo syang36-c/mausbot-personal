@@ -1,6 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { median, scoreCue, type CueCase } from "./score.ts";
+import { APP_TOOL_DEFINITIONS } from "../../server/drivers/agents-app-tools.ts";
+import { availableTools, catalogProfileFromEnv } from "../../server/drivers/agents-catalog.ts";
+import { CHECK_BACK_TOOL_DEFINITIONS } from "../../server/drivers/agents-check-back-tool.ts";
+import { HOME_WIDGET_TOOL_DEFINITIONS } from "../../server/drivers/agents-home-widget-tools.ts";
+import { PHONE_PLACE_PROMPT } from "../../server/phones/instructions.ts";
+import { createBotPendingRoutes } from "../../server/routes/bot-pending.ts";
+import type { RequestAuth } from "../../server/request-auth.ts";
+import type { RouteContext } from "../../server/routes/table.ts";
+import { CUED_TOOLS, median, scoreCue, type CueCase } from "./score.ts";
 
 const cases = JSON.parse(readFileSync(new URL("cases.json", import.meta.url), "utf8")) as CueCase[];
 
@@ -63,5 +71,39 @@ describe("tool cue cases", () => {
 
   it("never passes a turn that had not ended", () => {
     expect(scoreCue({ cue: "coordinate_bots", use: false }, { calls: [], finished: false })).toEqual({ pass: false, used: false, table: false, file: false, finished: false });
+  });
+});
+
+describe("reminding the person goes to their to-do list", () => {
+  it("expects person_todos for a list that remembers, and a page for a demo of a to-do app", () => {
+    const cue = (text: string) => cases.find((item) => item.text === text && item.use)?.cue;
+    expect(cue("Make me a to-do list that remembers my items.")).toBe("person_todos");
+    expect(cue("Make a demo page of a to-do app for my client.")).toBe("show_html");
+    expect(CUED_TOOLS).toContain("person_todos");
+  });
+
+  it("says so wherever another feature could take the reminder, and check_back no longer offers one", () => {
+    const trigger = availableTools(catalogProfileFromEnv({})).find((tool) => tool.name === "trigger")!.description;
+    const page = APP_TOOL_DEFINITIONS.find((tool) => tool.name === "show_html")!.description;
+    const pinned = HOME_WIDGET_TOOL_DEFINITIONS.find((tool) => tool.name === "pin_widget")!.description;
+    for (const text of [PHONE_PLACE_PROMPT.phone, trigger, page, pinned]) expect(text).toContain("person_todos");
+    expect(JSON.stringify(CHECK_BACK_TOOL_DEFINITIONS)).not.toMatch(/remind/i);
+    expect(page).not.toContain("tracker");
+    expect(pinned).not.toContain("a to-do list");
+  });
+
+  it("lists the to-do still to ring among what is pending, to the owner only", async () => {
+    const nine = Date.UTC(2026, 11, 22, 9);
+    const route = createBotPendingRoutes({
+      checkBacks: { forBot: () => [] }, waits: { list: () => [] }, bots: () => ["scout"], botOf: () => "scout", visible: () => ({ bot: () => true, thread: () => true }),
+      todos: () => ({ personZone: "UTC", todos: [{ id: "a", title: "交表", source: { thread_id: "t1" } }], rings: [{ id: "r", todoId: "a", kind: "plan", title: "交表", wall: "2026-12-22T09:00", sounds: [0], loud: "full", insist: false, once: false }] }),
+    });
+    const ask = async (auth: RequestAuth) => {
+      let body: unknown;
+      await route({ req: { headers: {} }, path: "/api/pending", method: "GET", auth, json: (_res: unknown, _status: number, value: unknown) => { body = value; } } as unknown as RouteContext);
+      return body;
+    };
+    expect(await ask({ kind: "loopback", scopes: ["admin", "client"] } as RequestAuth)).toEqual({ items: [{ kind: "reminder", id: "a", threadId: "t1", text: "交表", at: nine, botId: "scout" }] });
+    expect(await ask({ kind: "session", scopes: ["client"], session: { id: "g" } } as unknown as RequestAuth)).toEqual({ items: [] });
   });
 });

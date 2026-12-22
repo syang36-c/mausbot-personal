@@ -189,3 +189,18 @@ it("leaves an entry of internal fields only out of the history", async ({ onTest
   await page.click([...detail(page).querySelectorAll("button")].find((each) => each.textContent?.startsWith("历史"))!);
   expect(detail(page).textContent).toContain("0 条");
 });
+
+it("opens the todo a banner or the palette asked for, in the view that holds it, again when asked again", async ({ onTestFinished }) => {
+  const page = await openPage(onTestFinished, [paper(), row("看牙", { planDate: "2026-12-28" }), row("旧事", { state: "done", closedAt: Date.parse("2026-12-20T10:00:00Z") })]);
+  await page.ask("看牙");
+  expect(detail(page).getAttribute("aria-label")).toBe("看牙");
+  expect(page.line("看牙")).toBeTruthy();
+  await page.key(document.body, "Escape");
+  expect(page.find("[data-todo-detail]")).toBeNull();
+  await page.ask("看牙");
+  expect(detail(page).getAttribute("aria-label")).toBe("看牙");
+  await page.ask("旧事");
+  expect(detail(page).getAttribute("aria-label")).toBe("旧事");
+  await page.ask("没了");
+  expect(page.host.textContent).toContain("找不到这件事");
+});

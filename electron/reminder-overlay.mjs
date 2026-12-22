@@ -61,7 +61,7 @@ function todoPage({ rows, hideContent, older, halted }, { t, language, revealed,
       return `<section>${head}<div class="answers"><nav>${delays(DELAYS)}</nav><nav class="first">${of(PRIMARY, { className: "main" })}</nav></div><footer>${openLink}${keyHint}${of(["close"], { className: "quiet", land: true, suffix: esc })}</footer></section>`;
     }
     const more = of(["snooze60"]) + openLink;
-    return `<section>${head}<div class="answers"><nav>${delays(["snooze10", "tomorrow", "skip"])}</nav><nav class="first">${of(PRIMARY, { className: "main" })}${item.missed ? of(["close"]) : ""}</nav></div>${more ? `<details><summary aria-label="${escaped(t("native.todo.more"))}">⋯</summary><nav>${more}</nav></details>` : ""}</section>`;
+    return `<section>${head}<div class="answers"><nav>${delays(["snooze10", "tomorrow", "skip"])}</nav><nav class="first">${of(PRIMARY, { className: "main" })}${item.missed || item.leftover ? of(["close"]) : ""}</nav></div>${more ? `<details><summary aria-label="${escaped(t("native.todo.more"))}">⋯</summary><nav>${more}</nav></details>` : ""}</section>`;
   };
   if (one) return dialog(rows[0].title, row(rows[0]) + older_);
   const title = t(rows.every((item) => item.late) ? "native.todo.away" : "native.todo.many", { count: rows.length });
@@ -99,28 +99,14 @@ details{position:relative}summary{list-style:none;cursor:pointer;padding:0 8px;c
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>${body}`)}`;
 
-export const reminderPage = ({ title, body, gotIt, open }) => `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${escaped(title)}</title><style>
-*{box-sizing:border-box}
-body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#000000a6;font:16px system-ui,"Microsoft YaHei UI",sans-serif;color:#fcfcfc;user-select:none;overflow:hidden;animation:dim .2s ease-out}
-main{width:min(640px,86vw);padding:44px 48px 36px;border-radius:28px;border:1px solid #ffffff24;background:#161616;box-shadow:0 32px 120px #000000b3;text-align:center;animation:rise .35s cubic-bezier(.2,1.2,.3,1)}
-svg{width:56px;height:56px;color:#ffab2e;animation:ring .9s ease-in-out .35s 3}
-h1{margin:14px 0 0;font-size:16px;font-weight:500;color:#b4b4b4}
-p{margin:14px 0 32px;max-height:50vh;overflow-y:auto;font-size:30px;line-height:1.45;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere}
-a{display:inline-block;margin:0 6px;padding:13px 30px;border-radius:999px;font-size:16px;text-decoration:none;color:#fcfcfc;background:#ffffff1f}
-a:hover{background:#ffffff33}a:focus-visible{outline:3px solid #4a9eff;outline-offset:2px}
-a.main{color:#111;background:#fcfcfc}a.main:hover{background:#dedede}
-@keyframes dim{from{opacity:0}}@keyframes rise{from{transform:translateY(28px) scale(.94)}}
-@keyframes ring{0%,100%{transform:rotate(0)}20%,60%{transform:rotate(-16deg)}40%,80%{transform:rotate(16deg)}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important}}
-</style><main role="alertdialog" aria-labelledby="t" aria-describedby="b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3 2 6M22 6l-3-3M6.4 18.7 4 21M17.6 18.7 20 21"/></svg><h1 id="t">${escaped(title)}</h1><p id="b">${escaped(body)}</p><a class="main" draggable="false" href="${ANSWERS}ok">${escaped(gotIt)}</a><a draggable="false" href="${ANSWERS}open">${escaped(open)}</a></main>`)}`;
-
 /**
- * A reminder over the whole screen the person is at, above every other app, whether or not this app's own window is open.
- * It takes no focus, so what they are typing elsewhere goes on, and stays until they answer; several take their turn.
- * Only a button or Esc answers: a popup that fails opens again, and one that keeps failing goes to `gaveUp(reminder)`.
+ * What is ringing, over the whole screen the person is at, above every other app, whether or not this app's own window is
+ * open. It takes no focus, so what they are typing elsewhere goes on, and stays until they answer.
+ * Only a button or Esc answers: a popup that fails opens again, and one that keeps failing goes to `view.gaveUp()`.
  */
-export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now, gaveUp, setTimer = setTimeout, clearTimer = clearTimeout, shortcuts, language = () => undefined }) {
-  const known = new Set(), queue = [], failures = new Map(), allowed = new Map();
+export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, shortcuts, language = () => undefined }) {
+  const allowed = new Map();
+  let failures = [];
   let win = null, loading = null, view = null, loads = 0, shape = "", painted = "", shownAt = Infinity, revealed = false, hotkey = false, placed = "", watching = false;
   const bounds = () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
   /** Lays the window out again where the person is now: not a failure, and nothing sounds. */
@@ -140,35 +126,22 @@ export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now
     if (target && !target.isDestroyed()) target.destroy();
   };
 
-  const finish = (open) => {
-    const reminder = queue.shift();
-    takeDown();
-    reminder?.answered(open);
-    next();
-  };
-
   const fail = (target) => {
     if (win !== target) return;
     takeDown();
-    const id = view ? "todo" : queue[0].id;
-    const recent = [...(failures.get(id) ?? []).filter((at) => now() - at < REOPEN_WINDOW_MS), now()];
-    failures.set(id, recent);
-    if (recent.length > REOPENS) {
-      if (view) { view.gaveUp(); view = null; } else gaveUp(queue.shift());
-    }
+    failures = [...failures.filter((at) => now() - at < REOPEN_WINDOW_MS), now()];
+    if (failures.length > REOPENS) { view.gaveUp(); view = null; }
     next();
   };
 
-  /** What is ringing comes before the single reminders, in the one window. */
   const address = () => {
-    if (!view) return reminderPage({ ...queue[0], gotIt: t("native.reminder.gotIt"), open: t("native.reminder.open") });
     allowed.clear();
     return todoPage(view, { t, language, revealed, hotkey, allowed });
   };
 
   /** Keys reach the popup only once asked for: it never takes the focus by itself. */
   function takeKey() {
-    if (!view || hotkey || !shortcuts) return;
+    if (hotkey || !shortcuts) return;
     hotkey = shortcuts.register(HOTKEY, () => win?.focus());
   }
 
@@ -182,7 +155,7 @@ export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now
   }
 
   function next() {
-    if (win || (!view && !queue.length)) return;
+    if (win || !view) return;
     // Electron's `screen` cannot be touched before the app is ready, so it is watched from the first popup on.
     if (!watching) for (const event of ["display-removed", "display-metrics-changed"]) screen.on?.(event, replace);
     watching = true;
@@ -207,7 +180,6 @@ export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now
     contents.on("will-navigate", (event, url) => {
       event.preventDefault();
       if (!settled()) return;
-      if (!view) return finish(url === `${ANSWERS}open`);
       const answer = url.startsWith(ANSWERS) && allowed.get(url.slice(ANSWERS.length));
       if (!answer) return;
       if (answer[0] !== "reveal") return view.act(...answer);
@@ -217,7 +189,6 @@ export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now
     });
     contents.on("before-input-event", (_event, input) => {
       if (input.type !== "keyDown" || input.key !== "Escape" || !settled()) return;
-      if (!view) return finish(false);
       view.act(view.halted ? "later" : "all-close", "");
     });
     contents.on("render-process-gone", () => fail(target));
@@ -236,22 +207,6 @@ export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now
   }
 
   return {
-    /** Shows a reminder once by id, however many ways it arrives. `answered(open)`: whether they want its conversation. */
-    add(reminder) {
-      if (known.has(reminder.id)) return;
-      known.add(reminder.id);
-      queue.push(reminder);
-      next();
-    },
-    /** Answered elsewhere, by a click on its banner. */
-    drop(id) {
-      const at = queue.findIndex((reminder) => reminder.id === id);
-      if (at < 0) return;
-      if (at > 0 || view) { queue.splice(at, 1); return; }
-      queue.shift();
-      takeDown();
-      next();
-    },
     /** Everything ringing now, or null. A change of what is listed waits out a click again. */
     sync(nextView) {
       const before = view;
@@ -260,7 +215,7 @@ export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now
         if (!before) return;
         takeDown();
         revealed = false;
-        return next();
+        return;
       }
       const listed = JSON.stringify([view.rows.map((row) => [row.key, row.attempt]), Boolean(view.halted), view.older > 0]);
       const relisted = !before || listed !== shape;
@@ -275,7 +230,6 @@ export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now
       if (relisted || url !== painted) load(win, url);
     },
     close() {
-      queue.length = 0;
       view = null;
       takeDown();
     },

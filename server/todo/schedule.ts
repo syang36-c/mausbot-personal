@@ -126,7 +126,8 @@ export function createTodoSchedule({ todos, now, zone, onChange, log, daily }: T
     }
   }
 
-  function cleanup(at: number): void {
+  /** True when a card stopped being pressable, which every screen has to hear of. */
+  function cleanup(at: number): boolean {
     const expired = prepared("SELECT id FROM todos WHERE deleted_at <= ?").all(at - KEEP_TRASH_MS).map((row) => String(row.id));
     for (let start = 0; start < expired.length; start += 50) {
       const ops = expired.slice(start, start + 50).map((id) => ({ opId: randomUUID(), at, kind: "purge", target: { id } }));
@@ -135,6 +136,7 @@ export function createTodoSchedule({ todos, now, zone, onChange, log, daily }: T
     prepared("DELETE FROM command_receipts WHERE kind = 'todo.op' AND at <= ?").run(at - KEEP_HISTORY_MS);
     prepared("DELETE FROM todo_rings WHERE state IN ('answered', 'void') AND updated_at <= ?").run(at - KEEP_HISTORY_MS);
     prepared("DELETE FROM todo_log WHERE at <= ?").run(at - KEEP_HISTORY_MS);
+    return todos.expireCards(at);
   }
 
   function run(): void {
@@ -146,10 +148,10 @@ export function createTodoSchedule({ todos, now, zone, onChange, log, daily }: T
       if (today() !== plannedDate || zone() !== plannedZone) {
         const date = today(), mine = zone();
         try {
-          cleanup(at);
-          changed = collectOnce(at, mine);
+          changed = cleanup(at);
+          changed = collectOnce(at, mine) || changed;
           changed = todos.handOver(mine) || changed;
-          todos.replan(mine);
+          changed = todos.replan(mine, plannedZone !== "" && mine !== plannedZone) || changed;
           plannedDate = date;
           plannedZone = mine;
         } catch (error) {
@@ -157,6 +159,8 @@ export function createTodoSchedule({ todos, now, zone, onChange, log, daily }: T
         }
       }
       changed = ringDue(at) || changed;
+      // A card nobody pressed by its earliest time raises one banner; it still writes nothing.
+      changed = prepared("UPDATE todo_meta SET value = json_set(value, '$.noticed', json('true')) WHERE key LIKE 'confirm:%' AND json_extract(value, '$.noticed') IS NULL AND json_extract(value, '$.dueAt') <= ?").run(at).changes > 0 || changed;
       daily?.tick();
       // What rang before a restart is sent again, and so is what rings when "yesterday" or "tomorrow" on it means another day.
       if (wording() !== worded) {
@@ -172,7 +176,8 @@ export function createTodoSchedule({ todos, now, zone, onChange, log, daily }: T
   /** When the next ring or daily card is due, for whoever must wake the computer for it. */
   function nextDueAt(): number | null {
     const ring = halted() ? null : (prepared("SELECT min(next_at) AS at FROM todo_rings WHERE state IN ('waiting', 'ringing')").get() as { at: number | null }).at;
-    const due = [ring, daily?.nextDueAt() ?? null].filter((at): at is number => at !== null);
+    const card = (prepared("SELECT min(json_extract(value, '$.dueAt')) AS at FROM todo_meta WHERE key LIKE 'confirm:%' AND json_extract(value, '$.noticed') IS NULL").get() as { at: number | null }).at;
+    const due = [ring, card, daily?.nextDueAt() ?? null].filter((at): at is number => at !== null);
     return due.length ? Math.min(...due) : null;
   }
 

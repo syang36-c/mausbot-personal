@@ -328,6 +328,8 @@ export interface WireBot extends DefaultBotFields, BotAccessFields {
   alwaysAllow?: string[];
   /** Speak this bot's replies aloud as they settle, without being asked. */
   speakReplies?: boolean;
+  seesTodos?: boolean; // Whether this bot sees the person's to-do list. Absent means it does.
+  todoWrites?: "direct" | "confirm" | "none"; // Server-derived: its to-do writes apply at once, after a press, or not at all.
   /** How replies are shaped. Absent = "default". */
   replyStyle?: ReplyStyle;
   /** This bot's own voice id, so a room of bots doesn't sound like one person. */ voice?: string; /** Playback speed; absent follows the installation's setting. */ voicePlaybackRate?: number;
@@ -451,7 +453,7 @@ export interface WireMessage extends ServerTextLine, HelperIntroField, SetupCard
   role: "bot" | "user";
   kind: "text" | "options" | "activity" | "screen" | "connector" | "secret" | "signin" | "routine.run" | "goal.run" | "burst" | "digest" | "compaction" | "call" | "widget" | "app" | "subagent" | "todo";
   /** kind "todo": the card; `text` reads on its own for clients that do not know the kind. */
-  todo?: TodoCard;
+  todo?: TodoCard; /** On the person's line: a to-do was asked for, or said to be noted, and none was written. */ todoMissed?: true;
   subagent?: SubagentRecord;
   text?: string;
   digest?: TurnDigest;
@@ -489,7 +491,7 @@ export interface WireMessage extends ServerTextLine, HelperIntroField, SetupCard
   /** user rows sent by an app's ui/message: the app row that sent them. Every client draws "Sent from <title>". */
   fromApp?: AppFromRef;
   /** user rows sent with parts of a bot's page the person pointed at in the preview: what each chip said. */
-  pointed?: AppPointedRef[];
+  pointed?: AppPointedRef[]; /** The person sent a page of their browser with the line. */ attachedPage?: true;
   connector?: ConnectorCardData;
   secret?: SecretRequestCardData;
   /** signin rows: the bot asked the person to sign in to a site themselves. */

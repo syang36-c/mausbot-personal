@@ -28,7 +28,7 @@ function world({ operating = false } = {}) {
     destroy() { this.dead = true; }
   }
   const screen = Object.assign(new EventEmitter(), { getCursorScreenPoint: () => ({}), getDisplayNearestPoint: () => ({ bounds: at.display }) });
-  const overlay = createReminderOverlay({ BrowserWindow: Window, screen, t, now: () => at.now, setTimer, clearTimer, gaveUp: () => {} });
+  const overlay = createReminderOverlay({ BrowserWindow: Window, screen, t, now: () => at.now, setTimer, clearTimer });
   let notifications;
   const panel = createTodoAlertsPanel({
     overlay, t, now: () => at.now, setTimer, clearTimer, ...(operating ? { operating: async () => at.operating } : {}),
@@ -43,7 +43,7 @@ function world({ operating = false } = {}) {
   const frameOf = { get url() { return webContents.url; } };
   notifications = installDesktopNotifications({
     ipcMain: { handle: (channel, run) => handlers.set(channel, run) }, Notification: class {}, nativeImage: {}, fetch: async () => {},
-    window: () => ({ isDestroyed: () => false, webContents }), mayNotify: () => true, popups: { add() {}, drop() {} }, localOrigin: () => COMPUTER,
+    window: () => ({ isDestroyed: () => false, webContents }), mayNotify: () => true, localOrigin: () => COMPUTER,
     reveal: () => {}, openPlace: (...place) => places.push(place), todos: panel, setTimer, clearTimer,
   });
   const fromPage = () => ({ sender: webContents, senderFrame: frameOf });

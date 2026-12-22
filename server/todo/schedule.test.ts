@@ -18,11 +18,11 @@ const rings = () => prepared("SELECT id, state, next_at, attempt FROM todo_rings
 const count = (sql: string) => (prepared(sql).get() as { n: number }).n;
 
 let ops = 0;
-function setup() {
+function setup(zone: () => string = () => ZONE) {
   const todos = createTodos({ store: new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" })), now: Date.now, newId: () => `new-${ops++}`, changed: () => {} });
   const onChange = vi.fn();
   const log = vi.fn();
-  const schedule = createTodoSchedule({ todos, now: Date.now, zone: () => ZONE, onChange, log });
+  const schedule = createTodoSchedule({ todos, now: Date.now, zone, onChange, log });
   const send = (list: Array<{ kind: string; id?: string; fields?: object }>) =>
     todos.apply({ sentAt: Date.now(), ops: list.map(({ kind, id, fields }) => ({ opId: `op-${ops++}`, at: Date.now(), kind, target: id ? { id } : undefined, fields })) }, { actor: "you" });
   return { todos, schedule, onChange, log, send };
@@ -67,6 +67,25 @@ describe("todo schedule", () => {
     await vi.advanceTimersByTimeAsync(MINUTE);
     expect(failing()).toMatchObject({ state: "waiting", next_at: null });
     expect(log.mock.calls).toEqual([[expect.stringContaining(bad)]]);
+    schedule.stop();
+  });
+
+  it("moves the sequence on when a new day brings a ring, and when the zone changes", async () => {
+    let zone = ZONE;
+    const { todos, schedule, onChange, send } = setup(() => zone);
+    send([{ kind: "create", id: "d", fields: { title: "d", planDate: "2026-12-21", planTime: "20:00", rule: { unit: "day", every: 1, basis: "schedule" } } }]);
+    schedule.start();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const first = todos.sync().seq;
+    await sleepUntil(at(22, 0, 30));
+    expect(todos.sync().seq).toBeGreaterThan(first);
+    onChange.mockClear();
+    const second = todos.sync().seq;
+    zone = "Asia/Tokyo";
+    schedule.poke();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(todos.sync().seq).toBeGreaterThan(second);
+    expect(onChange).toHaveBeenCalled();
     schedule.stop();
   });
 

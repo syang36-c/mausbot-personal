@@ -1,13 +1,15 @@
 // The one writer of todos: a command's rows, history, receipt and card commit together or not at all.
+import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 
-import type { TodoOp, TodoOpsRequest, TodoOpResult, TodoSync } from "../../shared/todo.ts";
-import { durableTransaction, withCommandReceipt } from "../message-db.ts";
+import type { TodoCard, TodoCardOutcome, TodoOp, TodoOpsRequest, TodoOpResult, TodoSync } from "../../shared/todo.ts";
+import { durableTransaction, prepared, withCommandReceipt } from "../message-db.ts";
 import type { Store } from "../store.ts";
 import { currentTimeZone } from "../time-zone.ts";
+import { cardKey, cardOpId, decide, held, holdCard, keptRows, oldCards, TIMES, pendingCard, sameTitle, type PendingCard } from "./gate.ts";
 import { parseRule } from "./recurrence.ts";
-import { addDays, localWall, nextOf, pausedUntil, planRings, syncRings, tomorrowSlot } from "./rings.ts";
-import { answerMissed, changedAfter, changedWithParent, endedWith, eraseTodo, initMeta, insertTodo, isPurged, personChangedSince, readBatch, readHistory, readMeta, readPast, readPurged, readTodos, readSteps, readTodo, insertRing, readRing, updateRing, updateTodo, voidSnoozes, valueAfter, writeMeta, readLiveSeries, readOccurrences, readAllSeries, readSeries, insertList, readFiled, readList, readLists, updateList, type ListRow, type RingRow, type SeriesRow, type TodoRow } from "./rows.ts";
+import { addDays, localWall, nextOf, pausedUntil, planRings, syncRings, tomorrowSlot, waitingRings, wallInstant } from "./rings.ts";
+import { answerMissed, changedAfter, changedWithParent, endedWith, eraseTodo, initMeta, insertEvent, insertTodo, isPurged, personChangedSince, readBatch, readHistory, readMeta, readPast, readPurged, readTodos, readSteps, readTodo, insertRing, readRing, updateRing, updateTodo, voidSnoozes, valueAfter, writeMeta, readLiveSeries, readOccurrences, readAllSeries, readSeries, insertList, readFiled, readList, readLists, updateList, type ListRow, type RingRow, type SeriesRow, type TodoRow } from "./rows.ts";
 import { changeSeries, followed, followUp, handOverSeries, newSeries, restart, resume, ruleFrom, seriesFields, templateOf, withdraw } from "./series.ts";
 import { addRow, change, checkHorizon, close, diff, DUE, PLAN, record, Refused, RESCHEDULES, same, today, todoFields, type TodoContext, type Tx } from "./tx.ts";
 
@@ -30,7 +32,7 @@ const PERSON_ONLY = new Set(["delete", "restore", "purge"]);
 // Changed on one occurrence, these carry to the ones after it unless it says "this"; dates and times do not.
 const LASTING = ["title", "note", "listId", "loud", "insist", "links"] as const;
 // Commands on the list as a whole, with no todo of their own.
-const GLOBAL = new Set(["alerts_enable", "meta_set", "older_seen"]);
+const GLOBAL = new Set(["alerts_enable", "meta_set", "older_seen", "hint_dismiss"]);
 // Answers to a ring, which leave the todo itself as it is.
 const RING_ANSWERS = new Set(["snooze", "close", "shown"]);
 const wall = z.iso.datetime({ local: true, precision: -1 }).nullable().optional();
@@ -148,6 +150,9 @@ function create(tx: Tx, op: TodoOp, id: string, newId: () => string): TodoOpResu
   refuseUnbuilt(given);
   const fields = parsed(given);
   if (readTodo(tx.db, id)) return { opId: op.opId, status: "already", todoId: id };
+  const sourceKey = tx.context.sourceKeys?.[op.opId] ?? null;
+  const made = sourceKey === null ? undefined : tx.db.prepare("SELECT id FROM todos WHERE source_key = ?").get(sourceKey);
+  if (made) return { opId: op.opId, status: "already", todoId: String(made.id) };
 
   checkHorizon(tx, fields.planDate, fields.dueDate);
   if (tx.context.actor === "bot") {
@@ -171,7 +176,7 @@ function create(tx: Tx, op: TodoOp, id: string, newId: () => string): TodoOpResu
     seriesId: null,
     occurrenceDate: null,
     source: { kind: tx.context.threadId ? "chat" : "page", bot_id: tx.context.botId, bot_name: tx.context.botName, thread_id: tx.context.threadId, message_id: tx.context.messageId, said: tx.context.said },
-    sourceKey: null,
+    sourceKey,
     rev: 1,
     createdAt: op.at,
     updatedAt: op.at,
@@ -272,6 +277,10 @@ function move(tx: Tx, op: TodoOp, row: TodoRow, kind: keyof typeof MOVES): TodoO
   if (series ? kind === "cancel" : OF_A_SERIES.has(kind)) throw new Refused("invalid");
   const skipTo = kind === "skip_to" ? z.object({ date: z.iso.date() }).safeParse(op.fields).data?.date : undefined;
   if (kind === "skip_to" && !(skipTo && skipTo > row.occurrenceDate!)) throw new Refused("invalid");
+  // The day it was done, when that is not today.
+  const doneOn = kind === "done" ? z.object({ doneOn: z.iso.date() }).safeParse(op.fields).data?.doneOn : undefined;
+  if (doneOn && doneOn > today(tx)) throw new Refused("invalid");
+  const closedAt = doneOn && doneOn < today(tx) ? wallInstant(`${doneOn}T12:00`, currentTimeZone()) : op.at;
   if (row.state === to) return "already";
   if (!(from as readonly string[]).includes(row.state) || (row.state === "dismissed" && !row.once)) return "ignored";
   checkStale(tx, op, row, ["state"]);
@@ -287,7 +296,7 @@ function move(tx: Tx, op: TodoOp, row: TodoRow, kind: keyof typeof MOVES): TodoO
   }
   // Read before this command writes its own: only an end the closing wrote is taken back.
   const revives = !!series && to === "open" && endedWith(tx.db, series.id, row.id, "state");
-  if (to !== "open") close(tx, op, row, to);
+  if (to !== "open") close(tx, op, row, to, closedAt);
   else {
     change(tx, op, row, { state: to, closedAt: null });
     // Only the steps that ended with their todo come back with it.
@@ -303,7 +312,7 @@ function move(tx: Tx, op: TodoOp, row: TodoRow, kind: keyof typeof MOVES): TodoO
       if (revives) changeSeries(tx, op, series, row.id, { endedAt: null });
       handOverSeries(tx, op, series);
     } else if (kind === "stop") changeSeries(tx, op, series, row.id, { endedAt: op.at });
-    else if (kind !== "unmark") followUp(tx, op, series, { ...row, state: to, closedAt: op.at }, skipTo);
+    else if (kind !== "unmark") followUp(tx, op, series, { ...row, state: to, closedAt }, skipTo);
   }
   return "applied";
 }
@@ -448,6 +457,12 @@ function global(tx: Tx, op: TodoOp): TodoOpResult {
     for (const [name, value] of Object.entries(given.data)) writeMeta(tx.db, SETTING_KEYS[name as keyof typeof SETTING_KEYS], value);
   } else if (tx.context.actor === "bot") {
     throw new Refused("not_allowed");
+  } else if (op.kind === "hint_dismiss") {
+    const given = z.object({ key: z.enum(["legacy_unread", "migrated"]) }).safeParse(op.fields);
+    if (!given.success) throw new Refused("unsupported");
+    const hint = readMeta(tx.db, `hint:${given.data.key}`) as object | undefined;
+    if (!hint) return { opId: op.opId, status: "already" };
+    writeMeta(tx.db, `hint:${given.data.key}`, { ...hint, dismissed: true });
   } else if (op.kind === "older_seen") {
     if (!answerMissed(tx.db, tx.now, tx.context.device ?? null)) return { opId: op.opId, status: "already" };
   } else {
@@ -515,6 +530,111 @@ function tomorrow(tx: Tx, op: TodoOp, row: TodoRow, ring: RingRow | null, newId:
   return "applied";
 }
 
+type Given = { title?: string; parentId?: string | null; listId?: string | null; planDate?: string | null; planTime?: string | null; dueDate?: string | null; dueTime?: string | null };
+
+/** The open todo that already is what a card's new row would be. */
+function sameOpen(tx: Tx, given: Given): TodoRow | undefined {
+  const name = sameTitle(given.title ?? "");
+  return readTodos(tx.db, null).find((row) => row.state === "open" && row.deletedAt === null && sameTitle(row.title) === name
+    && (["parentId", "planDate", "planTime", "dueDate", "dueTime"] as const).every((field) => (row[field] ?? null) === (given[field] ?? null)));
+}
+
+/** What a card's new row says differently from the to-do its message made before; null when nothing. The times go
+ * together, and a row that names none leaves them. */
+function laterCard(made: TodoRow, fields: Given): Record<string, unknown> | null {
+  const rest = Object.entries(fields).filter(([name, value]) => name !== "title" && !same(value, made[name as keyof TodoRow]));
+  const moved = rest.some(([name, value]) => TIMES.has(name) && value !== null);
+  const change = rest.filter(([name]) => moved || !TIMES.has(name));
+  return change.length ? Object.fromEntries(change) : null;
+}
+
+/** A card's rows as the person kept them, each with the list and the todo above it that it needs. */
+function runKept(tx: Tx, card: PendingCard, kept: TodoOp[], at: number, once: (tx: Tx, op: TodoOp) => TodoOpResult[]): { results: TodoOpResult[]; outcome: TodoCardOutcome } {
+  const results: TodoOpResult[] = [];
+  const titles = new Map<string, string>();
+  // An id a card's command makes, and the one that stands for it when that was there already.
+  const standsFor = new Map<string, string>();
+  const missing = new Map(card.ops.flatMap((op) => (op.kind === "create" && !kept.some((each) => each.opId === op.opId) ? [[op.target!.id!, (op.fields as Given).title ?? ""] as const] : [])));
+  for (const each of card.ops.flatMap((op) => kept.filter((other) => other.opId === op.opId))) {
+    const id = each.kind === "create" ? undefined : each.target?.id;
+    const row = id ? readTodo(tx.db, id) : null;
+    const fields = { ...each.fields } as Given;
+    const title = fields.title ?? row?.title ?? "";
+    titles.set(each.opId, title);
+    const skip = (code: "changed" | "parent" | "gone", text: string) => {
+      results.push({ opId: each.opId, status: "ignored", code, ...(row ? { todoId: row.id } : {}), text });
+      if (each.kind === "create") missing.set(each.target!.id!, title);
+    };
+    if (row && row.rev !== card.revs[row.id]) { skip(row.deletedAt === null ? "changed" : "gone", `「${row.title}」后来改过，这一条跳过了`); continue; }
+    if (fields.parentId) {
+      const above = missing.get(fields.parentId);
+      if (above !== undefined) { skip("parent", `「${title}」是「${above}」的步骤，那件没记，这一步也跳过了`); continue; }
+      fields.parentId = standsFor.get(fields.parentId) ?? fields.parentId;
+    }
+    if (fields.listId) {
+      const list = card.ops.find((op) => op.kind === "list_create" && op.target?.id === fields.listId);
+      if (list && !standsFor.has(fields.listId)) {
+        const made = once(tx, { ...list, at });
+        results.push(...made);
+        standsFor.set(fields.listId, made[0]!.todoId!);
+      }
+      fields.listId = standsFor.get(fields.listId) ?? fields.listId;
+    }
+    if (each.kind === "create") {
+      // An earlier card of the same message made it: what this card says differently moves that to-do.
+      const key = card.sourceKeys?.[each.opId];
+      const made = key === undefined ? undefined : readTodos(tx.db, null).find((each) => each.sourceKey === key && each.state === "open" && each.deletedAt === null);
+      if (made) {
+        const change = laterCard(made, fields);
+        standsFor.set(each.target!.id!, made.id);
+        results.push(...(change ? once(tx, { ...each, kind: "set", target: { id: made.id }, at, fields: change }) : [{ opId: each.opId, status: "already" as const, todoId: made.id }]));
+        continue;
+      }
+      const there = sameOpen(tx, fields);
+      if (there) {
+        standsFor.set(each.target!.id!, there.id);
+        results.push({ opId: each.opId, status: "already", todoId: there.id });
+        continue;
+      }
+    }
+    results.push(...once(tx, { ...each, at, ...(each.fields ? { fields } : {}) }));
+  }
+  const rows = results.filter((result) => titles.has(result.opId));
+  const left = rows.filter((result) => result.status !== "applied").map((result) => ({ title: titles.get(result.opId)!,
+    code: result.status === "already" ? "done" as const : result.status === "gone" ? "gone" as const : (result.code ?? "changed") as "changed" | "parent" | "gone" }));
+  return { results, outcome: { kind: "applied", count: rows.length - left.length, batchId: tx.batchId, ...(left.length ? { kept: left.slice(0, 5) } : {}) } };
+}
+
+/** `confirm` and `reject`: the person's press on a card. It settles the whole card, once; a later press is told what the
+ * first one did. A confirm's own result comes first, then one for each row it ran. */
+function press(tx: Tx, op: TodoOp, once: (tx: Tx, op: TodoOp) => TodoOpResult[]): TodoOpResult[] {
+  if (tx.context.actor !== "you") throw new Refused("not_allowed");
+  const { messageId, rows } = (op.fields ?? {}) as { messageId?: unknown; rows?: unknown };
+  if (typeof messageId !== "string") throw new Refused("invalid");
+  let first = false;
+  const settled = JSON.parse(withCommandReceipt("todo.card", messageId, () => {
+    first = true;
+    const found = pendingCard(tx.db, messageId, tx.now);
+    if (!found) {
+      // Past its seven days, or its commands did not come back with a restore.
+      if (!tx.db.prepare("SELECT 1 FROM messages WHERE id = ? AND json_extract(json, '$.todo.kind') = 'confirm'").get(messageId)) throw new Refused("not_found");
+      tx.settled.push({ messageId, outcome: { kind: "expired", count: 0 } });
+      return "null";
+    }
+    const { key, card } = found;
+    const kept = op.kind === "reject" ? [] : keptRows(card, rows);
+    if (!kept) throw new Refused("invalid");
+    const as: Tx = { ...tx, context: { actor: "you", device: tx.context.device, botId: card.botId, botName: card.botName, threadId: card.threadId, messageId: card.messageId, said: card.said, sourceKeys: card.sourceKeys } };
+    const { results, outcome } = runKept(as, card, kept, op.at, once);
+    tx.seq = as.seq;
+    tx.db.prepare("DELETE FROM todo_meta WHERE key = ?").run(key);
+    tx.settled.push({ messageId, outcome: op.kind === "reject" ? { kind: "rejected", count: 0 } : outcome });
+    return JSON.stringify(results);
+  }, tx.now).result) as TodoOpResult[] | null;
+  if (!settled) return [{ opId: op.opId, status: "rejected", code: "gone", text: "这张卡已经过期" }];
+  return [{ opId: op.opId, status: first ? "applied" : "already" }, ...settled];
+}
+
 function run(tx: Tx, op: TodoOp, newId: () => string): TodoOpResult {
   if (op.at < tx.now - OFFLINE_WINDOW_MS) throw new Refused("too_old");
   if (tx.context.actor === "bot" && (PERSON_ONLY.has(op.kind) || op.kind === "unmark")) throw new Refused("not_allowed");
@@ -548,29 +668,90 @@ function run(tx: Tx, op: TodoOp, newId: () => string): TodoOpResult {
   return result(move(tx, op, row, op.kind as keyof typeof MOVES));
 }
 
-export function createTodos({ store, now, newId, changed }: { store: Store; now: () => number; newId: () => string; changed: (todoSeq: number) => void }) {
+/** What the upgrade has to say, until the person dismisses it. */
+function hints(db: DatabaseSync): TodoSync["hints"] {
+  return (["legacy_unread", "migrated"] as const).flatMap((kind) => {
+    const hint = readMeta(db, `hint:${kind}`) as { count: number; dismissed?: boolean } | undefined;
+    return hint && !hint.dismissed ? [{ kind, key: kind, count: hint.count }] : [];
+  });
+}
+
+export function createTodos({ store, now, newId, changed, applied }: { store: Store; now: () => number; newId: () => string; changed: (todoSeq: number) => void;
+  /** After every command, also one that changed nothing anyone has to redraw. */
+  applied?: () => void }) {
   /** One receipt per `opId`: a resend answers with the first result and writes nothing. */
-  const once = (tx: Tx, op: TodoOp) =>
-    JSON.parse(withCommandReceipt("todo.op", op.opId, () => JSON.stringify(run(tx, op, newId)), tx.now).result) as TodoOpResult;
+  const once = (tx: Tx, op: TodoOp): TodoOpResult[] =>
+    [JSON.parse(withCommandReceipt("todo.op", op.opId, () => JSON.stringify(op.kind === "confirm" || op.kind === "reject" ? press(tx, op, once) : run(tx, op, newId)), tx.now).result)].flat() as TodoOpResult[];
+
+  /** A bot's command that has to be asked about is run and taken back, so a bad one is refused and the card shows what
+   * would be; then only the card is written. */
+  function gate(tx: Tx, ops: TodoOp[]): { result: TodoOpResult[]; card?: ReturnType<typeof holdCard> } | null {
+    const done = prepared("SELECT 1 FROM command_receipts WHERE kind = 'todo.op' AND key = ?");
+    if (tx.context.actor !== "bot" || ops.every((op) => done.get(op.opId))) return null;
+    // The engine sent the same call again.
+    const waiting = tx.db.prepare("SELECT value FROM todo_meta WHERE key = ?").get(cardKey(cardOpId(ops))) as { value: string } | undefined;
+    if (waiting) return { result: held(tx.db, ops, (JSON.parse(waiting.value) as PendingCard).reason) };
+    const decision = decide(tx.db, ops, tx.context);
+    if (decision.kind === "run") return null;
+    if (!tx.context.threadId) throw new Refused("not_allowed");
+    const trial: Tx = { ...tx, rows: new Map() };
+    let after: Array<TodoRow | null>;
+    tx.db.exec("SAVEPOINT gate");
+    try {
+      after = ops.flatMap((op) => once(trial, op)).map((result) => (result.todoId ? trial.rows.get(result.todoId) ?? null : null));
+    } finally {
+      tx.db.exec("ROLLBACK TO gate");
+      tx.db.exec("RELEASE gate");
+    }
+    const card = holdCard(tx.db, ops, tx.context, decision.reason, after, tx.now, currentTimeZone());
+    return { result: held(tx.db, ops, decision.reason), card };
+  }
+
+  const conversationOf = (messageId: string) => (prepared("SELECT thread_id FROM messages WHERE id = ?").get(messageId) as { thread_id: string } | undefined)?.thread_id;
+
+  /** The message patch that writes an outcome on a card that has none yet. */
+  function outcomes(settled: Tx["settled"]) {
+    return settled.flatMap(({ messageId, outcome }) => {
+      const threadId = conversationOf(messageId);
+      const found = threadId ? store.messagesFor(threadId).find((each) => each.id === messageId) : undefined;
+      if (!found?.todo || found.todo.outcome) return [];
+      return [{ threadId: threadId!, patchId: messageId, message: { role: found.role, kind: found.kind, text: found.text, todo: { ...found.todo, outcome } } }];
+    });
+  }
+
+  /** Screens and the schedule hear of a change, a new card or a settled one. */
+  const announce = (seq: number | undefined) => changed(seq ?? durableTransaction((db) => Number(readMeta(db, "seq") ?? 0)));
 
   function commit(ops: TodoOp[], batchId: string, context: TodoContext): TodoOpResult[] {
-    let seq: number | undefined;
+    let seq: number | undefined, carded = false;
     let results: TodoOpResult[];
     try {
-      results = store.commitWithMessages(context.threadId && context.card ? [context.threadId] : [], (db) => {
+      // A press posts no card of its own; it writes on the one already in the chat.
+      const pressed = ops.flatMap((op) => {
+        const { messageId } = (op.fields ?? {}) as { messageId?: unknown };
+        return (op.kind === "confirm" || op.kind === "reject") && typeof messageId === "string" ? conversationOf(messageId) ?? [] : [];
+      });
+      results = store.commitWithMessages([...pressed, ...(context.threadId && (context.card || context.actor === "bot") ? [context.threadId] : [])], (db) => {
         if (context.actor === "bot" && ops.filter((op) => op.kind === "create").length > MAX_BOT_CREATES) throw new Refused("too_many_at_once");
-        const tx: Tx = { db, batchId, context, now: now(), rows: new Map() };
-        const result = ops.map((op) => once(tx, op));
+        const tx: Tx = { db, batchId, context, now: now(), rows: new Map(), settled: [] };
+        const message = (card: { threadId: string; text: string; card: TodoCard }) => ({ threadId: card.threadId, message: { role: "bot" as const, kind: "todo" as const, text: card.text, todo: card.card } });
+        const stopped = gate(tx, ops);
+        if (stopped) seq = tx.seq;
+        carded = Boolean(stopped?.card);
+        if (stopped) return { result: stopped.result, messages: stopped.card ? [message({ threadId: context.threadId!, ...stopped.card })] : [] };
+        const result = ops.flatMap((op) => once(tx, op));
         seq = tx.seq;
         if (seq !== undefined) syncRings(db, tx.now, currentTimeZone());
         const card = tx.rows.size ? context.card?.(result, [...tx.rows.values()]) : null;
-        return { result, messages: card ? [{ threadId: card.threadId, message: { role: "bot" as const, kind: "todo" as const, text: card.text, todo: card.card } }] : [] };
+        const patches = outcomes(tx.settled);
+        carded = patches.length > 0;
+        return { result, messages: [...(card ? [message(card)] : []), ...patches] };
       });
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return ops.map((op) => (op.opId === error.result?.opId ? error.result : { opId: op.opId, status: "rejected", code: error.code }));
     }
-    if (seq !== undefined) changed(seq);
+    if (seq !== undefined || carded) announce(seq);
     return results;
   }
 
@@ -580,7 +761,7 @@ export function createTodos({ store, now, newId, changed }: { store: Store; now:
       let seq: number | undefined;
       store.commitWithMessages([], (db) => {
         const at = now();
-        const tx: Tx = { db, batchId: newId(), context: { actor: "system" }, now: at, rows: new Map() };
+        const tx: Tx = { db, batchId: newId(), context: { actor: "system" }, now: at, rows: new Map(), settled: [] };
         for (const series of readLiveSeries(db)) handOverSeries(tx, { opId: newId(), at, kind: "missed" }, series);
         seq = tx.seq;
         if (seq !== undefined) syncRings(db, at, zone);
@@ -590,9 +771,29 @@ export function createTodos({ store, now, newId, changed }: { store: Store; now:
       return seq !== undefined;
     },
 
+    /** Cards past their seven days lose what they would have written; true when there were any. */
+    expireCards(at: number): boolean {
+      const old = durableTransaction((db) => oldCards(db, at));
+      if (!old.length) return false;
+      const messageOf = prepared("SELECT id FROM messages WHERE thread_id = ? AND json_extract(json, '$.todo.items[0].opId') = ?");
+      const settled = old.flatMap(({ threadId, opId }) => messageOf.all(threadId, opId).map((row) => ({ messageId: String(row.id), outcome: { kind: "expired" as const, count: 0 } })));
+      store.commitWithMessages(old.map((each) => each.threadId), (db) => {
+        for (const { opId } of old) db.prepare("DELETE FROM todo_meta WHERE key = ?").run(cardKey(opId));
+        return { result: null, messages: outcomes(settled) };
+      });
+      return true;
+    },
+
     /** Lays the ring rows out again: a new day brings new rounds in range, a new zone new instants. */
-    replan(zone: string): void {
-      durableTransaction((db) => syncRings(db, now(), zone));
+    /** True, with the sequence moved on, when a ring came into range or left it, or the zone `moved`. */
+    replan(zone: string, moved: boolean): boolean {
+      return durableTransaction((db) => {
+        const laid = () => JSON.stringify(waitingRings(db)), before = laid();
+        syncRings(db, now(), zone);
+        if (!moved && laid() === before) return false;
+        insertEvent(db, { opId: newId(), batchId: newId(), kind: "replan", todoId: null, at: now(), receivedAt: now(), actor: "system", actorRef: {}, before: null, after: null });
+        return true;
+      });
     },
 
     apply(request: TodoOpsRequest, context: TodoContext): TodoOpResult[] {
@@ -601,8 +802,9 @@ export function createTodos({ store, now, newId, changed }: { store: Store; now:
       const arrived = now();
       const ops = request.ops.map((op) => ({ ...op, at: Math.min(op.at + (arrived - request.sentAt), arrived) }));
       // A batch stands or falls as one; without a batch id each op is its own.
-      if (request.batchId) return commit(ops, request.batchId, context);
-      return ops.flatMap((op) => commit([op], newId(), context));
+      const results = request.batchId ? commit(ops, request.batchId, context) : ops.flatMap((op) => commit([op], newId(), context));
+      applied?.();
+      return results;
     },
 
     /** Everything, unless `since` is a point of this `epoch` that the history still reaches. */
@@ -617,9 +819,9 @@ export function createTodos({ store, now, newId, changed }: { store: Store; now:
         return {
           epoch: current, seq, full: from === null, personZone: currentTimeZone(), serverNow: now(),
           todos: readTodos(db, from), series: readAllSeries(db), lists: readLists(db), deleted: readPurged(db, from),
-          rings: [], ringsThrough: "",
+          rings: halted ? [] : waitingRings(db), ringsThrough: "",
           ...(halted ? { ringsHalted: { reason: "restored" as const } } : ringsPausedUntil ? { ringsHalted: { reason: "paused" as const, until: ringsPausedUntil } } : {}),
-          settings: { ringsPausedUntil, hideContentUntil: until("hide_content_until") }, stuck: [], daily: { morningStopped: false, wrapupQuiet: false }, phones: [], hints: [],
+          settings: { ringsPausedUntil, hideContentUntil: until("hide_content_until") }, stuck: [], daily: { morningStopped: false, wrapupQuiet: false }, phones: [], hints: hints(db),
         };
       });
     },

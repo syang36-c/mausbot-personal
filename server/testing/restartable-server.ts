@@ -22,6 +22,8 @@ export interface RestartableServer {
   /** The webhook receiver's base URL. */
   hooksUrl: string;
   stop(): Promise<void>;
+  /** Ends it at once, as a crash or a power cut would. */
+  kill(): Promise<void>;
   start(): Promise<void>;
   /** Stop and delete the temporary home. */
   close(): Promise<void>;
@@ -63,14 +65,15 @@ export async function launchRestartableServer(options: { scripted?: boolean; dat
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
   };
-  const stop = async () => {
-    await waitForExit(child, { signal: "SIGTERM", graceMs: 15_000 });
+  const end = async (signal: NodeJS.Signals) => {
+    await waitForExit(child, { signal, graceMs: 15_000 });
     child = undefined;
   };
+  const stop = () => end("SIGTERM");
   await start();
   return {
     url, port, dataDir, logPath, planPath, hooksUrl: `http://127.0.0.1:${port + 1}`,
-    start, stop,
+    start, stop, kill: () => end("SIGKILL"),
     close: async () => { await stop(); await removeTempDir(dataDir); },
   };
 }

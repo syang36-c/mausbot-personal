@@ -1,11 +1,15 @@
 import { extractMcpImages, isOwnScreenToolName } from "../../mcp-tool-images.ts";
 import { commandSummary, toolDetailPreview, toolTitleSummary } from "../../tool-summary.ts";
+import { classifyRead, PATH_KEYS, type ToolReads } from "../../tool-reads.ts";
 import type { ToolCallFields } from "./tool-call-details.ts";
+import { SERVER_PREFIXES } from "../agents-bridge.ts";
 
 export interface AcpToolDetailFields {
   title: string;
   summary?: string;
   input?: string;
+  /** Absent while the call has not said enough to tell. */
+  reads?: ToolReads;
 }
 
 export type AcpToolUpdateEvent = {
@@ -55,12 +59,56 @@ export function acpToolDetailFields(fields: ToolCallFields): AcpToolDetailFields
   return { title, ...(summary !== undefined ? { summary } : {}), ...(input !== undefined ? { input } : {}) };
 }
 
+const RANK = { none: 0, local: 1, outside: 2 } as const;
+
+const PERSON_TODOS_TITLES = new Set<unknown>(SERVER_PREFIXES.filter(Boolean).map((prefix) => `${prefix}person_todos`));
+
+/** Antigravity names the tool in a field of its own (agy_acp_server 1.4.3). */
+function namedReads(name: string, args: Record<string, unknown> | undefined, cwd: string): ToolReads | undefined {
+  if (name === "update_steps") return "none";
+  if (name === "manage_task") return "local";
+  if (name === "invoke_subagent" || name === "manage_subagents" || name === "send_message") return "outside";
+  if (name === "run_command") return args?.CommandLine === undefined ? undefined : classifyRead({ tool: "shell", args, cwd });
+  if (name === "call_mcp_tool") {
+    const { ServerName: server, ToolName: tool, Arguments: inner } = args ?? {};
+    return typeof server === "string" && typeof tool === "string" ? classifyRead({ tool, server, args: inner, cwd }) : undefined;
+  }
+  const own = /^mcp_(?:openmausbot_)?agents_(.+)$/.exec(name)?.[1];
+  return own ? classifyRead({ tool: own, server: "agents", args, cwd }) : "outside";
+}
+
+/** By the tool's name field, the protocol's `kind`, the paths and the arguments; undefined until they say enough. The
+ * title counts for one thing: the person's own todo list, on engines that name a tool nowhere else. */
+export function acpReads(fields: ToolCallFields, cwd: string): ToolReads | undefined {
+  const { kind } = fields;
+  const args = isPlainObject(fields.rawInput) ? fields.rawInput : undefined;
+  const name = typeof fields.name === "string" ? fields.name : "";
+  if (/^(run_command|call_mcp_tool|update_steps|manage_task|invoke_subagent|manage_subagents|send_message|mcp_.*)$/.test(name)) return namedReads(name, args, cwd);
+  if (kind === "think" || kind === "switch_mode") return "none";
+  if ((kind === "other" || !kind) && PERSON_TODOS_TITLES.has(fields.title)) return "none";
+  if (kind === "execute") return args && (args.command ?? args.cmd) !== undefined ? classifyRead({ tool: "shell", args, cwd }) : undefined;
+  if (kind === "read" || kind === "edit" || kind === "delete" || kind === "move" || kind === "search") {
+    const location = firstLocationPath(fields);
+    if (!args && !location) return undefined;
+    if (kind === "search" && !location && !hasFileTarget(args) && (args?.query !== undefined || args?.url !== undefined)) return "outside";
+    const paths = Array.isArray(fields.locations) ? fields.locations.map((each: { path?: unknown } | null) => each?.path) : [];
+    const reads = classifyRead({ tool: kind === "search" ? "grep" : "read_file", args: { ...args, paths: [...paths, location] }, cwd });
+    // A later update may still name the file; a call that ends without one counts as outside.
+    return kind !== "search" && !location && !PATH_KEYS.some((key) => args?.[key] !== undefined) ? undefined : reads;
+  }
+  return kind ? "outside" : undefined;
+}
+
 /** Tracks started ACP tool items so follow-up tool_call_update payloads enrich without downgrading or repeating after completion. */
 export class AcpToolTracker {
   private readonly shown = new Map<string, AcpToolDetailFields>();
 
+  private readonly cwd: string;
+  constructor(cwd = "") { this.cwd = cwd; }
+
   start(itemId: string, fields: ToolCallFields): AcpToolDetailFields {
-    const details = acpToolDetailFields(fields);
+    const reads = acpReads(fields, this.cwd);
+    const details = { ...acpToolDetailFields(fields), ...(reads ? { reads } : {}) };
     this.shown.set(itemId, details);
     return details;
   }
@@ -79,8 +127,19 @@ export class AcpToolTracker {
         : candidate.title === "tool" && previous.title !== "tool"
           ? previous.title
           : candidate.title;
-    if (title === previous.title && summary === previous.summary && input === previous.input) return null;
-    const next: AcpToolDetailFields = { title, ...(summary !== undefined ? { summary } : {}), ...(input !== undefined ? { input } : {}) };
+    const found = acpReads(fields, this.cwd);
+    const reads = found && (!previous.reads || RANK[found] > RANK[previous.reads]) ? found : previous.reads;
+    if (title === previous.title && summary === previous.summary && input === previous.input && reads === previous.reads) return null;
+    const next: AcpToolDetailFields = { title, ...(summary !== undefined ? { summary } : {}), ...(input !== undefined ? { input } : {}), ...(reads ? { reads } : {}) };
+    this.shown.set(itemId, next);
+    return { type: "item.updated", itemType: "tool", itemId, ...next };
+  }
+
+  /** A call ending before it said what it reads counts as outside. */
+  unread(itemId: string): AcpToolUpdateEvent | null {
+    const previous = this.shown.get(itemId);
+    if (!previous || previous.reads) return null;
+    const next: AcpToolDetailFields = { ...previous, reads: "outside" };
     this.shown.set(itemId, next);
     return { type: "item.updated", itemType: "tool", itemId, ...next };
   }

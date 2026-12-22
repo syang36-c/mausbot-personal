@@ -832,6 +832,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest, preflig
         const meta = db.prepare("INSERT INTO todo_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
         meta.run("epoch", JSON.stringify(randomUUID()));
         meta.run("alerts_halted", "true"); meta.run("backup_at", JSON.stringify(Date.parse(manifest.summary.createdAt)));
+        db.prepare("DELETE FROM todo_meta WHERE key LIKE 'confirm:%'").run();
       }
       db.exec("COMMIT");
     } finally { db.close(); }

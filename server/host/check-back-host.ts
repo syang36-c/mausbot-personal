@@ -12,16 +12,23 @@ const WORDS: Record<CheckBackLine["status"], ServerLineKey> = {
   cancelled: "server.checkBack.cancelled",
   dropped: "server.checkBack.cancelled",
   failed: "server.checkBack.failed",
+  moved: "server.checkBack.moved",
 };
 
 export function checkBackRow(record: Pick<CheckBackRecord, "dueAt" | "zone">, line: CheckBackLine, language: string | undefined): Omit<Message, "id" | "at"> {
   const when = wallClockLabel(line.startedAt ?? record.dueAt, record.zone);
-  const words = line.remind && line.status === "pending" ? "server.checkBack.remindPending" : line.remind && line.status === "started" ? "server.checkBack.reminded" : line.remind && (line.status === "cancelled" || line.status === "dropped") ? "server.checkBack.remindCancelled" : WORDS[line.status];
   return {
     role: "bot", kind: "activity",
-    tool: { name: serverLine(language, words, { when }), ok: line.status !== "failed" },
+    tool: { name: serverLine(language, WORDS[line.status], { when }), ok: line.status !== "failed" },
     checkBack: line,
   };
+}
+
+/** A reminder of an older version is a to-do now (todo/migrate.ts): its line stops saying it will ring. */
+export function markReminderMoved(store: Pick<Store, "patchMessage" | "messagesFor">, threadId: string, messageId: string, todoId: string, language: string | undefined): void {
+  const line = store.messagesFor(threadId).find((message) => message.id === messageId)?.checkBack;
+  if (!line?.remind || line.status !== "pending") return;
+  store.patchMessage(threadId, messageId, { tool: { name: serverLine(language, WORDS.moved), ok: true }, checkBack: { ...line, status: "moved", todoId } });
 }
 
 /** Writes the line, or rewrites it when it is still there; a line someone deleted is written again at the end. */

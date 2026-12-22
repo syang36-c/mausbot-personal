@@ -23,6 +23,9 @@ export function nextOn(todo: Todo, series: Series | undefined, today: string): s
   return series.endsOn && next > series.endsOn ? null : next;
 }
 
+/** Only a repeat that goes by the calendar holds a row back from the next. */
+export const comingOf = (todo: Todo, series: Series | undefined, today: string) => (series?.rule?.basis === "schedule" ? nextOn(todo, series, today) : null);
+
 /** The rules offered in one press, on the day the todo stands on. */
 function rulesFor(date: string): Array<Rule | null> {
   const every = { every: 1, basis: "schedule" } as const;

@@ -585,6 +585,8 @@ export function deleteThreads(threadIds: readonly string[], beforeCommit?: () =>
       // The change goes to the history without its words, so a phone that already holds them is sent the row again.
       preparedOn(connection, "INSERT INTO todo_events(op_id, batch_id, kind, todo_id, at, received_at, actor) SELECT lower(hex(randomblob(16))), '', 'source_cleared', id, unixepoch() * 1000, unixepoch() * 1000, 'system' FROM todos WHERE json_extract(source, '$.thread_id') = ?"),
       preparedOn(connection, "UPDATE todos SET source = json_remove(source, '$.thread_id', '$.message_id', '$.said') WHERE json_extract(source, '$.thread_id') = ?"),
+      preparedOn(connection, "INSERT INTO todo_events(op_id, batch_id, kind, at, received_at, actor) SELECT lower(hex(randomblob(16))), '', 'card_gone', unixepoch() * 1000, unixepoch() * 1000, 'system' FROM todo_meta WHERE key LIKE 'confirm:%' AND json_extract(value, '$.threadId') = ?"),
+      preparedOn(connection, "DELETE FROM todo_meta WHERE key LIKE 'confirm:%' AND json_extract(value, '$.threadId') = ?"),
     ];
     for (const id of threadIds) for (const statement of statements) statement.run(id);
     preparedOn(connection, "UPDATE todo_meta SET value = (SELECT max(seq) FROM todo_events) WHERE key = 'seq'").run();

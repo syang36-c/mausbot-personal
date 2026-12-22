@@ -10,7 +10,13 @@ export type TodoOpResult = { opId: string; status: "applied" | "already" | "igno
   /** Of an `undo`: titles of up to five rows left alone because they changed since, and how many there are in all. */
   kept?: string[]; keptCount?: number };
 
-export type TodoCard = { kind: "saved" | "confirm" | "ask" | "morning" | "wrapup" | "suggest" | "takeover"; batchId?: string; date?: string; head?: string; source?: string; why?: string; items: Array<{ todoId?: string; opId?: string; title: string; before?: string; after?: string; basis?: string; section?: "due" | "review" | "heard" }> };
+/** How a `confirm` card was settled; a card without one can still be pressed. `count` is the rows written, `batchId`
+ * undoes them as one, and `kept` names up to five rows the press left as they were. */
+export type TodoCardOutcome = { kind: "applied" | "rejected" | "expired"; count: number; batchId?: string; kept?: Array<{ title: string; code: "done" | "changed" | "parent" | "gone" }> };
+
+/** `items[].when`: only on a row that adds a to-do or changes a date or time, so `confirm` takes times for it; it holds
+ * the dates a confirm will write, empty when there is none yet. */
+export type TodoCard = { outcome?: TodoCardOutcome; kind: "saved" | "confirm" | "ask" | "morning" | "wrapup" | "suggest" | "takeover"; batchId?: string; date?: string; head?: string; /** A `confirm` card says why it asks by code: outside, pasted, image, said, bulk or silences. */ source?: string; why?: string; items: Array<{ todoId?: string; opId?: string; title: string; before?: string; after?: string; basis?: string; when?: { planDate?: string; planTime?: string; dueDate?: string; dueTime?: string }; section?: "due" | "review" | "heard" }> };
 
 /** Everything ringing now, never a single change: a row that is missing is taken down. */
 export type TodoAlerts = { kind: "todo.alerts"; epoch: string; seq: number; hideContent: boolean; older: number;

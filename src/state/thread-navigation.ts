@@ -195,7 +195,7 @@ export function openNotificationTarget(
   else if ("botId" in target) openThread(dispatch, target, state, threadsShown);
   // A todo popup or banner names a chat without its bot, or nothing but the todo.
   else if (target.threadId) openThread(dispatch, { botId: "", threadId: target.threadId }, state, threadsShown);
-  else dispatch({ type: "showTodos" });
+  else dispatch({ type: "showTodos", todoId: target.todoId });
 }
 
 /** The one way a click on a bot's message reaches its thread, wherever the thread is and whoever started it: a room's, or

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, Loader2, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { CLOUD_LINK_SETTINGS, openBot, openNotificationTarget, StoreProvider } from "@/state/store";
+import { CLOUD_LINK_SETTINGS, openBot, StoreProvider } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import { nextShortcutBot, shortcutBots, shownBotIds } from "@/lib/sidebar-shortcut-order";
@@ -56,7 +56,7 @@ import { closeFilePreview, previewHoldsChatSide, useFilePreview } from "@/lib/fi
 import { WorkspaceBackupRecovery } from "@/components/WorkspaceBackupRecovery";
 import { NotificationRail, NotificationsPanel } from "@/components/NotificationsPanel";
 import { useNotificationFeed } from "@/lib/notification-preferences";
-import { UpdateBanner } from "@/components/UpdateBanner";
+import { UpdateBanner } from "@/components/UpdateBanner"; import { SidebarlessNotice } from "@/components/todos/TodoNotice";
 import { CliLoginCard } from "@/components/CliLoginCard";
 import { ExtensionLoginCard } from "@/components/ExtensionLoginCard";
 import { AppGrantNotice } from "@/components/AppGrantPrompt";
@@ -87,7 +87,6 @@ import { WelcomeKeeper } from "@/components/cloud-welcome/WelcomeKeeper";
 import { cloudFirstRun, cloudWelcomeVisible, useCloudWelcome } from "@/lib/cloud-welcome";
 import { engineReady } from "@/components/EngineLibrary";
 import { CommandPalette } from "@/components/CommandPalette";
-import { ReminderPopup } from "@/components/ReminderPopup";
 import { ReminderPopup as TodoReminderPopup } from "@/components/todos/ReminderPopup";
 import { ProjectSessionDialogHost } from "@/components/herdr/NewProjectSessionDialog";
 import { t } from "@/lib/i18n";
@@ -611,7 +610,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   // The sidebar is on screen, so its update button is too. In Simple that button is the one; the top bar leaves its own out.
   const sidebarShown = !immersiveStage && (sidebarInline || drawerOpen);
   const strips = <>
-    <UpdateBanner sidebarIndicator={framed || sidebarShown} />
+    <UpdateBanner sidebarIndicator={framed || sidebarShown} />{immersiveStage && <SidebarlessNotice />}
     <CloudAsleepStrip />
     <LiveConnectionStrip stage={desktopAdvanced ? liveStage : undefined} desktopAdvanced={desktopAdvanced} connected={connected} hydrated={hydrated === true} />
     <CloudSendStrip cloudHome={config?.cloudHome === true} />
@@ -787,10 +786,6 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       )}
       {/* After the modals: same z-50 tier, so DOM order keeps the palette on top. */}
       <CommandPalette onOpenChange={setPaletteOpen} />
-      <ReminderPopup onOpen={(target) => {
-        if (appSettingsOpen) dispatch({ type: "toggleAppSettings", open: false });
-        openNotificationTarget(dispatch, target, store.state(), showThreads);
-      }} />
       <TodoReminderPopup />
       {/* Blink resolves -webkit-app-region in DOM order, so this no-drag twin after the headers cuts the drawer button back out. */}
       {!immersiveStage && <span

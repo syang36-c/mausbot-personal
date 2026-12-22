@@ -1,8 +1,10 @@
 // What is ringing now, as every screen is to draw it (todo-system-design/1-model.md §13.2), and the sending of it.
+import type { DatabaseSync } from "node:sqlite";
 import type { TodoAlerts, TodoDesktopAsk } from "../../shared/todo.ts";
 import { durableTransaction } from "../message-db.ts";
 import { serverLine } from "../server-lines.ts";
 import type { createTodos } from "./apply.ts";
+import type { PendingCard } from "./gate.ts";
 import { parseRule } from "./recurrence.ts";
 import { addDays, localWall, nextOf, pausedUntil, tomorrowSlot } from "./rings.ts";
 import { initMeta, missedLongAgo, readMeta, readSeries, readSteps, readTodo } from "./rows.ts";
@@ -16,6 +18,8 @@ export interface TodoAlertsDeps {
   /** The desktop app's private port; absent where there is no app. */
   desktop?: (message: TodoDesktopAsk | { type: "todo.alerts"; data: TodoAlerts }) => void;
   stream?: (frame: { kind: "todo.alerts"; data: TodoAlerts }) => void;
+  /** A ring new to this run: phone apps that do not draw to-dos are told by a `reminder` notification. */
+  remind?: (threadId: string, title: string) => void;
 }
 
 const ASK_AHEAD_MS = 20_000;
@@ -23,7 +27,18 @@ const SHOWN_WAIT_MS = 15_000;
 
 interface Ringing { id: string; todo_id: string; series_id: string | null; occurrence_date: string | null; due_at: number; attempt: number; shown_at: number | null; shown_attempt: number | null }
 
-export function createTodoAlerts({ todos, now, zone, language, desktop, stream }: TodoAlertsDeps) {
+/** Cards still waiting past their earliest time; a screen shows each once, by its key. */
+function confirmNotices(db: DatabaseSync): TodoAlerts["notices"] {
+  const due = db.prepare("SELECT key, value FROM todo_meta WHERE key LIKE 'confirm:%' AND json_extract(value, '$.noticed') = 1 ORDER BY key").all() as Array<{ key: string; value: string }>;
+  return due.map(({ key, value }) => {
+    const card = JSON.parse(value) as PendingCard;
+    const message = db.prepare("SELECT id FROM messages WHERE thread_id = ? AND json_extract(json, '$.todo.items[0].opId') = ?").get(card.threadId, key.slice("confirm:".length)) as { id: string } | undefined;
+    return { kind: "confirm" as const, key, text: `还有 ${card.ops.filter((op) => op.kind !== "list_create").length} 条待办等你确认`, ...(message ? { messageId: message.id } : {}) };
+  });
+}
+
+export function createTodoAlerts({ todos, now, zone, language, desktop, stream, remind }: TodoAlertsDeps) {
+  const reminded = new Set<string>();
   /** Sounds sent and not yet reported shown, by `<id>-<attempt>`. */
   const awaiting = new Map<string, { at: number; resent: boolean; ringId: string; todoId: string }>();
   let asked = 0;
@@ -71,7 +86,7 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream }
       });
       return {
         kind: "todo.alerts", epoch: String(readMeta(db, "epoch")), seq: Number(readMeta(db, "seq") ?? 0),
-        hideContent: !!pausedUntil(db, "hide_content_until", at, mine), older, ...(halted ? { halted } : {}), alerts, yields: [], notices: [],
+        hideContent: !!pausedUntil(db, "hide_content_until", at, mine), older, ...(halted ? { halted } : {}), alerts, yields: [], notices: confirmNotices(db),
       };
     });
   }
@@ -85,6 +100,10 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream }
     for (const alert of data.alerts) {
       const key = `${alert.id}-${alert.attempt}`;
       keys.add(key);
+      if (!alert.shownBefore && !reminded.has(alert.id) && alert.open.threadId) {
+        reminded.add(alert.id);
+        remind?.(alert.open.threadId, data.hideContent ? "…" : alert.title);
+      }
       if (desktop && !alert.shownBefore && !awaiting.has(key)) awaiting.set(key, { at: now() + SHOWN_WAIT_MS, resent: false, ringId: alert.id, todoId: alert.todoId });
     }
     for (const key of awaiting.keys()) if (!keys.has(key)) awaiting.delete(key);

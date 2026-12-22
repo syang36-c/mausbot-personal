@@ -13,7 +13,8 @@ import type {
   ProviderSnapshot,
   SendTurnInput,
 } from "../contracts.ts";
-import { createAcpDriver, type AcpConfig, type AcpSupport } from "./acp/core.ts";
+import { createAcpDriver, type AcpConfig } from "./acp/core.ts";
+import type { AcpSupport } from "./acp/support.ts";
 import type { AcpPromptSteer } from "./acp/steer.ts";
 import { reportedConfigValue } from "./acp/applied-config.ts";
 import { ANTIGRAVITY_HARNESS_FAILURE_LOG } from "./acp/harness-failure.ts";

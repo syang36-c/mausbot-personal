@@ -51,3 +51,14 @@ export function groupTodos<T extends TodoItem>(rows: readonly T[], day: string):
     done: kept.filter((todo) => todo.state === "done" || todo.state === "cancelled").sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0)),
   };
 }
+
+/** The open todos each range word means, as the page draws them; a step with a date of its own is among them. */
+export function todoRanges<T extends TodoItem>(rows: readonly T[], day: string) {
+  const { today, later } = groupTodos(rows, day);
+  const earlier = (todo: T) => Boolean(todo.planDate && todo.planDate < day && !(todo.dueDate && todo.dueDate <= day));
+  const all = [...today, ...later];
+  return { today: today.filter((todo) => !earlier(todo)), earlier: today.filter(earlier), later, late: all.filter((todo) => todo.dueDate && todo.dueDate < day), all };
+}
+
+/** A step is part of its todo: where the todo is there too, a count or a change leaves the step to it. */
+export const countedTodos = <T extends TodoItem>(found: readonly T[]): T[] => found.filter((todo) => !found.some((other) => other.id === todo.parentId));

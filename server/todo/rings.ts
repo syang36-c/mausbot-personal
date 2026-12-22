@@ -4,7 +4,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { zonedInstant } from "../host/check-back-time.ts";
 import { nextDate } from "../../shared/todo-rule.ts";
 import { occurrenceId, parseRule, uuid5 } from "./recurrence.ts";
-import { readLiveSeries, readMeta, readOpenTodos, readTodo, type SeriesRow, type TodoRow } from "./rows.ts";
+import type { TodoRing } from "../../shared/todo.ts";
+import { readLiveSeries, readMeta, readOpenTodos, readSteps, readTodo, type SeriesRow, type TodoRow } from "./rows.ts";
 
 const MINUTE = 60_000;
 const DAY_MS = 24 * 60 * MINUTE;
@@ -136,22 +137,6 @@ export function planRings({ todos, series, now, zone, haltedUntil }: { todos: To
   return planned.filter((ring, index) => next.has(ring) || (index < MAX_PLANNED && ring.dueAt <= now + HORIZON_DAYS * DAY_MS));
 }
 
-/** For "remind me" with no time said: 09:00 or tonight 20:00, and once that has passed, the next full hour plus one. */
-export function defaultRingTime(date: string | null, now: number, zone: string, tonight: boolean): { date: string; time: string; assumed: true } {
-  const local = localWall(now, zone);
-  const day = date ?? local.slice(0, 10);
-  let time = tonight ? "20:00" : "09:00";
-  if (day === local.slice(0, 10) && wallInstant(`${day}T${time}`, zone) <= now) {
-    const hour = Number(local.slice(11, 13)) + 2;
-    if (hour > 23) {
-      const soon = addMinutes(local, 30);
-      return { date: soon.slice(0, 10), time: soon.slice(11), assumed: true };
-    }
-    time = `${String(hour).padStart(2, "0")}:00`;
-  }
-  return { date: day, time, assumed: true };
-}
-
 /** What "tomorrow" on a ring means at `pressed`: the person's next day at the hour it is planned for on their clock, or
  * 09:00 with none. Before 4 a.m. it is the day about to start, and an hour already past there becomes 09:00. `time` is
  * that hour on their clock; `planDate` and `planTime` are in the todo's own zone. */
@@ -171,7 +156,35 @@ export function pausedUntil(db: DatabaseSync, key: "rings_paused_until" | "hide_
   return wall && wallInstant(wall, zone) > now ? wall : null;
 }
 
+/** The rings that pausing until `wall` would hold, by to-do. */
+export function ringsBefore(db: DatabaseSync, wall: string, zone: string): Array<{ todoId: string; rings: number }> {
+  return db.prepare("SELECT todo_id AS todoId, count(*) AS rings FROM todo_rings WHERE state IN ('waiting', 'ringing') AND due_at < ? GROUP BY todo_id")
+    .all(wallInstant(wall, zone)) as Array<{ todoId: string; rings: number }>;
+}
+
+/** The rings not yet rung, soonest first, as `TodoSync.rings`: a snooze by its instant, the others by their wall time. */
+export function waitingRings(db: DatabaseSync): TodoRing[] {
+  const series = new Map(readLiveSeries(db).map((each) => [each.id, each]));
+  const found = db.prepare("SELECT id, todo_id, series_id, occurrence_date, kind, def, wall, zone, due_at FROM todo_rings WHERE state = 'waiting' ORDER BY next_at, id")
+    .all() as unknown as Array<LiveRing & { occurrence_date: string | null }>;
+  return found.flatMap((ring) => {
+    const of = ring.series_id ? series.get(ring.series_id) : undefined;
+    // An occurrence not made yet rings as its series has it.
+    const todo = readTodo(db, ring.todo_id) ?? (of && ring.occurrence_date ? { ...occurrenceFields(of, ring.occurrence_date), once: false } as unknown as TodoRow : null);
+    if (!todo) return [];
+    const step = readSteps(db, ring.todo_id).find((each) => each.state === "open" && each.deletedAt === null)?.title;
+    return [{
+      id: ring.id, todoId: ring.todo_id, ...(ring.series_id ? { seriesId: ring.series_id, occurrenceDate: ring.occurrence_date! } : {}), kind: ring.kind, title: todo.title, ...(step ? { step } : {}),
+      ...(ring.kind === "snooze" ? { dueAt: ring.due_at } : { wall: ring.wall, ...(ring.zone ? { zone: ring.zone } : {}) }),
+      sounds: soundsFor(todo, ring), loud: todo.loud, insist: todo.insist, once: todo.once,
+    }];
+  });
+}
+
 interface LiveRing { id: string; todo_id: string; series_id: string | null; kind: string; def: string; wall: string; zone: string | null; due_at: number; state: string }
+
+/** A reminder taken over from check_back keeps its seconds; a wall time has none. */
+const onTheMinute = (dueAt: number, minute: number) => dueAt >= minute && dueAt - minute < MINUTE;
 
 /** Brings `todo_rings` to what the todos now ask for, inside the caller's transaction. A ring that was answered stays
  * answered: the same todo, definition and wall time is never rung twice, whatever the zone says then. */
@@ -184,7 +197,7 @@ export function syncRings(db: DatabaseSync, now: number, zone: string): void {
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'waiting', ?9, ?10, ?10)
     ON CONFLICT(todo_id, def, wall) DO UPDATE SET state = 'waiting', zone = ?8, due_at = ?9, next_at = ?9, updated_at = ?10,
       attempt = 0, closed_attempt = NULL, sent_at = NULL, shown_at = NULL, shown_on = NULL, shown_attempt = NULL, answered_at = NULL, answer = NULL, answered_by = NULL
-    WHERE todo_rings.state = 'void' OR (todo_rings.state = 'waiting' AND todo_rings.due_at <> ?9)`);
+    WHERE todo_rings.state = 'void' OR (todo_rings.state = 'waiting' AND todo_rings.due_at - ?9 NOT BETWEEN 0 AND ${MINUTE - 1})`);
 
   const planned = planRings({ todos: [...todos.values()], series: readLiveSeries(db), now, zone, haltedUntil });
   const wanted = new Set(planned.map((ring) => ring.id));
@@ -203,7 +216,7 @@ export function syncRings(db: DatabaseSync, now: number, zone: string): void {
     const dueAt = wallInstant(ring.wall, ring.zone ?? zone);
     const before = Math.min(dueAt, ring.due_at) - 1;
     if (todo && before < now && planRings({ todos: [todo], series: [], now: before, zone, haltedUntil: null }).some((each) => each.id === ring.id)) {
-      if (ring.state === "waiting" && dueAt !== ring.due_at) db.prepare("UPDATE todo_rings SET due_at = ?, next_at = ? WHERE id = ?").run(dueAt, dueAt, ring.id);
+      if (ring.state === "waiting" && !onTheMinute(ring.due_at, dueAt)) db.prepare("UPDATE todo_rings SET due_at = ?, next_at = ? WHERE id = ?").run(dueAt, dueAt, ring.id);
       continue;
     }
     silence.run("elsewhere", now, ring.id);

@@ -25,7 +25,7 @@ function ctx(path: string, method: string, body?: unknown) {
 function setup(refusal: string | null = null, ownerLine?: string, lends?: boolean) {
   const dir = mkdtempSync(join(tmpdir(), "omb-check-back-routes-"));
   dirs.push(dir);
-  const checkBacks = createCheckBacks({ dataDir: dir, now: () => T0, alive: () => true, busy: () => false, line: (record) => `line-${record.id}`, start: async () => {}, ring: () => {}, failed: () => {}, post: () => {}, log: () => {} });
+  const checkBacks = createCheckBacks({ dataDir: dir, now: () => T0, alive: () => true, busy: () => false, line: (record) => `line-${record.id}`, start: async () => {}, failed: () => {}, log: () => {} });
   let body: unknown;
   const tool = createCheckBackToolRoutes({
     checkBacks, requireActive: () => {}, botId: () => "scout", threadId: () => "t1", refusal: () => refusal, zone: () => "America/New_York",
@@ -81,14 +81,10 @@ describe("check_back tool route", () => {
     expect((await call({ cancel: "nope" })).status).toBe(404);
   });
 
-  it("sets a reminder the person asked for, and refuses one with a condition", async () => {
+  it("sets no reminders: those are person_todos' to keep", async () => {
     const { checkBacks, call } = setup();
-    const made = await call({ when: "in 1 minute", note: "drink some water", remind: true });
-    expect(made.status).toBe(201);
-    expect(String(made.body?.text)).toContain("with no turn of yours");
-    expect(checkBacks.list("scout", "t1")).toMatchObject([{ note: "drink some water", remind: true }]);
-    expect(String((await call({})).body?.text)).toContain("reminder: drink some water");
-    expect((await call({ when: "in 2 minutes", note: "stretch", remind: true, if: "it rains" })).status).toBe(400);
+    expect((await call({ when: "in 1 minute", note: "drink some water", remind: false })).status).toBe(400);
+    expect(checkBacks.list("scout", "t1")).toEqual([]);
   });
 
   it.each([

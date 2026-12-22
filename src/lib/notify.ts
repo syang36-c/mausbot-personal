@@ -1,7 +1,6 @@
 import { STAYS_UP_KINDS, type NotificationLogEntry } from "../../shared/notification";
 import { plainPreviewText } from "../../shared/plain-preview";
 import { finishedNotificationsEnabled, notificationSoundsEnabled, reportNotificationsEnabled, subscribeNotificationPreferences } from "./notification-preferences";
-import { reminderPopups } from "./reminder-popups";
 
 export type NotifyFrame = NotificationLogEntry;
 
@@ -30,8 +29,8 @@ if (typeof window !== "undefined" && window.ogb?.desktopNotifications) {
   subscribeNotificationPreferences(tell);
 }
 
-/** A reminder's banner goes by an id of its own: reading the notification leaves it up, answering the popup takes it down. */
-export const reminderBannerId = (id: string) => `reminder-${id}`;
+/** A reminder's banner goes by an id of its own: reading the notification leaves it up. */
+const reminderBannerId = (id: string) => `reminder-${id}`;
 
 export function showNotification(
   frame: NotifyFrame,
@@ -39,8 +38,6 @@ export function showNotification(
   avatarUrl?: string | null,
   visibleThreadId?: string | null,
 ) {
-  // The desktop app shows its own over the whole screen.
-  if (frame.kind === "reminder" && !window.ogb?.desktopNotifications) reminderPopups.add(frame);
   if (typeof Notification === "undefined") return;
   if (frame.kind === "done" && !(frame.routine ? reportNotificationsEnabled() : finishedNotificationsEnabled())) return;
   const spend = frame.kind === "spend", reminder = frame.kind === "reminder";
@@ -52,7 +49,7 @@ export function showNotification(
   const sticky = STAYS_UP_KINDS.has(frame.kind);
   // The conversation's later news replaces neither a banner that stays up nor another reminder.
   const tag = spend ? "openmausbot:spend" : `openmausbot:${frame.botId}:${frame.threadId}${reminder ? `:${frame.id}` : sticky ? ":waiting" : ""}`;
-  deliverNotification({ title: frame.title, body, tag, id: reminder ? reminderBannerId(frame.id) : frame.id, popup: reminder, picture: spend ? undefined : avatarUrl ?? undefined, silent: !notificationSoundsEnabled(), sticky, target: { botId: frame.botId, threadId: frame.threadId } }, onOpen);
+  deliverNotification({ title: frame.title, body, tag, id: reminder ? reminderBannerId(frame.id) : frame.id, picture: spend ? undefined : avatarUrl ?? undefined, silent: !notificationSoundsEnabled(), sticky, target: { botId: frame.botId, threadId: frame.threadId } }, onOpen);
 }
 
 /** What a notification carries for its click: a conversation (with the page a capture saved), or (a capture that had none)
@@ -65,9 +62,9 @@ export type NotificationOpenTarget = NotificationSendTarget | { kbPath: string }
 const pageBanners = new Map<string, { close(): void }>();
 
 /** Desktop app first, with main holding the click; the page's own notification when main shows nothing, refuses, or is absent.
- * `sticky`: the banner stays up until it is dismissed or its notification is read. `popup`: the desktop app also shows it over the whole screen. */
+ * `sticky`: the banner stays up until it is dismissed or its notification is read. */
 export function deliverNotification<T extends NotificationSendTarget>(
-  note: { title: string; body: string; tag: string; id?: string; picture?: string; silent: boolean; sticky?: boolean; popup?: boolean; target: T },
+  note: { title: string; body: string; tag: string; id?: string; picture?: string; silent: boolean; sticky?: boolean; target: T },
   onOpen: (target: T) => void,
 ) {
   const { target, ...shown } = { ...note, title: placeName ? `${placeName} · ${note.title}` : note.title };

@@ -97,7 +97,7 @@ describe("the / menu in the composer", () => {
 
   it("offers the built-in commands and skills at the start of a message", () => {
     fill("/");
-    expect(labels()).toEqual(["/goal", "/setup", "/swarm", "/fork", "/btw", "/archive", "/delete", "/compact", "/context", "/fork-release", "/standup"]);
+    expect(labels()).toEqual(["/goal", "/setup", "/swarm", "/fork", "/btw", "/todo", "/archive", "/delete", "/compact", "/context", "/fork-release", "/standup"]);
   });
 
   it("lists /swarm and never /burst, its earlier name, which still works when typed", () => {
@@ -160,7 +160,7 @@ describe("the / menu in the composer", () => {
   it("leaves the conversation commands out of a blank New thread", () => {
     flushSync(() => root.render(createElement(Composer, { bot: { ...bot, tasks: [] } })));
     fill("/");
-    expect(labels()).toEqual(["/goal", "/setup", "/swarm", "/fork", "/btw", "/fork-release", "/standup"]);
+    expect(labels()).toEqual(["/goal", "/setup", "/swarm", "/fork", "/btw", "/todo", "/fork-release", "/standup"]);
   });
 
   it("submits a complete /fork as a fork action instead of a message", () => {
@@ -180,7 +180,7 @@ describe("the / menu in the composer", () => {
     const blankDraft = `bot:${bot.id}:${blank}`;
     flushSync(() => root.render(createElement(Composer, { bot: { ...bot, threadId: blank } })));
     fill("/", 1, blankDraft);
-    expect(labels()).toEqual(["/goal", "/setup", "/swarm", "/fork-release", "/standup"]);
+    expect(labels()).toEqual(["/goal", "/setup", "/swarm", "/todo", "/fork-release", "/standup"]);
     const input = fill("/fork", 5, blankDraft);
     press(input, "Escape");
     expect(options()).toEqual([]);
@@ -420,7 +420,7 @@ describe("the / menu in the composer", () => {
     const started: Bot = { ...bot, messages: [{ id: "visible-leaf", role: "user", kind: "text", text: "Earlier", at: 1 }] };
     flushSync(() => root.render(createElement(Composer, { bot: started })));
     fill("/");
-    expect(labels()).toEqual(["/goal", "/setup", "/swarm", "/fork", "/btw", "/new", "/archive", "/delete", "/compact", "/context", "/fork-release", "/standup"]);
+    expect(labels()).toEqual(["/goal", "/setup", "/swarm", "/fork", "/btw", "/todo", "/new", "/archive", "/delete", "/compact", "/context", "/fork-release", "/standup"]);
     const input = fill("/new");
     press(input, "Enter");
     expect(dispatch).toHaveBeenCalledWith({ type: "newTask", botId: bot.id });

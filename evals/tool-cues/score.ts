@@ -13,7 +13,7 @@ export interface CueCase {
 }
 
 export const DRAW_TOOLS = ["show_widget", "show_html", "data_show"];
-export const CUED_TOOLS = [...DRAW_TOOLS, "attach_file", "start_thread", "coordinate_bots"];
+export const CUED_TOOLS = [...DRAW_TOOLS, "attach_file", "start_thread", "coordinate_bots", "person_todos"];
 
 export interface CueTurn {
   calls: readonly string[];

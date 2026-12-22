@@ -34,6 +34,7 @@ test("a fallback port becomes the only local origin and rebuilds the waiting win
     const context = {
       serverReady: false, SERVER_PORT: 45502, rendererOrigin: () => next, setLocalOrigin: local.setLocalOrigin,
       mainWindow: win, mainWindowOrigin: old, startupScreen: null,
+      todoAlerts: { desktop() {} },
       appWindows: () => [win], serverUnavailableWindows: new WeakSet([win]), activeRemote: () => null, environmentsState: {},
       createWindow: ({ hidden }) => { events.push([local.getLocalOrigin(), hidden]); return {}; },
       pageOf: () => ({ loadURL: async () => events.push("reuse") }),

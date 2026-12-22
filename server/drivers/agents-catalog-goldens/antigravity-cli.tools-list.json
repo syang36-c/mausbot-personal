@@ -1663,9 +1663,6 @@
           "if": {
             "type": "string"
           },
-          "remind": {
-            "type": "boolean"
-          },
           "cancel": {
             "type": "string"
           }

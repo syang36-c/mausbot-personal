@@ -15,7 +15,7 @@ export type TodoTime =
 const MINUTE = 60_000, DAY = 1440 * MINUTE;
 
 type Part = "凌晨" | "早上" | "上午" | "中午" | "下午" | "傍晚" | "晚上" | "睡前" | "今晚";
-const DEFAULT_MINUTES: Record<Part, number | null> = { 凌晨: null, 早上: 540, 上午: 540, 中午: 720, 下午: 840, 傍晚: 1080, 晚上: 1200, 睡前: 1320, 今晚: 1200 };
+export const DEFAULT_MINUTES: Record<Part, number | null> = { 凌晨: null, 早上: 540, 上午: 540, 中午: 720, 下午: 840, 傍晚: 1080, 晚上: 1200, 睡前: 1320, 今晚: 1200 };
 
 interface Atom {
   /** A day, as UTC midnight of the local date. */

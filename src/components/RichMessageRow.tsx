@@ -10,6 +10,7 @@ import { HelperKeySuggestion } from "./HelperKeySuggestion";
 import { LazyAppMessage, LazyWidgetMessage } from "./lazy-overlays";
 import { MessageBoundary } from "./MessageBoundary";
 import { SettingsCard } from "./SettingsCard";
+import { TodoMissedLine } from "./todos/TodoCard";
 
 export function richRowKind(message: Message): Message["kind"] {
   // MausBot's follow-up is text the model reads, drawn under its intro's card row (OptionsCardRow).
@@ -53,6 +54,10 @@ export function RoomRichRow({ message, from, threadId, groupId }: { message: Mes
 }
 
 export function UserLineNote({ message }: { message: Message }) {
+  return <>{message.todoMissed && <TodoMissedLine message={message} />}<SourceNote message={message} /></>;
+}
+
+function SourceNote({ message }: { message: Message }) {
   // A @devs message: its report's status ("Got it, we're looking", then "Fixed in 0.1.x").
   if (message.bugReport) return <BugReportNote report={message.bugReport} />;
   if (message.pointed?.length) {

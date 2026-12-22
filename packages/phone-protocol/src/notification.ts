@@ -32,7 +32,7 @@ export type NotifyKind =
   | "brief"
   /** A wait a bot set up (wait_until) fired: what it was waiting for happened. */
   | "wait"
-  /** A reminder the person asked a bot for (check_back with remind) came due: the body is its words. Sent whether or
+  /** A to-do came due, for a client that does not draw to-dos itself: the body is its title. Sent whether or
    * not they keep the bot's notifications or those of finished replies, and shown even with its conversation on screen. */
   | "reminder"
   /** Something OpenMausBot changed on its own that the person hears about

@@ -112,7 +112,8 @@ export async function openPage(onTestFinished: TestContext["onTestFinished"], ro
     document.body.replaceChildren();
   });
   const wait = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-  const draw = (connected: boolean) => act(async () => root.render(createElement(BotEditorStore, { value: { ...value, state: { ...value.state, connected } }, children: createElement(TodosPage) })));
+  let asked: { id?: string } | null = null;
+  const draw = (connected: boolean) => act(async () => root.render(createElement(BotEditorStore, { value: { ...value, state: { ...value.state, connected, todoAsked: asked } }, children: createElement(TodosPage) })));
   await draw(true);
   await wait();
   /** The page loses the server, or finds it again. */
@@ -151,5 +152,7 @@ export async function openPage(onTestFinished: TestContext["onTestFinished"], ro
   const titles = (name: string) => [...document.querySelectorAll(`[data-todo-group="${name}"] [data-todo-title]`)].map((each) => each.textContent);
   const line = (title: string) => [...document.querySelectorAll<HTMLElement>("[data-todo-row]")].find((each) => each.querySelector("[data-todo-title]")?.textContent === title)!;
   const ops = () => requests.flatMap((request) => request.ops);
-  return { host, replies, connect, requests, reads, history, ops, find, button, click, type, key, blur, wait, elsewhere, group, titles, line };
+  /** A banner or the command palette asks for one todo, or for the input line. */
+  const ask = (id?: string) => { asked = { id }; return draw(true); };
+  return { host, replies, connect, ask, requests, reads, history, ops, find, button, click, type, key, blur, wait, elsewhere, group, titles, line };
 }

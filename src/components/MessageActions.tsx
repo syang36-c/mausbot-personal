@@ -1,6 +1,7 @@
 import { Children, createContext, use, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Ellipsis, Reply } from "lucide-react";
 import { CopyFeedbackIcon } from "./CopyFeedbackIcon";
+import { todosRefused } from "@/lib/todos";
 import { popoverClosesOnKey, usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { cn } from "@/lib/cn";
 import { COPY_FEEDBACK_MS, useCopyFeedback } from "@/lib/copy-text";
@@ -88,7 +89,9 @@ export function MessageActions({
   children?: ReactNode;
 }) {
   const advanced = useAdvancedMode();
-  const items = advanced ? everyItem : everyItem.filter((item) => !item.developer);
+  // Noting a todo is offered only to who may read them, and Advanced's ⋯ menu lists it too.
+  const capture = todosRefused() ? [] : contextItems.filter((item) => item.key === "todo" && !everyItem.some((each) => each.key === "todo"));
+  const items = [...(advanced ? everyItem : everyItem.filter((item) => !item.developer)), ...capture].filter((item) => item.key !== "todo" || !todosRefused());
   const rootRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLElement | null>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -96,7 +99,7 @@ export function MessageActions({
   const menuId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const [pointAt, setPointAt] = useState<{ x: number; y: number; clientX: number; clientY: number } | null>(null);
-  const offered = pointAt ? [...contextItems, ...items] : items;
+  const offered = pointAt ? [...contextItems.filter((item) => item.key !== "todo"), ...items] : items;
   // use() may run conditionally: a closed menu has no reason to follow the turn.
   const busy = menuOpen && offered.some((item) => item.idleOnly || item.disabledWhileBusy) ? use(ChatBusyContext) : false;
   const menu = busy ? offered.filter((item) => !item.idleOnly).map((item) => (item.disabledWhileBusy ? { ...item, disabled: true } : item)) : offered;

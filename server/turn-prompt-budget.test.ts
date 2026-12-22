@@ -12,7 +12,7 @@ import { computerSelectionPrompt } from "./surface.ts";
 import { memoryRulesPrompt, workspaceDir } from "./workspace.ts";
 import {
   AGENTS_TOOL_BRIDGE_PROMPT, CREDENTIAL_PROMPT, PROFILE_PROMPT, SIGN_IN_PROMPT, TEAM_MEMORY_PROMPT, TRIGGER_PROMPT, botPersona, buildSystemPrompt,
-  computerPrompt, longCommandsPrompt, type ComputerPromptKind, type PromptPart,
+  computerPrompt, longCommandsPrompt, TODO_RULES_PROMPT, type ComputerPromptKind, type PromptPart,
 } from "./system-prompt.ts";
 
 const BOT = { id: "bot-budget", name: "Kiwi" };
@@ -28,6 +28,7 @@ function directChatParts(setup: boolean): PromptPart[] {
     { id: "routine", label: "Triggers", text: TRIGGER_PROMPT },
     { id: "profile", label: "Profile changes", text: PROFILE_PROMPT },
     { id: "team-memory", label: "Team memory", text: TEAM_MEMORY_PROMPT },
+    { id: "todo-rules", label: "To-do rules", text: `\n\n${TODO_RULES_PROMPT}` },
   ];
 }
 
@@ -85,17 +86,21 @@ const PROMPT_BUDGET_BASELINE: Record<string, number> = {
   "routine": 2932,
   "profile": 931,
   "team-memory": 286,
+  // New with person_todos: when to write the person's list, +1169 on each direct and setup chat.
+  // +187 on purpose: the clocks a reminder gets when none is said, or the bot picks its own.
+  // +115 on purpose: no question about a day they left open, and no change for a part done.
+  "todo-rules": 1471,
   // Both sandbox kinds carry +130 bytes on purpose: the person's own files (C:\Users\…, /Users/…, Desktop) are reached only on This computer.
   "computer:vm-private": 5565,
   "computer:vm-shared": 5560,
   "computer:box": 4034,
   "computer:vps": 4678,
   "computer:local": 4987,
-  "claude:direct-chat": 9676,
-  "claude:setup-chat": 12072,
+  "claude:direct-chat": 11147,
+  "claude:setup-chat": 13543,
   "claude:volatile-note": 178,
-  "codex:direct-chat": 9676,
-  "codex:setup-chat": 12072,
+  "codex:direct-chat": 11147,
+  "codex:setup-chat": 13543,
   "codex:resumed-instructions": 213,
   "codex:volatile-note": 97,
 };

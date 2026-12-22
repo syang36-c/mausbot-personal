@@ -695,7 +695,7 @@
     },
     {
       "name": "show_html",
-      "description": "Use for a diagram, or a small tool, game or tracker to make: it runs here, not as a zip unless a file is asked for. Shows a small self-contained web page in this chat, where the person can point at a part to change: a diagram, a mini app, a game, a calculator, a report. Charts, forms and choices go in show_widget. Send `html` (a document or a fragment, with inline style and script), `jsx`, one React component file with a default export (it can import react, lucide-react icons, echarts, and Chart and useTheme from \"mausbot\", and style with Tailwind classes), or `path`, a folder in your working folder with index.html and its files (up to 5 MB). It runs in a locked sandbox: no network requests, storage, popups or form posts; scripts, styles and fonts load only from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com and Google Fonts, images only as data: URLs or from those; embed the data. Theme: --color-text-primary, --color-background-primary, --color-border-primary, --font-sans. In the page, mausbot.send(text) puts text in their message box after they click in it, mausbot.open(url) opens a link, mausbot.setContext(text) tells you what they see. uses [\"data\"]: mausbot.data.query(sql) SELECTs your Data tables; \"state\": await mausbot.state.get(key) and set(key, value) keep its data, as localStorage throws here; a room's page gets no uses. html or jsx at most 256 KB, a folder's index.html 2 MB. Call again with its app_id to replace it; it reloads. Never put secrets in it. In rooms everyone sees it, view-only. For a data dashboard, follow the data-dashboards skill. Asked for a claude.ai Artifact? Those need Claude's own claude.ai sign-in and are not available to bots here: say so in one line, then make it with this tool, or publish_page for a public link.",
+      "description": "Use for a diagram, or a small tool or game to make: it runs here, not as a zip unless a file is asked for. Shows a small self-contained web page in this chat, where the person can point at a part to change: a diagram, a mini app, a game, a calculator, a report. Charts, forms and choices go in show_widget; their own to-dos and reminders in person_todos. Send `html` (a document or a fragment, with inline style and script), `jsx`, one React component file with a default export (it can import react, lucide-react icons, echarts, and Chart and useTheme from \"mausbot\", and style with Tailwind classes), or `path`, a folder in your working folder with index.html and its files (up to 5 MB). It runs in a locked sandbox: no network requests, storage, popups or form posts; scripts, styles and fonts load only from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com and Google Fonts, images only as data: URLs or from those; embed the data. Theme: --color-text-primary, --color-background-primary, --color-border-primary, --font-sans. In the page, mausbot.send(text) puts text in their message box after they click in it, mausbot.open(url) opens a link, mausbot.setContext(text) tells you what they see. uses [\"data\"]: mausbot.data.query(sql) SELECTs your Data tables; \"state\": await mausbot.state.get(key) and set(key, value) keep its data, as localStorage throws here; a room's page gets no uses. html or jsx at most 256 KB, a folder's index.html 2 MB. Call again with its app_id to replace it; it reloads. Never put secrets in it. In rooms everyone sees it, view-only. For a data dashboard, follow the data-dashboards skill. Asked for a claude.ai Artifact? Those need Claude's own claude.ai sign-in and are not available to bots here: say so in one line, then make it with this tool, or publish_page for a public link.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -801,7 +801,7 @@
     },
     {
       "name": "pin_widget",
-      "description": "Make a home-screen widget for the person's phone whenever they ask for one, \"pin it to my phone\" included (their next meeting with a Join button, a to-do list). Needs no phone connected; not phone control. `widget` is a show_widget tree of only Card, ListView, ListViewItem, Box, Row, Col, Spacer, Divider, Text, Title, Caption, Label, Badge, Progress, Icon and Button: no inputs, images, charts or tables, and every action open_url or open_thread. small is 2 to 4 short lines, medium a Row of two Cols, large a short list. To keep it fresh, set a trigger that gathers the data and calls pin_widget again with its widget_id.",
+      "description": "Make a home-screen widget for the person's phone whenever they ask for one, \"pin it to my phone\" included (their next meeting with a Join button). Their own to-dos and reminders go in person_todos. Needs no phone connected; not phone control. `widget` is a show_widget tree of only Card, ListView, ListViewItem, Box, Row, Col, Spacer, Divider, Text, Title, Caption, Label, Badge, Progress, Icon and Button: no inputs, images, charts or tables, and every action open_url or open_thread. small is 2 to 4 short lines, medium a Row of two Cols, large a short list. To keep it fresh, set a trigger that gathers the data and calls pin_widget again with its widget_id.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2068,7 +2068,7 @@
     },
     {
       "name": "trigger",
-      "description": "Set up or change an automation (a routine): when something happens, a bot does the instructions. Create it in this turn, without asking to confirm, whenever the person describes recurring or event-based work; something to do once, now, is not one, and a later look at this chat is check_back. when=schedule runs on a time rule or cron (trigger_info first for the current time); app_event when a connected app's event happens (trigger_info action=events first; better than a schedule that keeps checking); webhook when another app calls its private address, which you may paste only into that app's setup; limit_reset when an AI's usage limit resets. update, pause, resume and run_now take a trigger_id from trigger_info. Pause a temporary monitor once its goal is met, then read it back; delete_trigger only at the person's request. To the person these are automations: write name and instructions as they would say them.",
+      "description": "Set up or change an automation (a routine): when something happens, a bot does the instructions. Create it in this turn, without asking to confirm, whenever the person describes recurring or event-based work; something to do once, now, is not one, a later look at this chat is check_back, and reminding the person is person_todos. when=schedule runs on a time rule or cron (trigger_info first for the current time); app_event when a connected app's event happens (trigger_info action=events first; better than a schedule that keeps checking); webhook when another app calls its private address, which you may paste only into that app's setup; limit_reset when an AI's usage limit resets. update, pause, resume and run_now take a trigger_id from trigger_info. Pause a temporary monitor once its goal is met, then read it back; delete_trigger only at the person's request. To the person these are automations: write name and instructions as they would say them.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2424,7 +2424,7 @@
     },
     {
       "name": "check_back",
-      "description": "Come back to this chat later on your own; no one is asked. When the person asks to be reminded or told something at a time, set remind. No args lists; cancel: id or \"all\". To act when something happens, not at a time, use wait_until.",
+      "description": "Come back to this chat later on your own; no one is asked. No args lists; cancel: id or \"all\". To act when something happens, not at a time, use wait_until.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2440,10 +2440,6 @@
           "if": {
             "type": "string",
             "description": "Act only if this holds then."
-          },
-          "remind": {
-            "type": "boolean",
-            "description": "The person asked for a reminder: note is shown to them then as written, in their language, with a banner. You take no turn."
           },
           "cancel": {
             "type": "string"

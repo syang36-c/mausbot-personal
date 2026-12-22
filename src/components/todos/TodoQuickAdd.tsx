@@ -1,6 +1,7 @@
 import { Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
 
+import type { Rule } from "../../../shared/todo-rule";
 import { best_effort_todo_time, type TodoTime } from "../../../shared/todo-time";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -35,6 +36,19 @@ function fieldsOf(text: string, found: Read | null, day: string | null): Record<
       }
     : day && { planDate: day };
   return { title, ...(note && { note }), ...dates };
+}
+
+/** The fields a todo typed anywhere gets: its time and repeat are read from the first line. */
+export const todoFields = (words: string, zone: string, day: string | null, literal = false) =>
+  fieldsOf(words, literal ? null : read(words.split("\n")[0]!, zone), day);
+
+type Dates = { planDate?: string; planTime?: string; dueDate?: string; dueTime?: string; rule?: Rule; timeAssumed?: boolean };
+/** What was read as the day, the clock or the repeat, in words; empty without a day. */
+export function saidOf(fields: Dates, today: string): string {
+  const { planDate, dueDate, rule, timeAssumed } = fields, date = planDate ?? dueDate, time = planDate ? fields.planTime : fields.dueTime;
+  if (!date) return "";
+  const when = rule ? t("todos.repeatFirst", { rule: [ruleText(rule), time].filter(Boolean).join(" "), date: monthDay(date, today) }) : todoWhen(date, time, today);
+  return [when, timeAssumed && t("todos.assumed")].filter(Boolean).join(" ");
 }
 
 export function TodoQuickAdd({ zone, today, defaultDay, todos, disabled, inputRef, onCreate, onOpen }: {
@@ -76,8 +90,10 @@ export function TodoQuickAdd({ zone, today, defaultDay, todos, disabled, inputRe
     const key = `${split}\n${text}`;
     if (draft.current.key !== key) draft.current = { key, at: Date.now(), ids: [] };
     const { at, ids } = draft.current;
-    const of = (words: string) => fieldsOf(words, literal ? null : read(words.split("\n")[0]!, zone), day);
-    const made = (split ? lines : [text.trim()]).map((words, index) => ({ id: (ids[index] ??= randomUuid()), fields: (split ? { ...of(words), sort: at + index } : of(words)) as Record<string, unknown> }));
+    const made = (split ? lines : [text.trim()]).map((words, index) => {
+      const fields: Record<string, unknown> = todoFields(words, zone, day, literal);
+      return { id: (ids[index] ??= randomUuid()), fields: split ? { ...fields, sort: at + index } : fields };
+    });
     const title = made.length === 1 ? String(made[0]!.fields.title) : null;
     const twin = title && [...todos].find((todo) => todo.state === "open" && todo.deletedAt === null && todo.title === title);
     if (await onCreate(made)) {
@@ -102,9 +118,6 @@ export function TodoQuickAdd({ zone, today, defaultDay, todos, disabled, inputRe
     </span>
   );
   const rows = text.split("\n").length;
-  const said = found && (found.repeat
-    ? t("todos.repeatFirst", { rule: [ruleText(found.repeat), found.time].filter(Boolean).join(" "), date: monthDay(found.plan!, today) })
-    : todoWhen((found.plan ?? found.due)!, found.time, today));
 
   return (
     <div>
@@ -123,7 +136,7 @@ export function TodoQuickAdd({ zone, today, defaultDay, todos, disabled, inputRe
           }}
           onKeyDown={onKeyDown}
           className={cn("min-w-0 flex-1 resize-none bg-transparent py-1 text-[14px] leading-5 text-ink outline-none placeholder:text-ink-tertiary")} />
-        {found ? chip([said, found.assumed && found.time && t("todos.assumed")].filter(Boolean).join(" "), t("todos.literal"), () => setLiteral(true))
+        {found ? chip(saidOf(fieldsOf(text, found, null), today), t("todos.literal"), () => setLiteral(true))
           : text.trim() && !pasted && day && chip(t("todos.today"), t("todos.noDate"), () => setDayless(true))}
       </div>
       {lines.length > 1 && (

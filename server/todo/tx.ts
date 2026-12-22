@@ -2,7 +2,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 
-import type { TodoCard, TodoOp, TodoOpResult } from "../../shared/todo.ts";
+import type { TodoCard, TodoCardOutcome, TodoOp, TodoOpResult } from "../../shared/todo.ts";
 import { validZone } from "../host/check-back-time.ts";
 import { currentTimeZone } from "../time-zone.ts";
 import { localWall } from "./rings.ts";
@@ -23,8 +23,12 @@ export interface TodoContext {
   /** The person's own words this turn, compared with `quoted`, the line the bot cites. */
   said?: string;
   quoted?: string;
+  /** `source_key` for each new row, by the op that makes it. */
+  sourceKeys?: Record<string, string>;
   input?: { via: "typed" | "voice" | "pasted" | "image" | "file" | "forwarded"; admitted: boolean };
   reads?: { outsideNow: boolean; silencesGuarded: boolean };
+  /** The to-dos of the saved card the person replied to. */
+  replied?: string[];
   card?: (results: TodoOpResult[], rows: TodoRow[]) => { threadId: string; card: TodoCard; text: string } | null;
 }
 
@@ -80,7 +84,9 @@ export const DUE = ["dueDate", "dueTime", "dueZone"];
 export const RESCHEDULES = [...PLAN, ...DUE];
 
 /** One transaction's work: its history's latest `seq` and the rows it left, for the card. */
-export interface Tx { db: DatabaseSync; batchId: string; context: TodoContext; now: number; rows: Map<string, TodoRow>; seq?: number }
+export interface Tx { db: DatabaseSync; batchId: string; context: TodoContext; now: number; rows: Map<string, TodoRow>; seq?: number;
+  /** Cards this transaction settled, each to be written onto its message. */
+  settled: Array<{ messageId: string; outcome: TodoCardOutcome }> }
 
 export const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -112,8 +118,8 @@ export function change(tx: Tx, op: TodoOp, row: TodoRow, patch: Partial<TodoRow>
 }
 
 /** Closes a todo; its unfinished steps end with it. */
-export function close(tx: Tx, op: TodoOp, row: TodoRow, state: TodoRow["state"]): void {
-  change(tx, op, row, { state, closedAt: op.at });
+export function close(tx: Tx, op: TodoOp, row: TodoRow, state: TodoRow["state"], closedAt = op.at): void {
+  change(tx, op, row, { state, closedAt });
   for (const step of readSteps(tx.db, row.id)) {
     if (step.deletedAt === null && step.state === "open") change(tx, op, step, { state: "cancelled", closedAt: op.at });
   }

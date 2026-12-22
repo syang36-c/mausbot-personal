@@ -1,5 +1,5 @@
 import type { ProviderAdapter } from "../../contracts.ts";
-import type { AcpSupport } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 
 export function acpCapabilities(support: AcpSupport): ProviderAdapter["capabilities"] {
   return {

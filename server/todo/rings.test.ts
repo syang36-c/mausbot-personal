@@ -5,7 +5,7 @@ import { DATA_DIR } from "../config.ts";
 import { closeMessageDb, prepared } from "../message-db.ts";
 import { Store } from "../store.ts";
 import { createTodos } from "./apply.ts";
-import { defaultRingTime, planRings } from "./rings.ts";
+import { planRings } from "./rings.ts";
 import type { TodoRow } from "./rows.ts";
 
 const ZONE = "America/Los_Angeles";
@@ -52,12 +52,9 @@ describe("todo rings", () => {
     expect(rings("a")).toMatchObject([{ state: "void" }]);
   });
 
-  it("moves a skipped time forward, takes the first of a repeated one, and picks a time when none was said", () => {
+  it("moves a skipped time forward, and takes the first of a repeated one", () => {
     expect(plan({ planDate: "2027-03-14", planTime: "02:30" }).map((ring) => ring.dueAt)).toEqual([Date.UTC(2027, 2, 14, 10, 30)]);
     expect(plan({ planDate: "2027-11-07", planTime: "01:30" }).map((ring) => ring.dueAt)).toEqual([Date.UTC(2027, 10, 7, 8, 30)]);
-    expect(defaultRingTime("2026-12-21", at(21, 10, 20), ZONE, false)).toEqual({ date: "2026-12-21", time: "12:00", assumed: true });
-    expect(defaultRingTime("2026-12-21", at(21, 22, 10), ZONE, false)).toEqual({ date: "2026-12-21", time: "22:40", assumed: true });
-    expect(defaultRingTime("2026-12-21", at(21, 10, 20), ZONE, true)).toEqual({ date: "2026-12-21", time: "20:00", assumed: true });
   });
 
   it("lays out thirty daily rounds, and recomputes only the times that name no zone", () => {

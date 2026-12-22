@@ -11,10 +11,8 @@ import {
 const CLOUD = "https://studio.example.com", COMPUTER = "http://127.0.0.1:8799";
 const NOTE = { title: "Scout resumed", body: "Results in", tag: "openmausbot:scout", botId: "scout", threadId: "work-thread" };
 
-const POPUPS = "userData/reminder-popups.json";
-
-function world({ shown = CLOUD, supported = true, mayNotify = true, picture = async () => null, platform = "darwin", saved = null, windowsOff = async () => null, answer = "show", error = "refused", files = new Map(), computer = COMPUTER, renames = true } = {}) {
-  const banners = [], log = [], popups = [];
+function world({ shown = CLOUD, supported = true, mayNotify = true, picture = async () => null, platform = "darwin", saved = null, windowsOff = async () => null, answer = "show", error = "refused", } = {}) {
+  const banners = [], log = [], files = new Map();
   class Banner extends EventEmitter {
     closed = false;
     constructor(options) { super(); this.options = options; banners.push(this); }
@@ -29,7 +27,7 @@ function world({ shown = CLOUD, supported = true, mayNotify = true, picture = as
     send: (channel, target) => { assert.equal(channel, "desktop-notifications:open"); log.push(`open ${target.botId}/${target.threadId}`); },
   };
   const handlers = new Map();
-  const asked = [], opened = [], logged = [];
+  const asked = [], opened = [];
   if (saved !== null) files.set("state.json", saved);
   const installed = installDesktopNotifications({
     ipcMain: { handle: (channel, run) => { handlers.set(channel, run); } },
@@ -37,15 +35,14 @@ function world({ shown = CLOUD, supported = true, mayNotify = true, picture = as
     nativeImage: { createFromBuffer: (buffer) => ({ isEmpty: () => buffer.length === 0, bytes: buffer.length }) },
     fetch: async (url) => { asked.push(url); const body = await picture(url); return { ok: body !== null, arrayBuffer: async () => new TextEncoder().encode(body ?? "").buffer }; },
     window: () => ({ isDestroyed: () => false, webContents }), mayNotify: () => mayNotify,
-    popups: { add: (reminder) => popups.push(reminder), drop: (id) => log.push(`drop ${id}`) }, localOrigin: () => computer, reveal: () => log.push("reveal"), openPlace: (origin, profile) => log.push(`place ${origin}${profile ? ` ${profile}` : ""}`), profile: () => at.profile, now: () => at.now,
+    localOrigin: () => COMPUTER, reveal: () => log.push("reveal"), openPlace: (origin, profile) => log.push(`place ${origin}${profile ? ` ${profile}` : ""}`), profile: () => at.profile, now: () => at.now,
     platform, windowsOff, openExternal: (url) => opened.push(url), stateFile: () => "state.json",
-    fs: { readFileSync: (file) => { if (!files.has(file)) throw new Error("ENOENT"); return files.get(file); }, writeFileSync: (file, text) => files.set(file, text), renameSync: (from, to) => { if (!renames) throw new Error("EPERM"); files.set(to, files.get(from)); files.delete(from); }, rmSync: (file) => files.delete(file), mkdirSync: () => {} },
-    popupFile: () => POPUPS, log: (line) => logged.push(line),
+    fs: { readFileSync: (file) => { if (!files.has(file)) throw new Error("ENOENT"); return files.get(file); }, writeFileSync: (file, text) => files.set(file, text), },
   });
   const fromPage = { sender: webContents, senderFrame: mainFrame };
   const call = (channel, ...args) => handlers.get(`desktop-notifications:${channel}`)(...args);
   return {
-    ...installed, at, banners, log, popups, asked, opened, logged, files, fromPage, webContents,
+    ...installed, at, banners, log, asked, opened, files, fromPage, webContents,
     show: (note = NOTE, event = fromPage) => call("show", event, note),
     status: (event = fromPage) => call("status", event),
     test: (event = fromPage) => call("test", event, { title: "Test", body: "It works" }),
@@ -151,31 +148,6 @@ test("a banner that waits on the person never times out; any other goes by itsel
   await w.show({ ...NOTE, sticky: true });
   await w.show({ ...NOTE, tag: "openmausbot:other", threadId: "other-thread" });
   assert.deepEqual(w.banners.map((banner) => banner.options.timeoutType), ["never", undefined]);
-});
-
-test("a page's reminder also pops up over the screen; answering takes its banner down, a click on the banner takes the popup down", async () => {
-  const w = world();
-  await w.show();
-  assert.equal(w.popups.length, 0, "any other banner only");
-  await w.show({ ...NOTE, tag: "r", id: "reminder-1", popup: true });
-  await w.show({ ...NOTE, tag: "r2", id: "reminder-2", popup: true });
-  assert.deepEqual(w.popups.map(({ id, title, body }) => [id, title, body]), [["reminder-1", NOTE.title, NOTE.body], ["reminder-2", NOTE.title, NOTE.body]]);
-  w.log.length = 0;
-  w.popups[0].answered(false);
-  assert.deepEqual([w.banners.map((banner) => banner.closed), w.log], [[false, true, false], []]);
-  w.banners[2].emit("click");
-  assert.deepEqual(w.log, ["drop reminder-2", "reveal", "open scout/work-thread"]);
-});
-
-test("the server's own reminder pops up with no page asking, and opens its conversation on this computer", () => {
-  const w = world();
-  assert.equal(w.receive({ type: "other" }), false);
-  assert.equal(w.receive({ type: "reminder", reminder: { id: "1", title: "Scout", body: "Water", botId: "../x", threadId: "t" } }), true);
-  assert.equal(w.popups.length, 0);
-  assert.equal(w.receive({ type: "reminder", reminder: { id: "1", title: "Scout", body: "Water", botId: "scout", threadId: "t-1" } }), true);
-  assert.equal(w.popups[0].id, "reminder-1");
-  w.popups[0].answered(true);
-  assert.deepEqual(w.log, ["reveal", `place ${COMPUTER}`]);
 });
 
 test("reading a notification takes down its banner in that place only, and only its own page may ask", async () => {
@@ -435,77 +407,4 @@ test("only the window's own page may read the status, send a test or open the sy
   assert.deepEqual(w.opened, [SETTINGS_URL.darwin]);
   assert.equal(await world({ platform: "linux" }).openSettings(), false);
   assert.equal(await world({ supported: false }).test().then((answer) => answer.state), "unsupported");
-});
-
-const reminder = (id) => ({ type: "reminder", reminder: { id, title: `Title ${id}`, body: `Body ${id}`, botId: "scout", threadId: `t-${id}` } });
-/** The same computer after the app starts again. */
-const restart = (w, computer = COMPUTER) => { const next = world({ files: w.files, shown: computer, computer }); next.restorePopups(); return next; };
-
-test("an unanswered popup is back after a restart, as it was, and still opens its conversation", () => {
-  const w = world({ shown: COMPUTER });
-  w.receive(reminder("1")); w.receive(reminder("2"));
-  w.popups[0].answered(false);
-  w.receive(reminder("1"));
-  const next = restart(w);
-  assert.deepEqual(next.popups.map(({ id, title, body }) => [id, title, body]), [["reminder-2", "Title 2", "Body 2"]]);
-  next.popups[0].answered(true);
-  assert.deepEqual(next.log, ["reveal", "open scout/t-2"]);
-  assert.equal(restart(next).popups.length, 0);
-});
-
-test("a popup kept by this computer opens its conversation though the server came back on another port", async () => {
-  const w = world({ shown: COMPUTER });
-  w.receive(reminder("1"));
-  await w.show({ ...NOTE, id: "reminder-2", popup: true }, w.fromPage);
-  const next = restart(w, "http://127.0.0.1:8801");
-  for (const popup of next.popups) popup.answered(true);
-  assert.deepEqual(next.log, ["reveal", "open scout/t-1", "reveal", "open scout/work-thread"]);
-});
-
-test("a popup opened from its banner stays gone; one the screen gave up on gets a lasting banner and comes back", async () => {
-  const clicked = world({ shown: COMPUTER });
-  await clicked.show({ ...NOTE, id: "reminder-2", popup: true }, clicked.fromPage);
-  clicked.banners[0].emit("click");
-  assert.equal(restart(clicked).popups.length, 0);
-
-  const w = world({ shown: COMPUTER });
-  w.receive(reminder("2"));
-  w.gaveUp(w.popups[0]);
-  assert.deepEqual(w.banners[0].options, { title: "Title 2", body: "Body 2", silent: false, timeoutType: "never" });
-  assert.deepEqual(w.log, ["show"]);
-  assert.deepEqual(restart(w).popups.map(({ id }) => id), ["reminder-2"]);
-  w.banners[0].emit("click");
-  assert.deepEqual(w.log, ["show", "drop reminder-2", "reveal", "open scout/t-2"]);
-  assert.equal(restart(w).popups.length, 0);
-});
-
-test("answering a popup, by its button or either banner, takes down every banner about it", async () => {
-  for (const [answer, left] of [[(w) => w.banners[0].emit("click"), 1], [(w) => w.banners[1].emit("click"), 1], [(w) => w.popups[0].answered(false), 0]]) {
-    const w = world({ shown: COMPUTER });
-    await w.show({ ...NOTE, id: "reminder-2", popup: true }, w.fromPage);
-    w.gaveUp(w.popups[0]);
-    answer(w);
-    assert.equal(w.banners.filter((banner) => !banner.closed).length, left, "only the clicked one is left to the system");
-  }
-});
-
-test("a popup that cannot be kept is still shown, and the log says so", () => {
-  const w = world({ shown: COMPUTER, renames: false });
-  w.receive(reminder("1"));
-  assert.equal(w.popups.length, 1);
-  assert.deepEqual([...w.files.keys()], []);
-  assert.match(w.logged[0], /EPERM/);
-});
-
-test("a missing or broken popup file starts clean, and a bad entry is skipped alone", () => {
-  for (const contents of [undefined, "{broken"]) {
-    const next = restart({ files: new Map(contents === undefined ? [] : [[POPUPS, contents]]) });
-    assert.equal(next.popups.length, 0);
-  }
-  const w = world({ shown: COMPUTER });
-  w.receive(reminder("1")); w.receive(reminder("2"));
-  const file = JSON.parse(w.files.get(POPUPS));
-  file.reminders[0].target.botId = "../x";
-  w.files.set(POPUPS, JSON.stringify(file));
-  assert.deepEqual(restart(w).popups.map(({ id }) => id), ["reminder-2"]);
 });

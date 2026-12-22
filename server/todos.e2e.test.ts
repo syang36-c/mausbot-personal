@@ -89,3 +89,27 @@ it("lets only the owner in, refuses a bad shape, and never answers the owner wit
   await server.start();
   expect(await refused({})).toEqual([403, 403, 403]);
 }, 90_000);
+
+it("carries the rings still waiting on every read, with a snooze's new time, until it is dealt with", async () => {
+  delete env.OMB_LOOPBACK_TRUST;
+  await server.stop();
+  await server.start();
+  const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  const made = (await write([op("create", "ringer", { title: "水电", planDate: day, planTime: "09:00" })])).body;
+  const rings = async (query = "") => (await api("GET", `/api/todos${query}`)).body.rings.filter((ring: any) => ring.todoId === "ringer");
+  const [ring] = await rings();
+  expect(ring).toEqual({ id: expect.any(String), todoId: "ringer", kind: "plan", title: "水电", wall: `${day}T09:00`, sounds: [0], loud: "full", insist: false, once: false });
+
+  const before = (await api("GET", "/api/todos")).body.seq;
+  const pressed = Date.now();
+  const snoozed = (await write([{ opId: randomUUID(), at: pressed, kind: "snooze", target: { ringId: ring.id }, fields: { minutes: 10 } }], `?since=${made.seq}&epoch=${made.epoch}`)).body;
+  expect(snoozed.seq).toBeGreaterThan(before);
+  const later = await rings(`?since=${snoozed.seq}&epoch=${snoozed.epoch}`);
+  expect(later).toMatchObject([{ kind: "snooze", title: "水电" }]);
+  expect(Math.abs(later[0].dueAt - pressed - 600_000)).toBeLessThan(5_000);
+  expect(later[0]).not.toHaveProperty("wall");
+
+  expect((await write([op("set", "ringer", { planTime: "10:00" })])).body.rings.filter((each: any) => each.todoId === "ringer")).toMatchObject([{ kind: "plan", wall: `${day}T10:00` }]);
+  await write([op("done", "ringer")]);
+  expect(await rings()).toEqual([]);
+}, 90_000);

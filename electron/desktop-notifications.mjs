@@ -6,7 +6,6 @@
 import { execFile as nodeExecFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import nodeFs from "node:fs";
-import path from "node:path";
 import { pageOf } from "./place-page.mjs";
 import { COMMANDS } from "./todo-alerts.mjs";
 
@@ -89,20 +88,6 @@ function validTodoAlerts(data) {
       && Array.isArray(alert.buttons) && alert.buttons.length <= TODO_BUTTONS && alert.buttons.every((button) => Object.hasOwn(COMMANDS, button?.action) && short(button.label)));
 }
 
-/** The unanswered popups a file holds, by id; a bad entry is left out. An `origin` of null is this computer, whose port changes between runs. */
-function parsePopups(json) {
-  const found = new Map(), value = JSON.parse(json);
-  if (value?.v !== 1 || !Array.isArray(value.reminders)) return found;
-  for (const entry of value.reminders) {
-    const { id, title, body, place, target } = entry ?? {};
-    const { origin, profile } = place ?? {}, { botId, threadId } = target ?? {};
-    if (![id, botId, threadId].every((part) => typeof part === "string" && ID.test(part))) continue;
-    if (!text(title) || typeof body !== "string" || !(origin === null || originOf(origin)) || !(profile === null || typeof profile === "string")) continue;
-    found.set(id, { id, title: text(title), body: text(body), place: { origin, profile }, target: { botId, threadId } });
-  }
-  return found;
-}
-
 /**
  * @param {{ ipcMain: { handle(channel: string, handler: (event: any, note: any) => unknown): void },
  *   Notification: { new(options: object): any, isSupported(): boolean },
@@ -112,25 +97,20 @@ function parsePopups(json) {
  *   mayNotify: (contents: unknown, url: string) => boolean,
  *   reveal: () => void,
  *   openPlace: (origin: string, profile: string | null) => unknown,
- *   popupFile: () => string,
- *   log?: (text: string) => void,
- *   popups: { add(reminder: { id: string, title: string, body: string, answered(open: boolean): void }): void, drop(id: string): void },
  *   localOrigin: () => string,
  *   profile?: () => string | null,
  *   openExternal?: (url: string) => unknown,
  *   stateFile?: () => string,
  *   platform?: string,
- *   fs?: { readFileSync(path: string, encoding: "utf8"): string, writeFileSync(path: string, text: string, options?: { mode: number }): void,
- *     renameSync(from: string, to: string): void, rmSync(path: string, options: { force: boolean }): void, mkdirSync(path: string, options: { recursive: boolean }): void },
+ *   fs?: { readFileSync(path: string, encoding: "utf8"): string, writeFileSync(path: string, text: string): void },
  *   windowsOff?: () => Promise<boolean | null>,
  *   now?: () => number }} deps
  * `window`: the main window, if any. `mayNotify`: the same rule that lets its page use `new Notification`. `reveal`: raises
  * the window. `openPlace`: main's own switch to the place at an origin; `profile`: which workspace of this
  * computer is open (they share one origin), so a banner opens its own, not whichever is on screen when it is clicked. `stateFile`: where the system's last answer is kept.
- * `popupFile`: where popups nobody has answered are kept for `restorePopups`; `gaveUp`: one the screen could not show.
  */
 export function installDesktopNotifications({
-  ipcMain, Notification, nativeImage, fetch, window, mayNotify, reveal, openPlace, popups, localOrigin, profile = () => null, openExternal = () => false, stateFile = null, popupFile, log = () => {},
+  ipcMain, Notification, nativeImage, fetch, window, mayNotify, reveal, openPlace, localOrigin, profile = () => null, openExternal = () => false, stateFile = null,
   platform = process.platform, fs = nodeFs, windowsOff = () => readWindowsNotificationsOff(), now = Date.now,
   todos = null, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
@@ -186,49 +166,6 @@ export function installDesktopNotifications({
     if (waiting.asked) void openPlace(place.origin, place.profile);
   };
 
-  let unanswered;
-  const kept = () => {
-    if (!unanswered) { try { unanswered = parsePopups(fs.readFileSync(popupFile(), "utf8")); } catch { unanswered = new Map(); } }
-    return unanswered;
-  };
-  const keep = () => {
-    let temporary;
-    try {
-      const file = popupFile();
-      temporary = `${file}.${process.pid}.tmp`;
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(temporary, JSON.stringify({ v: 1, reminders: [...kept().values()] }), { mode: 0o600 });
-      fs.renameSync(temporary, file);
-    } catch (error) {
-      log(`unanswered reminders were not saved, kept for this run only: ${error?.message ?? error}`);
-      try { if (temporary) fs.rmSync(temporary, { force: true }); } catch {}
-    }
-  };
-  // Also keeps a late second arrival of an answered reminder from being written back.
-  const done = new Set();
-  const forget = (id) => {
-    done.add(id);
-    if (kept().delete(id)) keep();
-    for (const [key, banner] of live) if (idOf.get(banner) === id) { live.delete(key); banner.close(); }
-  };
-
-  const placeNow = ({ origin, profile }) => ({ origin: origin ?? localOrigin(), profile });
-  /** `id`: the banner's, which goes with the popup's answer. */
-  const enqueue = ({ id, title, body, place, target }) => popups.add({
-    id, title, body,
-    answered(wantsOpen) {
-      forget(id);
-      if (wantsOpen) bring(placeNow(place), target);
-    },
-  });
-  const popup = (place, target, note) => {
-    if (done.has(note.id)) return;
-    const entry = { ...note, place: { ...place, origin: place.origin === localOrigin() ? null : place.origin }, target };
-    kept().set(note.id, entry);
-    keep();
-    enqueue(entry);
-  };
-
   /** Shows a banner in place of the one at `key`. `id`: the notice it belongs to, null when it has none. */
   const raise = (key, id, place, target, options) => {
     const banner = new Notification(options);
@@ -237,7 +174,7 @@ export function installDesktopNotifications({
     live.set(key, banner);
     replaced?.close();
     banner.on("close", () => { if (live.get(key) === banner) live.delete(key); });
-    banner.on("click", () => { if (live.get(key) === banner) live.delete(key); if (id) { popups.drop(id); forget(id); } bring(place, target); });
+    banner.on("click", () => { if (live.get(key) === banner) live.delete(key); bring(place, target); });
     watch(banner);
     banner.show();
   };
@@ -257,7 +194,7 @@ export function installDesktopNotifications({
   ipcMain.handle("desktop-notifications:show", async (event, note) => {
     const origin = askingOrigin(event);
     if (!origin || !Notification.isSupported() || !note || typeof note !== "object") return false;
-    const { title, body, tag, id, silent, sticky, popup: wantsPopup, picture, botId, threadId, capture, kbPath } = note;
+    const { title, body, tag, id, silent, sticky, picture, botId, threadId, capture, kbPath } = note;
     // A capture that had no conversation carries what its notice said to the page instead.
     const target = capture && typeof capture === "object" && ID.test(String(capture.id))
       ? { capture: { id: capture.id, title: text(capture.title), body: text(capture.body) } }
@@ -276,7 +213,6 @@ export function installDesktopNotifications({
     if (known && !loading.delete(loads)) return true;
     // timeoutType is Windows and Linux only (Electron 43); macOS keeps a banner up by the person's own Alerts setting.
     raise(key, known ? id : null, place, click, { title: text(title), body: text(body), silent: silent === true, ...(sticky === true ? { timeoutType: "never" } : {}), ...(image ? { icon: image } : {}) });
-    if (wantsPopup === true && known) popup(place, click, { id, title: text(title), body: text(body) });
     return true;
   });
 
@@ -372,26 +308,6 @@ export function installDesktopNotifications({
     openTodo(target, key) {
       const [origin, name] = key && key !== "local" ? key.split("\n") : [localOrigin(), profile()];
       bring({ origin, profile: name || null }, target);
-    },
-    /** A reminder straight from this computer's own server, which needs no page: one out of sight does not reconnect. */
-    receive(message) {
-      if (message?.type !== "reminder") return false;
-      const { id, title, body, botId, threadId } = message.reminder ?? {};
-      if ([id, botId, threadId].every((value) => typeof value === "string" && ID.test(value)) && text(title)) {
-        popup({ origin: localOrigin(), profile: profile() }, { botId, threadId }, { id: `reminder-${id}`, title: text(title), body: text(body) });
-      }
-      return true;
-    },
-    /** Shows again, in order, what was still unanswered when the app last stopped. */
-    restorePopups() {
-      for (const entry of kept().values()) enqueue(entry);
-    },
-    /** The screen could not show this one: a banner that stays takes over, and it is kept for the next launch. */
-    gaveUp({ id }) {
-      const entry = kept().get(id);
-      if (!entry || !Notification.isSupported()) return;
-      const { title, body, target } = entry, place = placeNow(entry.place);
-      raise(`${place.origin}\n${place.profile ?? ""}\npopup:${id}`, id, place, target, { title, body, silent: false, timeoutType: "never" });
     },
     /** The window finished loading a page: a click that was waiting for this place lands now. */
     arrived() {

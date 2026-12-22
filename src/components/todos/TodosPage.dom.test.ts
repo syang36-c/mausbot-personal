@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, onTestFinished as onTestFinishedHook, vi } from "vitest";
 
 import { groupTodos, type TodoItem } from "../../../shared/todo-views";
 import { publishLiveFrame } from "@/lib/live-events";
@@ -193,4 +193,17 @@ it("has words in both languages for every refusal the server can give", () => {
   const codes = [...union.matchAll(/"(\w+)"/g)].map((match) => match[1]!);
   expect(codes).toContain("not_allowed");
   for (const words of [en, zh] as Array<Record<string, string>>) expect(codes.filter((code) => !words[`todos.refused.${code}`])).toEqual([]);
+});
+
+it.each([
+  ["migrated", "Your old reminders are now todos: 3"],
+  ["legacy_unread", "Your old reminders could not be read yet"],
+])("draws the %s hint of the upgrade, with a way to put it away", async (kind, words) => {
+  answers.push(sync(2, [row("old")], { full: true, hints: [{ kind, key: kind, count: 3 }] }));
+  const page = await open((done) => onTestFinishedHook(done));
+  expect(page.host.textContent).toContain(words);
+  answers.push({ results: [{ opId: "x", status: "applied" }] }, sync(3, [], { hints: [] }));
+  await page.press("Got it");
+  await settle();
+  expect(asked.find((request) => request.ops)?.ops).toMatchObject([{ kind: "hint_dismiss", fields: { key: kind } }]);
 });

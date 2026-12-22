@@ -4,7 +4,7 @@ import { relayLink } from "../lib/relay-server";
 export type BotUpdatePatch = Partial<
   Pick<
     Bot,
-    | "name"
+    "seesTodos" | "name"
     | "title"
     | "description"
     | "soul"

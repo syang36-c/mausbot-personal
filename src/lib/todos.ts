@@ -1,5 +1,5 @@
 // The page's copy of the todos: pulled when the stream says something newer exists, and after each write.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { TodoItem } from "../../shared/todo-views";
 import type { TodoAlerts, TodoOp, TodoOpResult, TodoSync } from "../../shared/todo";
@@ -18,7 +18,7 @@ export interface Todos {
   epoch: string; seq: number; personZone: string; byId: ReadonlyMap<string, TodoItem>;
   series: ReadonlyMap<string, unknown>;
   lists: Array<{ id: string; name: string }>;
-  rings: TodoSync["rings"]; ringsHalted?: TodoSync["ringsHalted"]; halted?: TodoAlerts["halted"];
+  rings: TodoSync["rings"]; ringsHalted?: TodoSync["ringsHalted"]; halted?: TodoAlerts["halted"]; hints?: TodoSync["hints"];
   settings: { hideContentUntil?: string | null };
 }
 
@@ -33,7 +33,7 @@ function merge(held: Todos | null, sync: TodoSync): Todos {
   return {
     epoch: sync.epoch, seq: sync.seq, personZone: sync.personZone, byId, series,
     lists: (sync.lists ?? []) as Todos["lists"],
-    rings: sync.rings ?? [], ringsHalted: sync.ringsHalted, halted: sync.alerts?.halted,
+    rings: sync.rings ?? [], ringsHalted: sync.ringsHalted, halted: sync.alerts?.halted, hints: sync.hints,
     settings: (sync.settings ?? {}) as Todos["settings"],
   };
 }
@@ -41,6 +41,10 @@ function merge(held: Todos | null, sync: TodoSync): Todos {
 const postOps = (request: unknown, query = "") => api<TodoSync>(`/api/todos/ops${query}`, {
   timeoutMs: TIMEOUT_MS, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
 });
+
+let pageRefused = false;
+/** Whether the server last told this page it may not read the todos. */
+export const todosRefused = () => pageRefused;
 
 function todoClient(changed: (todos: Todos | null, unreadable: boolean, refused?: boolean) => void) {
   let held: Todos | null = null;
@@ -53,13 +57,13 @@ function todoClient(changed: (todos: Todos | null, unreadable: boolean, refused?
     return next;
   };
   const query = () => (held ? `?since=${held.seq}&epoch=${encodeURIComponent(held.epoch)}` : "");
-  const take = (sync: TodoSync) => changed((held = merge(held, sync)), false);
+  const take = (sync: TodoSync) => { pageRefused = false; changed((held = merge(held, sync)), false); };
   const isRefused = (error: unknown) => error instanceof ApiError && REFUSED.has(error.status);
   /** `upTo`: skip when an earlier request already brought it. */
   const read = (upTo?: number) => run(async () => {
     if (upTo !== undefined && held && held.seq >= upTo) return;
     try { take(await api<TodoSync>(`/api/todos${query()}`, { timeoutMs: TIMEOUT_MS })); }
-    catch (error) { changed(held, true, isRefused(error)); throw error; }
+    catch (error) { changed(held, true, (pageRefused = isRefused(error))); throw error; }
   });
   let retrying = false;
   /** At most 50 ops a request; the same `batchId` still undoes them all. Fewer results than ops: a later request did not get through. */
@@ -93,6 +97,8 @@ function todoClient(changed: (todos: Todos | null, unreadable: boolean, refused?
     },
     /** A failed read is tried again only while the page is open. */
     setOpen: (next: boolean) => { open = next; },
+    /** Settles once the server has answered, or could not be asked. */
+    reread: () => read().catch(() => {}),
     submit: async (op: Omit<TodoOp, "opId" | "at">, batchId?: string): Promise<TodoOpResult> => (await submitMany([op], batchId))[0]!,
     submitMany,
   };
@@ -123,19 +129,62 @@ function followAlerts(draw: (alerts: TodoAlerts) => void, forwarded: { current: 
   return () => { stop(); stopOps?.(); };
 }
 
+type TodoState = { todos: Todos | null; unreadable: boolean; refused: boolean };
+const UNREAD: TodoState = { todos: null, unreadable: false, refused: false };
+
+/** Reads now and on every change the stream names, until the returned stop. */
+function followTodos(client: ReturnType<typeof todoClient>) {
+  const stop = listenLiveFrames({
+    onFrame: (frame) => { if (frame.kind === "todos") client.pull(frame.todoSeq); },
+    onMissedFrames: () => client.pull(),
+  });
+  client.setOpen(true);
+  client.pull();
+  return () => { stop(); client.setOpen(false); };
+}
+
 export function useTodos() {
-  const [{ todos, unreadable, refused }, setState] = useState<{ todos: Todos | null; unreadable: boolean; refused: boolean }>({ todos: null, unreadable: false, refused: false });
+  const [{ todos, unreadable, refused }, setState] = useState<TodoState>(UNREAD);
   const [client] = useState(() => todoClient((todos, unreadable, refused = false) => setState({ todos, unreadable, refused })));
-  useEffect(() => {
-    const stop = listenLiveFrames({
-      onFrame: (frame) => { if (frame.kind === "todos") client.pull(frame.todoSeq); },
-      onMissedFrames: () => client.pull(),
-    });
-    client.setOpen(true);
-    client.pull();
-    return () => { stop(); client.setOpen(false); };
-  }, [client]);
+  useEffect(() => followTodos(client), [client]);
   return { todos, unreadable, refused, submit: client.submit, submitMany: client.submitMany };
+}
+
+// One copy for everything drawn in a chat: many cards, one subscription and one request.
+let shared: { client: ReturnType<typeof todoClient>; stop: () => void } | null = null;
+let sharedState = UNREAD;
+let rereading: Promise<void> | null = null;
+const watchers = new Set<() => void>();
+
+function watchShared(changed: () => void) {
+  watchers.add(changed);
+  if (!shared) {
+    const client = todoClient((todos, unreadable, refused = false) => {
+      sharedState = { todos, unreadable, refused };
+      for (const each of watchers) each();
+    });
+    shared = { client, stop: followTodos(client) };
+  }
+  return () => {
+    watchers.delete(changed);
+    if (watchers.size) return;
+    shared?.stop();
+    shared = null;
+    sharedState = UNREAD;
+  };
+}
+
+/** Sends one command through the shared copy when something is drawing it. */
+export const submitTodo = (op: Omit<TodoOp, "opId" | "at">, batchId?: string) => (shared?.client ?? todoClient(() => {})).submit(op, batchId);
+export const submitTodoMany = (ops: Array<Omit<TodoOp, "opId" | "at">>, batchId?: string) => (shared?.client ?? todoClient(() => {})).submitMany(ops, batchId);
+/** The person's zone as the server last said it, else this browser's. */
+export const todoZone = () => sharedState.todos?.personZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** One fresh read, shared by everyone who asks in the same moment. */
+export const rereadTodos = () => (rereading ??= Promise.resolve().then(() => { rereading = null; return shared?.client.reread(); }));
+
+export function useSharedTodos() {
+  const state = useSyncExternalStore(watchShared, () => sharedState, () => UNREAD);
+  return { ...state, submit: submitTodo };
 }
 
 /** The app shell's copy, which reads no list and only follows what is ringing. */

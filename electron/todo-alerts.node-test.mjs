@@ -25,7 +25,7 @@ function world({ sound = true, fail = 0, prefs = { asked: null }, presenting } =
   const setTimer = (run, ms) => { const timer = { run, due: at.now + ms }; timers.add(timer); return timer; };
   const clearTimer = (timer) => timers.delete(timer);
   const screen = { getCursorScreenPoint: () => ({ x: 0, y: 0 }), getDisplayNearestPoint: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } }) };
-  const overlay = createReminderOverlay({ BrowserWindow: Window, screen, t, now: () => at.now, setTimer, clearTimer, gaveUp: () => {} });
+  const overlay = createReminderOverlay({ BrowserWindow: Window, screen, t, now: () => at.now, setTimer, clearTimer });
   const request = async (body) => {
     sent.push(body);
     if (at.fail > 0) { at.fail--; throw new Error("down"); }

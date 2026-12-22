@@ -126,6 +126,8 @@ export type RuntimeEvent = RuntimeEventBase &
         input?: string;
         /** What the call works on, read from `summary` and `input` as the event passes the bus. */
         step?: LiveStep;
+        /** What the call reads, judged by its driver from the raw call; a tool call without it counts as "outside". */
+        reads?: "none" | "local" | "outside";
       }
     | {
         type: "item.updated";
@@ -139,6 +141,8 @@ export type RuntimeEvent = RuntimeEventBase &
         input?: string;
         /** What the call works on, read from `summary` and `input` as the event passes the bus. */
         step?: LiveStep;
+        /** As on item.started; an update only ever raises it. */
+        reads?: "none" | "local" | "outside";
       }
     /** Output a running call printed, as its engine streams it: a chunk to append, or with `whole` all of it so far.
      * Live only: the bus folds it into the status line's `tail` and never logs or forwards it. */

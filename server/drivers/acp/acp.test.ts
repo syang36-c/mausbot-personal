@@ -14,7 +14,8 @@ import { productName } from "../../brand.ts";
 import { publishedMessages } from "../../harness/text-items.testkit.ts";
 import { promptSplitFingerprints, writePromptSplitReceipt } from "../prompt-split.ts";
 import { classifyError } from "../retry.ts";
-import { createAcpDriver, skipSubscriptionAuthForLocalInject, type AcpSupport } from "./core.ts";
+import { createAcpDriver, skipSubscriptionAuthForLocalInject } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 import { CustomAcpDriver } from "./custom.ts";
 import { acpMediaUri } from "./media-links.ts";
 import { DEFAULT_ACP_PROMPT_IDLE_MS } from "./quiet-status.ts";
@@ -1094,10 +1095,12 @@ describe("ACP turns (fake CLI)", () => {
       "content.delta",
       "item.completed",
       "item.started",
+      "item.updated", // ended without saying what it read
       "item.completed",
       "content.delta",
       "item.completed",
       "item.started",
+      "item.updated",
       "item.completed",
       "content.delta",
       "thread.token-usage.updated",

@@ -17,7 +17,24 @@ import { ManagedTeamsSettings } from "./ManagedTeamsSettings";
 import { ProposalStatus } from "./ProposalStatus";
 import type { useBotSettingsDerived } from "./useBotSettingsDerived";
 import { useBotEditor } from "./BotEditorContext";
+import { SwitchRow } from "../bot-panel/rows";
 import { sameItems, useStoreDispatch, useStoreSelector } from "@/state/store-select";
+
+export function TodoAccess({ bot, patch }: { bot: Bot; patch: ReturnType<typeof useBotSettingsDerived>["patch"] }) {
+  const { seesTodos, todoWrites } = bot;
+  const sees = seesTodos !== false;
+  return (
+    <div className="rounded-xl bg-card">
+      <SwitchRow
+        title={t("permissions.todos.title")}
+        hint={<>{t("permissions.todos.hint")}{sees && (todoWrites === "confirm" || todoWrites === "none") && <><br />{t("permissions.todos.tap")}</>}</>}
+        color={bot.color}
+        checked={sees}
+        onChange={() => patch({ seesTodos: !sees })}
+      />
+    </div>
+  );
+}
 
 export type PermissionsPart = "chief" | "approval" | "outbound";
 
@@ -149,6 +166,7 @@ export function PermissionsSection({
         {...commandAllowlistTarget}
         onClose={() => setCommandAllowlistTarget(null)}
       />}
+      {!draft && !parts && <TodoAccess bot={bot} patch={patch} />}
       {!draft && shows("outbound") && <OutboundControl bot={bot} fullAccess={approvalMode === "full"} onChange={(outbound) => patch({ outbound })} />}
       <LocalComputerAutoWarning
         open={localAutoWarning !== null}

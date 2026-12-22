@@ -21,7 +21,8 @@ import { TodoBulkBar } from "./TodoBulkBar";
 import { TodoDetail } from "./TodoDetail";
 import { TodoLists, type ListDialog, type TodoList } from "./TodoLists";
 import { TodoQuickAdd, type NewTodo } from "./TodoQuickAdd";
-import { nextOn } from "./TodoRepeat";
+import { comingOf, nextOn } from "./TodoRepeat";
+import { keptSaid } from "@/lib/todo-capture";
 import { sortsFor, useSortDrag } from "./TodoSteps";
 import { TodoTrash } from "./TodoTrash";
 import { addDays, localDay, localTime, monthDay, weekDate, weekday, todoWhen, type Pick, type Series, type Todo } from "./TodoRescheduleMenu";
@@ -58,8 +59,6 @@ export function TodosPage() {
   const seriesOf = (todo: Todo) => (todo.seriesId ? series.get(todo.seriesId) : undefined);
   /** The rule still in force: an ended series repeats no more, though its rows keep its id. */
   const ruleOf = (todo: Todo) => { const own = seriesOf(todo); return own?.endedAt ? undefined : own?.rule; };
-  /** Only a repeat that goes by the calendar holds this one back from the next. */
-  const comingOf = (todo: Todo) => (ruleOf(todo)?.basis === "schedule" ? nextOn(todo, seriesOf(todo), today) : null);
   // What a toast's button reads once it is pressed, after the answer has been drawn.
   const latest = useRef(all);
   latest.current = all;
@@ -114,8 +113,8 @@ export function TodosPage() {
       const result = await submit(op, batchId);
       if (result.status === "rejected") return { why: why(result) };
       // What an undo left alone, because it changed since.
-      const { kept, keptCount = kept?.length ?? 0 } = result;
-      if (kept?.length) setNotice(t(keptCount > 1 ? "todos.keptMany" : "todos.kept", { title: kept[0]!, count: keptCount - 1 }));
+      const kept = keptSaid(result);
+      if (kept) setNotice(kept);
       else if (result.status === "ignored" || result.status === "gone") setNotice(t(`todos.${result.status}`));
       return result.status;
     } catch {
@@ -389,6 +388,22 @@ export function TodosPage() {
     setFocused(id);
     setDetail({ id, rename });
   };
+  // What a banner or the command palette asked for, once the list is here. No id asks for the input line.
+  const { todoAsked } = state, ready = !!todos;
+  useEffect(() => {
+    if (!todoAsked || !todos) return;
+    if (!todoAsked.id) {
+      setChosenList(null);
+      show("today");
+      window.setTimeout(() => input.current?.focus());
+      return;
+    }
+    const asked = todos.byId.get(todoAsked.id) as Todo | undefined;
+    if (!asked) { setNotice(t("todos.refused.not_found")); return; }
+    setChosenList(null);
+    show(asked.deletedAt !== null ? "trash" : asked.state !== "open" ? "done" : openGroups.later.some((each) => each.id === asked.id) ? "later" : "today");
+    openTodo(asked.id);
+  }, [todoAsked, ready]);
   const closeDetail = () => {
     setDetail(null);
     rowElement(detail?.id ?? "")?.focus();
@@ -531,10 +546,12 @@ export function TodosPage() {
 
   const hidden = (todos?.settings.hideContentUntil ?? "") > `${today}T${now}`;
   const settle = (fields: Record<string, string | null>) => void send({ kind: "meta_set", fields }, randomUuid());
+  const upgrade = todos?.hints?.[0];
   const banner = todos?.halted
     ? { text: t("todos.halted.since", { date: weekDate(localDay(todos.halted.backupAt, zone), today) }), action: t("todos.halted.enable"), run: () => void send({ kind: "alerts_enable" }, randomUuid()) }
     : todos?.ringsHalted?.reason === "paused"
       ? { text: t("todos.halted.paused", { date: todos.ringsHalted.until ? weekDate(todos.ringsHalted.until.slice(0, 10), today) : "" }), action: t("todos.halted.resume"), run: () => settle({ ringsPausedUntil: null }) }
+      : upgrade ? { text: upgrade.kind === "migrated" ? t("todos.hint.migrated", { count: upgrade.count }) : t("todos.hint.legacyUnread"), action: t("todos.hint.dismiss"), run: () => void send({ kind: "hint_dismiss", fields: { key: upgrade.key } }, randomUuid()) }
       : hidden ? { text: t("todos.hidden"), action: t("todos.restore"), run: () => settle({ hideContentUntil: null }) } : null;
   const pageMenu: SidebarMenuItem[] = [{ key: "hide", label: t("todos.hideToday"), checked: hidden, ...(hidden && { trailing: "✓" }), onSelect: () => settle({ hideContentUntil: hidden ? null : `${addDays(today, 1)}T00:00` }) },
     { key: "newList", label: t("todos.list.new"), onSelect: () => setListDialog("new") }];
@@ -545,7 +562,7 @@ export function TodosPage() {
     const rule = ruleOf(todo);
     const missed = missedBefore(todo);
     return (
-      <TodoRow key={todo.id} todo={todo} today={today} now={now} next={comingOf(todo)} repeats={!!rule}
+      <TodoRow key={todo.id} todo={todo} today={today} now={now} next={comingOf(todo, seriesOf(todo), today)} repeats={!!rule}
         checked={lingering.has(todo.id) || todo.state === "done"} tail={tailOf(todo, group)} strong={todo.planDate === today && !!todo.planTime}
         second={step}
         missed={missed && { text: t("todos.lastMissed", { date: monthDay(missed.occurrenceDate!, today) }), makeUp: () => void makeUp(todo, missed) }}
@@ -666,7 +683,7 @@ export function TodosPage() {
         </div>
       </div>
       {opened && (
-        <TodoDetail key={opened.id} todo={lingering.get(opened.id) ? { ...opened, state: "done" } : opened} today={today} now={now} zone={zone} lists={lists} rule={ruleOf(opened)} next={comingOf(opened)}
+        <TodoDetail key={opened.id} todo={lingering.get(opened.id) ? { ...opened, state: "done" } : opened} today={today} now={now} zone={zone} lists={lists} rule={ruleOf(opened)} next={comingOf(opened, seriesOf(opened), today)}
           steps={steps(opened.id)} focusTitle={detail?.rename} failed={detailFailure} disabled={offline}
           onOp={async (op) => saved(await act(opened, op))} onPick={(todo, pick) => void reschedule(todo, pick)} onToggle={(todo) => void toggle(todo)}
           onRemove={(todo, kind) => void remove(todo, kind)} onUnmark={stuck(opened) ? () => void unmark(opened) : undefined} onOpenChat={() => openChat(opened)} onClose={closeDetail} />

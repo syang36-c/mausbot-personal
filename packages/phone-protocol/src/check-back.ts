@@ -1,5 +1,5 @@
 /** What a check-back (a bot's `check_back`) is doing: waiting for its time, started its turn, or ended without one. */
-export type CheckBackStatus = "pending" | "started" | "cancelled" | "dropped" | "failed";
+export type CheckBackStatus = "pending" | "started" | "cancelled" | "dropped" | "failed" | "moved";
 
 /** The quiet line a check-back keeps in its conversation (`WireMessage.checkBack`), patched in place as it moves on. */
 export interface CheckBackLine {
@@ -13,6 +13,8 @@ export interface CheckBackLine {
   remind?: true;
   /** When its turn started, epoch ms; later than `dueAt` when the computer was asleep or the app closed. */
   startedAt?: number;
+  /** `moved`: the reminder is this to-do now. */
+  todoId?: string;
   /** Why it ended without a turn, one line. */
   why?: string;
 }

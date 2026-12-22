@@ -43,7 +43,7 @@ import {
   type FailedComposerSend,
 } from "@/lib/drafts";
 import { inMentionSections, MentionMenu, teammateChoices, typedSpaceAgain, unmatchedMention, type MentionChoice } from "./MentionMenu"; import { useMentionApps } from "./use-mention-apps"; import { appsField } from "@/lib/app-mentions"; import { useTeammates } from "@/state/team-people"; import { hiddenFromSidebar, useViewerEmail } from "@/lib/default-bot"; import { useMayAct } from "./SharedQueueLine";
-import { SlashCommandMenu } from "./SlashCommandMenu"; import { ComposerFailedSends } from "./ComposerFailedSends";
+import { SlashCommandMenu } from "./SlashCommandMenu"; import { ComposerFailedSends } from "./ComposerFailedSends"; import { noteTodo } from "@/lib/todo-capture";
 import { MentionTextarea, revealCaret } from "./MentionTextarea"; import { useSuggestedReply } from "./use-suggested-reply"; import { SUGGESTION_HINT_ID, SuggestedReplyGhost } from "./SuggestedReplyGhost";
 import { ComposerAttachments, pickFiles } from "./ComposerAttachments";
 import { PointedChips } from "./app/PointedChips"; import { SetupRequestChip, setupRequestPlaceholder } from "./SetupOffer";
@@ -106,6 +106,7 @@ import {
   replaceComposerSlashTrigger,
   skillSlashCommands,
   slashCommandMatches,
+  TODO_ALIASES, todoTextFromComposer,
   type ComposerSlashCommand,
 } from "@/lib/composer-commands";
 import { useSlashSkills } from "@/lib/use-slash-skills";
@@ -341,6 +342,7 @@ export function Composer({
       description: t("composer.command.setupDesc"),
     }, { kind: "command", id: "swarm", label: "/swarm", description: t("composer.command.burstDesc") });
     if (builtIns && forkOwnerId) available.push({ kind: "command", id: "fork", label: "/fork", description: t("composer.command.forkDesc") }); if (builtIns && side.available) available.push({ kind: "command", id: "btw", label: "/btw", description: t("composer.command.btwDesc"), aliases: SIDE_QUESTION_ALIASES }); if (builtIns && canRefine) available.push({ kind: "command", id: "refine", label: "/refine", description: t("chat.reviewNow") });
+    if (builtIns) available.push({ kind: "command", id: "todo", label: "/todo", description: t("composer.command.todoDesc"), aliases: TODO_ALIASES });
     if (builtIns && threadCommandAvailable && bot) available.push(...conversationCommands(startedThread));
     available.push(...skillSlashCommands(slashSkills).filter((command) => !available.some((builtIn) => builtIn.id === command.id)));
     return available.filter((command) => slashCommandMatches(command, slash.query))
@@ -541,6 +543,21 @@ export function Composer({
       dispatch({ type: "send", botId: bot.id, mode: failedMode, dataContext: failed.dataContext, openPage: failed.openPage, followUp: failed.followUp, ...(failed.pointed ? { pointed: failed.pointed } : {}), ...appsField(failed.requestText, appChoices, bots), ...retry });
     }
   };
+  // Kept until the todo saves, so sending the same words again is the same todo.
+  const todoDraft = useRef<{ words: string; id: string; saving?: boolean } | null>(null);
+  const latestText = useRef(text);
+  latestText.current = text;
+  const saveTodo = async (words: string, typed: string) => {
+    if (todoDraft.current?.words !== words) todoDraft.current = { words, id: randomUuid() };
+    const held = todoDraft.current;
+    if (held.saving) return;
+    held.saving = true;
+    const why = await noteTodo(words, held.id);
+    held.saving = false;
+    if (why) return;
+    todoDraft.current = null;
+    if (latestText.current === typed) setText("");
+  };
   const send = (followUp: FollowUp | undefined = followUpFor(false), fromCiteCard = false, emailAsked = false) => {
     if (switching || blocking || attachmentPending) return;
     const newMessage = threadCommand === "new" && !group && bot && (freshPrompt || attachments.length > 0) ? freshPrompt : null;
@@ -550,6 +567,12 @@ export function Composer({
     if (fork.command || side.command) {
       setDismissedSlashAt(slash?.start ?? 0);
       (fork.command ? fork : side).submit();
+      return;
+    }
+    const todoText = todoTextFromComposer(text);
+    if (todoText !== null) {
+      if (attachments.length) return void dispatch({ type: "error", message: t("todos.chat.textOnly") });
+      if (todoText) void saveTodo(todoText, text);
       return;
     }
     if (typedScheduleText !== null) {
