@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, openBot, type Action } from "@/state/store";
+import { api, openBot } from "@/state/store"; import type { Action } from "@/state/actions";
 import { openComputerPanelOn } from "@/lib/computer-panel-focus";
 import type { MapBrowsingPayload } from "../../shared/map-computer";
 

@@ -44,7 +44,7 @@ import { anySidePanel, botPanelFloats, panelsMovingSidebar, sidebarFoldsForPanel
 import { preloadConnectedApps } from "@/lib/connected-apps";
 import {
   ActivityPanel, AnnouncementsPage, BotSettingsDialog, CloudAddDialog, ComputerPanel, FilesView, InboxPanel, InspectorPanel, KbPage, KeyboardShortcutsModal, LocalVmWorkspace,
-  PluginsPanel, preloadScreens, PublishedAppsPage, RemoteAgentSettingsPanel, SkillBurgersPage, SkillsFinderPage, RemoteDesktopPanel, RoomPanel, SettingsModal, TeamFilesPage, TeamMapPage, TriggersPage,
+  PluginsPanel, preloadScreens, PublishedAppsPage, RemoteAgentSettingsPanel, SkillBurgersPage, SkillsFinderPage, RemoteDesktopPanel, RoomPanel, SettingsModal, TeamFilesPage, TeamMapPage, TodosPage, TriggersPage,
 } from "@/components/lazy-screens";
 import {
   CloudEngineSignIn, CloudIntent, CloudWelcome, ForkPanel, GroupView, MemberApps, NoEngines, RoomFeedView, TeamWelcome, WebPanelPage,
@@ -259,6 +259,8 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const loading = loadingLine({ connected, hydrated: hydrated === true, developer: import.meta.env.DEV });
   const rawExternalAgentId = useSelectedExternalAgentId(), rawWorkspaceSpaceId = useSelectedWorkspaceSpaceId(), rawAtelierOpen = useAgentAtelierOpen();
   const hydratedNow = hydrated === true;
+  // The todos page has no entry yet: `?view=todos` shows it over whatever the launch opens.
+  const todosAsked = new URLSearchParams(location.search).get("view") === "todos";
   const prevNavRef = useRef({ hydrated: hydratedNow, selectedId, activeView: activeView, newChat: newChat, inboxShown });
   useEffect(() => {
     const prev = prevNavRef.current;
@@ -665,7 +667,9 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         data-look={framed ? "window" : undefined} className={framed ? cn("relative flex min-w-0 flex-1 flex-col overflow-hidden bg-app", paneVisible ? "rounded-tr-[12px]" : "rounded-t-[12px] rounded-bl-[12px]") : "contents"}>
       {framed && strips}
       <div className={framed ? "relative flex min-h-0 flex-1 overflow-x-clip" : "contents"}>
-      {activeView === "team-map" ? (
+      {activeView === "todos" || todosAsked ? (
+        <TodosPage />
+      ) : activeView === "team-map" ? (
         <TeamMapPage />
       ) : activeView === "files" ? (
         <FilesView />

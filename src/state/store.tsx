@@ -8,9 +8,9 @@ import { settleApproval, settleApprovals } from "./approval-decisions";
 import { appendPeripheralUpdate, peripheralUpdate } from "./peripheral-snapshot";
 import { followHeldTails, noteAppPagePatch } from "./held-tails";
 export { MESSAGE_PAGE_SIZE } from "./message-history";
-import { addForkOptimistic, reduceForkPanel, removeForkOptimistic, runForkEffect, type ForkPanelAction, type ForkPanelState } from "./fork-panel";
+import { addForkOptimistic, reduceForkPanel, removeForkOptimistic, runForkEffect, type ForkPanelState } from "./fork-panel";
 import { use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { createAppStore } from "./app-store"; import { readOneBot } from "./bot-read"; import { sameJson } from "./same-json"; import { forgetSharedSession } from "@/lib/session-reuse"; import { StoreContext, StoreSourceContext } from "./store-context";
+import type { Action } from "./actions"; import { createAppStore } from "./app-store"; import { readOneBot } from "./bot-read"; import { sameJson } from "./same-json"; import { forgetSharedSession } from "@/lib/session-reuse"; import { StoreContext, StoreSourceContext } from "./store-context";
 import { flushSync } from "react-dom";
 import type { BotMovedTo, BotVisibility, CardAnswerer, CloudBackend, ConnectorToolGrant, EffortLevel, InstalledPackageMetadata, LiveCallState, ServerFrame, GroupThreadUsage, ResolvedSender, SteerQueueReason, WireBot, WireGroup, WireTask, OptionCardData as WireOptionCard } from "../../shared/wire"; import type { InstanceEndpointInfo } from "../../shared/claude-endpoint";
 import { movesThreadToTop } from "../../shared/wire"; import type { DefaultBotFields } from "../../shared/default-bot";
@@ -18,7 +18,7 @@ import { reorderIfMoved, reorderNamesIfMoved } from "../../shared/bot-order";
 import { withOneChief } from "../../shared/bot-owner";
 import { DATA_ROUTES, type DataSheet, type DataTable } from "../../shared/data-surface";
 import type { NotificationLogEntry } from "../../shared/notification";
-import { clearedBeforeAfter, isNotificationFeedAction, reduceNotificationFeed, type NotificationFeedAction } from "./notification-feed";
+import { clearedBeforeAfter, isNotificationFeedAction, reduceNotificationFeed } from "./notification-feed";
 import { bumpThreadUpdatedAt, mergeTaskStamps, rewindThreadUpdatedAt } from "./thread-stamps";
 import { botOpensTo, closeTrayUnlessShown, closeUnpinnedTray, dropPendingSwitch, focusSwitchedWait, openBot, openNotificationTarget, openThread, visibleNotificationThread, withRememberedTrayPin } from "./thread-navigation";
 import { patchGroupTask } from "./thread-edits"; import { unreadBeyondFrame, wholeBotFrame } from "./bot-thread-frame";
@@ -50,7 +50,7 @@ import {
   reviewedSkillSha256,
   type SkillRequestCardData,
 } from "../../shared/skill-request";
-import type { Routine, RoutineInput, RoutineRun, RoutineRunLimits, RoutineRunStatusFilter } from "@/lib/routines";
+import type { Routine, RoutineRun, RoutineRunLimits, RoutineRunStatusFilter } from "@/lib/routines";
 import type { WebhookAttempt, WebhookIngressStatus, WebhookTrigger } from "@/lib/webhooks";
 import { duplicateBotProfile, restrictedCopyRequest } from "@/lib/bot-duplicate";
 import { holdMarkedUnread, launchTagged, markVisibleBotThreadsRead, markVisibleGroupThreadsRead, type ReadReason } from "./read-visible"; import { feedThreadAction, roomFeedShows } from "@/lib/room-feed";
@@ -59,7 +59,7 @@ import { placeUnreadDivider, threadOpensUnread, threadReadCursor, unreadDividerF
 import type { ComputerStart } from "@/lib/computer-start";
 import { parseComputerHelp } from "@/lib/computer-control";
 import { askComputerPanelView } from "@/lib/computer-panel-focus";
-import { dismissResponse, skillAnswerResponse, skillDecisionFields, type SkillDecisions } from "@/lib/card-answer";
+import { dismissResponse, skillAnswerResponse, skillDecisionFields } from "@/lib/card-answer";
 import { forgetLiveTurns, noteRuntimeTurn, sendStop } from "@/lib/stop-turn";
 import { readLastConversation, rememberConversation } from "@/lib/last-conversation";
 import { readLastBotSection, rememberBotSection } from "@/lib/last-bot-section";
@@ -72,7 +72,7 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { readTranscriptPosition } from "@/lib/transcript-follow";
 export { formatTime } from "@/lib/clock-time";
-import { createBotPatchQueue, flushWhenLeaving, keepaliveFits, type BotUpdatePatch } from "./bot-patch-queue"; import { createNewTaskOnce } from "./new-task-once"; import { createNewChat, reduceNewChat, type NewChatAction, type NewChat } from "./new-chat";
+import { createBotPatchQueue, flushWhenLeaving, keepaliveFits, type BotUpdatePatch } from "./bot-patch-queue"; import { createNewTaskOnce } from "./new-task-once"; import { createNewChat, reduceNewChat, type NewChat } from "./new-chat";
 import { liveCallFromFrame, nextLiveCallLookup } from "./live-call";
 import { isNoAiRefusal, useChatErrorClear } from "./chat-error";
 import { RECONNECTING_AFTER_MS, openLiveEvents, placeFrames, publishLiveFrame, publishMissedFrames, withoutScreenPixels } from "@/lib/live-events"; import { isPlaceId, keptPlaceBots } from "@/lib/place-chat";
@@ -123,7 +123,7 @@ export type ComputerControlState = { held: boolean; helpReason: string | null; h
 export interface Message extends Pick<import("../../shared/wire").WireMessage, "widget" | "app" | "automated" | "waitId" | "fromApp" | "pointed" | "routedBy" | "quickModel" | "automation" | "publishedPage" | "template" | "media" | "sender" | "setupSuggestion" | "settingsCard" | "emailDraft" | "draftBlock" | "helperIntro" | "helperFollowup" | "setupOffer" | "savedSteps" | "setupChoices" | "setupChoicesPending" | "setupChoicesUpdating" | "setupRequest" | "relay" | "inbox" | "reach" | "handoffRefused" | "sentDirectly" | "doneWhen" | "checkBack" | "checkRound" | "handoff" | "bugReport" | "engineCompaction" | "itemId" | "stoppedBy" | "askedBy" | "spawn" | "subagent"> {
   id: string;
   role: "bot" | "user";
-  kind: "text" | "options" | "activity" | "screen" | "connector" | "secret" | "signin" | "routine.run" | "goal.run" | "burst" | "digest" | "compaction" | "call" | "widget" | "app" | "subagent";
+  kind: "text" | "options" | "activity" | "screen" | "connector" | "secret" | "signin" | "routine.run" | "goal.run" | "burst" | "digest" | "compaction" | "call" | "widget" | "app" | "subagent" | "todo";
   text?: string;
   digest?: TurnDigest;
   compaction?: import("../../shared/wire").WireMessage["compaction"];
@@ -504,8 +504,8 @@ export interface ModelVariantSession {
   variants?: { options: ModelVariantOption[]; currentValue?: string };
 }
 
-type SignInTarget = { messageId: string; url: string; site: string; place: import("../../shared/wire").Surface; expand?: boolean };
-type SwitchTarget = {
+export type SignInTarget = { messageId: string; url: string; site: string; place: import("../../shared/wire").Surface; expand?: boolean };
+export type SwitchTarget = {
   botId: string; threadId: string; whole?: true; through?: string; auto?: true; focusWait?: true;
   openPanel?: "computer" | "inspector"; computerView?: "browser" | "computer"; signIn?: SignInTarget;
 };
@@ -522,7 +522,7 @@ export interface AppState {
   liveCallVersion: number;
   liveCallLookupSeq: number;
   selectedId: string;
-  activeView: "chat" | "team-map" | "routines" | "files" | "web-panel" | "published-apps" | "team-files" | "announcements" | "skill-burgers" | "skills" | "kb";
+  activeView: "chat" | "team-map" | "routines" | "files" | "web-panel" | "published-apps" | "team-files" | "announcements" | "skill-burgers" | "skills" | "kb" | "todos";
   /** Folders a finished move left on this computer, for Files to offer sharing. */
   filesSuggest: string[] | null; webPanelId?: string; skillsFocusBotId?: string | null; kbPath: string | null; kbOpens: number; // kbOpens counts every showKb: opening the same page twice is still a new request
   routines: Routine[]; routineRunLimits?: RoutineRunLimits;
@@ -595,196 +595,6 @@ export interface AppState {
 }
 
 export type BotAnnouncement = Omit<Bot, "messages"> & { messages?: Message[] };
-
-export type Action =
-  | {
-      type: "hydrate";
-      bots: Bot[];
-      groups: Group[];
-      sections?: string[]; departmentMeta?: DepartmentMetaSnapshot;
-      computerControl: Record<string, ComputerControlState>;
-      botQueuedMessages?: AppState["pendingQueued"];
-      preserveNavigation?: boolean;
-      navigationSince?: AppState["transcriptGeneration"];
-      taskIdsAtStart?: ReadonlySet<string>;
-      resumeId?: string;
-    }
-  | { type: "botQueues"; queues: AppState["pendingQueued"] }
-  | { type: "sections"; sections: string[] } | { type: "sectionsOrdered"; sections: string[] } | { type: "departmentMeta"; departmentMeta: DepartmentMetaSnapshot }
-  | { type: "botsOrdered"; botIds: string[] } | { type: "groupsOrdered"; groupIds: string[] }
-  | { type: "sectionDeleted"; section: string; sections: string[] }
-  | { type: "showRoutines"; section?: "schedule" | "logs"; view?: "calendar" | "list"; botId?: string; routineId?: string; runStatus?: RoutineRunStatusFilter }
-  | { type: "showTeamMap" } | { type: "showPublishedApps" } | { type: "showSkillBurgers" } | { type: "showTeamFiles" } | { type: "showAnnouncements" } | { type: "showSkills"; botId?: string } | { type: "showKb"; path?: string } | { type: "showWebPanel"; id: string }
-  | { type: "showFiles"; suggest?: string[] }
-  | { type: "showChat" }
-  | { type: "peripheralSnapshot"; snapshot: Action; updates: readonly Action[] }
-  | { type: "routinesHydrated"; routines: Routine[]; runs: RoutineRun[]; since?: number; runLimits?: RoutineRunLimits }
-  | { type: "routinesLoadFailed" } | { type: "routineRunsLoaded"; runs: RoutineRun[] }
-  | { type: "routinePatched"; routine: Routine }
-  | { type: "routineDeleted"; routineId: string }
-  | { type: "routineRunPatched"; run: RoutineRun }
-  | NotificationFeedAction
-  | { type: "toggleNotifications"; open?: boolean }
-  | { type: "toggleNotificationsPinned"; pinned?: boolean }
-  | { type: "webhooksHydrated"; webhooks: WebhookTrigger[]; attempts: WebhookAttempt[]; ingress: WebhookIngressStatus }
-  | { type: "webhookPatched"; webhook: WebhookTrigger }
-  | { type: "webhookAttempted"; attempt: WebhookAttempt }
-  | { type: "webhookDeleted"; webhookId: string }
-  | { type: "createRoutine"; input: RoutineInput }
-  | { type: "updateRoutine"; routineId: string; patch: Partial<RoutineInput> }
-  | { type: "deleteRoutine"; routineId: string }
-  | { type: "runRoutine"; routineId: string; onStarted?: (run: RoutineRun) => void; onError?: (error: unknown) => void; onSettled?: () => void }
-  | { type: "cancelRoutineRun"; runId: string }
-  | { type: "markRoutineRunSeen"; runId: string }
-  | { type: "groupPatched"; group: Partial<Group> & { id: string }; /** A live frame naming a thread another device opened: this window stays on its own. */ foreign?: true }
-  | {
-      type: "groupSnapshot";
-      group: Partial<Group> & { id: string };
-      since: AppState["transcriptGeneration"];
-      heldAtStart: readonly Message[];
-    }
-  | { type: "groupDeleted"; groupId: string }
-  | { type: "createGroup"; memberIds: string[]; name?: string; section?: string; setup?: { bulletin: string; defaultResponder: GroupDefaultResponder } }
-  | {
-      type: "sendGroup";
-      groupId: string;
-      text: string;
-      sendId?: string;
-      replyToId?: string;
-      threadId?: string;
-      mode?: "chat" | "goal"; mentions?: string[]; pointed?: import("../../shared/app-frame/point").PointedElement[];
-      followUp?: import("../../shared/follow-up").FollowUp;
-      /** The send failed; `reason` is set when the caller is the one to say why. */
-      onError?: (reason?: string) => void;
-      /** The server answered or refused it, or its copy arrived: nothing is left to retry. */
-      onSettled?: () => void;
-    }
-  | {
-      type: "patchGroup";
-      groupId: string;
-      patch: Partial<Pick<Group, "name" | "bulletin" | "description" | "memberIds" | "defaultResponder" | "turnsPerMember" | "pinnedMessageId" | "section">>;
-    }
-  | { type: "deleteGroup"; groupId: string }
-  | { type: "newGroupTask"; groupId: string }
-  | ForkPanelAction | NewChatAction
-  | { type: "switchGroupTask"; groupId: string; threadId: string }
-  | { type: "renameGroupTask"; groupId: string; threadId: string; title: string }
-  | { type: "pinGroupTask"; groupId: string; threadId: string; pinned: boolean }
-  | { type: "archiveGroupTask"; groupId: string; threadId: string; archivedAt: number | null }
-  | { type: "setConversationTurnLimit"; groupId: string; threadId: string; minutes: number | null; dm: boolean }
-  | { type: "deleteGroupTask"; groupId: string; threadId: string }
-  | { type: "interruptGroup"; groupId: string; threadId?: string; onError?: () => void }
-  | { type: "setGroupHold"; groupId: string; botId: string; held: boolean }
-  | { type: "instances"; instances: InstanceInfo[]; claudeSignIn?: ClaudeSignInWay }
-  | { type: "configStatus"; config: ConfigStatus }
-  | { type: "liveCall"; call: LiveCallState | null }
-  /** Applied only if no live.call frame landed and no later lookup answered while it was out. */
-  | { type: "liveCallLookup"; call: LiveCallState | null; since: number; seq: number }
-  | { type: "profileSaved"; profile: Partial<NonNullable<ConfigStatus["profile"]>> }
-  | { type: "select"; id: string; keepPanel?: boolean }
-  | {
-      type: "send";
-      botId: string;
-      text: string;
-      sendId?: string;
-      replyToId?: string;
-      threadId?: string;
-      dataContext?: import("../../shared/data-context").DataContext; pointed?: Array<import("../../shared/file-comment").PointedItem | import("../../shared/browser-pick").BrowserPick | import("../../shared/screen-pick").ScreenPick | import("../../shared/demonstration").DemonstrationPick>; openPage?: import("../lib/open-page").OpenPage; mode?: "chat" | "goal";
-      followUp?: import("../../shared/follow-up").FollowUp; mentions?: string[]; apps?: string[]; /** The send failed; `reason` is set when the caller is the one to say why. */ onError?: (reason?: string) => void; /** The server answered or refused it, or its copy arrived: nothing is left to retry. */ onSettled?: () => void;
-    }
-  | { type: "pendingQueued"; threadId: string; queueId: string; text: string; reason?: SteerQueueReason }
-  | { type: "consumePendingQueued"; threadId: string; queueId: string }
-  | { type: "cancelQueued"; botId: string; queueId: string; threadId?: string; onCancelled?: () => void; onError?: () => void }
-  | { type: "steerQueued"; botId: string; queueId: string; threadId?: string; onError?: () => void; onSettled?: () => void }
-  | { type: "cancelGroupQueued"; groupId: string; threadId: string; queueId: string; onCancelled?: () => void; onError?: () => void }
-  | { type: "editGroupQueued"; groupId: string; threadId: string; queueId: string; text: string; onError?: () => void }
-  | { type: "groupQueuedEdited"; threadId: string; queueId: string; text: string }
-  | { type: "steerGroupQueued"; groupId: string; queueId: string; threadId?: string; quiet?: boolean; onError?: () => void; onSettled?: () => void }
-  | { type: "editMessage"; botId: string; messageId: string; text: string; threadId?: string; sendId?: string; onError?: () => void; /** Redo this step: its files go back first (server/routes/put-back-files.ts). */ redoTurnId?: string }
-  | { type: "switchBranch"; botId: string; messageId: string; threadId?: string }
-  | { type: "threadActive"; threadId: string; activeLeafId: string }
-  | { type: "loadOlderMessages"; threadId: string } | { type: "trimHeldMessages"; threadId: string; keepFromId?: string }
-  | { type: "olderMessages"; failed?: true; threadId: string; generation: number; before?: string; messages: Message[]; hasMore: boolean }
-  | ({ type: "answerCard"; botId: string; messageId: string; answer: string; threadId?: string; groupId?: string } & SkillDecisions)
-  | { type: "answerCardFailed"; botId: string; messageId: string; answer: string; threadId?: string; groupId?: string }
-  | { type: "dismissCard"; botId: string; messageId: string; threadId?: string; groupId?: string }
-  | { type: "approvalGrantSaved"; botId: string; key: string }
-  | ({
-      type: "decideRequest";
-      threadId: string;
-      requestId: string;
-      behavior: "allow" | "deny" | "answer";
-      message?: string;
-      reviewedSha256?: string;
-      alwaysAllow?: { botId: string; key: string };
-      always?: boolean;
-      rememberCommand?: boolean;
-      onDecisionFailure?: (message: string, grantSaved: boolean) => void;
-      onError?: (message: string) => void;
-    } & SkillDecisions)
-  | { type: "newTask"; botId: string; projectId?: string; cwd?: string; onCreated?: () => void; onError?: (message: string) => void; blankChat?: number }
-  | ({ type: "switchTask"; signal?: AbortSignal } & SwitchTarget)
-  | ({ type: "switchTaskFailed"; current?: boolean; message?: string } & SwitchTarget)
-  | { type: "taskSwitched"; bot: Bot; taskAtStart?: Task }
-  | { type: "renameTask"; botId: string; threadId: string; title: string }
-  | { type: "regenerateTaskTitle"; botId: string; threadId: string; onSettled?: (ok: boolean) => void }
-  | { type: "deleteTask"; botId: string; threadId: string }
-  | { type: "newBot"; section?: string; preserveSelection?: boolean; onCreated?: (bot: Bot) => void; onError?: (message: string) => void }
-  | { type: "botCreationPending"; on: boolean }
-  | { type: "updateTask"; botId: string; threadId: string; patch: TaskUpdatePatch; onSettled?: (ok: boolean) => void }
-  | { type: "refreshTaskPermissions"; botId: string; threadId: string; acknowledgeLocalAuto?: boolean }
-  | { type: "followBotModel"; botId: string; onSettled?: (result: { busy: number }) => void }
-  | { type: "createProject"; botId: string; name: string; emoji?: string | null; onCreated?: (project: BotProject) => void; onError?: (message: string) => void }
-  | { type: "updateProject"; botId: string; projectId: string; patch: ProjectUpdatePatch; onSaved?: () => void; onError?: (message: string) => void }
-  | { type: "deleteProject"; botId: string; projectId: string; onDeleted?: () => void; onError?: (message: string) => void }
-  | { type: "reorderProjects"; botId: string; projectIds: string[]; onSaved?: () => void; onError?: (message: string) => void }
-  | { type: "botAdded"; bot: Bot; preserveSelection?: boolean }
-  | { type: "deleteBot"; botId: string }
-  | { type: "botDeletionPending"; botId: string; on: boolean }
-  | { type: "duplicateBot"; botId: string }
-  | { type: "markUnread"; botId: string }
-  | { type: "botPatched"; bot: BotAnnouncement; tasksPartial?: true }
-  | { type: "messageAdded"; threadId: string; message: Message }
-  | { type: "messagePatched"; threadId: string; message: Message }
-  | { type: "optimisticMessageRemoved"; threadId: string; sendId: string; restoreLeafId?: string | null }
-  | { type: "computerStart"; botId: string; start: ComputerStart | null }
-  | ({ type: "computerControl"; botId: string } & ComputerControlState)
-  | { type: "dataSheet"; sheet: DataSheet; tables?: DataTable[] }
-  | { type: "dataView"; view: AppState["dataView"] }
-  | { type: "loadDataSheet"; botId: string; onError?: (message: string) => void }
-  | { type: "modelVariantRuntime"; event: RuntimeEvent }
-  | { type: "setModel"; botId: string; selection: ModelSelection; threadId?: string; updateBotDefault?: boolean; resetApprovalToAsk?: boolean; orChatAlone?: ChatAlone }
-  | { type: "interrupt"; botId: string; threadId?: string; onError?: () => void }
-  | { type: "connected"; value: boolean; stage?: AppState["liveStage"] }
-  | { type: "progressStale" }
-  | { type: "notificationsLoadFailed" } | { type: "retryNotifications" }
-  | { type: "error"; message: string | null }
-  | { type: "notice"; notice: AppState["notice"] }
-  | { type: "revealThread"; threadId: string }
-  | { type: "toggleSettings"; open?: boolean; section?: BotSettingsSection; botId?: string }
-  | { type: "togglePlugins"; open?: boolean; surface?: "apps" | "mcp" }
-  | { type: "toggleComputer"; open?: boolean; botId?: string }
-  | { type: "openDataResult"; botId: string; cardId: string }
-  | { type: "dataResultFocusConsumed"; requestId: number }
-  | ({ type: "openSignIn"; botId: string; threadId: string } & SignInTarget)
-  | { type: "signInFocusConsumed"; requestId: number }
-  | { type: "toggleInspector"; open?: boolean }
-  | { type: "toggleActivity"; open?: boolean }
-  | { type: "focusMessage"; threadId: string; messageId: string; matchText?: string }
-  | { type: "focusMessageConsumed"; nonce: number }
-  | { type: "unreadDividerDone"; threadId: string }
-  | { type: "toggleAppSettings"; open?: boolean; section?: AppSettingsSection; cloudLink?: boolean; phonePairing?: boolean }
-  | { type: "toggleShortcuts"; open?: boolean }
-  | { type: "openCloudAdd"; source: import("@/lib/cloud-plan").CloudSource; signIn?: true }
-  | { type: "closeCloudAdd" }
-  | { type: "cloudHowTo"; open: boolean }
-  | { type: "toggleWelcome"; open?: boolean }
-  | { type: "toggleTour"; open?: boolean }
-  | {
-      type: "updateBot";
-      botId: string;
-      patch: BotUpdatePatch;
-    };
 
 function reconcileModelVariantSessions(state: AppState): AppState {
   const sessions = Object.entries(state.modelVariantSessions);
@@ -900,7 +710,7 @@ function keepBackgroundFrame(state: AppState, action: Extract<Action, { type: "m
 }
 
 export const CLOUD_LINK_SETTINGS = { type: "toggleAppSettings", open: true, section: "cloudAccount", cloudLink: true } as const satisfies Action;
-const changesSelection = new Set<Action["type"]>(["select", "newTask", "switchTask", "newGroupTask", "switchGroupTask", "showChat", "showRoutines", "showTeamMap", "showFiles", "showWebPanel", "showPublishedApps", "showSkillBurgers", "showTeamFiles", "showAnnouncements", "showSkills", "showKb"]);
+const changesSelection = new Set<Action["type"]>(["select", "newTask", "switchTask", "newGroupTask", "switchGroupTask", "showChat", "showRoutines", "showTeamMap", "showFiles", "showWebPanel", "showPublishedApps", "showSkillBurgers", "showTeamFiles", "showAnnouncements", "showSkills", "showKb", "showTodos"]);
 export function reducer(state: AppState, action: Action): AppState { return olderThanHeld(state, action) ? state : capHeldInBackground(reduceApp(state, action), action); }
 function reduceApp(state: AppState, action: Action): AppState {
   if (state.threadSwitchError && (changesSelection.has(action.type) || (action.type === "taskSwitched" && action.bot.id === state.threadSwitchError.botId))) state = { ...state, threadSwitchError: null };
@@ -994,10 +804,10 @@ function reduceApp(state: AppState, action: Action): AppState {
     case "forkPanelMessage": case "forkPanelActive": case "closeForkPanel":
       return reduceForkPanel(state, action);
     case "showTeamMap":
-    case "showFiles": case "showWebPanel": case "showPublishedApps": case "showSkillBurgers": case "showTeamFiles": case "showAnnouncements": case "showSkills": case "showKb":
+    case "showFiles": case "showWebPanel": case "showPublishedApps": case "showSkillBurgers": case "showTeamFiles": case "showAnnouncements": case "showSkills": case "showKb": case "showTodos":
       return {
         ...state,
-        activeView: action.type === "showFiles" ? "files" : action.type === "showWebPanel" ? "web-panel" : action.type === "showPublishedApps" ? "published-apps" : action.type === "showSkillBurgers" ? "skill-burgers" : action.type === "showTeamFiles" ? "team-files" : action.type === "showAnnouncements" ? "announcements" : action.type === "showSkills" ? "skills" : action.type === "showKb" ? "kb" : "team-map",
+        activeView: action.type === "showFiles" ? "files" : action.type === "showWebPanel" ? "web-panel" : action.type === "showPublishedApps" ? "published-apps" : action.type === "showSkillBurgers" ? "skill-burgers" : action.type === "showTeamFiles" ? "team-files" : action.type === "showAnnouncements" ? "announcements" : action.type === "showSkills" ? "skills" : action.type === "showKb" ? "kb" : action.type === "showTodos" ? "todos" : "team-map",
         filesSuggest: action.type === "showFiles" && action.suggest?.length ? action.suggest : null, webPanelId: action.type === "showWebPanel" ? action.id : state.webPanelId, skillsFocusBotId: action.type === "showSkills" ? (action.botId ?? null) : state.skillsFocusBotId, kbPath: action.type === "showKb" ? action.path ?? state.kbPath : state.kbPath, kbOpens: action.type === "showKb" && action.path ? state.kbOpens + 1 : state.kbOpens,
         settingsOpen: false, computerOpen: false, inspectorOpen: false, activityOpen: false, appSettingsOpen: false, pluginsOpen: false,
       };

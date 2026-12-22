@@ -3,7 +3,7 @@ import { useRef, useState, type RefObject } from "react";
 import { t } from "@/lib/i18n";
 import { canCompactConversation } from "@/lib/context-warning";
 import { newThreadPrompt, threadCommandFromComposer, type ComposerSlashCommand } from "@/lib/composer-commands";
-import { visibleMessages, type Action, type Bot } from "@/state/store";
+import { visibleMessages, type Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 import { announceArchiveNotice } from "./bot-archive";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useContextAction } from "./ContextWarning";

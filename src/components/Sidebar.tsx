@@ -5,7 +5,7 @@ import { createPortal, flushSync } from "react-dom";
 import { NoticeToast } from "./NoticeCard";
 import { Archive, ChevronRight, Crown, FolderInput, FolderPlus, LayoutTemplate, Loader2, MessageSquarePlus, MoreHorizontal, Network, Phone, Pin, Plus, Search, SquarePen, Trash2, Users } from "lucide-react";
 import { botPendingQueued, botRoutineRuns, sameBotRowProps, sidebarState } from "./sidebar-state"; import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select"; import { useStoreRef } from "@/state/store-ref"; import { sameDrawnBots } from "@/lib/drawn-bots";
-import { api, formatTime, visibleMessages, currentTaskBot, botOpensTo, openBot, openThread, type Action, type AppState, type Bot, type BotProject, type Group, type InstanceInfo, type Message } from "@/state/store";
+import { api, formatTime, visibleMessages, currentTaskBot, botOpensTo, openBot, openThread, type AppState, type Bot, type BotProject, type Group, type InstanceInfo, type Message } from "@/state/store"; import type { Action } from "@/state/actions";
 import { approvalModeFor } from "../../shared/approval-mode";
 import { liveActivityLabel, sidebarMessage } from "@/lib/live-activity";
 import { SidebarWorkingStep, workingThreadId } from "./SidebarWorkingStep"; import { FadeLine } from "./FadeLine";

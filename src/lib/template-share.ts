@@ -1,7 +1,7 @@
 import type { TeamTemplate, TemplateCard, TemplateDetails, TemplateRepoPublish } from "../../shared/share-card";
 import { SKILL_FILE_LIMITS, skillFilePathProblem } from "../../shared/skill-files";
 import { activeLocale, t } from "./i18n";
-import { api, type Action, type Bot, type Group } from "@/state/store";
+import { api, type Bot, type Group } from "@/state/store"; import type { Action } from "@/state/actions";
 import type { Routine } from "@/lib/routines";
 import { serverFetch } from "./relay-server";
 

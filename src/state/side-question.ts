@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { SideQuestionAnswer, SideTurn } from "../../shared/side-question";
 import { api } from "./api";
-import type { Action, BotAnnouncement } from "./store";
+import type { BotAnnouncement } from "./store"; import type { Action } from "./actions";
 
 export interface SideQuestionTarget {
   botId: string;

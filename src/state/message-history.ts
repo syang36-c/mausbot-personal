@@ -6,7 +6,7 @@ import { api } from "./api";
 import { MESSAGE_PAGE_SIZE } from "./first-snapshot";
 import { visibleMessages } from "./snapshot-navigation";
 import { branchPath } from "../../shared/conversation-branch";
-import type { Action, AppState, Message } from "./store";
+import type { AppState, Message } from "./store"; import type { Action } from "./actions";
 
 export { MESSAGE_PAGE_SIZE };
 type OlderMessages = Extract<Action, { type: "olderMessages" }>;

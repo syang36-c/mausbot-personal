@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { Action } from "@/state/store";
+import type { Action } from "@/state/actions";
 import { takeConnectRequest, type TeamAdminSection } from "./connect-link";
 import { useOwnerOrAdmin } from "./use-owner-or-admin";
 import { replaceUrl } from "./replace-url";

@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { publishLiveFrame } from "@/lib/live-events";
 import { ApiError } from "@/state/api";
-import type { Action, AppState, Bot, Group, Message } from "@/state/store";
+import type { AppState, Bot, Group, Message } from "@/state/store"; import type { Action } from "@/state/actions";
 import { StoreRefContext } from "@/state/store-ref-context";
 import { ThreadGoals } from "./ThreadGoals";
 

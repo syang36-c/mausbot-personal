@@ -49,7 +49,7 @@ import { useDesktopCapabilities, windowFramed } from "./DesktopCapabilities";
 import { showAgentAtelier, useAutomationsNeedYou } from "./SidebarFooterNav";
 import { useCloudFilesReady } from "@/lib/cloud-files";
 import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
-import { api, type Action, type AppSettingsSection } from "@/state/store";
+import { api, type AppSettingsSection } from "@/state/store"; import type { Action } from "@/state/actions";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { serverCheckPhase, serverUpdateRow, type ServerUpdateCheck, type ServerUpdatePhase } from "@/lib/server-update";
 import type { CloudAccountBridge } from "../../electron/cloud-account.mjs";

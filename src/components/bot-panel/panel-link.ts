@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import type { Action, BotSettingsSection } from "@/state/store";
+import type { BotSettingsSection } from "@/state/store"; import type { Action } from "@/state/actions";
 import { isSimplePage, PAGES, sectionTarget, type PageId, type PanelTarget, type SettingPopupId, type SimplePageId } from "./page-registry";
 
 /**

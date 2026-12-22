@@ -1,5 +1,5 @@
 import type { Dispatch } from "react";
-import { api, type Action, type GroupTask, type ThreadCloser } from "@/state/store";
+import { api, type GroupTask, type ThreadCloser } from "@/state/store"; import type { Action } from "@/state/actions";
 
 /** How many more of a fold's closed threads one press shows. */
 export const FOLD_STEP = 10;

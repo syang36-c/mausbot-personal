@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { beforeEach, expect, it } from "vitest";
 import { DATA_DIR } from "./config.ts";
-import { cancelledChatFollowup } from "./message-db.ts";
+import { cancelledChatFollowup } from "./message-db-followups.ts";
 import { createPersonReplies } from "./person-replies.ts";
 import { createReactions } from "./reactions.ts";
 import type { RequestAuth } from "./request-auth.ts";

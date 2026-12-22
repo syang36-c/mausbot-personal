@@ -1,7 +1,7 @@
 import { createElement, type Dispatch } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import { initialState, StoreProvider, useStore, type Action } from "./store";
+import { initialState, StoreProvider, useStore } from "./store"; import type { Action } from "./actions";
 
 const SEND = "/api/bots/bot/messages";
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };

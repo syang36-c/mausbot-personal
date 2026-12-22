@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import * as journal from "./message-db.ts";
+import * as journal from "./message-db-followups.ts";
+import { closeMessageDb, deleteThread } from "./message-db.ts";
 import { cancelChannelMessage, drainChannelMessages, queuedChannelMessage, queueChannelMessage, restoreChannelMessages } from "./channel-queue.ts";
 import { cancelSteeredMessage, drainSteeredMessages, queuedSteerSnapshot, queueSteeredMessage, restoreSteeredMessages, type SteerStore } from "./steer-queue.ts";
 import type { BotRecord, Message } from "./store.ts";
@@ -45,7 +46,7 @@ describe("durable accepted follow-ups", () => {
     const second = queueSteeredMessage("bot", "thread", "then summarize", { sendId: "second" });
     const cancelled = queueSteeredMessage("bot", "thread", "never run", { sendId: "cancelled" });
     expect(cancelSteeredMessage("bot", cancelled.id)).toBe(true);
-    journal.closeMessageDb();
+    closeMessageDb();
     restoreSteeredMessages();
     expect(queuedSteerSnapshot(() => true)).toEqual({ thread: [
       { queueId: first.id, text, reason: "capacity" },
@@ -98,7 +99,7 @@ describe("durable accepted follow-ups", () => {
     const second = queueChannelMessage("group", "old-thread", "next", { sendId: "second" });
     const cancelled = queueChannelMessage("group", "old-thread", "drop", { sendId: "cancelled" });
     expect(cancelChannelMessage("group", cancelled.id)).toBe(true);
-    journal.closeMessageDb();
+    closeMessageDb();
     restoreChannelMessages();
     const run = vi.fn();
     drainChannelMessages(() => false, run);
@@ -146,7 +147,7 @@ describe("durable accepted follow-ups", () => {
     const store = storeFor("bot", "thread");
     const steered = store.appendMessage("thread", { role: "user", kind: "text", text: "is the PR up?", steered: true });
     queueSteeredMessage("bot", "thread", steered.text!, { prompt: "is the PR up?\n\n[note]", rowId: steered.id, first: true });
-    journal.closeMessageDb();
+    closeMessageDb();
     restoreSteeredMessages();
     const run = vi.fn();
     drainSteeredMessages({ ...store, messagesFor: () => store.messages }, run);
@@ -181,7 +182,7 @@ describe("durable accepted follow-ups", () => {
     expect(() => drainSteeredMessages(storeFor("bot", "thread"), () => { throw new Error("lost dispatch"); })).not.toThrow();
     drainChannelMessages(() => false, () => Promise.reject(new Error("lost channel dispatch")));
     await Promise.resolve();
-    journal.closeMessageDb();
+    closeMessageDb();
     restoreSteeredMessages();
     restoreChannelMessages();
     const run = vi.fn();
@@ -201,7 +202,7 @@ describe("durable accepted follow-ups", () => {
     drainSteeredMessages(storeFor("bot", "thread"), stillRunning);
     drainChannelMessages(() => false, stillRunning);
     await Promise.resolve();
-    journal.closeMessageDb();
+    closeMessageDb();
     restoreSteeredMessages();
     restoreChannelMessages();
     const run = vi.fn();
@@ -218,8 +219,8 @@ describe("durable accepted follow-ups", () => {
     queueSteeredMessage("bot", "thread", "pending");
     const cancelled = queueChannelMessage("group", "thread", "cancelled", { sendId: "old-id" });
     cancelChannelMessage("group", cancelled.id);
-    journal.deleteThread("thread");
-    journal.closeMessageDb();
+    deleteThread("thread");
+    closeMessageDb();
     restoreSteeredMessages();
     restoreChannelMessages();
     expect(journal.chatFollowups()).toEqual([]);

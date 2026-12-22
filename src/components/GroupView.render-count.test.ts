@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Action, BotAnnouncement, InstanceInfo, Message } from "@/state/store";
+import type { BotAnnouncement, InstanceInfo, Message } from "@/state/store"; import type { Action } from "@/state/actions";
 import type { RuntimeEvent } from "../../shared/runtime-events";
 import { setLocale } from "@/lib/i18n";
 

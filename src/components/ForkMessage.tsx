@@ -2,7 +2,7 @@ import { GitFork } from "lucide-react";
 import { useMemo, type Dispatch } from "react";
 import { ACTION_ICON, type MessageMenuItem } from "./MessageActions";
 import { t } from "@/lib/i18n";
-import type { Action, AppState } from "@/state/store";
+import type { AppState } from "@/state/store"; import type { Action } from "@/state/actions";
 import { sameItems, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
 type Owner = { kind: "bot" | "group"; ownerId: string; threadId: string; messageId: string };

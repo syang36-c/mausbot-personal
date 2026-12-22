@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
 import { readChatSnapshot, SNAPSHOT_TAIL } from "./chat-snapshot";
-import type { Action, AppState, BotAnnouncement, Message } from "./store";
+import type { AppState, BotAnnouncement, Message } from "./store"; import type { Action } from "./actions";
 
 const row = (thread: string, index: number): Message => ({ id: `${thread}-${index}`, at: index, role: index % 10 ? "bot" : "user", kind: "text", text: `${thread} ${index}`, parentId: index ? `${thread}-${index - 1}` : null } as Message);
 const thread = (id: string, count: number) => Array.from({ length: count }, (_, index) => row(id, index));

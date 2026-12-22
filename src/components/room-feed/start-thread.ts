@@ -2,7 +2,7 @@ import { t } from "@/lib/i18n";
 import { newChatLanding, noteNewChatLanding } from "@/lib/drafts";
 import { openFeedThread } from "@/lib/room-feed";
 import { ApiError } from "@/state/api";
-import { api, type Action, type Group } from "@/state/store";
+import { api, type Group } from "@/state/store"; import type { Action } from "@/state/actions";
 
 type SendGroup = Extract<Action, { type: "sendGroup" }>;
 type Created = { group?: Partial<Group> & { id: string }; task: { threadId: string } };

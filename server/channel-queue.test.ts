@@ -22,7 +22,7 @@ import {
   settleHeldChannelQueueHead,
   type ChannelQueueItem,
 } from "./channel-queue.ts";
-import { chatFollowups, saveChatFollowup } from "./message-db.ts";
+import { chatFollowups, saveChatFollowup } from "./message-db-followups.ts";
 
 describe("channel queue batches", () => {
   const item = (id: string, options: Partial<ChannelQueueItem> = {}): ChannelQueueItem => ({

@@ -7,7 +7,7 @@ import { recentChangedFiles } from "@/components/ComputerFilesPane";
 import { createAppStore } from "@/state/app-store";
 import { followHeldTails, noteSnapshotTails } from "@/state/held-tails";
 import { HELD_IN_BACKGROUND } from "@/state/message-history";
-import { initialState, reducer, type Action, type AppState, type Bot, type Message } from "@/state/store";
+import { initialState, reducer, type AppState, type Bot, type Message } from "@/state/store"; import type { Action } from "@/state/actions";
 
 type Row = Message & { parentId: string | null };
 

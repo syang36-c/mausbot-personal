@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch } from "react";
-import { api, type Action, type RoomThreadOwner } from "@/state/store";
+import { api, type RoomThreadOwner } from "@/state/store"; import type { Action } from "@/state/actions";
 
 /** The addresses of the people who can see a room thread, the only ones who may own it: read while `open`, null until
  * then and when it could not be read. */

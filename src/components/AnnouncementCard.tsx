@@ -2,7 +2,7 @@ import { useState, type ComponentType } from "react";
 import { Lightbulb, Megaphone, Sparkles } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { activeLocale } from "@/lib/i18n";
-import type { Action } from "@/state/store";
+import type { Action } from "@/state/actions";
 import {
   localized, type AnnouncementAction, type AnnouncementCard as Card, type AnnouncementKind, type AnnouncementMark, type AnnouncementPlace,
 } from "../../shared/announcements";

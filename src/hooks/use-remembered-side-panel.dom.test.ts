@@ -2,7 +2,7 @@
 import { StrictMode, act, createElement as h, useReducer } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { initialState, reducer, type Action } from "@/state/store";
+import { initialState, reducer } from "@/state/store"; import type { Action } from "@/state/actions";
 import { ADVANCED_MODE_KEY } from "@/lib/interface-mode";
 import { SIDE_PANEL_OPEN_KEY, useRememberedSidePanel } from "./use-remembered-side-panel";
 

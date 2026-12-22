@@ -9,7 +9,7 @@ import { cancelChannelMessage, queueChannelMessage, _queuedChannelCount } from "
 import { DATA_DIR } from "../config.ts";
 import type { ModelSelection, SteerOutcome } from "../contracts.ts";
 import { json, readBody } from "../harness/http.ts";
-import { chatFollowups, prepared } from "../message-db.ts";
+import { prepared } from "../message-db.ts"; import { chatFollowups } from "../message-db-followups.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { cancelSteeredMessage, queueSteeredMessage, restoreSteeredMessages, _queuedCount } from "../steer-queue.ts";
 import { Store } from "../store.ts";

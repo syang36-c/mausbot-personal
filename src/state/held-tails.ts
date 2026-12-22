@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { selectedOwner, shortHeld } from "./message-history";
-import type { Action, AppState, Message } from "./store";
+import type { AppState, Message } from "./store"; import type { Action } from "./actions";
 
 /** The conversations the last snapshot sent as a short tail, by the first row it sent, until the page before the tail
  * lands. */

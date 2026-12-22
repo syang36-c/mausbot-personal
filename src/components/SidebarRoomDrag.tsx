@@ -3,7 +3,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { stepKey } from "@/lib/sidebar-bot-drop";
 import { planRoomDrop, ROOM_ROW_DRAG_TYPE, roomDropPlace, stepRoom, type RoomDropPlace } from "@/lib/sidebar-room-drop";
-import { api, type Action, type Group } from "@/state/store";
+import { api, type Group } from "@/state/store"; import type { Action } from "@/state/actions";
 import { reorderIfMoved } from "../../shared/bot-order";
 import { useMayMoveBots } from "./bot-sections";
 import { BotDropLine, botRowDropClass } from "./SidebarBotDrag";

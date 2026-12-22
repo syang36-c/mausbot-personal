@@ -6,7 +6,7 @@ import { nextRename } from "@/lib/rename";
 import { localizedTaskTitle } from "@/lib/task-title";
 import { setThreadsUnfolded, useThreadsUnfolded } from "@/lib/thread-fold-preferences";
 import { useThreadsChosenOn } from "@/lib/thread-preferences";
-import type { Action, AppState, Bot } from "@/state/store";
+import type { AppState, Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 import { botOpensTo } from "@/state/thread-navigation";
 import { canUnfold, openThreadPinned, threadLabels, type LabelRow } from "./sidebar-thread-labels";
 import { isWorking } from "./SidebarThreadRow";

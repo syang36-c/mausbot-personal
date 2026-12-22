@@ -12,7 +12,7 @@ import type { TeamComputers } from "./team-computers.ts";
 import { removeBotFolder, soulFile, soulHash, writeSoulMirror } from "./bot-folder.ts"; import { ACTIVITY_BUSY, RoomActivities } from "./room-activities.ts";
 import type { BotProfilePatch } from "./bot-profile.ts";
 import { DATA_DIR, EVENTS_DIR, NATIVE_DIR, loadBrowserProfileIdAliases } from "./config.ts";
-import * as mdb from "./message-db.ts";
+import * as mdb from "./message-db.ts"; import { commitWithMessages, type MessageWrite } from "./store-commit.ts";
 import { forgetBotMemoryJournal, journalFile } from "./memory-journal.ts";
 import { runMessageCommand, type Command } from "./commands.ts";
 import { workspaceDir } from "./workspace.ts"; import { createThreadOwnerIndex, taskIn } from "./thread-lookup.ts"; import { ownerChanged, recordChanged, saveThreadChange, threadAdded, threadChanged, threadsChanged, threadsGone, type ThreadChange } from "./registry-threads.ts";
@@ -1093,24 +1093,27 @@ export class Store {
     return this.patchMessage(threadId, message.id, { turnTerminal: true, turnCompletedAt: Date.now() });
   }
 
-  appendMessage(threadId: string, message: Omit<Message, "id" | "at"> & { at?: number }, command?: Command): Message {
+  commitWithMessages<T>(threadIds: string[], write: MessageWrite<T>): T { return commitWithMessages(this, threadIds, write); }
+  appendMessage(threadId: string, message: Omit<Message, "id" | "at"> & { at?: number }, command?: Command, later?: Array<() => unknown>): Message {
     const t = this.thread(threadId);
     const full: Message = { id: newId(), at: Date.now(), parentId: t.activeLeafId, ...redactBotAuthored(message, message.role === "bot" ? message.from?.botId ?? this.botByThread(threadId)?.id : undefined) };
     const persist = () => { mdb.appendMessage(threadId, full); return full; };
     const committed = command ? runMessageCommand(command, threadId, persist) : persist();
     if (committed.id !== full.id) return committed;
-    t.messages.push(full); this.threads.grew(threadId, full);
-    t.activeLeafId = full.id;
-    if (full.kind === "screen") {
-      for (const pruned of this.pruneScreenFrames(t, threadId)) {
-        mdb.updateMessage(threadId, pruned);
-        this.emit({ type: "message.patch", threadId, message: pruned });
+    const publish = () => {
+      t.messages.push(full); this.threads.grew(threadId, full);
+      t.activeLeafId = full.id;
+      if (full.kind === "screen") {
+        for (const pruned of this.pruneScreenFrames(t, threadId)) {
+          mdb.updateMessage(threadId, pruned);
+          this.emit({ type: "message.patch", threadId, message: pruned });
+        }
       }
-    }
-    this.noteThreadActivity(threadId, full.at, movesThreadToTop(full), full.turnCompletedAt ?? full.at);
-    this.emit({ type: "message", threadId, message: full }); afterNewLine(this, threadId, full);
-    if (full.role === "user" && full.kind === "text") this.dismissOnboardingCard(threadId);
-    return full;
+      this.noteThreadActivity(threadId, full.at, movesThreadToTop(full), full.turnCompletedAt ?? full.at);
+      this.emit({ type: "message", threadId, message: full }); afterNewLine(this, threadId, full);
+      if (full.role === "user" && full.kind === "text") this.dismissOnboardingCard(threadId);
+      return full;
+    }; return later ? (later.push(publish), full) : publish();
   }
 
   insertMessageAfter(threadId: string, anchorId: string | undefined, message: Omit<Message, "id" | "at">): Message {
@@ -1195,7 +1198,7 @@ export class Store {
     return cur;
   }
 
-  patchMessage(threadId: string, messageId: string, patch: Partial<Message>, command?: Command): Message | null {
+  patchMessage(threadId: string, messageId: string, patch: Partial<Message>, command?: Command, later?: Array<() => unknown>): Message | null {
     const t = this.thread(threadId);
     const idx = t.messages.findLastIndex((m) => m.id === messageId);
     if (idx === -1) return null;
@@ -1205,10 +1208,12 @@ export class Store {
     const persist = () => { mdb.updateMessage(threadId, next); applied = true; return next; };
     const committed = command ? runMessageCommand(command, threadId, persist) : persist();
     if (!applied) return committed;
-    if (!movesThreadToTop(t.messages[idx]) && movesThreadToTop(next)) this.noteThreadActivity(threadId, next.at, true, next.turnCompletedAt ?? next.at);
-    this.threads.grew(threadId, next, t.messages[idx]); t.messages[idx] = next;
-    this.emit({ type: "message.patch", threadId, message: next });
-    return next;
+    const publish = () => {
+      if (!movesThreadToTop(t.messages[idx]) && movesThreadToTop(next)) this.noteThreadActivity(threadId, next.at, true, next.turnCompletedAt ?? next.at);
+      this.threads.grew(threadId, next, t.messages[idx]); t.messages[idx] = next;
+      this.emit({ type: "message.patch", threadId, message: next });
+      return next;
+    }; return later ? (later.push(publish), next) : publish();
   }
 
   bot(id: string) {

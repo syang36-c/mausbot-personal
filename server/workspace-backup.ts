@@ -827,6 +827,12 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest, preflig
           pause.run(JSON.stringify(payload), row.id);
         }
       }
+      // Phones drop their copy on a new epoch, and nothing rings until the person says so.
+      if (!preflight && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'todo_meta'").get()) {
+        const meta = db.prepare("INSERT INTO todo_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+        meta.run("epoch", JSON.stringify(randomUUID()));
+        meta.run("alerts_halted", "true");
+      }
       db.exec("COMMIT");
     } finally { db.close(); }
   }

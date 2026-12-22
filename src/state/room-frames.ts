@@ -2,7 +2,7 @@
 // newer switch in the same room is dropped, and a snapshot keeps what streamed into the shown thread while it was out.
 import { optimisticMessageId } from "./optimistic-send";
 import { mergeTaskStamps } from "./thread-stamps";
-import type { Action, AppState, Group, Message } from "./store";
+import type { AppState, Group, Message } from "./store"; import type { Action } from "./actions";
 
 type GroupPatch = Partial<Group> & { id: string };
 

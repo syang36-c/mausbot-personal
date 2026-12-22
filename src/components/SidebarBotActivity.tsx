@@ -1,7 +1,7 @@
 import { groupDisplayName } from "@/lib/group-name";
 import { BellDot, CircleAlert, Clock3, Loader2, Pin, Users, type LucideIcon } from "lucide-react";
 import type { Dispatch } from "react";
-import type { Action, AppState, Bot, Group, Task } from "@/state/store";
+import type { AppState, Bot, Group, Task } from "@/state/store"; import type { Action } from "@/state/actions";
 import { cn } from "@/lib/cn";
 import { roomThreadSpeakerId, roomThreadWorking } from "@/lib/room-threads";
 import { openFeedThread, roomFeedShows } from "@/lib/room-feed";

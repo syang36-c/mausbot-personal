@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Action, AppState, Bot, Group, Message } from "@/state/store";
+import type { AppState, Bot, Group, Message } from "@/state/store"; import type { Action } from "@/state/actions";
 import { visibleMessages } from "@/state/snapshot-navigation";
 
 const fixture = vi.hoisted(() => ({ api: vi.fn() }));

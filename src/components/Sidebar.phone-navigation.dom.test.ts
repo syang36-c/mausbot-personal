@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useBotListDrawer } from "@/hooks/use-bot-list-drawer";
 import { saveSidebarDensity } from "@/lib/sidebar-preferences";
 import { setLocale } from "@/lib/i18n";
-import { BotEditorStore, initialState, type Action, type AppState, type Bot, type Group } from "@/state/store";
+import { BotEditorStore, initialState, type AppState, type Bot, type Group } from "@/state/store"; import type { Action } from "@/state/actions";
 import { Sidebar } from "./Sidebar";
 
 const fixture = vi.hoisted(() => ({ land: vi.fn(), api: vi.fn(), advanced: false }));

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { Action } from "@/state/store";
+import type { Action } from "@/state/actions";
 
 /** A named open of Settings → AI: the card of `instanceId` opens and scrolls into view. Every request is a new object,
  * so asking for the same AI again lands there again. */

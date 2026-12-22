@@ -4,7 +4,7 @@
 import { t } from "../lib/i18n";
 
 import { api } from "./api";
-import type { Action } from "./store";
+import type { Action } from "./actions";
 
 type Send = {
   /** Straight into the reducer, past this module's own actions. */

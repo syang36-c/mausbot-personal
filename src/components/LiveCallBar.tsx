@@ -8,7 +8,7 @@ import {
   dismissLiveNotice, hangUpLiveCall, isLiveCallRunning, liveCallChord, setLiveMuted, takeLiveCallAction, useLiveMedia,
   type LiveCallAction, type LiveMediaState,
 } from "@/lib/live-call-media";
-import { api, liveCallFromFrame, nextLiveCallLookup, type Action, type Bot } from "@/state/store";
+import { api, liveCallFromFrame, nextLiveCallLookup, type Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { cn } from "@/lib/cn";
 import type { LiveCallState, LiveClient } from "../../shared/wire";

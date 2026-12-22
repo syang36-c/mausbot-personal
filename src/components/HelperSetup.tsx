@@ -5,7 +5,7 @@ import { INTRO_CHIPS, setupSteps, type IntroChip, type SetupStep } from "@/lib/d
 import { t } from "@/lib/i18n";
 import { phonePairNowAction } from "@/lib/phone-pairing";
 import type { LocaleKey } from "@/locales";
-import type { Action } from "@/state/store";
+import type { Action } from "@/state/actions";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { engineReady } from "./EngineLibrary";
 

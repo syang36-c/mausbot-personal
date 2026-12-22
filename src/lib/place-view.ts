@@ -10,7 +10,7 @@ import { pageOnRemoteServer } from "@/lib/local-computer";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { openBotSettings } from "@/components/bot-panel/panel-link";
 import { openKeySettings } from "@/components/keys/key-focus";
-import type { Action, Bot, ConfigStatus, InstanceInfo } from "@/state/store";
+import type { Bot, ConfigStatus, InstanceInfo } from "@/state/store"; import type { Action } from "@/state/actions";
 import type { LocaleKey } from "@/locales";
 import {
   cloudLimitFromBody, cloudRefusal, placeRowView, placeView, type Place, type PlaceActionId, type PlaceFacts, type PlaceRow, type PlaceTranslate, type PlaceView,

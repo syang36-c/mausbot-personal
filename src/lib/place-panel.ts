@@ -7,7 +7,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { placeKeyOf, placeKeyOfFile, type PlaceKey } from "../../shared/place-ids";
 import { api, ApiError } from "@/state/api";
 import type { Routine, RoutineRun } from "@/lib/routines";
-import type { Action, AppState, InstanceInfo } from "@/state/store";
+import type { AppState, InstanceInfo } from "@/state/store"; import type { Action } from "@/state/actions";
 import type { StoreSource } from "@/state/store-context";
 import { t } from "./i18n";
 import { ownEngineId, readPlaceModels, usePlaceModels } from "./place-models";

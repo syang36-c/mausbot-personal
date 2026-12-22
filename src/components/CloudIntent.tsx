@@ -15,7 +15,7 @@ import { sendKeyLabel, sendsMessage, useSendKey } from "@/lib/send-key";
 import type { MausMotion, MausState } from "@/lib/mascot";
 import type { OnboardingStatus } from "@/lib/onboarding";
 import type { LocaleKey } from "@/locales";
-import { api, type Action, type AppState } from "@/state/store";
+import { api, type AppState } from "@/state/store"; import type { Action } from "@/state/actions";
 import { useStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { randomUuid } from "@/lib/random-uuid";

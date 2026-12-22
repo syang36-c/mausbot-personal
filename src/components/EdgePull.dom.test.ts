@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { ARM_MS, closeEdges, LEAVE_MS, readEdgePull } from "@/lib/edge-pull";
-import { initialState, StoreContext, type Action } from "@/state/store";
+import { initialState, StoreContext } from "@/state/store"; import type { Action } from "@/state/actions";
 
 import { EdgePull, KeepOpen } from "./EdgePull";
 

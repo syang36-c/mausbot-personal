@@ -4,36 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  api,
-  ApiError,
-  CLOUD_LINK_SETTINGS,
-  configStatusFromFrame,
-  currentTaskBot,
-  desktopApprovalBridge,
-  initialState,
-  liveCallFromFrame,
-  loadSnapshotBoundary,
-  openBot,
-  openThread,
-  persistBotUpdate,
-  persistTaskApproval,
-  pinBotThreadAction,
-  reducer,
-  requestConfirmedBotDeletion,
-  runtimeFrameAction,
-  StoreProvider,
-  useStore,
-  visibleMessages,
-  visibleNotificationThread,
-  type AppState,
-  type Bot,
-  type BotAnnouncement,
-  type ConfigStatusFrame,
-  type Group,
-  type Message,
-  type Action,
-} from "./store";
+import { api, ApiError, CLOUD_LINK_SETTINGS, configStatusFromFrame, currentTaskBot, desktopApprovalBridge, initialState, liveCallFromFrame, loadSnapshotBoundary, openBot, openThread, persistBotUpdate, persistTaskApproval, pinBotThreadAction, reducer, requestConfirmedBotDeletion, runtimeFrameAction, StoreProvider, useStore, visibleMessages, visibleNotificationThread, type AppState, type Bot, type BotAnnouncement, type ConfigStatusFrame, type Group, type Message } from "./store"; import type { Action } from "./actions";
 import { LAST_CONVERSATION_KEY } from "@/lib/last-conversation";
 import { cacheDesktopCapabilities, desktopCapabilitiesNow } from "@/lib/desktop";
 import { LAST_BOT_SECTION_KEY } from "@/lib/last-bot-section";
@@ -68,6 +39,11 @@ describe("api refusals", () => {
 });
 
 describe("knowledge base view", () => {
+  it("opening the todos leaves a blank chat and a failed switch behind, as the other pages do", () => {
+    const left = reducer({ ...initialState, newChat: { botId: "bot", session: 0, held: [] }, threadSwitchError: { botId: "bot", threadId: "t" } as never }, { type: "showTodos" });
+    expect(left).toMatchObject({ activeView: "todos", newChat: null, threadSwitchError: null });
+  });
+
   it("showKb switches to the kb view and keeps the path when none is given", () => {
     expect(initialState.kbPath).toBeNull();
     const opened = reducer({ ...initialState, settingsOpen: true }, { type: "showKb", path: "wiki/a.md" });

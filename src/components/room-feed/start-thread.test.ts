@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/state/api";
 import { rememberPendingSend } from "@/lib/drafts";
-import type { Action } from "@/state/store";
+import type { Action } from "@/state/actions";
 import { startFeedThread } from "./start-thread";
 
 type SendGroup = Extract<Action, { type: "sendGroup" }>;

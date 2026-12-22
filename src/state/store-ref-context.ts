@@ -1,5 +1,5 @@
 import { createContext, type Dispatch } from "react";
-import type { Action, AppState } from "./store";
+import type { AppState } from "./store"; import type { Action } from "./actions";
 
 /** The app store's dispatch and a reader of its newest state: this value never changes. Read it with useStoreRef. */
 export interface StoreRef {

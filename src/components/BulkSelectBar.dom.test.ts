@@ -3,7 +3,7 @@ import { createElement, type Dispatch } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { initialState, StoreProvider, useStore, type Action, type AppState, type Bot } from "@/state/store";
+import { initialState, StoreProvider, useStore, type AppState, type Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 import { archiveThreadsInBulk, BulkSelectFilters, ThreadListFooter, useBulkSelect } from "./BulkSelectBar";
 
 const bot: Bot = {

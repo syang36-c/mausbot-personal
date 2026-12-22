@@ -4,7 +4,7 @@ import { composerKey, duePing, dueTyping, openTarget, presenceBody, shownLanguag
 import { useShowThreads } from "@/lib/thread-preferences";
 import { existingThreadTarget } from "@/lib/thread-target";
 import { openThread } from "@/state/thread-navigation";
-import { api, type Action, type AppState } from "@/state/store";
+import { api, type AppState } from "@/state/store"; import type { Action } from "@/state/actions";
 
 const ACTIVITY = ["focus", "pointerdown", "keydown"] as const;
 

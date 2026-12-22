@@ -3,7 +3,7 @@ import { sidebarThreadAttention } from "@/lib/sidebar-attention";
 import { newestWaitingHandoff } from "@/lib/handoff";
 import { openPersonWait, overtakenQuestions, restingOnPerson } from "../../shared/person-wait";
 import { visibleMessages } from "./snapshot-navigation";
-import type { Action, AppState, Bot } from "./store";
+import type { AppState, Bot } from "./store"; import type { Action } from "./actions";
 import { captureNoticeText } from "@/lib/kb-capture-notice";
 import type { NotificationOpenTarget } from "@/lib/notify";
 import { WAITING_KINDS, type NotifyKind } from "../../shared/notification";

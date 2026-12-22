@@ -12,7 +12,7 @@
 import type { Dispatch } from "react";
 import { BOT_BODY_IDS, type BotBodyId } from "../../shared/bot-body";
 import { MASCOT_FACE_COLORS, mascotBodyColorSchema, mascotMaterialSchema, type MascotFaceColor } from "../../shared/bot-avatar";
-import type { Action, Bot } from "@/state/store";
+import type { Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 import { citationPreviewText } from "./citations";
 import { t } from "./i18n";
 import { localizedTaskTitle } from "./task-title";

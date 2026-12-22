@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { imeComposing } from "@/lib/send-key";
 import { archivedIds, chunkIds, clearSelection, clickRow, isTickable, olderThanIds, selectAll, summarizeDelete, type DeleteResponse, type SelectableRow } from "@/lib/bulk-select";
-import { api, type Action, type BotAnnouncement, type Group } from "@/state/store";
+import { api, type BotAnnouncement, type Group } from "@/state/store"; import type { Action } from "@/state/actions";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { focusPaneOpener } from "./SidebarPopoverMenu";
 

@@ -7,7 +7,7 @@ import { createAppStore } from "./app-store";
 import { followHeldTails, noteSnapshotTails } from "./held-tails";
 import { HELD_AFTER_LEAVING, HELD_IN_BACKGROUND } from "./message-history";
 import { visibleMessages } from "./snapshot-navigation";
-import { initialState, reducer, type Action, type AppState, type Bot, type Message } from "./store";
+import { initialState, reducer, type AppState, type Bot, type Message } from "./store"; import type { Action } from "./actions";
 
 const row = (index: number, parentId: string | null): Message =>
   ({ id: `w${index}`, at: index, parentId, role: index % 25 ? "bot" : "user", kind: index % 3 ? "activity" : "text", text: `line ${index}`,

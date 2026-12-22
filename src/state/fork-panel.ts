@@ -1,7 +1,7 @@
 import { api } from "./api";
 import { threadPagesNewestFirst, type ThreadPagesLoaded } from "./message-history";
 import { optimisticMessageId, optimisticUserMessage } from "./optimistic-send";
-import type { Action, AppState, BotAnnouncement, Group, Message } from "./store";
+import type { AppState, BotAnnouncement, Group, Message } from "./store"; import type { Action } from "./actions";
 
 export interface ForkPanelState {
   kind: "bot" | "group";

@@ -4,7 +4,7 @@ import { noteSnapshotTails } from "./held-tails";
 import { shortHeld } from "./message-history";
 import { hydratedSelectedId } from "./snapshot-navigation";
 import type { DepartmentMetaSnapshot } from "../../shared/departments";
-import type { Action, AppState, Bot, Group, Message } from "./store";
+import type { AppState, Bot, Group, Message } from "./store"; import type { Action } from "./actions";
 
 export { SNAPSHOT_TAIL } from "./first-snapshot";
 

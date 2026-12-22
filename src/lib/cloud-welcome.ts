@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { CloudPlanSnapshot } from "../../electron/cloud-account.mjs";
 import { CLOUD_SETUP_HIDDEN, CLOUD_WELCOME_DONE, cloudWelcomeStage } from "@/lib/cloud-setup";
 import type { OnboardingStatus, WelcomeViewer } from "@/lib/onboarding";
-import { api, type Action, type ConfigStatus } from "@/state/store";
+import { api, type ConfigStatus } from "@/state/store"; import type { Action } from "@/state/actions";
 
 interface Snapshot {
   /** The person picked a bot or room: the welcome waits behind the setup card for this session. */

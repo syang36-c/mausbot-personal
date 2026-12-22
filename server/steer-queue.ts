@@ -1,7 +1,7 @@
 // Mid-turn sends wait here off the transcript (else they become the active leaf mid-turn) and survive Stop: stop-then-steer is the feature.
 
 import { newId } from "./contracts.ts";
-import { chatFollowups, saveChatFollowup, settleChatFollowups, type FollowupPayload } from "./message-db.ts";
+import { chatFollowups, saveChatFollowup, settleChatFollowups, type FollowupPayload } from "./message-db-followups.ts";
 import { drainCoalesceHead } from "./admission.ts";
 import { fitsTurnImages } from "./turn-images.ts";
 import { spokenLineFields } from "./live-call-record.ts";

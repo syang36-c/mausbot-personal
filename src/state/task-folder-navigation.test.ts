@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NewTaskFolderDialog } from "@/components/NewTaskFolderDialog";
-import { initialState, StoreProvider, useStore, type Action, type AppState, type Bot } from "./store";
+import { initialState, StoreProvider, useStore, type AppState, type Bot } from "./store"; import type { Action } from "./actions";
 
 const profile = (id: string): Bot => ({
   id, name: id, threadId: `${id}-old`, title: "", description: "", color: "green", unread: false, notifications: true,

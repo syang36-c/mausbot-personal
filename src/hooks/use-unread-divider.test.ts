@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useUnreadDivider } from "./use-unread-divider";
 import { UNREAD_DIVIDER_FADE_MS, UNREAD_DIVIDER_LINGER_MS } from "@/lib/unread-divider";
-import { BotEditorStore, initialState, type Action, type AppState, type Message } from "@/state/store";
+import { BotEditorStore, initialState, type AppState, type Message } from "@/state/store"; import type { Action } from "@/state/actions";
 
 const messages: Message[] = [
   { id: "u1", role: "user", kind: "text", text: "hi", at: 1 },

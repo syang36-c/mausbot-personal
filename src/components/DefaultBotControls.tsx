@@ -3,7 +3,7 @@ import { EyeOff, UserMinus } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { DEFAULT_BOT_NAME, myDefaultBot, useViewerEmail } from "@/lib/default-bot";
-import { type Action, type Bot } from "@/state/store";
+import { type Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 import { Card, NavRow } from "./bot-panel/rows";
 import { SettingRow, Switch } from "./SettingsPrimitives";
 import { useStoreDispatch } from "@/state/store-select";

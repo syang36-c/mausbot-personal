@@ -2,7 +2,7 @@ import { useSharedClock } from "@/lib/shared-clock";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { Archive, ArchiveRestore, BellOff, Brain, Check, CheckCheck, ChevronRight, CircleCheck, CircleDashed, Clock, Clock3, ExternalLink, FolderInput, Link2, Link2Off, Loader2, Monitor, MoreHorizontal, Pin, PinOff, RefreshCw, Star, TextCursorInput, Trash2 } from "lucide-react";
-import type { Action, AppState, Bot, BotProject, InstanceInfo, Task } from "@/state/store";
+import type { AppState, Bot, BotProject, InstanceInfo, Task } from "@/state/store"; import type { Action } from "@/state/actions";
 import { botModelDescription, threadOwnModel, ThreadModelMark } from "./BotModelBadge";
 import { api } from "@/state/store";
 import type { RoutineRun } from "@/lib/routines";

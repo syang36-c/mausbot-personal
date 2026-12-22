@@ -3,7 +3,7 @@ import { createElement, type Dispatch } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { initialState, StoreProvider, useStore, type Action, type AppState, type Bot, type Message } from "./store";
+import { initialState, StoreProvider, useStore, type AppState, type Bot, type Message } from "./store"; import type { Action } from "./actions";
 import { visibleMessages } from "./snapshot-navigation";
 import { openBotRow, openThread } from "./thread-navigation";
 import { forgetTranscriptPositions, rememberTranscriptPosition } from "@/lib/transcript-follow";

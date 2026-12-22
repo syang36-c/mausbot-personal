@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ATTACHMENTS_DIR } from "./attachments.ts";
-import { chatFollowups, saveChatFollowup } from "./message-db.ts";
+import { chatFollowups, saveChatFollowup } from "./message-db-followups.ts";
 import { killCliTree } from "./procs.ts";
 import {
   cancelSteeredMessage,

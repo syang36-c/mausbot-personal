@@ -1,6 +1,6 @@
 import { roomFeedEnabled } from "@/lib/feature-flags";
 import { SIDEBAR_INLINE } from "@/lib/use-media-query";
-import { api, type Action, type AppState, type Group } from "@/state/store";
+import { api, type AppState, type Group } from "@/state/store"; import type { Action } from "@/state/actions";
 
 export type FeedRoom = Pick<Group, "dm"> & { messages?: readonly unknown[] };
 type ThreadOwner = { id: string; threadId: string; dm?: boolean; tasks?: ReadonlyArray<{ threadId: string }> };

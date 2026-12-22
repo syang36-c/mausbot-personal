@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDraft, recoverFailedComposerSend } from "@/lib/drafts";
-import { StoreProvider, useStore, type Action, type AppState, type Bot, type Message } from "./store";
+import { StoreProvider, useStore, type AppState, type Bot, type Message } from "./store"; import type { Action } from "./actions";
 import { newChatBot, newChatThreadId } from "./new-chat";
 import { BOT_LIMIT_CODE } from "../../shared/bot-limit";
 
