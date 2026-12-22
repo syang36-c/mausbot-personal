@@ -144,6 +144,15 @@ export function installDesktopNotifications({
     if (waiting.asked) void openPlace(place.origin, place.profile);
   };
 
+  // Windows refuses the foreground to an app in the background (SetForegroundWindow); a moment on top puts its window over the others all the same.
+  const toFront = () => {
+    reveal();
+    const win = window();
+    if (platform !== "win32" || !win || win.isDestroyed() || win.isAlwaysOnTop()) return;
+    win.setAlwaysOnTop(true);
+    win.setAlwaysOnTop(false);
+  };
+
   const pictureOf = async (origin, raw) => {
     if (typeof raw !== "string" || !raw) return null;
     try {
@@ -159,7 +168,7 @@ export function installDesktopNotifications({
   ipcMain.handle("desktop-notifications:show", async (event, note) => {
     const origin = askingOrigin(event);
     if (!origin || !Notification.isSupported() || !note || typeof note !== "object") return false;
-    const { title, body, tag, id, silent, sticky, picture, botId, threadId, capture, kbPath } = note;
+    const { title, body, tag, id, silent, sticky, raise, picture, botId, threadId, capture, kbPath } = note;
     // A capture that had no conversation carries what its notice said to the page instead.
     const target = capture && typeof capture === "object" && ID.test(String(capture.id))
       ? { capture: { id: capture.id, title: text(capture.title), body: text(capture.body) } }
@@ -186,6 +195,7 @@ export function installDesktopNotifications({
     shown.on("click", () => { if (live.get(key) === shown) live.delete(key); bring(place, click); });
     watch(shown);
     shown.show();
+    if (raise === true) toFront();
     return true;
   });
 

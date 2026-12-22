@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, Loader2, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { CLOUD_LINK_SETTINGS, openBot, StoreProvider } from "@/state/store";
+import { CLOUD_LINK_SETTINGS, openBot, openNotificationTarget, StoreProvider } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import { nextShortcutBot, shortcutBots, shownBotIds } from "@/lib/sidebar-shortcut-order";
@@ -87,6 +87,7 @@ import { WelcomeKeeper } from "@/components/cloud-welcome/WelcomeKeeper";
 import { cloudFirstRun, cloudWelcomeVisible, useCloudWelcome } from "@/lib/cloud-welcome";
 import { engineReady } from "@/components/EngineLibrary";
 import { CommandPalette } from "@/components/CommandPalette";
+import { ReminderPopup } from "@/components/ReminderPopup";
 import { ProjectSessionDialogHost } from "@/components/herdr/NewProjectSessionDialog";
 import { t } from "@/lib/i18n";
 import { botCycleStep, isFocusComposerShortcut, isMacPlatform, isThreadsPaneToggle, navigationBlocked, shouldOpenKeyboardShortcuts } from "@/lib/keyboard-shortcuts";
@@ -783,6 +784,10 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       )}
       {/* After the modals: same z-50 tier, so DOM order keeps the palette on top. */}
       <CommandPalette onOpenChange={setPaletteOpen} />
+      <ReminderPopup onOpen={(target) => {
+        if (appSettingsOpen) dispatch({ type: "toggleAppSettings", open: false });
+        openNotificationTarget(dispatch, target, store.state(), showThreads);
+      }} />
       {/* Blink resolves -webkit-app-region in DOM order, so this no-drag twin after the headers cuts the drawer button back out. */}
       {!immersiveStage && <span
         aria-hidden

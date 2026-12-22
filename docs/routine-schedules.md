@@ -40,7 +40,9 @@ turn runs. The person gets a notification with the note as written, at once even
 if the conversation is busy or the bot is paused, and the note lands in the
 conversation as the bot's message once it is free. On the desktop that banner
 shows with the conversation on screen and with finished-reply notifications
-turned off, and stays up until the person dismisses it. The line reads "Will
+turned off, and stays up until the person dismisses it. The app's window also comes
+to the front with the reminder in a popup over the whole page, until the person
+answers it with "Got it" or "Open chat". The line reads "Will
 remind you Fri 16:00", then "Reminded you Fri 16:00". A reminder takes no `if`.
 
 - **Who may set one:** a turn the person's own request started in their

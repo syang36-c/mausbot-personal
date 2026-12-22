@@ -33,7 +33,7 @@ function world({ shown = CLOUD, supported = true, mayNotify = true, picture = as
     Notification: Banner,
     nativeImage: { createFromBuffer: (buffer) => ({ isEmpty: () => buffer.length === 0, bytes: buffer.length }) },
     fetch: async (url) => { asked.push(url); const body = await picture(url); return { ok: body !== null, arrayBuffer: async () => new TextEncoder().encode(body ?? "").buffer }; },
-    window: () => ({ isDestroyed: () => false, webContents }), mayNotify: () => mayNotify,
+    window: () => ({ isDestroyed: () => false, isAlwaysOnTop: () => false, setAlwaysOnTop: (on) => log.push(`top ${on}`), webContents }), mayNotify: () => mayNotify,
     reveal: () => log.push("reveal"), openPlace: (origin, profile) => log.push(`place ${origin}${profile ? ` ${profile}` : ""}`), profile: () => at.profile, now: () => at.now,
     platform, windowsOff, openExternal: (url) => opened.push(url), stateFile: () => "state.json",
     fs: { readFileSync: (file) => { if (!files.has(file)) throw new Error("ENOENT"); return files.get(file); }, writeFileSync: (file, text) => files.set(file, text) },
@@ -147,6 +147,16 @@ test("a banner that waits on the person never times out; any other goes by itsel
   await w.show({ ...NOTE, sticky: true });
   await w.show({ ...NOTE, tag: "openmausbot:other", threadId: "other-thread" });
   assert.deepEqual(w.banners.map((banner) => banner.options.timeoutType), ["never", undefined]);
+});
+
+test("a reminder brings the window over other apps, on Windows by a moment on top; any other banner leaves it where it is", async () => {
+  const windows = world({ platform: "win32" }), mac = world();
+  await windows.show();
+  assert.deepEqual(windows.log, ["show"]);
+  await windows.show({ ...NOTE, tag: "openmausbot:r", raise: true });
+  assert.deepEqual(windows.log, ["show", "show", "reveal", "top true", "top false"]);
+  await mac.show({ ...NOTE, raise: true });
+  assert.deepEqual(mac.log, ["show", "reveal"]);
 });
 
 test("reading a notification takes down its banner in that place only, and only its own page may ask", async () => {
