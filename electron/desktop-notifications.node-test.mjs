@@ -12,7 +12,7 @@ const CLOUD = "https://studio.example.com", COMPUTER = "http://127.0.0.1:8799";
 const NOTE = { title: "Scout resumed", body: "Results in", tag: "openmausbot:scout", botId: "scout", threadId: "work-thread" };
 
 function world({ shown = CLOUD, supported = true, mayNotify = true, picture = async () => null, platform = "darwin", saved = null, windowsOff = async () => null, answer = "show", error = "refused" } = {}) {
-  const banners = [], log = [];
+  const banners = [], log = [], popups = [];
   class Banner extends EventEmitter {
     closed = false;
     constructor(options) { super(); this.options = options; banners.push(this); }
@@ -33,15 +33,15 @@ function world({ shown = CLOUD, supported = true, mayNotify = true, picture = as
     Notification: Banner,
     nativeImage: { createFromBuffer: (buffer) => ({ isEmpty: () => buffer.length === 0, bytes: buffer.length }) },
     fetch: async (url) => { asked.push(url); const body = await picture(url); return { ok: body !== null, arrayBuffer: async () => new TextEncoder().encode(body ?? "").buffer }; },
-    window: () => ({ isDestroyed: () => false, isAlwaysOnTop: () => false, setAlwaysOnTop: (on) => log.push(`top ${on}`), webContents }), mayNotify: () => mayNotify,
-    reveal: () => log.push("reveal"), openPlace: (origin, profile) => log.push(`place ${origin}${profile ? ` ${profile}` : ""}`), profile: () => at.profile, now: () => at.now,
+    window: () => ({ isDestroyed: () => false, webContents }), mayNotify: () => mayNotify,
+    popups: { add: (reminder) => popups.push(reminder), drop: (id) => log.push(`drop ${id}`) }, localOrigin: () => COMPUTER, reveal: () => log.push("reveal"), openPlace: (origin, profile) => log.push(`place ${origin}${profile ? ` ${profile}` : ""}`), profile: () => at.profile, now: () => at.now,
     platform, windowsOff, openExternal: (url) => opened.push(url), stateFile: () => "state.json",
     fs: { readFileSync: (file) => { if (!files.has(file)) throw new Error("ENOENT"); return files.get(file); }, writeFileSync: (file, text) => files.set(file, text) },
   });
   const fromPage = { sender: webContents, senderFrame: mainFrame };
   const call = (channel, ...args) => handlers.get(`desktop-notifications:${channel}`)(...args);
   return {
-    ...installed, at, banners, log, asked, opened, files, fromPage, webContents,
+    ...installed, at, banners, log, popups, asked, opened, files, fromPage, webContents,
     show: (note = NOTE, event = fromPage) => call("show", event, note),
     status: (event = fromPage) => call("status", event),
     test: (event = fromPage) => call("test", event, { title: "Test", body: "It works" }),
@@ -149,14 +149,29 @@ test("a banner that waits on the person never times out; any other goes by itsel
   assert.deepEqual(w.banners.map((banner) => banner.options.timeoutType), ["never", undefined]);
 });
 
-test("a reminder brings the window over other apps, on Windows by a moment on top; any other banner leaves it where it is", async () => {
-  const windows = world({ platform: "win32" }), mac = world();
-  await windows.show();
-  assert.deepEqual(windows.log, ["show"]);
-  await windows.show({ ...NOTE, tag: "openmausbot:r", raise: true });
-  assert.deepEqual(windows.log, ["show", "show", "reveal", "top true", "top false"]);
-  await mac.show({ ...NOTE, raise: true });
-  assert.deepEqual(mac.log, ["show", "reveal"]);
+test("a page's reminder also pops up over the screen; answering takes its banner down, a click on the banner takes the popup down", async () => {
+  const w = world();
+  await w.show();
+  assert.equal(w.popups.length, 0, "any other banner only");
+  await w.show({ ...NOTE, tag: "r", id: "reminder-1", popup: true });
+  await w.show({ ...NOTE, tag: "r2", id: "reminder-2", popup: true });
+  assert.deepEqual(w.popups.map(({ id, title, body }) => [id, title, body]), [["reminder-1", NOTE.title, NOTE.body], ["reminder-2", NOTE.title, NOTE.body]]);
+  w.log.length = 0;
+  w.popups[0].answered(false);
+  assert.deepEqual([w.banners.map((banner) => banner.closed), w.log], [[false, true, false], []]);
+  w.banners[2].emit("click");
+  assert.deepEqual(w.log, ["drop reminder-2", "reveal", "open scout/work-thread"]);
+});
+
+test("the server's own reminder pops up with no page asking, and opens its conversation on this computer", () => {
+  const w = world();
+  assert.equal(w.receive({ type: "other" }), false);
+  assert.equal(w.receive({ type: "reminder", reminder: { id: "1", title: "Scout", body: "Water", botId: "../x", threadId: "t" } }), true);
+  assert.equal(w.popups.length, 0);
+  assert.equal(w.receive({ type: "reminder", reminder: { id: "1", title: "Scout", body: "Water", botId: "scout", threadId: "t-1" } }), true);
+  assert.equal(w.popups[0].id, "reminder-1");
+  w.popups[0].answered(true);
+  assert.deepEqual(w.log, ["reveal", `place ${COMPUTER}`]);
 });
 
 test("reading a notification takes down its banner in that place only, and only its own page may ask", async () => {

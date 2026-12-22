@@ -7,8 +7,8 @@ export type DesktopNotificationNote = {
   silent?: boolean;
   /** Stays up until it is dismissed or its notification is read. */
   sticky?: boolean;
-  /** Also brings the window to the front, over other apps: the page shows a reminder there. */
-  raise?: boolean;
+  /** Also shown over the whole screen, above other apps, until the person answers it (reminder-overlay.mjs). */
+  popup?: boolean;
   /** The bot's picture, on the page's own origin. */
   picture?: string;
   /** A knowledge-base page (`wiki/…` or `raw/…`) the click opens instead of the thread. */

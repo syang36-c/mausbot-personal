@@ -77,6 +77,8 @@ const originOf = (url) => { try { return new URL(url).origin; } catch { return n
  *   mayNotify: (contents: unknown, url: string) => boolean,
  *   reveal: () => void,
  *   openPlace: (origin: string, profile: string | null) => unknown,
+ *   popups: { add(reminder: { id: string, title: string, body: string, answered(open: boolean): void }): void, drop(id: string): void },
+ *   localOrigin: () => string,
  *   profile?: () => string | null,
  *   openExternal?: (url: string) => unknown,
  *   stateFile?: () => string,
@@ -89,7 +91,7 @@ const originOf = (url) => { try { return new URL(url).origin; } catch { return n
  * computer is open (they share one origin), so a banner opens its own, not whichever is on screen when it is clicked. `stateFile`: where the system's last answer is kept.
  */
 export function installDesktopNotifications({
-  ipcMain, Notification, nativeImage, fetch, window, mayNotify, reveal, openPlace, profile = () => null, openExternal = () => false, stateFile = null,
+  ipcMain, Notification, nativeImage, fetch, window, mayNotify, reveal, openPlace, popups, localOrigin, profile = () => null, openExternal = () => false, stateFile = null,
   platform = process.platform, fs = nodeFs, windowsOff = () => readWindowsNotificationsOff(), now = Date.now,
 }) {
   // Electron drops a notification's handlers once nothing holds it, so each is held until it is replaced or dismissed.
@@ -144,14 +146,14 @@ export function installDesktopNotifications({
     if (waiting.asked) void openPlace(place.origin, place.profile);
   };
 
-  // Windows refuses the foreground to an app in the background (SetForegroundWindow); a moment on top puts its window over the others all the same.
-  const toFront = () => {
-    reveal();
-    const win = window();
-    if (platform !== "win32" || !win || win.isDestroyed() || win.isAlwaysOnTop()) return;
-    win.setAlwaysOnTop(true);
-    win.setAlwaysOnTop(false);
-  };
+  /** `id`: the banner's, which goes with the popup's answer. */
+  const popup = (place, target, { id, title, body }) => popups.add({
+    id, title, body,
+    answered(wantsOpen) {
+      for (const [key, banner] of live) if (idOf.get(banner) === id) { live.delete(key); banner.close(); }
+      if (wantsOpen) bring(place, target);
+    },
+  });
 
   const pictureOf = async (origin, raw) => {
     if (typeof raw !== "string" || !raw) return null;
@@ -168,7 +170,7 @@ export function installDesktopNotifications({
   ipcMain.handle("desktop-notifications:show", async (event, note) => {
     const origin = askingOrigin(event);
     if (!origin || !Notification.isSupported() || !note || typeof note !== "object") return false;
-    const { title, body, tag, id, silent, sticky, raise, picture, botId, threadId, capture, kbPath } = note;
+    const { title, body, tag, id, silent, sticky, popup: wantsPopup, picture, botId, threadId, capture, kbPath } = note;
     // A capture that had no conversation carries what its notice said to the page instead.
     const target = capture && typeof capture === "object" && ID.test(String(capture.id))
       ? { capture: { id: capture.id, title: text(capture.title), body: text(capture.body) } }
@@ -192,10 +194,10 @@ export function installDesktopNotifications({
     live.set(key, shown);
     replaced?.close();
     shown.on("close", () => { if (live.get(key) === shown) live.delete(key); });
-    shown.on("click", () => { if (live.get(key) === shown) live.delete(key); bring(place, click); });
+    shown.on("click", () => { if (live.get(key) === shown) live.delete(key); if (known) popups.drop(id); bring(place, click); });
     watch(shown);
     shown.show();
-    if (raise === true) toFront();
+    if (wantsPopup === true && known) popup(place, click, { id, title: text(title), body: text(body) });
     return true;
   });
 
@@ -237,6 +239,15 @@ export function installDesktopNotifications({
   });
 
   return {
+    /** A reminder straight from this computer's own server, which needs no page: one out of sight does not reconnect. */
+    receive(message) {
+      if (message?.type !== "reminder") return false;
+      const { id, title, body, botId, threadId } = message.reminder ?? {};
+      if ([id, botId, threadId].every((value) => typeof value === "string" && ID.test(value)) && text(title)) {
+        popup({ origin: localOrigin(), profile: profile() }, { botId, threadId }, { id: `reminder-${id}`, title: text(title), body: text(body) });
+      }
+      return true;
+    },
     /** The window finished loading a page: a click that was waiting for this place lands now. */
     arrived() {
       if (!waiting) return;

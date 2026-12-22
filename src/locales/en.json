@@ -11494,6 +11494,8 @@
   "native.talk.stillWorking": "Still working · Open chat",
   "native.talk.dismiss": "Dismiss",
   "native.kb.captured": "Got it: {title}",
+  "native.reminder.gotIt": "Got it",
+  "native.reminder.open": "Open chat",
   "native.kb.noLink": "No link on the clipboard",
   "native.kb.failed": "Couldn't save: {reason}",
   "kb.capture.doneTitle": "Saved “{title}”",

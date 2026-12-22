@@ -10617,6 +10617,8 @@
   "native.talk.stillWorking": "仍在工作 · 打开对话",
   "native.talk.dismiss": "关闭",
   "native.kb.captured": "已收到：{title}",
+  "native.reminder.gotIt": "知道了",
+  "native.reminder.open": "打开聊天",
   "native.kb.noLink": "剪贴板里没有链接",
   "native.kb.failed": "收藏失败：{reason}",
   "kb.title": "知识库",
