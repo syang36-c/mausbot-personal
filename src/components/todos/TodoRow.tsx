@@ -27,8 +27,8 @@ export function ruleText(rule: Rule): string {
 }
 
 /** The circle that finishes a todo or a step: filled once done. */
-export const TodoCircle = ({ done }: { done: boolean }): ReactNode => done
-  ? <CircleCheck size={16} aria-hidden className="fill-ink-tertiary text-ink-tertiary [&>path]:stroke-app" /> : <Circle size={16} aria-hidden />;
+export const TodoCircle = ({ done, size = 16 }: { done: boolean; size?: number }): ReactNode => done
+  ? <CircleCheck size={size} aria-hidden className="fill-ink-tertiary text-ink-tertiary [&>path]:stroke-app" /> : <Circle size={size} aria-hidden />;
 
 export interface RowDrag {
   line: "above" | "below" | null;
@@ -73,19 +73,19 @@ export function TodoRow({ todo, today, now, next, repeats, checked, tail, strong
     <li data-todo-row={todo.id} tabIndex={tabIndex} onClick={onClick} draggable={!!drag} aria-selected={selected || undefined} title={disabled ? t("todos.offline") : undefined}
       onDragStart={drag?.onDragStart} onDragOver={drag?.onDragOver} onDrop={drag?.onDrop} onDragEnd={drag?.onDragEnd}
       className={cn(
-        "group/todo relative -mx-5 flex min-h-10 cursor-default items-start gap-1 rounded-xl px-5 py-1 focus-visible:bg-ink/[0.04] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus max-md:min-h-12",
+        "group/todo relative flex min-h-14 cursor-default items-start gap-2 px-5 py-3 focus-visible:bg-ink/[0.04] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
         disabled ? "*:opacity-50 [&>fieldset>*]:opacity-50" : "hover:bg-ink/[0.04] active:bg-ink/[0.08]",
-        (second || note || missed) && "min-h-[60px] pb-3", fading && "opacity-0 transition-opacity duration-[180ms] motion-reduce:transition-none", indent && "ps-12", (open || selected) && "bg-ink/[0.06]",
+        fading && "opacity-0 transition-opacity duration-[180ms] motion-reduce:transition-none", indent && "ps-12", (open || selected) && "bg-ink/[0.06]",
         drag?.line === "above" && "before:absolute before:inset-x-5 before:top-0 before:h-0.5 before:bg-accent",
         drag?.line === "below" && "after:absolute after:inset-x-5 after:bottom-0 after:h-0.5 after:bg-accent",
       )}>
-      {drag && <GripVertical size={16} aria-hidden className="absolute start-0.5 top-3 text-ink-tertiary opacity-0 group-hover/todo:opacity-100 group-focus-within/todo:opacity-100 touch:opacity-100" />}
+      {drag && <GripVertical size={16} aria-hidden className="absolute start-0.5 top-5 text-ink-tertiary opacity-0 group-hover/todo:opacity-100 group-focus-within/todo:opacity-100 touch:opacity-100" />}
       <fieldset disabled={disabled} className="contents">
         {/* The circle, the first line of the title and the end of the row share one midline: 32px tall, 44px by touch. */}
         <button type="button" role="checkbox" tabIndex={-1} aria-checked={checked} aria-label={t("todos.markDone", { title: todo.title })} onClick={onToggle}
-          className="-ms-2 flex size-8 shrink-0 items-center justify-center rounded-full text-ink-secondary hover:text-ink touch:size-11"><TodoCircle done={checked} /></button>
+          className="-ms-2 flex size-8 shrink-0 items-center justify-center rounded-full text-ink-secondary hover:text-ink touch:size-11"><TodoCircle done={checked} size={20} /></button>
         <div className="min-w-0 flex-1 pt-1.5 touch:pt-3">
-          <span data-todo-title dir="auto" title={todo.title} className={cn("block truncate text-[14px] leading-5", checked ? "text-ink-tertiary line-through" : "text-ink")}>{todo.title}</span>
+          <span data-todo-title dir="auto" title={todo.title} className={cn("block truncate text-[15px] leading-5", checked ? "text-ink-tertiary line-through" : "text-ink")}>{todo.title}</span>
           {second && <span className="block truncate text-[13px] leading-[18px] text-ink-secondary">{second}</span>}
           {note && <span className="block truncate text-[12px] leading-4 text-ink-tertiary">{note}</span>}
           {missed && (
@@ -102,7 +102,7 @@ export function TodoRow({ todo, today, now, next, repeats, checked, tail, strong
         <div className="flex h-8 shrink-0 items-center gap-1 touch:h-11">
           {todo.insist && !!tail && <BellRing size={14} role="img" aria-label={t("todos.insist")} className="shrink-0 text-ink-secondary" />}
           <TodoRescheduleMenu todo={todo} today={today} now={now} next={next} repeats={repeats} label={tail} name={[t("todos.reschedule"), tail].filter(Boolean).join(" ")} onPick={onPick} tabIndex={-1}
-            className={cn("min-h-6 min-w-4 rounded-md px-1 text-end text-[12px] font-medium leading-5 tabular-nums", strong && !checked ? "text-ink" : "text-ink-tertiary")} />
+            className={cn("min-h-6 min-w-4 rounded-md px-1 text-end text-[13px] font-medium leading-5 tabular-nums", strong && !checked ? "text-ink" : "text-ink-tertiary")} />
           <span data-todo-more className="absolute end-0 opacity-0 group-focus-within/todo:opacity-100 group-hover/todo:opacity-100 touch:static touch:opacity-100">
             <SidebarPopoverMenu ariaLabel={t("todos.more")} placement="below" align="end" triggerClassName="flex h-6 w-5 items-center justify-center rounded-md text-ink-secondary" triggerTabIndex={-1}
               items={menu} renderTrigger={() => <Ellipsis size={16} aria-hidden />} />

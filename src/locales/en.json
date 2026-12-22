@@ -15122,7 +15122,6 @@
   "todos.sameName": "There is already one with this name",
   "todos.open": "Open",
   "todos.overdue": "Past due",
-  "todos.todayGroup": "Today · {date}",
   "todos.earlier": "Earlier: {count}",
   "todos.allTomorrow": "Move all to tomorrow",
   "todos.allNoDate": "Clear all dates",
@@ -15215,5 +15214,8 @@
   "todos.onNth": "the {nth} {day}",
   "todos.yearly": "Yearly",
   "todos.everyYears": "Every {n} years",
-  "todos.afterDone": "{rule} after done"
+  "todos.afterDone": "{rule} after done",
+  "todos.coming": "Next reminders",
+  "todos.leftToday": "{count} left",
+  "todos.nextRing": "next reminder {time}"
 }

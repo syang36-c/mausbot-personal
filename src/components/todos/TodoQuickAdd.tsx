@@ -121,7 +121,7 @@ export function TodoQuickAdd({ zone, today, defaultDay, todos, disabled, inputRe
 
   return (
     <div>
-      <div className="-mx-2 flex min-h-11 items-center gap-2 rounded-xl px-2 focus-within:bg-ink/[0.04]">
+      <div className="flex min-h-12 items-center gap-3 rounded-xl border border-hairline/60 px-5 focus-within:border-ink/30">
         <Plus size={16} aria-hidden className="shrink-0 text-ink-secondary" />
         <textarea ref={inputRef} rows={Math.min(rows, 6)} value={text} disabled={disabled} readOnly={saving} aria-label={t("todos.add")} placeholder={t("todos.add")}
           onChange={(event) => { setText(event.target.value); setSame(null); if (!event.target.value) clear(); }}
@@ -135,7 +135,7 @@ export function TodoQuickAdd({ zone, today, defaultDay, todos, disabled, inputRe
             setPasted(true);
           }}
           onKeyDown={onKeyDown}
-          className={cn("min-w-0 flex-1 resize-none bg-transparent py-1 text-[14px] leading-5 text-ink outline-none placeholder:text-ink-tertiary")} />
+          className={cn("min-w-0 flex-1 resize-none bg-transparent py-1 text-[15px] leading-5 text-ink outline-none placeholder:text-ink-tertiary")} />
         {found ? chip(saidOf(fieldsOf(text, found, null), today), t("todos.literal"), () => setLiteral(true))
           : text.trim() && !pasted && day && chip(t("todos.today"), t("todos.noDate"), () => setDayless(true))}
       </div>

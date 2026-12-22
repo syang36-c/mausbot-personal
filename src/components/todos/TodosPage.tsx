@@ -9,6 +9,8 @@ import { SidebarPopoverMenu, type SidebarMenuItem } from "@/components/SidebarPo
 import { TOOL_PAGE_TITLE, ToolPage, ToolPageActions, ToolPageHeader } from "@/components/ToolPageShell";
 import { UndoToast, useUndoToast, type Toast } from "@/components/UndoToast";
 import { clickRow } from "@/lib/bulk-select";
+import { namesLocale } from "@/lib/clock-time";
+import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { useMinuteTick } from "@/lib/minute-tick";
 import { randomUuid } from "@/lib/random-uuid";
@@ -20,21 +22,25 @@ import { openNotificationTarget, useStore } from "@/state/store";
 import { TodoBulkBar } from "./TodoBulkBar";
 import { TodoDetail } from "./TodoDetail";
 import { TodoLists, type ListDialog, type TodoList } from "./TodoLists";
+import { TodoComing, type ComingGroup } from "./TodoComing";
 import { TodoQuickAdd, type NewTodo } from "./TodoQuickAdd";
 import { comingOf, nextOn } from "./TodoRepeat";
 import { keptSaid } from "@/lib/todo-capture";
 import { sortsFor, useSortDrag } from "./TodoSteps";
 import { TodoTrash } from "./TodoTrash";
-import { addDays, localDay, localTime, monthDay, weekDate, weekday, todoWhen, type Pick, type Series, type Todo } from "./TodoRescheduleMenu";
+import { addDays, localDay, localTime, monthDay, weekDate, weekday, todoWhen, wallAt, type Pick, type Series, type Todo } from "./TodoRescheduleMenu";
 import { ruleText, TodoRow } from "./TodoRow";
 
-const LINGER_MS = 6000, FADE_MS = 180, GROUP_PAGE = 100, DONE_PAGE = 50;
+const DAY_MS = 86_400_000, LINGER_MS = 6000, FADE_MS = 180, GROUP_PAGE = 100, DONE_PAGE = 50;
 
 type View = "today" | "later" | "done" | "trash";
 type Op = Omit<TodoOp, "opId" | "at">;
 type Group = { key: string; title?: string; rows: Todo[] };
 type Status = TodoOpResult["status"];
 type Finished = { title: string; steps: number; next: string | null };
+
+/** 12月22日 周二 */
+const longDate = (date: string) => new Intl.DateTimeFormat(namesLocale(), { month: "long", day: "numeric", weekday: "long", timeZone: "UTC" }).format(Date.parse(date));
 
 const saved = (status: Status | null) => status === "applied" || status === "already";
 
@@ -345,7 +351,7 @@ export function TodosPage() {
     { key: "search-done", title: t("todos.done"), rows: found.filter((todo) => todo.state === "done" || todo.state === "cancelled") },
   ] : view === "trash" ? [] : view === "today" ? [
     { key: "overdue", title: t("todos.overdue"), rows: sections.get("overdue")! },
-    { key: "today", title: t("todos.todayGroup", { date: weekDate(today, today) }), rows: sections.get("today")! },
+    { key: "today", title: t("todos.today"), rows: sections.get("today")! },
     { key: "earlier", title: t("todos.earlier", { count: earlier.length }), rows: earlier },
   ] : view === "later" ? (["tomorrow", "thisWeek", "nextWeek", "after", "undated"] as const).map((key) => ({
     key, title: t(`todos.${key}`), rows: openGroups.later.filter((todo) => bucket(todo) === key),
@@ -353,11 +359,32 @@ export function TodosPage() {
     key: day, title: dayName(day), rows: doneShown.filter((todo) => closedDay(todo) === day),
   }))).filter((group) => group.rows.length);
 
+  // Every ring still to come, by the person's own clock: a todo can be planned in another zone's.
+  const rings = (todos?.ringsHalted ? [] : todos?.rings ?? []).map((ring) => ({ ...ring, at: ring.dueAt ?? wallAt(ring.wall!, ring.zone ?? zone) }))
+    .filter((ring) => ring.at > Date.now()).sort((a, b) => a.at - b.at);
+  const clock = (at: number) => localDay(at, zone) === addDays(today, 1) ? `${t("todos.tomorrow")} ${localTime(at, zone)}` : todoWhen(localDay(at, zone), localTime(at, zone), today);
+  const comingRings: ComingGroup[] = [];
+  for (const ring of rings.filter((each) => each.at < Date.now() + DAY_MS)) {
+    const group = comingRings.find((each) => each.when === clock(ring.at)) ?? comingRings[comingRings.push({ key: `${ring.at}`, when: clock(ring.at), lines: [] }) - 1]!;
+    if (!group.lines.some((line) => line.id === ring.todoId)) group.lines.push({ id: ring.todoId, title: ring.title });
+  }
+  const comingLater: ComingGroup[] = [];
+  for (const todo of (openGroups.later as Todo[]).filter((each) => each.planDate ?? each.dueDate).slice(0, 6)) {
+    const day = (todo.planDate ?? todo.dueDate)!;
+    const group = comingLater.find((each) => each.key === day) ?? comingLater[comingLater.push({ key: day, when: day === addDays(today, 1) ? t("todos.tomorrow") : weekDate(day, today), lines: [] }) - 1]!;
+    group.lines.push({ id: todo.id, title: todo.title });
+  }
+  const left = todayRows.filter((todo) => todo.state === "open" && !lingering.has(todo.id) && !todo.indented).length;
+
   const tailOf = (todo: Todo, group: string): string => {
     if (todo.state === "cancelled") return t("todos.cancelled");
     if (todo.state !== "open") return "";
     const snooze = todos?.rings.find((ring) => ring.todoId === todo.id && ring.kind === "snooze" && ring.dueAt! > Date.now());
     if (snooze) return t("todos.snoozed", { time: localTime(snooze.dueAt!, zone) });
+    if (todo.planTime && todo.planZone && todo.planZone !== zone) {
+      const ring = rings.find((each) => each.todoId === todo.id);
+      return clock(ring ? ring.at : wallAt(`${todo.planDate}T${todo.planTime}`, todo.planZone));
+    }
     if (group === "overdue") return weekDate(todo.dueDate!, today);
     if (group === "earlier") return t("todos.was", { date: weekDate(todo.planDate!, today) });
     if (overdue(todo)) return t("todos.duePassed", { date: weekDate(todo.dueDate!, today) });
@@ -581,6 +608,7 @@ export function TodosPage() {
   // A failure on a row that is not on screen (a step in the detail) is said by the detail, never twice by the page.
   const detailFailure = opened ? [opened, ...steps(opened.id)].map((each) => failures.get(each.id)?.why).find(Boolean) ?? null : null;
   const textButton = (label: string, onClick: () => void) => <button type="button" onClick={onClick} className="rounded-md px-1 text-[12px] font-medium text-ink-secondary hover:text-ink">{label}</button>;
+  const beside = view === "today" && query === null && !opened && !!(comingRings.length || comingLater.length);
   const empty = !todos ? null : view === "later" ? t("todos.emptyLater") : view === "done" ? t("todos.emptyDone")
     : !all.some((todo) => todo.deletedAt === null) ? t("todos.empty")
     : openGroups.later.length && !openGroups.done.some((todo) => closedDay(todo) === today) ? t("todos.emptyToday") : t("todos.allDone");
@@ -608,15 +636,22 @@ export function TodosPage() {
         </ToolPageActions>
       </ToolPageHeader>
       <div className="relative flex min-h-0 flex-1">
-      <div className="min-w-0 flex-1 overflow-y-auto pt-6 pb-16">
-        <div className="mx-auto max-w-[640px] px-6">
+      <div className="@container min-w-0 flex-1 overflow-y-auto pt-8 pb-16">
+        <div className={cn("mx-auto px-6", beside ? "grid max-w-[1080px] gap-x-12 gap-y-10 @4xl:grid-cols-[minmax(0,1fr)_260px]" : "max-w-[720px]")}>
+        <div className="min-w-0">
+          {view === "today" && (
+            <div className="mb-5">
+              <h2 className="text-[28px] font-semibold leading-9 tracking-[-0.01em] text-ink">{longDate(today)}</h2>
+              {!!left && <p className="mt-1 text-[13px] leading-[18px] text-ink-secondary">{[t("todos.leftToday", { count: left }), rings[0] && t("todos.nextRing", { time: clock(rings[0].at) })].filter(Boolean).join(" · ")}</p>}
+            </div>
+          )}
           {picked.length ? (
             <fieldset disabled={offline} className="contents">
               <TodoBulkBar count={picked.length} today={today} now={now} onDone={() => void manyPicked("done")} onDate={(date) => void manyPicked({ date })}
                 onCancel={() => void manyPicked("cancel")} onDelete={() => void manyPicked("delete")} onClear={() => setSelected(new Set())} />
             </fieldset>
           ) : query !== null ? (
-            <div className="-mx-2 flex min-h-11 items-center gap-2 rounded-xl bg-ink/[0.04] px-2">
+            <div className="flex min-h-12 items-center gap-3 rounded-xl border border-hairline/60 px-5">
               <Search size={16} aria-hidden className="shrink-0 text-ink-secondary" />
               <input type="search" autoFocus value={query} onChange={(event) => setQuery(event.target.value)} aria-label={t("todos.search")} placeholder={t("todos.search")} className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none" />
               <button type="button" aria-label={t("todos.closeSearch")} onClick={() => setQuery(null)} className="flex size-6 items-center justify-center text-ink-secondary"><X size={14} aria-hidden /></button>
@@ -650,8 +685,8 @@ export function TodosPage() {
             const open = !collapsible || earlierOpen;
             const limit = view === "done" && !words ? group.rows.length : limits[group.key] ?? GROUP_PAGE;
             return (
-              <section key={group.key} data-todo-group={group.key} aria-label={group.title} className="mt-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <section key={group.key} data-todo-group={group.key} aria-label={group.title} className="mt-6">
+                <div className={cn("mb-2 flex flex-wrap items-center justify-between gap-2", group.key === "today" && groups.length === 1 && "sr-only")}>
                   <h2 className="text-[13px] font-medium leading-6 text-ink-secondary">
                     {collapsible
                       ? <button type="button" aria-expanded={open} onClick={() => setEarlierOpen(!earlierOpen)} className="flex items-center gap-1">{group.title}<ChevronRight size={14} aria-hidden className={open ? "rotate-90" : "rtl:-scale-x-100"} /></button>
@@ -671,7 +706,7 @@ export function TodosPage() {
                   )}
                 </div>
                 {open && (
-                  <ul>
+                  <ul className="divide-y divide-hairline/50 rounded-xl border border-hairline/60 [&>li:first-child]:rounded-t-xl [&>li:last-child]:rounded-b-xl">
                     {group.rows.slice(0, limit).map((todo) => rowOf(todo, group.key))}
                   </ul>
                 )}
@@ -680,6 +715,8 @@ export function TodosPage() {
             );
           })}
           {view === "done" && !words && doneRows.length > doneShown.length && textButton(t("todos.showMore"), () => setLimits({ ...limits, done: (limits.done ?? DONE_PAGE) + DONE_PAGE }))}
+        </div>
+        {beside && <TodoComing rings={comingRings} later={comingLater} onOpen={openTodo} onLater={() => show("later")} />}
         </div>
       </div>
       {opened && (

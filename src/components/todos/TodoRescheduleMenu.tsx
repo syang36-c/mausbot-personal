@@ -13,6 +13,7 @@ import { t } from "@/lib/i18n";
 export type Todo = TodoItem & {
   note?: string; parentId?: string | null; listId?: string | null; loud?: "full" | "banner" | "alarm"; insist?: boolean;
   reminders?: Reminder[] | null; seriesId?: string | null; occurrenceDate?: string | null;
+  planZone?: string | null;
   source?: { kind: string; bot_name?: string; thread_id?: string };
 };
 export type Reminder = { base: "plan" | "due"; minutes: number } | { base: "plan" | "due"; days: number; time: string } | { at: string };
@@ -29,6 +30,12 @@ function zoned(at: number, zone: string | undefined) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
     .formatToParts(at).map((part) => [part.type, part.value]));
   return { day: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+}
+/** The instant a clock in `zone` shows `wall` (YYYY-MM-DDTHH:mm). */
+export function wallAt(wall: string, zone: string | undefined): number {
+  const target = Date.parse(`${wall}Z`);
+  const off = (at: number) => { const { day, time } = zoned(at, zone); return Date.parse(`${day}T${time}Z`) - at; };
+  return target - off(target - off(target));
 }
 export const localDay = (at: number, zone: string | undefined) => zoned(at, zone).day;
 export const localTime = (at: number, zone: string | undefined) => zoned(at, zone).time;

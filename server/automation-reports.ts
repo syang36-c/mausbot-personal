@@ -23,13 +23,19 @@ const QUIET = /^[\s*_`"'.!-]*nothing new[\s*_`"'.!-]*$/i;
 /** The answer the app's own checks give when nothing matters, which bots also put into automation instructions: alone
  * on the last line it means the same as NOTHING NEW. */
 const QUIET_JSON = /^[\s`]*\{\s*"quiet"\s*:\s*true\s*\}[\s`]*$/;
+/** Alone on the last line: the person has something to do about this report. */
+const TODO = /^[\s*_`]*TODO[\s*_`.]*$/;
 const NEEDS_INPUT = /^\s*needs input:\s*/i;
 
-export type RunReply = { quiet: true } | { quiet: false; text: string; question?: string };
+export type RunReply = { quiet: true } | { quiet: false; text: string; question?: string; todo?: true };
 
 /** What a run's last reply says to the person. Its last line alone being NOTHING NEW or {"quiet": true} keeps it quiet. */
 export function readRunReply(text: string, attached = false): RunReply {
   const lines = text.trim().split(/\r?\n/);
+  if (lines.length > 1 && TODO.test(lines.at(-1)!)) {
+    const reply = readRunReply(lines.slice(0, -1).join("\n"), attached);
+    return reply.quiet ? reply : { ...reply, todo: true };
+  }
   const last = lines.at(-1) ?? "";
   if (QUIET.test(last) || QUIET_JSON.test(last) || (!text.trim() && !attached)) return { quiet: true };
   const question = needsInputQuestion(text);
@@ -122,6 +128,8 @@ export interface AutomationReportDeps {
   wrote(bot: BotRecord, threadId: string): void;
   /** `run`: the routine run this notice reports on. */
   notify(kind: "done" | "question", bot: BotRecord, threadId: string, detail: string, run: RoutineRun): void;
+  /** The report asks something of the person. */
+  todo?(bot: BotRecord, threadId: string, run: RoutineRun, text: string): void;
   /** A run that delivers to the brief completed: its answer is the brief's to read. */
   brief?(run: RoutineRun, turnId?: string): void;
   /** The language a line in this conversation is written in (server/server-lines.ts); absent, English. */
@@ -368,6 +376,7 @@ export function createAutomationReports(deps: AutomationReportDeps) {
     deps.wrote(target.bot, target.threadId);
     if (line.kind === "failure" || asks || (!settled.has(run.id) && routineRunNeedsReview(run))) store.patchTask(target.bot.id, target.threadId, { unread: true });
     if (line.kind === "reply" && !recovered) deps.notify(asks ? "question" : "done", target.bot, target.threadId, `${run.routineName}: ${reply.question ?? (reply.text || widgets[0]?.text)}`, reply.question === undefined ? run : { ...run, pushLine: undefined });
+    if (line.kind === "reply" && !recovered && (asks || reply.todo)) deps.todo?.(target.bot, target.threadId, run, reply.text);
     return true;
   };
 
@@ -498,7 +507,10 @@ export function createAutomationReports(deps: AutomationReportDeps) {
           deps.routines()?.noteReport(run.id, { state: "quiet" });
           if (target) settleAsks(run, target.threadId);
         }
-        else if (bot) deps.notify("done", bot, run.threadId, noted.text, noted.question === undefined ? run : { ...run, pushLine: undefined });
+        else if (bot) {
+          deps.notify("done", bot, run.threadId, noted.text, noted.question === undefined ? run : { ...run, pushLine: undefined });
+          if (noted.question !== undefined || noted.todo) deps.todo?.(bot, run.threadId, run, noted.text);
+        }
         marks.delete(run.id);
       }
     },

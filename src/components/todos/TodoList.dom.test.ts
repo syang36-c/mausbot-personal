@@ -11,7 +11,8 @@ it("groups by what was agreed and moves all earlier ones at once", async ({ onTe
   const page = await openPage(onTestFinished, [...earlier, row("call", { planDate: "2026-12-21", planTime: "09:00" }), row("claim", { dueDate: "2026-12-18" })]);
   expect(page.group("overdue")!.textContent).toContain("已过截止日");
   expect(page.line("claim").textContent).toContain("周五 12/18");
-  expect(page.group("today")!.textContent).toContain("今天 · 周一 12/21");
+  expect(page.group("today")!.textContent).toContain("今天");
+  expect(page.host.textContent).toContain("12月21日星期一");
   expect(page.line("call").textContent).toContain("已过 09:00");
   expect(page.group("earlier")!.textContent).toContain("之前的 4 件");
   expect(page.button("全部改到明天")).toBeUndefined();
@@ -178,4 +179,14 @@ it("says what a repeating line will do and records the rule, or keeps the words 
   await page.click("按字面记");
   await page.key(box(), "Enter");
   expect(page.ops()[1]!.fields).toEqual({ title: "每周三下午三点开组会", planDate: "2026-12-21" });
+});
+
+it("says by the person's own clock what rings next, for a todo planned in another zone", async ({ onTestFinished }) => {
+  const paper = row("写论文", { planDate: "2026-12-21", planTime: "20:00", planZone: "Asia/Hong_Kong", insist: true });
+  const ring = (wall: string) => ({ id: wall, todoId: "写论文", title: "写论文", kind: "plan", wall, zone: "Asia/Hong_Kong", sounds: [0], loud: "full", insist: true, once: false });
+  const page = await openPage(onTestFinished, [paper, row("买纸", { planDate: "2026-12-24" })], { rings: [ring("2026-12-21T20:00"), ring("2026-12-22T10:00")] });
+  expect(page.line("写论文").textContent).toContain("12:00");
+  expect(page.host.textContent).toContain("还剩 1 件 · 下次提醒 12:00");
+  expect([...page.find('[data-todo-coming="rings"]')!.querySelectorAll("li")].map((each) => each.textContent)).toEqual(["12:00写论文", "明天 02:00写论文"]);
+  expect(page.find('[data-todo-coming="later"]')!.textContent).toContain("买纸");
 });

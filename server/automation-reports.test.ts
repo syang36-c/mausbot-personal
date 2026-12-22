@@ -42,6 +42,12 @@ describe("readRunReply", () => {
   });
 });
 
+it("reads a closing TODO line as something for the person to do, and leaves it out of the report", () => {
+  expect(readRunReply("Read one paper today.\n\nTODO")).toEqual({ quiet: false, text: "Read one paper today.", todo: true });
+  expect(readRunReply("Checked.\nNOTHING NEW\nTODO")).toEqual({ quiet: true });
+  expect(readRunReply("Three TODO comments were removed.")).toEqual({ quiet: false, text: "Three TODO comments were removed." });
+});
+
 describe("routineRunPushLine", () => {
   it("gives the person's line only to a run that fully succeeded and posts its own report", () => {
     expect(routineRunPushLine({ pushLine: "Stock check done" })).toBe("Stock check done");

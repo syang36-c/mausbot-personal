@@ -15122,7 +15122,6 @@
   "todos.sameName": "已经有一件同名的",
   "todos.open": "打开",
   "todos.overdue": "已过截止日",
-  "todos.todayGroup": "今天 · {date}",
   "todos.earlier": "之前的 {count} 件",
   "todos.allTomorrow": "全部改到明天",
   "todos.allNoDate": "全部先不定日期",
@@ -15215,5 +15214,8 @@
   "todos.onNth": "{nth}{day}",
   "todos.yearly": "每年",
   "todos.everyYears": "每 {n} 年",
-  "todos.afterDone": "做完后{rule}"
+  "todos.afterDone": "做完后{rule}",
+  "todos.coming": "接下来的提醒",
+  "todos.leftToday": "还剩 {count} 件",
+  "todos.nextRing": "下次提醒 {time}"
 }
