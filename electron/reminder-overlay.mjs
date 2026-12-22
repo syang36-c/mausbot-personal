@@ -4,6 +4,7 @@ import { addTalkPanel } from "./talk-panel.mjs";
 export const SETTLE_MS = 800;
 // Navigations this window never makes: main reads the pressed button from the address and stops it, so the page needs no script.
 const ANSWERS = "https://reminder.invalid/";
+const LOAD_LIMIT_MS = 5_000, REOPENS = 3, REOPEN_WINDOW_MS = 10 * 60_000;
 
 const escaped = (text) => String(text).replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
@@ -25,16 +26,34 @@ a.main{color:#111;background:#fcfcfc}a.main:hover{background:#dedede}
 /**
  * A reminder over the whole screen the person is at, above every other app, whether or not this app's own window is open.
  * It takes no focus, so what they are typing elsewhere goes on, and stays until they answer; several take their turn.
+ * Only a button or Esc answers: a popup that fails opens again, and one that keeps failing goes to `gaveUp(reminder)`.
  */
-export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now }) {
-  const known = new Set(), queue = [];
-  let win = null;
+export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now, gaveUp, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  const known = new Set(), queue = [], failures = new Map();
+  let win = null, loading = null;
+
+  /** Forgotten before it is destroyed, so its own `closed` is not another failure. */
+  const takeDown = () => {
+    const target = win;
+    win = null;
+    clearTimer(loading);
+    if (target && !target.isDestroyed()) target.destroy();
+  };
 
   const finish = (open) => {
-    const target = win, reminder = queue.shift();
-    win = null;
-    if (target && !target.isDestroyed()) target.destroy();
+    const reminder = queue.shift();
+    takeDown();
     reminder?.answered(open);
+    next();
+  };
+
+  const fail = (target) => {
+    if (win !== target) return;
+    takeDown();
+    const { id } = queue[0];
+    const recent = [...(failures.get(id) ?? []).filter((at) => now() - at < REOPEN_WINDOW_MS), now()];
+    failures.set(id, recent);
+    if (recent.length > REOPENS) gaveUp(queue.shift());
     next();
   };
 
@@ -57,11 +76,11 @@ export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
     contents.on("will-navigate", (event, url) => { event.preventDefault(); answer(url === `${ANSWERS}open`); });
     contents.on("before-input-event", (_event, input) => { if (input.type === "keyDown" && input.key === "Escape") answer(false); });
-    // Nothing left to press: it must not keep covering the screen.
-    contents.on("render-process-gone", () => { if (win === target) finish(false); });
-    target.on("closed", () => { if (win === target) finish(false); });
-    contents.once("did-finish-load", () => { if (win === target) { shownAt = now(); target.showInactive(); } });
-    target.loadURL(reminderPage({ ...queue[0], gotIt: t("native.reminder.gotIt"), open: t("native.reminder.open") })).catch(() => {});
+    contents.on("render-process-gone", () => fail(target));
+    target.on("closed", () => fail(target));
+    loading = setTimer(() => fail(target), LOAD_LIMIT_MS);
+    contents.once("did-finish-load", () => { if (win === target) { clearTimer(loading); shownAt = now(); target.showInactive(); } });
+    target.loadURL(reminderPage({ ...queue[0], gotIt: t("native.reminder.gotIt"), open: t("native.reminder.open") })).catch(() => fail(target));
   }
 
   return {
@@ -77,17 +96,13 @@ export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now
       const at = queue.findIndex((reminder) => reminder.id === id);
       if (at < 0) return;
       if (at > 0) { queue.splice(at, 1); return; }
-      const target = win;
-      win = null;
       queue.shift();
-      if (target && !target.isDestroyed()) target.destroy();
+      takeDown();
       next();
     },
     close() {
       queue.length = 0;
-      const target = win;
-      win = null;
-      if (target && !target.isDestroyed()) target.destroy();
+      takeDown();
     },
   };
 }

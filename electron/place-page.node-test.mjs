@@ -30,6 +30,8 @@ const OWN_PAGES = {
   "desktop-viewer-window.mjs": { "viewer": 6 },
   // The knowledge-base capture toast: a small window of its own showing a data: page.
   "kb-capture.mjs": { "win": 1 },
+  // A reminder over the whole screen: a window of its own showing a data: page.
+  "reminder-overlay.mjs": { "target": 2 },
   // The startup screen's own splash window (a data: page), shown before the place window.
   "startup-screen.mjs": { "splash": 5 },
   // The point-and-ask input: a small panel window with its own page.
