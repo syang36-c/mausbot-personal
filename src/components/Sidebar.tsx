@@ -79,7 +79,7 @@ import { GlassBar, GlassScrollFrame, GlassScroller } from "./GlassScrollFrame";
 import { DesktopWorkspaceSwitcher, endCloudHowTo } from "./DesktopWorkspaceSwitcher"; import { PlaceTint } from "./PlaceTint"; import { ChromeRailToggle } from "./ChromeRailToggle";
 import { useCloudOwner } from "./CloudOwner"; import { OtherPlaceLine } from "./OtherPlaceBots"; import { BotPlaceBadge, BotPlaceMark } from "./BotPlaceMark"; import { isPlacedBot, otherPlaceDispatch, placedLine, rowPlaceMark, useOneListHere, useOtherPlaceBots } from "@/lib/place-rows"; import { openPlacedMenu, PlacedBotMenuHost, PlacedRowActions } from "./PlacedBotMenu"; import { isPlaceId } from "@/lib/place-chat"; import { useOneList } from "./one-list-sidebar"; import { PlaceGroups, PlaceListTop, usePlaceList } from "./PlaceGroups"; const NO_SECTIONS: string[] = []; import type { BotHome } from "@/lib/places-together"; import { NewBotItems } from "./LivesOn";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
-import { NeedsYouButton, OwnerPickerHost } from "./TeamOwner"; import { SidebarPeople } from "./SidebarPeople"; import { SidebarInboxButton, SidebarInboxRow } from "./SidebarInboxRow"; import { TeamSideSwitch, threadReadOnly, useTeamSideLists } from "./TeamSideSwitch"; import { SidebarActiveThreads } from "./SidebarActiveThreads"; import { setAttentionPinned, useAttentionPinned } from "./inbox/attention-pinned"; import { useInboxSupport } from "@/state/inbox";
+import { NeedsYouButton, OwnerPickerHost } from "./TeamOwner"; import { SidebarPeople } from "./SidebarPeople"; import { TodoEntry } from "./todos/TodoEntry"; import { SidebarInboxButton, SidebarInboxRow, TOP_BAR_ICON } from "./SidebarInboxRow"; import { TeamSideSwitch, threadReadOnly, useTeamSideLists } from "./TeamSideSwitch"; import { SidebarActiveThreads } from "./SidebarActiveThreads"; import { setAttentionPinned, useAttentionPinned } from "./inbox/attention-pinned"; import { useInboxSupport } from "@/state/inbox";
 import { TeamMenuItems } from "./SidebarTeamMenu";
 import { MENU_ITEM, MENU_ITEM_SEPARATOR, MENU_SHEET } from "./menu-recipe";
 import { ELEVATED_CONTROL } from "./elevated";
@@ -1325,7 +1325,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
         ) : null}{!phone && !framed && <ChromeRailToggle advanced={advanced} icons={density === "icons"} style={windowNoDragStyle} />}
         {density !== "icons" && (simpleDesk ? <div data-sidebar-top-slot className={cn("me-2 min-w-0 flex-1", !framed && "ms-2.5")} style={windowNoDragStyle}>{!lights && searchPill}</div> : (
           <div data-sidebar-top-slot className={cn("@container/sidebar-top flex min-w-0 flex-1 items-center", simple && "justify-end")}>
-            {!simple && !phone && <SidebarAtelierTopPill style={windowNoDragStyle} />}{inboxInTopBar && <div className="flex" style={windowNoDragStyle}><SidebarInboxRow icons={false} top large={false} running={inboxRunning} /></div>}
+            {!simple && !phone && <SidebarAtelierTopPill style={windowNoDragStyle} />}{inboxInTopBar && <div className="flex" style={windowNoDragStyle}><SidebarInboxRow icons={false} top large={false} running={inboxRunning} /><TodoEntry className={TOP_BAR_ICON} iconSize={16} onOpened={onOpened} /></div>}
             {!simple && <div data-sidebar-top-spacer className="min-w-0 flex-1 @min-[96px]/sidebar-top:min-w-6" />}
             <div data-sidebar-top-switcher className={simple ? "flex min-w-0 items-center" : "flex min-w-0 max-w-[140px] items-center"}>
               {!placeList?.coversRail && <DesktopWorkspaceSwitcher inline pill={simple} cloudHome={state.config?.cloudHome === true} place={state.config?.team?.name} owner={cloudOwner} howTo={state.cloudHowTo} onMenuClosed={endHowTo} />}
@@ -1337,7 +1337,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
           className={cn("relative flex shrink-0 items-center", density === "icons" ? "flex-col gap-1" : simpleDesk ? "gap-2" : simple ? "gap-1 pl-0.5" : "ml-0.5 gap-0.5")}
           style={windowNoDragStyle}
         >
-          {focus && <KeepOpen edge="left" />}{simpleDesk && <SidebarInboxButton className={SIMPLE_DESK_BUTTON} iconSize={16} running={inboxRunning} />}
+          {focus && <KeepOpen edge="left" />}{simpleDesk && <SidebarInboxButton className={SIMPLE_DESK_BUTTON} iconSize={16} running={inboxRunning} />}{!inboxInTopBar && <TodoEntry className={phone ? PHONE_TOP_BUTTON : simpleDesk ? SIMPLE_DESK_BUTTON : density === "icons" ? "flex size-[46px] shrink-0 items-center justify-center rounded-xl text-ink-secondary hover:bg-raised hover:text-ink" : SIMPLE_TOP_BUTTON} iconSize={density === "icons" ? 20 : 16} onOpened={onOpened} />}
           {density === "icons" && !phone && <SidebarAtelierTopPill compact style={windowNoDragStyle} />}
           {density === "icons" && <SidebarIconsSearch ref={searchButton} onClick={() => setTemporary("search")} />}
           {advanced && inboxSupport === "no" && <SidebarActiveThreads entries={attention} icons={density === "icons"} phone={phone} dispatch={dispatch} />}

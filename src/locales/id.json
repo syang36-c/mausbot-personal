@@ -13656,6 +13656,8 @@
   "server.todo.tomorrow": "Besok {time}",
   "server.todo.afterDawn": "Setelah fajar {time}",
   "server.todo.close": "Tutup",
+  "server.todo.skip": "Lewati kali ini",
+  "server.todo.backfill": "Tandai selesai",
   "server.todo.wasYesterday": "Jadwalnya kemarin {time}",
   "server.todo.was": "Jadwalnya {date} {time}",
   "settings.vault.connect.howItWorks": "Cara kerjanya",

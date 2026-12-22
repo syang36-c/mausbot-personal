@@ -6619,6 +6619,8 @@
   "server.todo.tomorrow": "Ngày mai {time}",
   "server.todo.afterDawn": "Khi trời sáng {time}",
   "server.todo.close": "Đóng",
+  "server.todo.skip": "Bỏ qua lần này",
+  "server.todo.backfill": "Ghi là đã xong",
   "server.todo.wasYesterday": "Hẹn hôm qua {time}",
   "server.todo.was": "Hẹn {date} {time}",
   "githubSignIn.title": "Đăng nhập GitHub",

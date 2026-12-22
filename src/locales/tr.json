@@ -6437,6 +6437,8 @@
   "server.todo.tomorrow": "Yarın {time}",
   "server.todo.afterDawn": "Gün doğunca {time}",
   "server.todo.close": "Kapat",
+  "server.todo.skip": "Bu seferi atla",
+  "server.todo.backfill": "Yapıldı olarak işaretle",
   "server.todo.wasYesterday": "Zamanı dün {time}",
   "server.todo.was": "Zamanı {date} {time}",
   "githubSignIn.title": "GitHub oturumu",

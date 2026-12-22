@@ -38,6 +38,17 @@ describe("todo states", () => {
     expect(history()).toBe(before);
   });
 
+  it("names nothing that is already back as it was", () => {
+    const { send, one } = setup();
+    send("made", ["a", "b"].map((id) => ({ kind: "create", id, fields: { title: id } })));
+    send("ticked", ["a", "b"].map((id) => ({ kind: "done", id })));
+    one("reopen", "b");
+    const [undone] = send("undo", [{ kind: "undo", fields: { batchId: "ticked" } }]);
+    expect(undone).toMatchObject({ status: "applied" });
+    expect(undone).not.toHaveProperty("kept");
+    expect(["a", "b"].map((id) => todo(id)!.state)).toEqual(["open", "open"]);
+  });
+
   it("undoes only what was not changed again, names that one, and redoes on a second undo", () => {
     const { send, one } = setup();
     const ids = ["a", "b", "c", "d"];
@@ -46,7 +57,7 @@ describe("todo states", () => {
     one("set", "a", { title: "改论文", planDate: "2026-12-24" });
 
     const [undone] = send("undo", [{ kind: "undo", fields: { batchId: "moved" } }]);
-    expect(undone).toMatchObject({ status: "applied", text: "4 件恢复 3 件，「改论文」后来又改过" });
+    expect(undone).toMatchObject({ status: "applied", kept: ["改论文"], keptCount: 1 });
     expect(ids.map((id) => todo(id)!.plan_date)).toEqual(["2026-12-24", "2026-12-21", "2026-12-21", "2026-12-21"]);
     expect(todo("a")!.title).toBe("改论文");
 
@@ -54,12 +65,23 @@ describe("todo states", () => {
     expect(ids.map((id) => todo(id)!.plan_date)).toEqual(["2026-12-24", "2026-12-22", "2026-12-22", "2026-12-22"]);
   });
 
+  it("names at most five of the rows an undo left alone", () => {
+    const { send, one } = setup();
+    const ids = ["a", "b", "c", "d", "e", "f"];
+    send("six", ids.map((id) => ({ kind: "create", id, fields: { title: id } })));
+    for (const id of ids) one("set", id, { note: "改过" });
+    const result = one("undo", undefined, { batchId: "six" });
+    expect(result.kept).toHaveLength(5);
+    expect(result.keptCount).toBe(6);
+    expect(result.text).toBeUndefined();
+  });
+
   it("restores a deleted todo to its state, and a purged one is gone with its titles", () => {
     const { send, one } = setup();
     one("create", "paper", { title: "写论文" });
     send("noted", [{ kind: "set", id: "paper", fields: { note: "带图" } }]);
     one("set", "paper", { note: "不带图" });
-    expect(one("undo", undefined, { batchId: "noted" }).text).toContain("写论文");
+    expect(one("undo", undefined, { batchId: "noted" })).toMatchObject({ kept: ["写论文"], keptCount: 1 });
     one("done", "paper");
     one("delete", "paper");
     expect(todo("paper")!.deleted_at).toBe(NOW);
@@ -108,7 +130,7 @@ describe("todo states", () => {
     one("create", "paper", { title: "写论文" });
     send("dated", [{ kind: "set", id: "paper", fields: { planDate: "2026-12-22" } }]);
     one("set", "paper", { planTime: "10:00" });
-    expect(send("undated", [{ kind: "undo", fields: { batchId: "dated" } }])[0]).toMatchObject({ status: "already", text: "1 件恢复 0 件，「写论文」后来又改过" });
+    expect(send("undated", [{ kind: "undo", fields: { batchId: "dated" } }])[0]).toMatchObject({ status: "already", kept: ["写论文"], keptCount: 1 });
     expect(todo("paper")).toMatchObject({ plan_date: "2026-12-22", plan_time: "10:00" });
     expect(one("set", "paper", { title: "改论文" }).status).toBe("applied");
   });
@@ -134,7 +156,7 @@ describe("todo states", () => {
     ["empty_title", { title: "  " }], ["invalid", { title: "开会", planDate: "2026-12-22", planTime: "09:00", planZone: "Mars/Base" }],
     ["invalid", { title: "开会", planTime: "09:00" }], ["too_far", { title: "开会", planDate: "2037-01-01" }],
     ["too_many_reminders", { title: "开会", planDate: "2026-12-22", reminders: Array.from({ length: 6 }, () => ({ base: "plan", minutes: 5 })) }],
-    ["unsupported", { title: "开会", rule: {} }],
+    ["unsupported", { title: "开会", steps: [] }],
   ])("says why it refused: %s", (code, fields) => {
     expect(setup().one("create", "x", fields)).toMatchObject({ status: "rejected", code });
     expect(todo("x")).toBeUndefined();

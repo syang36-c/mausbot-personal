@@ -163,6 +163,25 @@ describe("todo ring answers", () => {
     schedule.stop();
   });
 
+  it("tells the page and the popup why nothing rings, and until when", async () => {
+    const { alerts, todos, schedule, create, send } = setup();
+    create("a", "15:00");
+    create("daily", "20:00", { rule: { unit: "day", every: 1, basis: "schedule" } });
+    create("plain", "15:00", { planTime: null });
+    schedule.start();
+    expect(todos.sync()).toMatchObject({ settings: {}, series: [{ rule: { unit: "day", every: 1 }, endedAt: null }] });
+    expect(todos.sync().ringsHalted).toBeUndefined();
+    send("meta_set", undefined, { ringsPausedUntil: "2026-12-23T00:00", hideContentUntil: "2026-12-22T00:00" });
+    expect(todos.sync()).toMatchObject({ ringsHalted: { reason: "paused", until: "2026-12-23T00:00" }, settings: { ringsPausedUntil: "2026-12-23T00:00", hideContentUntil: "2026-12-22T00:00" } });
+    send("meta_set", undefined, { ringsPausedUntil: null });
+    prepared("INSERT INTO todo_meta(key, value) VALUES ('alerts_halted', 'true'), ('backup_at', '1797638400000')").run();
+    expect(todos.sync().ringsHalted).toEqual({ reason: "restored" });
+    expect(alerts()).toMatchObject({ alerts: [], halted: { count: 2, backupAt: 1_797_638_400_000 } });
+    send("alerts_enable");
+    expect(alerts().halted).toBeUndefined();
+    schedule.stop();
+  });
+
   it("always rings tomorrow when tomorrow was pressed, in a named zone and with reminders of its own", async () => {
     const { schedule, send, answer } = setup();
     send("create", { id: "shanghai" }, { title: "s", planDate: "2026-12-23", planTime: "09:00", planZone: "Asia/Shanghai" });
@@ -222,6 +241,17 @@ describe("todo ring answers", () => {
     expect(alerts().hideContent).toBe(false);
     closeMessageDb();
     expect(setup().alerts().hideContent).toBe(false);
+    schedule.stop();
+  });
+
+  it("takes the missed occurrence off the screen too while ringing is stopped", async () => {
+    const { alerts, schedule, create, send } = setup();
+    create("daily", "20:00", { rule: { unit: "day", every: 1, basis: "schedule" } });
+    schedule.start();
+    await until(at(22, 9));
+    expect(alerts().alerts).toMatchObject([{ missed: true }]);
+    send("meta_set", undefined, { ringsPausedUntil: "2026-12-23T00:00" });
+    expect(alerts().alerts).toEqual([]);
     schedule.stop();
   });
 });

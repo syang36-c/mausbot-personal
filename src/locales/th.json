@@ -12590,6 +12590,8 @@
   "server.todo.tomorrow": "พรุ่งนี้ {time}",
   "server.todo.afterDawn": "หลังฟ้าสาง {time}",
   "server.todo.close": "ปิด",
+  "server.todo.skip": "ข้ามครั้งนี้",
+  "server.todo.backfill": "บันทึกว่าทำแล้ว",
   "server.todo.wasYesterday": "กำหนดเมื่อวาน {time}",
   "server.todo.was": "กำหนด {date} {time}",
   "settings.notificationStatus.off": "การแจ้งเตือนยังไม่เปิด",

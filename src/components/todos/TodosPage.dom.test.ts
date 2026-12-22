@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { groupTodos, type TodoItem } from "../../../shared/todo-views";
 import { publishLiveFrame } from "@/lib/live-events";
+import en from "@/locales/en.json";
+import zh from "@/locales/zh.json";
 import { BotEditorStore, initialState } from "@/state/store";
 import { TodosPage } from "./TodosPage";
 
@@ -38,18 +41,18 @@ async function open(onTestFinished: (fn: () => void) => void) {
   document.body.append(host);
   const root = createRoot(host);
   onTestFinished(() => act(() => root.unmount()));
-  const value = { state: initialState, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
+  const value = { state: { ...initialState, connected: true }, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
   await act(async () => root.render(createElement(BotEditorStore, { value, children: createElement(TodosPage) })));
   await settle();
   const titles = (name: string) => [...host.querySelectorAll(`[data-todo-group="${name}"] [data-todo-title]`)].map((el) => el.textContent);
-  const press = (label: string) => act(async () => { [...host.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)!.click(); });
-  const input = () => host.querySelector("input")!;
+  const press = (label: string) => act(async () => { [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)!.click(); });
+  const input = () => host.querySelector("textarea")!;
   const enter = async (text: string) => {
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), text);
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input(), text);
       input().dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => { input().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
     await settle();
   };
   return { host, titles, press, input, enter };
@@ -80,14 +83,19 @@ it("puts each todo in its column", async ({ onTestFinished }) => {
 
   answers.push(sync(6, DAY, { full: true }));
   const page = await open(onTestFinished);
-  expect(page.titles("today")).toEqual(["due today", "planned today", "earlier"]);
-  expect(page.titles("later")).toEqual(["tomorrow", "undated"]);
-  expect(page.titles("done")).toEqual(["finished"]);
+  expect(page.titles("today")).toEqual(["due today", "planned today"]);
+  expect(page.titles("earlier")).toEqual(["earlier"]);
+  await page.press("Later");
+  expect(page.titles("tomorrow")).toEqual(["tomorrow"]);
+  expect(page.titles("undated")).toEqual(["undated"]);
+  await page.press("Done");
+  expect(page.titles("1970-01-01")).toEqual(["finished"]);
 });
 
 it("pulls once for newer changes and replaces everything under a new epoch", async ({ onTestFinished }) => {
   answers.push(sync(2, [row("old")], { full: true }));
   const page = await open(onTestFinished);
+  await page.press("Later");
   const frames = async (...seqs: number[]) => {
     await act(async () => { for (const todoSeq of seqs) publishLiveFrame({ kind: "todos", todoSeq }); });
     await settle();
@@ -97,10 +105,10 @@ it("pulls once for newer changes and replaces everything under a new epoch", asy
   answers.push(sync(5, [row("new")]));
   await frames(3, 4, 5);
   expect(asked.map((request) => request.path)).toEqual(["/api/todos", "/api/todos?since=2&epoch=e1"]);
-  expect(page.titles("later")).toEqual(["old", "new"]);
+  expect(page.titles("undated")).toEqual(["old", "new"]);
   answers.push(sync(9, [row("restored")], { epoch: "e2", full: true }));
   await frames(9);
-  expect(page.titles("later")).toEqual(["restored"]);
+  expect(page.titles("undated")).toEqual(["restored"]);
 });
 
 it("writes a todo, finishes it, undoes that, and keeps the words when saving fails", async ({ onTestFinished }) => {
@@ -108,21 +116,22 @@ it("writes a todo, finishes it, undoes that, and keeps the words when saving fai
   const page = await open(onTestFinished);
   const applied = (seq: number, todos: TodoItem[]) => sync(seq, todos, { results: [{ opId: "x", status: "applied" }] });
 
-  answers.push(applied(1, [row("买药")]));
+  const bought = row("买药", { planDate: "2026-12-21" });
+  answers.push(applied(1, [bought]));
   await page.enter("买药");
-  expect(page.titles("later")).toEqual(["买药"]);
+  expect(page.titles("today")).toEqual(["买药"]);
   expect(page.input().value).toBe("");
   expect(asked[1]!.ops).toMatchObject([{ kind: "create", fields: { title: "买药" } }]);
 
-  answers.push(applied(2, [row("买药", { state: "done", closedAt: 2 })]), applied(3, [row("买药")]));
+  answers.push(applied(2, [{ ...bought, state: "done", closedAt: 2 }]), applied(3, [bought]));
   await page.press("Done: 买药");
   await settle();
-  expect(page.titles("done")).toEqual(["买药"]);
+  expect(page.titles("today")).toEqual(["买药"]);
   await page.press("Undo");
   await settle();
   expect(asked.slice(2).map((request) => request.ops![0]!.kind)).toEqual(["done", "undo"]);
   expect(asked[3]!.ops![0]!.fields).toEqual({ batchId: asked[2]!.batchId });
-  expect(page.titles("later")).toEqual(["买药"]);
+  expect(page.titles("today")).toEqual(["买药"]);
 
   answers.push(new Error("offline"));
   await page.enter("交房租");
@@ -136,10 +145,10 @@ it("writes a todo, finishes it, undoes that, and keeps the words when saving fai
 });
 
 it("undoes the finish though its circle was pressed twice", async ({ onTestFinished }) => {
-  answers.push(sync(1, [row("买药")], { full: true }));
+  answers.push(sync(1, [row("买药", { planDate: "2026-12-21" })], { full: true }));
   const page = await open(onTestFinished);
-  const done = [row("买药", { state: "done", closedAt: 2 })];
-  answers.push(sync(2, done, { results: [{ opId: "x", status: "applied" }] }), sync(2, done, { results: [{ opId: "y", status: "already" }] }), sync(3, [row("买药")], { results: [{ opId: "z", status: "applied" }] }));
+  const done = [row("买药", { state: "done", closedAt: 2, planDate: "2026-12-21" })];
+  answers.push(sync(2, done, { results: [{ opId: "x", status: "applied" }] }), sync(2, done, { results: [{ opId: "y", status: "already" }] }), sync(3, [row("买药", { planDate: "2026-12-21" })], { results: [{ opId: "z", status: "applied" }] }));
   await act(async () => {
     const circle = page.host.querySelector<HTMLButtonElement>('[aria-label="Done: 买药"]')!;
     circle.click(); circle.click();
@@ -170,9 +179,18 @@ it("reads again by itself after a failed read, and gives up on a request that ha
   answers.push(new Error("offline"), sync(1, [row("买药")], { full: true }));
   const page = await open(onTestFinished);
   await settle();
-  expect(page.titles("later")).toEqual(["买药"]);
+  await page.press("Later");
+  expect(page.titles("undated")).toEqual(["买药"]);
   expect(page.host.querySelector('[role="alert"]')).toBeNull();
   answers.push(new Error("offline"));
   await page.enter("交房租");
+  await settle();
   expect(asked.map((request) => request.signal instanceof AbortSignal)).toEqual([true, true, true]);
+});
+
+it("has words in both languages for every refusal the server can give", () => {
+  const union = /type RefusalCode = ([^;]+);/.exec(readFileSync("server/todo/tx.ts", "utf8"))![1]!;
+  const codes = [...union.matchAll(/"(\w+)"/g)].map((match) => match[1]!);
+  expect(codes).toContain("not_allowed");
+  for (const words of [en, zh] as Array<Record<string, string>>) expect(codes.filter((code) => !words[`todos.refused.${code}`])).toEqual([]);
 });

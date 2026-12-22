@@ -4380,6 +4380,8 @@
   "server.todo.tomorrow": "Demain {time}",
   "server.todo.afterDawn": "Au lever du jour {time}",
   "server.todo.close": "Fermer",
+  "server.todo.skip": "Passer cette fois",
+  "server.todo.backfill": "Marquer comme fait",
   "server.todo.wasYesterday": "Prévu hier {time}",
   "server.todo.was": "Prévu le {date} {time}",
   "githubSignIn.title": "Connexion à GitHub",

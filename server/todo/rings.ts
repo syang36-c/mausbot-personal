@@ -1,9 +1,10 @@
 // Which rings a todo should have (todo-system-design/1-model.md §2.4, §4.1, §6).
-import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import { zonedInstant } from "../host/check-back-time.ts";
-import { readMeta, readOpenTodos, type TodoRow } from "./rows.ts";
+import { nextDate } from "../../shared/todo-rule.ts";
+import { occurrenceId, parseRule, uuid5 } from "./recurrence.ts";
+import { readLiveSeries, readMeta, readOpenTodos, readTodo, type SeriesRow, type TodoRow } from "./rows.ts";
 
 const MINUTE = 60_000;
 const DAY_MS = 24 * 60 * MINUTE;
@@ -71,22 +72,49 @@ export function soundsFor(todo: TodoRow, ring: { def: string; wall: string }): n
   return main && main.def === ring.def && main.wall.slice(11) === ring.wall.slice(11) ? INSIST_SOUNDS : [0];
 }
 
-/** UUIDv5 in the todo's namespace, so every device names a ring alike. */
-function ringId(todoId: string, name: string): string {
-  const hex = todoId.replace(/-/g, "");
-  const namespace = /^[0-9a-f]{32}$/i.test(hex) ? Buffer.from(hex, "hex") : Buffer.from(todoId);
-  const bytes = createHash("sha1").update(namespace).update(name).digest().subarray(0, 16);
-  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-  return bytes.toString("hex").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+/** What a series gives the occurrence of `date`: the rule sets the due date, or the plan date where there is none. */
+export function occurrenceFields(series: SeriesRow, date: string) {
+  const { hasDue, leadDays, ...fields } = series.template as Pick<TodoRow, "title" | "note" | "listId" | "planTime" | "planZone" | "timeAssumed" | "dueTime" | "dueZone" | "reminders" | "loud" | "insist" | "links"> & { hasDue: boolean; leadDays: number | null };
+  return { ...fields, dueDate: hasDue ? date : null, planDate: !hasDue ? date : leadDays === null ? null : addDays(date, -leadDays) };
+}
+
+/** The day an occurrence comes into "today". */
+export const enters = (todo: { planDate: string | null; dueDate: string | null }) => (todo.planDate ?? todo.dueDate)!;
+
+/** The rule's next day after `date`, not before `today`; none once the series is over. */
+export function nextOf(series: SeriesRow, date: string, today: string): string | null {
+  const next = series.endedAt === null ? nextDate(parseRule(series.rule)!, date, today) : null;
+  return next && (!series.endsOn || next <= series.endsOn) ? next : null;
+}
+
+interface Planned { todo: TodoRow; virtual?: boolean; /** No ring before this day. */ from?: string; /** The next one's day, where daily rounds stop. */ before?: string }
+
+/** Each todo, and the occurrences not made yet of each series that goes by the calendar. */
+function withComing(todos: TodoRow[], series: SeriesRow[], now: number, zone: string): Planned[] {
+  const planned: Planned[] = todos.map((todo) => ({ todo }));
+  const horizon = addDays(localWall(now, zone).slice(0, 10), HORIZON_DAYS);
+  for (const each of series) {
+    const current = planned.find(({ todo }) => todo.seriesId === each.id && todo.state === "open" && todo.deletedAt === null);
+    if (!current || parseRule(each.rule)!.basis !== "schedule") continue;
+    let last = current;
+    for (let date = nextOf(each, current.todo.occurrenceDate!, ""); date; date = nextOf(each, date, "")) {
+      const todo = { ...current.todo, ...occurrenceFields(each, date), id: occurrenceId(each.id, date), occurrenceDate: date };
+      const from = enters(todo);
+      last.before = from;
+      if (from > horizon) break;
+      // shortcut: a reminder ahead of the day a coming one enters "today" waits until it is made.
+      planned.push(last = { todo, virtual: true, from });
+    }
+  }
+  return planned;
 }
 
 /** The rings still to come: 30 days and 200 of them, plus each todo's next one. */
-export function planRings({ todos, now, zone, haltedUntil }: { todos: TodoRow[]; series: object[]; now: number; zone: string; haltedUntil: string | null }): PlannedRing[] {
+export function planRings({ todos, series, now, zone, haltedUntil }: { todos: TodoRow[]; series: SeriesRow[]; now: number; zone: string; haltedUntil: string | null }): PlannedRing[] {
   const until = haltedUntil ? wallInstant(haltedUntil, zone) : 0;
   const planned: PlannedRing[] = [];
   const next = new Set<PlannedRing>();
-  for (const todo of todos) {
+  for (const { todo, virtual, from, before } of withComing(todos, series, now, zone)) {
     if (todo.state !== "open" || todo.deletedAt !== null) continue;
     const daily = todo.insist && !todo.once;
     const own = new Map<number, PlannedRing>();
@@ -96,12 +124,12 @@ export function planRings({ todos, now, zone, haltedUntil }: { todos: TodoRow[];
       for (let day = first; day <= first + (daily ? HORIZON_DAYS + 2 : 0); day++) {
         const wall = addMinutes(reminder.wall, day * 24 * 60);
         const dueAt = wallInstant(wall, at);
-        if (dueAt <= now || dueAt < until || own.has(dueAt)) continue;
-        own.set(dueAt, { ...reminder, id: ringId(todo.id, `${reminder.def}|${wall}`), todoId: todo.id, seriesId: todo.seriesId, occurrenceDate: todo.occurrenceDate, wall, dueAt });
+        if (dueAt <= now || dueAt < until || own.has(dueAt) || (from && wall.slice(0, 10) < from) || (daily && before && wall.slice(0, 10) >= before)) continue;
+        own.set(dueAt, { ...reminder, id: uuid5(todo.id, `${reminder.def}|${wall}`), todoId: todo.id, seriesId: todo.seriesId, occurrenceDate: todo.occurrenceDate, wall, dueAt });
       }
     }
     const earliest = own.get(Math.min(...own.keys()));
-    if (earliest) next.add(earliest);
+    if (earliest && !virtual) next.add(earliest);
     planned.push(...own.values());
   }
   planned.sort((a, b) => a.dueAt - b.dueAt);
@@ -143,7 +171,7 @@ export function pausedUntil(db: DatabaseSync, key: "rings_paused_until" | "hide_
   return wall && wallInstant(wall, zone) > now ? wall : null;
 }
 
-interface LiveRing { id: string; todo_id: string; kind: string; def: string; wall: string; zone: string | null; due_at: number; state: string }
+interface LiveRing { id: string; todo_id: string; series_id: string | null; kind: string; def: string; wall: string; zone: string | null; due_at: number; state: string }
 
 /** Brings `todo_rings` to what the todos now ask for, inside the caller's transaction. A ring that was answered stays
  * answered: the same todo, definition and wall time is never rung twice, whatever the zone says then. */
@@ -158,14 +186,19 @@ export function syncRings(db: DatabaseSync, now: number, zone: string): void {
       attempt = 0, closed_attempt = NULL, sent_at = NULL, shown_at = NULL, shown_on = NULL, shown_attempt = NULL, answered_at = NULL, answer = NULL, answered_by = NULL
     WHERE todo_rings.state = 'void' OR (todo_rings.state = 'waiting' AND todo_rings.due_at <> ?9)`);
 
-  const planned = planRings({ todos: [...todos.values()], series: [], now, zone, haltedUntil });
+  const planned = planRings({ todos: [...todos.values()], series: readLiveSeries(db), now, zone, haltedUntil });
   const wanted = new Set(planned.map((ring) => ring.id));
-  const live = db.prepare("SELECT id, todo_id, kind, def, wall, zone, due_at, state FROM todo_rings WHERE state IN ('waiting', 'ringing')").all() as unknown as LiveRing[];
+  const live = db.prepare("SELECT id, todo_id, series_id, kind, def, wall, zone, due_at, state FROM todo_rings WHERE state IN ('waiting', 'ringing')").all() as unknown as LiveRing[];
   for (const ring of live) {
     const todo = todos.get(ring.todo_id);
-    if (todo && until && (ring.state === "ringing" || ring.due_at < until)) { silence.run("paused", now, ring.id); continue; }
+    if ((todo || ring.series_id) && until && (ring.state === "ringing" || ring.due_at < until)) { silence.run("paused", now, ring.id); continue; }
     if (todo && ring.kind === "snooze") continue;
-    if (todo && wanted.has(ring.id)) continue;
+    if (wanted.has(ring.id)) continue;
+    if (!todo && ring.series_id) {
+      const row = readTodo(db, ring.todo_id);
+      // A missed occurrence keeps what has come due, and one the handover is about to make its rings.
+      if (row ? row.state === "missed" && row.deletedAt === null && (ring.state === "ringing" || ring.due_at <= now || ring.kind === "snooze") : ring.state === "waiting" && ring.due_at <= now) continue;
+    }
     // One already due is not in the plan of what is to come: ask again from just before it.
     const dueAt = wallInstant(ring.wall, ring.zone ?? zone);
     const before = Math.min(dueAt, ring.due_at) - 1;

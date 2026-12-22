@@ -46,7 +46,8 @@ beforeEach(() => {
   state = { ...initialState, connected: true, hydrated: true, activeView: "chat" };
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    if (!String(url).includes("/api/todos")) return new Promise(() => {});
+    // Only what is sent counts: the sidebar's own read of the list is not the popup's.
+    if (!String(url).includes("/api/todos/ops")) return new Promise(() => {});
     const body = JSON.parse(String(init?.body ?? "null"));
     posted.push({ path: String(url), method: init?.method, body });
     if (hang) return new Promise(() => {});

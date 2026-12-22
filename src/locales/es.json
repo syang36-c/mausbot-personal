@@ -6945,6 +6945,8 @@
   "server.todo.tomorrow": "Mañana {time}",
   "server.todo.afterDawn": "Al amanecer {time}",
   "server.todo.close": "Cerrar",
+  "server.todo.skip": "Omitir esta vez",
+  "server.todo.backfill": "Marcar como hecho",
   "server.todo.wasYesterday": "Era ayer {time}",
   "server.todo.was": "Era el {date} {time}",
   "githubSignIn.title": "Inicio de sesión en GitHub",

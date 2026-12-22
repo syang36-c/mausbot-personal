@@ -8137,6 +8137,8 @@
   "server.todo.tomorrow": "내일 {time}",
   "server.todo.afterDawn": "날이 밝으면 {time}",
   "server.todo.close": "닫기",
+  "server.todo.skip": "이번은 건너뛰기",
+  "server.todo.backfill": "완료로 기록",
   "server.todo.wasYesterday": "원래 어제 {time}",
   "server.todo.was": "원래 {date} {time}",
   "githubSignIn.title": "GitHub 로그인",

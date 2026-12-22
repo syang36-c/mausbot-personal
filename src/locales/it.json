@@ -13202,6 +13202,8 @@
   "server.todo.tomorrow": "Domani {time}",
   "server.todo.afterDawn": "Dopo l'alba {time}",
   "server.todo.close": "Chiudi",
+  "server.todo.skip": "Salta questa volta",
+  "server.todo.backfill": "Segna come fatto",
   "server.todo.wasYesterday": "Previsto ieri {time}",
   "server.todo.was": "Previsto il {date} {time}",
   "teamNews.eyebrow": "Novità nella modalità Team",

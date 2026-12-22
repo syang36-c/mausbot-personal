@@ -5270,6 +5270,8 @@
   "server.todo.tomorrow": "Morgen {time}",
   "server.todo.afterDawn": "Nach Tagesanbruch {time}",
   "server.todo.close": "Schließen",
+  "server.todo.skip": "Dieses Mal überspringen",
+  "server.todo.backfill": "Nachträglich erledigt",
   "server.todo.wasYesterday": "Fällig gestern {time}",
   "server.todo.was": "Fällig am {date} {time}",
   "places.newBotOn": "Neuer Bot auf {name}",

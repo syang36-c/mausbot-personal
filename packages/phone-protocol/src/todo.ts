@@ -6,7 +6,9 @@ export type TodoOp = { opId: string; at: number; kind: string; target?: { id?: s
 /** `POST /api/todos/ops`, at most 50 ops. With `batchId` they commit and undo as one; without it each on its own. */
 export type TodoOpsRequest = { batchId?: string; sentAt: number; ops: TodoOp[] };
 
-export type TodoOpResult = { opId: string; status: "applied" | "already" | "ignored" | "gone" | "stale" | "confirm" | "rejected"; code?: string; text?: string; todoId?: string };
+export type TodoOpResult = { opId: string; status: "applied" | "already" | "ignored" | "gone" | "stale" | "confirm" | "rejected"; code?: string; text?: string; todoId?: string;
+  /** Of an `undo`: titles of up to five rows left alone because they changed since, and how many there are in all. */
+  kept?: string[]; keptCount?: number };
 
 export type TodoCard = { kind: "saved" | "confirm" | "ask" | "morning" | "wrapup" | "suggest" | "takeover"; batchId?: string; date?: string; head?: string; source?: string; why?: string; items: Array<{ todoId?: string; opId?: string; title: string; before?: string; after?: string; basis?: string; section?: "due" | "review" | "heard" }> };
 

@@ -153,6 +153,35 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     ],
   },
   {
+    category: "Todos",
+    items: [
+      {
+        id: "todos-done",
+        description: "Complete the focused to-do",
+        macKeys: ["Space"],
+        winKeys: ["Space"],
+      },
+      {
+        id: "todos-reschedule",
+        description: "Reschedule the focused to-do",
+        macKeys: ["D"],
+        winKeys: ["D"],
+      },
+      {
+        id: "todos-search",
+        description: "Search to-dos",
+        macKeys: ["/ or ⌘F"],
+        winKeys: ["/ or Ctrl+F"],
+      },
+      {
+        id: "todos-move",
+        description: "Move the focused to-do or step up / down",
+        macKeys: ["⌥", "↑ / ↓"],
+        winKeys: ["Alt", "↑ / ↓"],
+      },
+    ],
+  },
+  {
     category: "Calls",
     items: [
       {
@@ -191,6 +220,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
 const CATEGORY_KEY: Record<string, LocaleKey> = {
   Navigation: "shortcuts.category.navigation",
   "Chat & Composer": "shortcuts.category.chat",
+  Todos: "shortcuts.category.todos",
   Calls: "shortcuts.category.calls",
   "Management & Groups": "shortcuts.category.groups",
 };

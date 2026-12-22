@@ -14660,6 +14660,8 @@
   "server.todo.tomorrow": "明天 {time}",
   "server.todo.afterDawn": "天亮後 {time}",
   "server.todo.close": "關閉",
+  "server.todo.skip": "跳過這次",
+  "server.todo.backfill": "補記完成",
   "server.todo.wasYesterday": "原定 昨天 {time}",
   "server.todo.was": "原定 {date} {time}",
   "devicesPage.atelierLine": "智慧體工坊（全螢幕）：{url}",

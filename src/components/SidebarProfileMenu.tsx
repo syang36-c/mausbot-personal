@@ -303,6 +303,8 @@ export function connectPhoneItem(state: PhonePlaceState, onSelect: () => void): 
   return { key: "connect-phone", label: t("sidebar.menu.connectPhone"), icon: <QrCode size={16} />, onSelect };
 }
 
+const kbItem = (activeView: string, onSelect: () => void): SidebarMenuItem => ({ key: "kb", label: t("sidebar.nav.kb"), icon: <BookOpen size={16} />, active: activeView === "kb", onSelect });
+
 export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, atelier, onTeamMap, onFiles, onKb, onPublishedApps, onSkillBurgers, onTeamFiles, archived }: {
   activeView: string;
   automationsNeedYou: boolean;
@@ -326,7 +328,7 @@ export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, a
     ...(atelier ? [{ key: "agent-atelier", label: t("sidebar.nav.agentAtelier"), icon: <Building2 size={16} />, active: activeView === "chat" && atelier.open, onSelect: atelier.onSelect }] : []),
     ...(onTeamMap ? [{ key: "team-map", label: t("sidebar.nav.teamMap"), icon: <UsersRound size={16} />, active: activeView === "team-map", onSelect: onTeamMap }] : []),
     ...(onFiles ? [{ key: "files", label: t("sidebar.nav.files"), icon: <FolderOpen size={16} />, active: activeView === "files", onSelect: onFiles }] : []),
-    ...(onKb ? [{ key: "kb", label: t("sidebar.nav.kb"), icon: <BookOpen size={16} />, active: activeView === "kb", onSelect: onKb }] : []),
+    ...(onKb ? [kbItem(activeView, onKb)] : []),
     ...(onPublishedApps ? [{ key: "published-apps", label: t("sidebar.nav.publishedApps"), icon: <Rocket size={16} />, active: activeView === "published-apps", onSelect: onPublishedApps }] : []),
     ...(onSkillBurgers ? [{ key: "skill-burgers", label: t("skillBurger.list.title"), icon: <Hamburger size={16} />, active: activeView === "skill-burgers", onSelect: onSkillBurgers }] : []),
     ...(onTeamFiles ? [{ key: "team-files", label: t("sidebar.nav.teamFiles"), icon: <FolderTree size={16} />, active: activeView === "team-files", onSelect: onTeamFiles }] : []),
@@ -470,6 +472,7 @@ export function profileMenuItems({
   switchPlace = null,
   accounts = [],
   simple,
+  kb = null,
   onSettings,
   onShortcuts,
   onAbout,
@@ -488,6 +491,8 @@ export function profileMenuItems({
   /** the move to My Cloud's own rows, first of all (AccountMove) */
   move?: SidebarMenuItem[];
   header: AccountHeader;
+  /** Advanced's way to the knowledge base from a page with no chat header; Simple has it among its tools */
+  kb?: SidebarMenuItem | null;
   /** a team's Invite people, for its Owner and Admins: under the header */
   invite?: (() => void) | null;
   plan?: SidebarMenuItem | null;
@@ -538,7 +543,7 @@ export function profileMenuItems({
   const devices = connectPhone ? null : phone;
   const groups = simple
     ? [move, present(raised), present(account, inviting), present(devices, connectPhone, settings), simple.tools, present(plan, switchPlace), present(news, support), out]
-    : [move, present(raised), present(account, inviting), present(devices, connectPhone, settings, plan), present(switchPlace, news, support), out];
+    : [move, present(raised), present(account, inviting), present(devices, connectPhone, settings, plan), present(kb), present(switchPlace, news, support), out];
   return groups.filter((group) => group.length > 0)
     .flatMap((group, at) => group.map((item, index) => (at > 0 && index === 0 ? { ...item, separatorBefore: true } : item)));
 }
@@ -720,6 +725,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
       ? { key: "switch-place", label: t("sidebar.menu.switchPlace"), icon: <ArrowLeftRight size={16} />, chevron: true, onSelect: account.place.openMenu } : null,
     accounts: accountMenuItems(accounts),
     ...(account ? { simple: { tools } } : {}),
+    kb: !account && desktop && isOwnerOrAdmin(session) ? kbItem(activeView, () => dispatch({ type: "showKb" })) : null,
     onSettings: () => openSettings("overview"),
     ...help.actions,
     announcements: { unread: news.unread, active: activeView === "announcements", onSelect: () => dispatch({ type: "showAnnouncements" }) },

@@ -2133,6 +2133,8 @@
   "server.todo.tomorrow": "فردا {time}",
   "server.todo.afterDawn": "بعد از سپیده {time}",
   "server.todo.close": "بستن",
+  "server.todo.skip": "رد کردن این بار",
+  "server.todo.backfill": "ثبت به‌عنوان انجام‌شده",
   "server.todo.wasYesterday": "موعد دیروز {time}",
   "server.todo.was": "موعد {date} {time}",
   "settings.notificationStatus.off": "اعلان‌ها هنوز روشن نیستند",

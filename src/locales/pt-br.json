@@ -14423,6 +14423,8 @@
   "server.todo.tomorrow": "Amanhã {time}",
   "server.todo.afterDawn": "Ao amanhecer {time}",
   "server.todo.close": "Fechar",
+  "server.todo.skip": "Pular desta vez",
+  "server.todo.backfill": "Marcar como feito",
   "server.todo.wasYesterday": "Era ontem {time}",
   "server.todo.was": "Era em {date} {time}",
   "devicesPage.atelierLine": "Ateliê de agentes, tela cheia: {url}",

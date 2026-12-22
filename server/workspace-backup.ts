@@ -831,7 +831,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest, preflig
       if (!preflight && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'todo_meta'").get()) {
         const meta = db.prepare("INSERT INTO todo_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
         meta.run("epoch", JSON.stringify(randomUUID()));
-        meta.run("alerts_halted", "true");
+        meta.run("alerts_halted", "true"); meta.run("backup_at", JSON.stringify(Date.parse(manifest.summary.createdAt)));
       }
       db.exec("COMMIT");
     } finally { db.close(); }

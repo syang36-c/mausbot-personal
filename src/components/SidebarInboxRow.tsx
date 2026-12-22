@@ -7,6 +7,9 @@ import { useTeamPeople } from "@/state/team-people";
 import { activityUnread, forYouCount, inboxFixes } from "./inbox/inbox-view";
 import { inboxAttentionEntries, unreadConversations } from "./inbox/InboxActive";
 
+/** An icon in Advanced's top bar, sized as its + button. */
+export const TOP_BAR_ICON = "flex size-8 shrink-0 items-center justify-center rounded-full text-ink-secondary hover:bg-ink/[0.06] hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
+
 type InboxEntry = { count: number; activity: boolean; shown: string; label: string; open: boolean; toggle: () => void };
 
 function useInboxEntry(onOpened?: () => void): InboxEntry | null {
@@ -65,7 +68,7 @@ export function SidebarInboxRow({ icons, top = false, large, running, onOpened }
   if (!entry) return null;
   if (top) {
     return <InboxIconButton entry={entry} iconSize={16} running={running}
-      className={cn("relative flex size-8 shrink-0 items-center justify-center rounded-full text-ink-secondary hover:bg-ink/[0.06] hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus", entry.open && "bg-ink/[0.08] text-ink")} />;
+      className={cn("relative", TOP_BAR_ICON, entry.open && "bg-ink/[0.08] text-ink")} />;
   }
   if (icons) {
     return <InboxIconButton entry={entry} iconSize={20} running={running} bigDot

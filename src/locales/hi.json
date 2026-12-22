@@ -4236,6 +4236,8 @@
   "server.todo.tomorrow": "कल {time}",
   "server.todo.afterDawn": "सुबह होने पर {time}",
   "server.todo.close": "बंद करें",
+  "server.todo.skip": "इस बार छोड़ें",
+  "server.todo.backfill": "पूरा हुआ दर्ज करें",
   "server.todo.wasYesterday": "कल {time} देय था",
   "server.todo.was": "{date} {time} देय था",
   "githubSignIn.title": "GitHub साइन-इन",

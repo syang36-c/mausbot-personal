@@ -35,6 +35,11 @@ describe("keyboard-shortcuts", () => {
     expect(shortcutDescription(items.find((item) => item.id === "toggle-sidebar")!)).toBe("Recolher ou expandir a barra lateral");
   });
 
+  it("lists the todo page's keys under their own heading", () => {
+    const group = SHORTCUT_GROUPS.find((each) => each.category === "Todos")!;
+    expect(group.items.map((item) => item.id)).toEqual(["todos-done", "todos-reschedule", "todos-search", "todos-move"]);
+  });
+
   it("keeps an uncatalogued shortcut's own description", () => {
     setLocale("pt-br");
     expect(shortcutDescription({ id: "future-shortcut", description: "Future action", macKeys: [], winKeys: [] })).toBe("Future action");

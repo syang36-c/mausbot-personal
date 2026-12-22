@@ -6,26 +6,43 @@ import type { TodoAlerts, TodoOp, TodoOpResult, TodoSync } from "../../shared/to
 import { listenLiveFrames } from "@/lib/live-events";
 import { desktopShowsOtherServer } from "@/lib/other-server";
 import { randomUuid } from "@/lib/random-uuid";
-import { api, retryRequest } from "@/state/api";
+import { api, ApiError, retryRequest } from "@/state/api";
+
+/** This page may not read the todos, so asking again changes nothing. */
+const REFUSED = new Set([401, 403, 404]);
 
 // One request waits for the one before it, so one that hangs must end.
 const TIMEOUT_MS = 10_000;
 
-export interface Todos { epoch: string; seq: number; personZone: string; byId: ReadonlyMap<string, TodoItem> }
+export interface Todos {
+  epoch: string; seq: number; personZone: string; byId: ReadonlyMap<string, TodoItem>;
+  series: ReadonlyMap<string, unknown>;
+  lists: Array<{ id: string; name: string }>;
+  rings: TodoSync["rings"]; ringsHalted?: TodoSync["ringsHalted"]; halted?: TodoAlerts["halted"];
+  settings: { hideContentUntil?: string | null };
+}
 
 function merge(held: Todos | null, sync: TodoSync): Todos {
   const replace = sync.full || held?.epoch !== sync.epoch;
   const byId = new Map(replace ? [] : held!.byId);
   for (const id of sync.deleted) byId.delete(id);
   for (const todo of sync.todos as TodoItem[]) byId.set(todo.id, todo);
-  return { epoch: sync.epoch, seq: sync.seq, personZone: sync.personZone, byId };
+  const series = new Map(replace ? [] : held!.series);
+  for (const each of (sync.series ?? []) as Array<{ id: string }>) series.set(each.id, each);
+  for (const id of sync.deleted) series.delete(id);
+  return {
+    epoch: sync.epoch, seq: sync.seq, personZone: sync.personZone, byId, series,
+    lists: (sync.lists ?? []) as Todos["lists"],
+    rings: sync.rings ?? [], ringsHalted: sync.ringsHalted, halted: sync.alerts?.halted,
+    settings: (sync.settings ?? {}) as Todos["settings"],
+  };
 }
 
 const postOps = (request: unknown, query = "") => api<TodoSync>(`/api/todos/ops${query}`, {
   timeoutMs: TIMEOUT_MS, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
 });
 
-function todoClient(changed: (todos: Todos | null, unreadable: boolean) => void) {
+function todoClient(changed: (todos: Todos | null, unreadable: boolean, refused?: boolean) => void) {
   let held: Todos | null = null;
   let open = true;
   // One request at a time, so answers land in order and each asks from what the last one left.
@@ -37,21 +54,47 @@ function todoClient(changed: (todos: Todos | null, unreadable: boolean) => void)
   };
   const query = () => (held ? `?since=${held.seq}&epoch=${encodeURIComponent(held.epoch)}` : "");
   const take = (sync: TodoSync) => changed((held = merge(held, sync)), false);
+  const isRefused = (error: unknown) => error instanceof ApiError && REFUSED.has(error.status);
+  /** `upTo`: skip when an earlier request already brought it. */
+  const read = (upTo?: number) => run(async () => {
+    if (upTo !== undefined && held && held.seq >= upTo) return;
+    try { take(await api<TodoSync>(`/api/todos${query()}`, { timeoutMs: TIMEOUT_MS })); }
+    catch (error) { changed(held, true, isRefused(error)); throw error; }
+  });
+  let retrying = false;
+  /** At most 50 ops a request; the same `batchId` still undoes them all. Fewer results than ops: a later request did not get through. */
+  const submitMany = (ops: Array<Omit<TodoOp, "opId" | "at">>, batchId?: string): Promise<TodoOpResult[]> => run(async () => {
+    const at = Date.now();
+    const results: TodoOpResult[] = [];
+    for (let from = 0; from < ops.length; from += 50) {
+      try {
+        const sync = await postOps({ batchId, sentAt: at, ops: ops.slice(from, from + 50).map((op) => ({ ...op, opId: randomUuid(), at })) }, query());
+        take(sync);
+        results.push(...sync.results!);
+      } catch (error) {
+        if (!from) throw error;
+        break;
+      }
+    }
+    return results;
+  });
   return {
-    /** `upTo`: skip when an earlier request already brought it. */
-    pull: (upTo?: number) => retryRequest(() => open, () => run(async () => {
-      if (upTo !== undefined && held && held.seq >= upTo) return;
-      try { take(await api<TodoSync>(`/api/todos${query()}`, { timeoutMs: TIMEOUT_MS })); }
-      catch (error) { changed(held, true); throw error; }
-    })),
+    /** Reads now. A failure starts the one chain of retries, unless it is already going or the answer was a refusal. */
+    pull: (upTo?: number) => {
+      if (retrying) return void read(upTo).catch(() => {});
+      retrying = true;
+      retryRequest(() => open, () => read(upTo).then(
+        () => { retrying = false; },
+        (error: unknown) => {
+          retrying = !isRefused(error) && open;
+          if (!isRefused(error)) throw error;
+        },
+      ));
+    },
     /** A failed read is tried again only while the page is open. */
     setOpen: (next: boolean) => { open = next; },
-    submit: (op: Omit<TodoOp, "opId" | "at">, batchId?: string): Promise<TodoOpResult> => run(async () => {
-      const at = Date.now();
-      const sync = await postOps({ batchId, sentAt: at, ops: [{ ...op, opId: randomUuid(), at }] }, query());
-      take(sync);
-      return sync.results![0]!;
-    }),
+    submit: async (op: Omit<TodoOp, "opId" | "at">, batchId?: string): Promise<TodoOpResult> => (await submitMany([op], batchId))[0]!,
+    submitMany,
   };
 }
 
@@ -81,8 +124,8 @@ function followAlerts(draw: (alerts: TodoAlerts) => void, forwarded: { current: 
 }
 
 export function useTodos() {
-  const [{ todos, unreadable }, setState] = useState<{ todos: Todos | null; unreadable: boolean }>({ todos: null, unreadable: false });
-  const [client] = useState(() => todoClient((todos, unreadable) => setState({ todos, unreadable })));
+  const [{ todos, unreadable, refused }, setState] = useState<{ todos: Todos | null; unreadable: boolean; refused: boolean }>({ todos: null, unreadable: false, refused: false });
+  const [client] = useState(() => todoClient((todos, unreadable, refused = false) => setState({ todos, unreadable, refused })));
   useEffect(() => {
     const stop = listenLiveFrames({
       onFrame: (frame) => { if (frame.kind === "todos") client.pull(frame.todoSeq); },
@@ -92,7 +135,7 @@ export function useTodos() {
     client.pull();
     return () => { stop(); client.setOpen(false); };
   }, [client]);
-  return { todos, unreadable, submit: client.submit };
+  return { todos, unreadable, refused, submit: client.submit, submitMany: client.submitMany };
 }
 
 /** The app shell's copy, which reads no list and only follows what is ringing. */

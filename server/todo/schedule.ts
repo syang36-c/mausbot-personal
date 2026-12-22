@@ -38,13 +38,13 @@ function ringEvent(db: DatabaseSync, todoId: string, ringId: string, now: number
 /** Moves one due row on; true when what is ringing changed. */
 function ringOne(db: DatabaseSync, ring: DueRing, now: number): boolean {
   const todo = readTodo(db, ring.todo_id);
-  if (!todo || todo.state !== "open" || todo.deletedAt !== null) {
+  if (!todo || (todo.state !== "open" && todo.state !== "missed") || todo.deletedAt !== null) {
     db.prepare("UPDATE todo_rings SET state = 'void', answer = 'elsewhere', next_at = NULL, updated_at = ? WHERE id = ?").run(now, ring.id);
     ringEvent(db, ring.todo_id, ring.id, now);
     return true;
   }
   // Sounds slept through are one sound.
-  const sounds = soundsFor(todo, ring);
+  const sounds = todo.state === "missed" ? [0] : soundsFor(todo, ring);
   const attempt = sounds.filter((minutes) => ring.due_at + minutes * MINUTE <= now).length;
   const later = sounds[attempt];
   const next = later === undefined ? null : ring.due_at + later * MINUTE;
@@ -57,6 +57,11 @@ function ringOne(db: DatabaseSync, ring: DueRing, now: number): boolean {
   if (todo.insist) {
     db.prepare(`UPDATE todo_rings SET state = 'void', answer = 'replaced', next_at = NULL, updated_at = ?1 WHERE todo_id = ?2 AND state = 'ringing'
       AND ((def = ?3 AND substr(wall, 12) = substr(?4, 12) AND wall < ?4) OR (kind = 'snooze' AND substr(wall, 1, 10) < substr(?4, 1, 10)))`).run(now, ring.todo_id, ring.def, ring.wall);
+  }
+  // Of a series' missed occurrences only the latest stays on screen, and the next ring takes its place.
+  if (todo.seriesId) {
+    db.prepare(`UPDATE todo_rings SET state = 'void', answer = 'replaced', next_at = NULL, updated_at = ? WHERE state = 'ringing' AND due_at < ?
+      AND todo_id IN (SELECT id FROM todos WHERE series_id = ? AND state = 'missed')`).run(now, ring.due_at, todo.seriesId);
   }
   ringEvent(db, ring.todo_id, ring.id, now);
   return true;
@@ -143,6 +148,7 @@ export function createTodoSchedule({ todos, now, zone, onChange, log, daily }: T
         try {
           cleanup(at);
           changed = collectOnce(at, mine);
+          changed = todos.handOver(mine) || changed;
           todos.replan(mine);
           plannedDate = date;
           plannedZone = mine;

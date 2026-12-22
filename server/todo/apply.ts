@@ -1,34 +1,17 @@
 // The one writer of todos: a command's rows, history, receipt and card commit together or not at all.
-import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 
-import type { TodoCard, TodoOp, TodoOpsRequest, TodoOpResult, TodoSync } from "../../shared/todo.ts";
-import { validZone } from "../host/check-back-time.ts";
+import type { TodoOp, TodoOpsRequest, TodoOpResult, TodoSync } from "../../shared/todo.ts";
 import { durableTransaction, withCommandReceipt } from "../message-db.ts";
 import type { Store } from "../store.ts";
 import { currentTimeZone } from "../time-zone.ts";
-import { addDays, localWall, planRings, syncRings, tomorrowSlot } from "./rings.ts";
-import { answerMissed, changedAfter, changedWithParent, eraseTodo, initMeta, insertEvent, insertTodo, isPurged, personChangedSince, readBatch, readHistory, readMeta, readPast, readPurged, readTodos, readSteps, readTodo, insertRing, readRing, updateRing, updateTodo, voidSnoozes, valueAfter, writeMeta, type RingRow, type TodoRow } from "./rows.ts";
+import { parseRule } from "./recurrence.ts";
+import { addDays, localWall, nextOf, pausedUntil, planRings, syncRings, tomorrowSlot } from "./rings.ts";
+import { answerMissed, changedAfter, changedWithParent, endedWith, eraseTodo, initMeta, insertTodo, isPurged, personChangedSince, readBatch, readHistory, readMeta, readPast, readPurged, readTodos, readSteps, readTodo, insertRing, readRing, updateRing, updateTodo, voidSnoozes, valueAfter, writeMeta, readLiveSeries, readOccurrences, readAllSeries, readSeries, insertList, readFiled, readList, readLists, updateList, type ListRow, type RingRow, type SeriesRow, type TodoRow } from "./rows.ts";
+import { changeSeries, followed, followUp, handOverSeries, newSeries, restart, resume, ruleFrom, seriesFields, templateOf, withdraw } from "./series.ts";
+import { addRow, change, checkHorizon, close, diff, DUE, PLAN, record, Refused, RESCHEDULES, same, today, todoFields, type TodoContext, type Tx } from "./tx.ts";
 
-/** Filled in by the server only, never from the request. */
-export interface TodoContext {
-  actor: "you" | "bot" | "system";
-  device?: string;
-  botId?: string;
-  /** The bot's display name at the time, kept after the bot is gone. */
-  botName?: string;
-  threadId?: string;
-  /** The person's message that said it. */
-  messageId?: string;
-  turnId?: string;
-  seenSeq?: number;
-  /** The person's own words this turn, compared with `quoted`, the line the bot cites. */
-  said?: string;
-  quoted?: string;
-  input?: { via: "typed" | "voice" | "pasted" | "image" | "file" | "forwarded"; admitted: boolean };
-  reads?: { outsideNow: boolean; silencesGuarded: boolean };
-  card?: (results: TodoOpResult[], rows: TodoRow[]) => { threadId: string; card: TodoCard; text: string } | null;
-}
+export type { TodoContext };
 
 // todo-system-design/1-model.md §9
 const MAX_OPS = 50;
@@ -36,59 +19,16 @@ const MAX_OPEN_FOR_BOT = 2000;
 const MAX_BOT_CREATES = 20;
 const MAX_BOT_NOTE = 1000;
 const MAX_STEPS = 50;
+const MAX_LISTS = 50;
 const PAGE = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UNDO_WINDOW_MS = 30 * DAY_MS;
 // An offline press older than its receipt is kept could be replayed.
 const OFFLINE_WINDOW_MS = 60 * DAY_MS;
 
-const date = z.iso.date().nullable();
-const time = z.iso.time({ precision: -1 }).nullable();
-const zone = z.string().refine(validZone).nullable();
-const base = z.enum(["plan", "due"]);
-const reminder = z.union([
-  z.object({ base, minutes: z.number().int().min(0).max(1440) }),
-  z.object({ base, days: z.number().int().min(0).max(30), time: z.iso.time({ precision: -1 }) }),
-  z.object({ at: z.iso.datetime({ local: true }) }),
-]);
-const todoFields = z.object({
-  title: z.string().transform((title) => title.replace(/\s*[\r\n]+\s*/g, " ").trim()).pipe(z.string().min(1).max(200)),
-  note: z.string().max(4000).default(""),
-  parentId: z.string().nullable().default(null),
-  listId: z.string().nullable().default(null),
-  sort: z.number().optional(),
-  planDate: date.default(null),
-  planTime: time.default(null),
-  planZone: zone.default(null),
-  timeAssumed: z.boolean().default(false),
-  dueDate: date.default(null),
-  dueTime: time.default(null),
-  dueZone: zone.default(null),
-  reminders: z.array(reminder).max(5).nullable().default(null),
-  loud: z.enum(["full", "banner", "alarm"]).default("full"),
-  insist: z.boolean().default(false),
-  once: z.boolean().default(false),
-  askFrom: date.default(null),
-  links: z.array(z.object({ kind: z.enum(["url", "kb", "event", "thread", "mail", "file"]), ref: z.string(), title: z.string() })).default([]),
-}).refine((todo) => (todo.planDate || !todo.planTime) && (todo.dueDate || !todo.dueTime))
-  .refine((todo) => (todo.planTime || !todo.planZone) && (todo.dueTime || !todo.dueZone));
-
-/** Each surface has its own words for these. */
-type RefusalCode = "invalid" | "empty_title" | "too_long" | "too_far" | "too_old" | "too_many_open" | "too_many_at_once" | "too_many_steps" | "too_many_reminders" | "not_found" | "not_allowed" | "not_in_trash" | "undo_expired" | "stale" | "unsupported";
-
-/** Thrown inside the transaction, so nothing of the batch it belongs to stays. */
-class Refused extends Error {
-  readonly code: RefusalCode;
-  /** Set when one op is the reason and has its own answer. */
-  readonly result: TodoOpResult | undefined;
-  constructor(code: RefusalCode, result?: TodoOpResult) {
-    super(code);
-    this.code = code;
-    this.result = result;
-  }
-}
-
 const PERSON_ONLY = new Set(["delete", "restore", "purge"]);
+// Changed on one occurrence, these carry to the ones after it unless it says "this"; dates and times do not.
+const LASTING = ["title", "note", "listId", "loud", "insist", "links"] as const;
 // Commands on the list as a whole, with no todo of their own.
 const GLOBAL = new Set(["alerts_enable", "meta_set", "older_seen"]);
 // Answers to a ring, which leave the todo itself as it is.
@@ -99,8 +39,6 @@ const SETTING_KEYS = { ringsPausedUntil: "rings_paused_until", hideContentUntil:
 const snoozeFields = z.object({ minutes: z.number().int().min(1).max(1440) });
 const shownFields = z.object({ on: z.enum(["desktop", "web", "phone"]) });
 // Fields that only make sense together: an undo puts back all of a group or none of it.
-const PLAN = ["planDate", "planTime", "planZone", "timeAssumed"], DUE = ["dueDate", "dueTime", "dueZone"];
-const RESCHEDULES = [...PLAN, ...DUE];
 const GROUPS = [PLAN, DUE, ["state", "closedAt"]];
 // A field and the one it cannot stand without; the zone comes twice because losing the date also loses the time.
 const NEEDS = [["planZone", "planTime"], ["planTime", "planDate"], ["planZone", "planTime"], ["dueZone", "dueTime"], ["dueTime", "dueDate"], ["dueZone", "dueTime"]] as const;
@@ -109,33 +47,12 @@ const MOVES = {
   done: { to: "done", from: ["open", "missed", "cancelled"] },
   cancel: { to: "cancelled", from: ["open"] },
   reopen: { to: "open", from: ["done", "cancelled", "dismissed"] },
+  skip: { to: "cancelled", from: ["open"] },
+  skip_to: { to: "cancelled", from: ["open"] },
+  stop: { to: "cancelled", from: ["open"] },
+  unmark: { to: "missed", from: ["done"] },
 } as const;
-
-/** One transaction's work: its history's latest `seq` and the rows it left, for the card. */
-interface Tx { db: DatabaseSync; batchId: string; context: TodoContext; now: number; rows: Map<string, TodoRow>; seq?: number }
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-
-function record(tx: Tx, op: TodoOp, kind: string, todoId: string | null, before: object | null, after: object | null, undoes?: string): void {
-  const { device, botId, threadId, turnId } = tx.context;
-  tx.seq = insertEvent(tx.db, {
-    opId: op.opId, batchId: tx.batchId, kind, todoId, at: op.at, receivedAt: tx.now, actor: tx.context.actor,
-    actorRef: { device, botId, threadId, turnId }, before, after, undoes,
-  });
-}
-
-/** Writes the fields that differ, with what they were. */
-function change(tx: Tx, op: TodoOp, row: TodoRow, patch: Partial<TodoRow>, undoes?: string): boolean {
-  const names = (Object.keys(patch) as Array<keyof TodoRow>).filter((name) => !same(row[name], patch[name]));
-  if (!names.length) return false;
-  const pick = (from: Partial<TodoRow>) => Object.fromEntries(names.map((name) => [name, from[name] ?? null]));
-  const stamped = { ...pick(patch), rev: row.rev + 1, updatedAt: op.at } as Partial<TodoRow>;
-  updateTodo(tx.db, row.id, stamped);
-  if (names.some((name) => RESCHEDULES.includes(name) || name === "insist" || name === "once" || name === "reminders")) voidSnoozes(tx.db, row.id, "elsewhere", tx.now);
-  tx.rows.set(row.id, { ...row, ...stamped });
-  record(tx, op, op.kind, row.id, pick(row), pick(patch), undoes);
-  return true;
-}
+const OF_A_SERIES = new Set(["skip", "skip_to", "stop", "unmark"]);
 
 /** A bot works from the list it was shown: what the person changed since goes back to it, not over theirs. */
 function checkStale(tx: Tx, op: TodoOp, row: TodoRow, names: string[]): void {
@@ -151,19 +68,12 @@ function checkStale(tx: Tx, op: TodoOp, row: TodoRow, names: string[]): void {
   throw new Refused("stale", { opId: op.opId, status: "stale", todoId: row.id, text: `Not saved. The person just ${what}. Leave it unless they ask again.` });
 }
 
-function checkHorizon(tx: Tx, ...dates: Array<string | null | undefined>): void {
-  const horizon = new Date(tx.now);
-  horizon.setUTCFullYear(horizon.getUTCFullYear() + 10);
-  const last = horizon.toISOString().slice(0, 10);
-  if (dates.some((date) => (date ?? "") > last)) throw new Refused("too_far");
-}
-
 function checkSteps(tx: Tx, parentId: string): void {
   if (readSteps(tx.db, parentId).filter((step) => step.deletedAt === null).length >= MAX_STEPS) throw new Refused("too_many_steps");
 }
 
 function refuseUnbuilt(given: object): void {
-  if (["rule", "endsOn", "leftCount", "steps", "scope"].some((name) => name in given)) throw new Refused("unsupported");
+  if (["steps"].some((name) => name in given)) throw new Refused("unsupported");
 }
 
 function parsed(given: object): z.infer<typeof todoFields> {
@@ -173,8 +83,68 @@ function parsed(given: object): z.infer<typeof todoFields> {
   throw new Refused(name === "title" && code === "too_small" ? "empty_title" : name === "reminders" && code === "too_big" ? "too_many_reminders" : code === "too_big" ? "too_long" : "invalid");
 }
 
-function create(tx: Tx, op: TodoOp, id: string): TodoOpResult {
-  const given = op.fields ?? {};
+/** One level only, and nothing that repeats or has steps of its own goes under another. */
+function checkParent(tx: Tx, parentId: string, row?: TodoRow): void {
+  const parent = readTodo(tx.db, parentId);
+  if (!parent || parent.deletedAt !== null) throw new Refused("not_found");
+  if (parent.parentId || (row && (row.id === parentId || row.seriesId || readSteps(tx.db, row.id).some((step) => step.deletedAt === null)))) throw new Refused("invalid");
+  checkSteps(tx, parentId);
+}
+
+/** A repeating todo's steps are copied to each occurrence, so they have no date of their own. */
+function checkStepDates(tx: Tx, parentId: string, step: { planDate: string | null; dueDate: string | null }): void {
+  if ((step.planDate || step.dueDate) && readTodo(tx.db, parentId)?.seriesId) throw new Refused("invalid");
+}
+
+function checkList(tx: Tx, listId: string): void {
+  const list = readList(tx.db, listId);
+  if (!list || list.deletedAt !== null) throw new Refused("not_found");
+}
+
+/** Writes the list fields that differ, with what they were. */
+function changeList(tx: Tx, op: TodoOp, list: ListRow, patch: Partial<ListRow>, undoes?: string): boolean {
+  const changed = diff(list, patch);
+  if (!changed) return false;
+  updateList(tx.db, list.id, { ...changed.after, rev: list.rev + 1, updatedAt: op.at });
+  record(tx, op, op.kind, null, changed.before, changed.after, undoes, undefined, list.id);
+  return true;
+}
+
+const listKey = (name: string) => name.normalize("NFKC").toLowerCase();
+
+/** `list_create`, `list_rename` and `list_delete`; `target.id` is the list. */
+function listCommand(tx: Tx, op: TodoOp, id: string): TodoOpResult {
+  const result = (status: TodoOpResult["status"], todoId = id) => ({ opId: op.opId, status, todoId });
+  const list = readList(tx.db, id);
+  if (op.kind === "list_delete") {
+    if (!list) throw new Refused("not_found");
+    if (list.deletedAt !== null) return result("already");
+    for (const row of readFiled(tx.db, id)) change(tx, op, row, { listId: null });
+    changeList(tx, op, list, { deletedAt: op.at });
+    return result("applied");
+  }
+  if (op.kind !== "list_create" && op.kind !== "list_rename") throw new Refused("unsupported");
+  const given = (op.fields as { name?: unknown } | undefined)?.name;
+  const name = typeof given === "string" ? given.replace(/\s+/g, " ").trim() : "";
+  if (!name) throw new Refused("empty_title");
+  if (name.length > 40) throw new Refused("too_long");
+  const lists = readLists(tx.db);
+  const named = lists.find((each) => each.id !== id && listKey(each.name) === listKey(name));
+  if (op.kind === "list_rename") {
+    if (!list || list.deletedAt !== null) throw new Refused("not_found");
+    if (named) throw new Refused("invalid");
+    return result(changeList(tx, op, list, { name }) ? "applied" : "already");
+  }
+  if (list) return result("already");
+  if (named) return result("already", named.id);
+  if (lists.length >= MAX_LISTS) throw new Refused("too_many_open");
+  insertList(tx.db, { id, name, sort: op.at, rev: 1, createdAt: op.at, updatedAt: op.at, deletedAt: null });
+  record(tx, op, op.kind, null, null, { name }, undefined, undefined, id);
+  return result("applied");
+}
+
+function create(tx: Tx, op: TodoOp, id: string, newId: () => string): TodoOpResult {
+  const given: { rule?: unknown } = op.fields ?? {};
   refuseUnbuilt(given);
   const fields = parsed(given);
   if (readTodo(tx.db, id)) return { opId: op.opId, status: "already", todoId: id };
@@ -185,9 +155,15 @@ function create(tx: Tx, op: TodoOp, id: string): TodoOpResult {
     if (open.n >= MAX_OPEN_FOR_BOT) throw new Refused("too_many_open");
     if (fields.note.length > MAX_BOT_NOTE) throw new Refused("too_long");
   }
-  if (fields.parentId) checkSteps(tx, fields.parentId);
+  if (fields.parentId) {
+    checkParent(tx, fields.parentId);
+    checkStepDates(tx, fields.parentId, fields);
+    // A step is filed where its todo is.
+    fields.listId = null;
+  }
+  if (fields.listId) checkList(tx, fields.listId);
 
-  const row = insertTodo(tx.db, {
+  let row = insertTodo(tx.db, {
     ...fields,
     id,
     state: "open",
@@ -202,21 +178,33 @@ function create(tx: Tx, op: TodoOp, id: string): TodoOpResult {
     closedAt: null,
     deletedAt: null,
   });
+  if (given.rule) {
+    const ends = seriesFields.safeParse(given);
+    if (!ends.success) throw new Refused("invalid");
+    const { series, dates } = newSeries(tx, newId(), given.rule, row, ends.data);
+    const link = { seriesId: series.id, occurrenceDate: series.startDate, ...dates };
+    updateTodo(tx.db, id, link);
+    row = { ...row, ...link };
+    Object.assign(fields, dates);
+  }
   tx.rows.set(id, row);
   const after = Object.fromEntries(Object.entries({ ...fields, state: row.state, sort: row.sort }).filter(([, value]) => value !== null));
   record(tx, op, op.kind, id, null, after);
   return { opId: op.opId, status: "applied", todoId: id };
 }
 
-function set(tx: Tx, op: TodoOp, row: TodoRow): TodoOpResult["status"] {
-  const given: Record<string, unknown> = { ...op.fields };
+function set(tx: Tx, op: TodoOp, row: TodoRow, newId: () => string): TodoOpResult["status"] {
+  const { rule, endsOn, leftCount, scope, ...given } = { ...op.fields } as Record<string, unknown>;
   refuseUnbuilt(given);
+  const ends = seriesFields.safeParse({ endsOn, leftCount });
+  if (!ends.success) throw new Refused("invalid");
   // A time goes with its date, and one the person chose is no longer the default.
   if (given.planDate === null) Object.assign(given, { planTime: null });
   if (given.dueDate === null) Object.assign(given, { dueTime: null });
   if (given.planTime === null) Object.assign(given, { planZone: null });
   if (given.dueTime === null) Object.assign(given, { dueZone: null });
   if ("planTime" in given) given.timeAssumed ??= false;
+  if (given.parentId || ("listId" in given && row.parentId && given.parentId !== null)) given.listId = null;
   const merged: Record<string, unknown> = parsed({ ...row, ...given });
   const patch = Object.fromEntries(Object.keys(given).filter((name) => name in merged && !same(merged[name], row[name as keyof TodoRow])).map((name) => [name, merged[name]])) as Partial<TodoRow>;
 
@@ -235,15 +223,55 @@ function set(tx: Tx, op: TodoOp, row: TodoRow): TodoOpResult["status"] {
   }
   checkHorizon(tx, patch.planDate, patch.dueDate);
   if (tx.context.actor === "bot" && (patch.note?.length ?? 0) > MAX_BOT_NOTE) throw new Refused("too_long");
-  if (patch.parentId) {
-    if (patch.parentId === row.id) throw new Refused("invalid");
-    checkSteps(tx, patch.parentId);
+  if (patch.parentId) checkParent(tx, patch.parentId, row);
+  const parentId = "parentId" in patch ? patch.parentId : row.parentId;
+  if (parentId && ["parentId", "planDate", "dueDate"].some((name) => name in patch)) checkStepDates(tx, parentId, { ...row, ...patch });
+  if (patch.listId) checkList(tx, patch.listId);
+  let series = row.seriesId ? readSeries(tx.db, row.seriesId) : null;
+  const moved = [patch.planDate, patch.dueDate].filter((date): date is string => !!date);
+  if (series && scope !== "all" && moved.length && parseRule(series.rule)!.basis === "schedule") {
+    // This one cannot be moved onto the next: that is what skipping it is for.
+    const next = nextOf(series, row.occurrenceDate!, today(tx));
+    if (next && moved.some((date) => date >= next)) throw new Refused("not_allowed");
   }
-  return change(tx, op, row, patch) ? "applied" : "already";
+  let applied = change(tx, op, row, patch);
+  const updated = readTodo(tx.db, row.id)!;
+  // One that was stopped repeats anew, as it is now.
+  if (!series || (rule && series.endedAt !== null && updated.state === "open")) {
+    if (!rule) return applied ? "applied" : "already";
+    const made = newSeries(tx, newId(), rule, updated, ends.data);
+    change(tx, op, updated, { seriesId: made.series.id, occurrenceDate: made.series.startDate, ...made.dates });
+    return "applied";
+  }
+  // "All" goes by what was asked for, changed or not; a field that lost to a later press is not carried.
+  const asked = Object.keys(given).filter((name) => !(name in beaten));
+  if (asked.includes("planDate") || asked.includes("dueDate")) asked.push("hasDue", "leadDays");
+  const pick = (from: object, names: readonly string[]) => Object.fromEntries(Object.entries(from).filter(([name]) => names.includes(name)));
+  const lasting = scope === "this" ? series.template
+    : { ...series.template, ...(scope === "all" ? pick(templateOf(updated), asked) : pick(updated, LASTING.filter((name) => name in patch))) };
+  const next: Partial<SeriesRow> = { template: lasting };
+  if (ends.data.endsOn !== undefined) { checkHorizon(tx, ends.data.endsOn); next.endsOn = ends.data.endsOn; }
+  if (ends.data.leftCount !== undefined) next.leftCount = ends.data.leftCount;
+  if (rule === null) next.endedAt = op.at;
+  if (rule) {
+    next.rule = ruleFrom(rule, updated.dueDate ?? updated.planDate ?? today(tx));
+    next.endedAt = null;
+  }
+  const ended = { ...series, ...next };
+  if (ended.endsOn && ended.leftCount !== null) throw new Refused("invalid");
+  const changedRule = !!rule && !same(next.rule, series.rule);
+  applied = changeSeries(tx, op, series, row.id, next) || applied;
+  if (changedRule && updated.state === "open") restart(tx, op, series, row, updated);
+  return applied ? "applied" : "already";
 }
 
 function move(tx: Tx, op: TodoOp, row: TodoRow, kind: keyof typeof MOVES): TodoOpResult["status"] {
   const { to, from } = MOVES[kind];
+  const series = row.seriesId ? readSeries(tx.db, row.seriesId) : null;
+  // A repeating todo is skipped or stopped, never just cancelled.
+  if (series ? kind === "cancel" : OF_A_SERIES.has(kind)) throw new Refused("invalid");
+  const skipTo = kind === "skip_to" ? z.object({ date: z.iso.date() }).safeParse(op.fields).data?.date : undefined;
+  if (kind === "skip_to" && !(skipTo && skipTo > row.occurrenceDate!)) throw new Refused("invalid");
   if (row.state === to) return "already";
   if (!(from as readonly string[]).includes(row.state) || (row.state === "dismissed" && !row.once)) return "ignored";
   checkStale(tx, op, row, ["state"]);
@@ -251,12 +279,31 @@ function move(tx: Tx, op: TodoOp, row: TodoRow, kind: keyof typeof MOVES): TodoO
     record(tx, op, "ignored", row.id, null, { state: to });
     return "ignored";
   }
-  change(tx, op, row, { state: to, closedAt: to === "open" ? null : op.at });
-  // Unfinished steps end with their todo, and only those come back with it.
-  for (const step of readSteps(tx.db, row.id)) {
-    if (step.deletedAt !== null) continue;
-    if (to !== "open" && step.state === "open") change(tx, op, step, { state: "cancelled", closedAt: op.at });
-    if (to === "open" && step.state === "cancelled" && changedWithParent(tx.db, step.id, row.id, "state")) change(tx, op, step, { state: "open", closedAt: null });
+  if (series && to === "open") {
+    const later = readOccurrences(tx.db, series.id).filter((each) => each.occurrenceDate! > row.occurrenceDate!);
+    if (later.some((each) => each.state !== "open")) return "ignored";
+    for (const each of later) withdraw(tx, op, each);
+    if (followed(tx, row)) return "ignored";
+  }
+  // Read before this command writes its own: only an end the closing wrote is taken back.
+  const revives = !!series && to === "open" && endedWith(tx.db, series.id, row.id, "state");
+  if (to !== "open") close(tx, op, row, to);
+  else {
+    change(tx, op, row, { state: to, closedAt: null });
+    // Only the steps that ended with their todo come back with it.
+    for (const step of readSteps(tx.db, row.id)) {
+      if (step.deletedAt === null && step.state === "cancelled" && changedWithParent(tx.db, step.id, row.id, "state")) change(tx, op, step, { state: "open", closedAt: null });
+    }
+  }
+  if (series) {
+    // Only what is done counts down.
+    const counted = Number(row.state === "done") - Number(to === "done");
+    if (series.leftCount !== null && counted) changeSeries(tx, op, series, row.id, { leftCount: Math.max(0, series.leftCount + counted) });
+    if (to === "open") {
+      if (revives) changeSeries(tx, op, series, row.id, { endedAt: null });
+      handOverSeries(tx, op, series);
+    } else if (kind === "stop") changeSeries(tx, op, series, row.id, { endedAt: op.at });
+    else if (kind !== "unmark") followUp(tx, op, series, { ...row, state: to, closedAt: op.at }, skipTo);
   }
   return "applied";
 }
@@ -280,12 +327,17 @@ function trash(tx: Tx, op: TodoOp, row: TodoRow): TodoOpResult["status"] {
     record(tx, op, "ignored", row.id, null, { deletedAt });
     return "ignored";
   }
+  // Deleting the open one stops the series; taking it back starts it again, from today.
+  const series = row.seriesId && row.state === "open" ? readSeries(tx.db, row.seriesId) : null;
+  const revives = !!series && restore && endedWith(tx.db, series.id, row.id, "deletedAt");
   change(tx, op, row, { deletedAt });
+  if (series && (restore ? revives : series.endedAt === null)) changeSeries(tx, op, series, row.id, { endedAt: restore ? null : op.at });
   for (const step of readSteps(tx.db, row.id)) {
     if (restore ? step.deletedAt !== null && changedWithParent(tx.db, step.id, row.id, "deletedAt") : step.deletedAt === null) {
       change(tx, op, step, { deletedAt });
     }
   }
+  if (series && restore) resume(tx, op, series, readTodo(tx.db, row.id)!);
   return "applied";
 }
 
@@ -308,36 +360,85 @@ function undo(tx: Tx, op: TodoOp): TodoOpResult {
   if (events.some((event) => tx.now - event.receivedAt > UNDO_WINDOW_MS)) throw new Refused("undo_expired");
   if (tx.context.actor === "bot" && events.some((event) => (event.actorRef as { threadId?: string }).threadId !== tx.context.threadId)) throw new Refused("not_allowed");
 
-  const all = new Set<string>();
   const kept = new Map<string, string>();
   let changed = false;
-  for (const event of events.reverse()) {
+  // Occurrences this leaves closed, and the ones it brings back from done or from the trash.
+  const held = new Set<string>(), reopened = new Set<string>(), untrashed = new Set<string>();
+  events.reverse();
+  // A series goes last: its count follows whether the occurrence itself could be put back.
+  for (const event of [...events.filter((each) => each.kind !== "series"), ...events.filter((each) => each.kind === "series")]) {
+    if (event.kind === "withdrawn") {
+      const { no: _no, ...gone } = event.before as TodoRow;
+      if (!readTodo(tx.db, gone.id)) {
+        addRow(tx, op, gone, batchId);
+        changed = true;
+      }
+      continue;
+    }
+    if (event.listId) {
+      const list = readList(tx.db, event.listId)!;
+      const after = event.after as Record<string, unknown>;
+      // Undoing a create deletes the list, unless something else was filed in it since.
+      const patch = event.before
+        ? Object.fromEntries(Object.entries(event.before).filter(([name]) => same(list[name as keyof ListRow], after[name])))
+        : list.deletedAt === null && !readFiled(tx.db, list.id).length ? { deletedAt: op.at } : {};
+      changed = changeList(tx, op, list, patch, batchId) || changed;
+      continue;
+    }
     const row = readTodo(tx.db, event.todoId);
     if (!row) continue;
-    all.add(row.id);
+    if (event.kind === "series") {
+      const series = readSeries(tx.db, event.seriesId!)!;
+      const patch = Object.fromEntries(Object.entries(event.before!).filter(([name]) => same(series[name as keyof SeriesRow], (event.after as Record<string, unknown>)[name])));
+      if (held.has(row.id)) delete (patch as Partial<SeriesRow>).leftCount;
+      changed = changeSeries(tx, op, series, row.id, patch, batchId) || changed;
+      continue;
+    }
+    if (event.kind === "spawned") {
+      // One done or skipped since stays, and so does what it came from.
+      if (row.state === "open") {
+        withdraw(tx, op, row, batchId);
+        changed = true;
+      } else kept.set(row.id, row.title);
+      continue;
+    }
     if (event.kind === "ring") {
       changed = unsnooze(tx, op, row, event, batchId) || changed;
       continue;
     }
     const untouched = (name: string) => same(row[name as keyof TodoRow], valueAfter(tx.db, event, name, row));
     const names = event.before ? Object.keys(event.after) : [...Object.keys(todoFields.shape), "state"];
-    const restorable = names.filter((name) => (GROUPS.find((group) => group.includes(name)) ?? [name]).every(untouched));
-    const edited = restorable.length < names.length;
+    const stuck = !!row.seriesId && (event.before as { state?: string } | null)?.state === "open" && followed(tx, row);
+    const restorable = names.filter((name) => (GROUPS.find((group) => group.includes(name)) ?? [name]).every(untouched) && !(stuck && (name === "state" || name === "closedAt")));
+    const was = event.before as Record<string, unknown> | null;
+    const edited = names.some((name) => !restorable.includes(name) && !(was && same(row[name as keyof TodoRow], was[name])));
     if (edited) kept.set(row.id, row.title);
+    if (names.includes("state") && !restorable.includes("state")) held.add(row.id);
     if (!event.before) {
       // Undoing a create is a delete, steps and all, unless something was added to it since.
       if (!edited && row.deletedAt === null) {
         for (const step of readSteps(tx.db, row.id)) if (step.deletedAt === null) changed = change(tx, op, step, { deletedAt: op.at }, batchId) || changed;
         changed = change(tx, op, row, { deletedAt: op.at }, batchId) || changed;
+        const series = row.seriesId ? readSeries(tx.db, row.seriesId) : null;
+        if (series) changeSeries(tx, op, series, row.id, { endedAt: op.at }, batchId);
       }
       continue;
     }
-    const before = event.before as Record<string, unknown>;
-    const patch = Object.fromEntries(restorable.map((name) => [name, before[name]])) as Partial<TodoRow>;
+    const patch = Object.fromEntries(restorable.map((name) => [name, was![name]])) as Partial<TodoRow>;
     changed = change(tx, op, row, patch, batchId) || changed;
+    if (patch.state === "open") reopened.add(row.id);
+    if (patch.deletedAt === null) untrashed.add(row.id);
   }
-  const text = kept.size ? `${all.size} 件恢复 ${all.size - kept.size} 件，${[...kept.values()].map((title) => `「${title}」`).join("")}后来又改过` : undefined;
-  return { opId: op.opId, status: changed ? "applied" : "already", text };
+  // Days may have passed since: the series catches up now, not at midnight.
+  for (const id of new Set([...reopened, ...untrashed])) {
+    const row = readTodo(tx.db, id);
+    if (!row?.seriesId || row.state !== "open" || row.deletedAt !== null) continue;
+    const series = readSeries(tx.db, row.seriesId)!;
+    if (untrashed.has(id)) resume(tx, op, series, row);
+    else handOverSeries(tx, op, series);
+  }
+  const left = kept.size ? { kept: [...kept.values()].slice(0, 5), keptCount: kept.size } : {};
+  return { opId: op.opId, status: changed ? "applied" : "already", ...left };
 }
 
 function global(tx: Tx, op: TodoOp): TodoOpResult {
@@ -373,10 +474,11 @@ function ringAnswer(tx: Tx, op: TodoOp, row: TodoRow, ring: RingRow): TodoOpResu
     updateRing(tx.db, ring.id, { shownAt: ring.shownAt ?? op.at, shownOn: ring.shownOn ?? given.data.on, shownAttempt: Math.max(ring.shownAttempt ?? 0, attempt) });
     return "applied";
   }
-  if (row.state !== "open" || row.deletedAt !== null || ring.state === "void") return "ignored";
+  const missed = row.state === "missed";
+  if ((row.state !== "open" && !(missed && op.kind === "close")) || row.deletedAt !== null || ring.state === "void") return "ignored";
   if (ring.state === "answered") return "already";
   if (op.kind === "close") {
-    if (!row.insist) answerRing(tx, ring, "close");
+    if (!row.insist || missed) answerRing(tx, ring, "close");
     else {
       // Only ever upwards: a late close of an earlier sound leaves the later one closed or ringing as it was.
       const closed = Math.min(attempt, ring.attempt);
@@ -400,24 +502,28 @@ function ringAnswer(tx: Tx, op: TodoOp, row: TodoRow, ring: RingRow): TodoOpResu
 }
 
 /** "Tomorrow": from a ring it takes a time with it, from a list only the date moves. */
-function tomorrow(tx: Tx, op: TodoOp, row: TodoRow, ring: RingRow | null): TodoOpResult["status"] {
+function tomorrow(tx: Tx, op: TodoOp, row: TodoRow, ring: RingRow | null, newId: () => string): TodoOpResult["status"] {
   if (row.state !== "open" || (ring && !live(ring))) return "ignored";
   const zone = currentTimeZone();
-  if (!ring) return set(tx, { ...op, fields: { planDate: addDays(localWall(op.at, zone).slice(0, 10), 1) } }, row);
+  if (!ring) return set(tx, { ...op, fields: { planDate: addDays(localWall(op.at, zone).slice(0, 10), 1), scope: "this" } }, row, newId);
   const { planDate, planTime } = tomorrowSlot(row, op.at, zone);
   // Reminders of its own that name no moment on the new day would leave it silent.
   const rings = planRings({ todos: [{ ...row, planDate, planTime }], series: [], now: tx.now, zone, haltedUntil: null }).some((each) => each.kind === "plan");
   answerRing(tx, ring, "tomorrow");
   record(tx, op, "ring", row.id, null, null);
-  set(tx, { ...op, fields: { planDate, planTime, timeAssumed: row.timeAssumed, ...(rings ? {} : { reminders: [...(row.reminders ?? []), { base: "plan", minutes: 0 }] }) } }, row);
+  set(tx, { ...op, fields: { scope: "this", planDate, planTime, timeAssumed: row.timeAssumed, ...(rings ? {} : { reminders: [...(row.reminders ?? []), { base: "plan", minutes: 0 }] }) } }, row, newId);
   return "applied";
 }
 
 function run(tx: Tx, op: TodoOp, newId: () => string): TodoOpResult {
   if (op.at < tx.now - OFFLINE_WINDOW_MS) throw new Refused("too_old");
-  if (tx.context.actor === "bot" && PERSON_ONLY.has(op.kind)) throw new Refused("not_allowed");
+  if (tx.context.actor === "bot" && (PERSON_ONLY.has(op.kind) || op.kind === "unmark")) throw new Refused("not_allowed");
   if (op.kind === "undo") return undo(tx, op);
   if (GLOBAL.has(op.kind)) return global(tx, op);
+  if (op.kind.startsWith("list_")) {
+    if (!op.target?.id) throw new Refused("invalid");
+    return listCommand(tx, op, op.target.id);
+  }
   if (op.kind !== "create" && op.kind !== "set" && op.kind !== "tomorrow" && !(op.kind in MOVES) && !PERSON_ONLY.has(op.kind) && !RING_ANSWERS.has(op.kind)) throw new Refused("unsupported");
   const ring = op.target?.ringId ? readRing(tx.db, op.target.ringId) : null;
   if (op.target?.ringId && !ring) throw new Refused("not_found");
@@ -425,7 +531,7 @@ function run(tx: Tx, op: TodoOp, newId: () => string): TodoOpResult {
   const id = ring?.todoId ?? op.target?.id ?? (op.kind === "create" ? newId() : undefined);
   if (!id) throw new Refused("invalid");
   if (isPurged(tx.db, id)) return { opId: op.opId, status: "gone", todoId: id };
-  if (op.kind === "create") return create(tx, op, id);
+  if (op.kind === "create") return create(tx, op, id, newId);
   const row = readTodo(tx.db, id);
   if (!row) throw new Refused("not_found");
   const result = (status: TodoOpResult["status"]) => ({ opId: op.opId, status, todoId: id });
@@ -436,8 +542,8 @@ function run(tx: Tx, op: TodoOp, newId: () => string): TodoOpResult {
     record(tx, op, "ignored", id, null, op.kind === "set" ? op.fields ?? {} : op.kind in MOVES ? { state: MOVES[op.kind as keyof typeof MOVES].to } : {});
     return result("ignored");
   }
-  if (op.kind === "set") return result(set(tx, op, row));
-  if (op.kind === "tomorrow") return result(tomorrow(tx, op, row, ring));
+  if (op.kind === "set") return result(set(tx, op, row, newId));
+  if (op.kind === "tomorrow") return result(tomorrow(tx, op, row, ring, newId));
   if (op.kind === "done" && ring && live(ring)) answerRing(tx, ring, "done");
   return result(move(tx, op, row, op.kind as keyof typeof MOVES));
 }
@@ -469,6 +575,21 @@ export function createTodos({ store, now, newId, changed }: { store: Store; now:
   }
 
   return {
+    /** At a new day: each series whose next one is due gets it, and what was still open counts as missed. */
+    handOver(zone: string): boolean {
+      let seq: number | undefined;
+      store.commitWithMessages([], (db) => {
+        const at = now();
+        const tx: Tx = { db, batchId: newId(), context: { actor: "system" }, now: at, rows: new Map() };
+        for (const series of readLiveSeries(db)) handOverSeries(tx, { opId: newId(), at, kind: "missed" }, series);
+        seq = tx.seq;
+        if (seq !== undefined) syncRings(db, at, zone);
+        return { result: null, messages: [] };
+      });
+      if (seq !== undefined) changed(seq);
+      return seq !== undefined;
+    },
+
     /** Lays the ring rows out again: a new day brings new rounds in range, a new zone new instants. */
     replan(zone: string): void {
       durableTransaction((db) => syncRings(db, now(), zone));
@@ -491,11 +612,14 @@ export function createTodos({ store, now, newId, changed }: { store: Store; now:
         const current = String(readMeta(db, "epoch"));
         const seq = Number(readMeta(db, "seq") ?? 0);
         const from = since !== undefined && epoch === current && since <= seq ? since : null;
+        const until = (key: "rings_paused_until" | "hide_content_until") => pausedUntil(db, key, now(), currentTimeZone()) ?? undefined;
+        const ringsPausedUntil = until("rings_paused_until"), halted = readMeta(db, "alerts_halted") === true;
         return {
           epoch: current, seq, full: from === null, personZone: currentTimeZone(), serverNow: now(),
-          todos: readTodos(db, from), series: [], lists: [], deleted: readPurged(db, from),
+          todos: readTodos(db, from), series: readAllSeries(db), lists: readLists(db), deleted: readPurged(db, from),
           rings: [], ringsThrough: "",
-          settings: {}, stuck: [], daily: { morningStopped: false, wrapupQuiet: false }, phones: [], hints: [],
+          ...(halted ? { ringsHalted: { reason: "restored" as const } } : ringsPausedUntil ? { ringsHalted: { reason: "paused" as const, until: ringsPausedUntil } } : {}),
+          settings: { ringsPausedUntil, hideContentUntil: until("hide_content_until") }, stuck: [], daily: { morningStopped: false, wrapupQuiet: false }, phones: [], hints: [],
         };
       });
     },

@@ -204,6 +204,19 @@ describe("all places", () => {
     expect(page.arrange).not.toHaveBeenCalled();
   });
 
+  it("keeps Todos one press away at the top in every layout, and the knowledge base out of Advanced's tools", async () => {
+    for (const [advanced, icons] of [[true, false], [true, true], [false, false]] as const) {
+      mode.advanced = advanced;
+      await act(async () => root.unmount());
+      root = createRoot(host);
+      window.ogb = {} as never;
+      await render(OWN, icons);
+      expect(all("[data-sidebar-todos]"), `advanced ${advanced} icons ${icons}`).toHaveLength(1);
+      expect(q("[data-sidebar-todos]")!.closest("[data-sidebar-top-slot], [data-sidebar-top-buttons]")).not.toBeNull();
+      expect(q('[data-sidebar-nav="kb"]')).toBeNull();
+    }
+  });
+
   it("says so when a server did not open for a new bot", async () => {
     await shows(said([computer, mini()]));
     page.newBot.mockResolvedValueOnce(false);

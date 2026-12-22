@@ -34,7 +34,7 @@ function read(data: string, sql: string): unknown[] {
   const db = new DatabaseSync(join(data, "messages.db"), { readOnly: true });
   try { return db.prepare(sql).all(); } finally { db.close(); }
 }
-const meta = (data: string) => Object.fromEntries((read(data, "SELECT key, value FROM todo_meta WHERE key IN ('epoch', 'alerts_halted')") as Array<{ key: string; value: string }>).map((row) => [row.key, JSON.parse(row.value)]));
+const meta = (data: string) => Object.fromEntries((read(data, "SELECT key, value FROM todo_meta WHERE key IN ('epoch', 'alerts_halted', 'backup_at')") as Array<{ key: string; value: string }>).map((row) => [row.key, JSON.parse(row.value)]));
 
 async function backup(source: string, target: string) {
   const made = await createWorkspaceBackupSnapshot(source, { password: PASSWORD, appVersion: "test" });
@@ -62,7 +62,8 @@ describe("todos across restore, export and deletion", () => {
     expect(meta(stagedWorkspaceData(target, id).data)).toEqual({ epoch: "before" });
     restore(target, id);
     expect(read(target, "SELECT title FROM todos ORDER BY no")).toEqual([{ title: "写论文" }, { title: "写项目" }, { title: "买药" }]);
-    expect(meta(target)).toEqual({ epoch: expect.any(String), alerts_halted: true });
+    expect(meta(target)).toEqual({ epoch: expect.any(String), alerts_halted: true, backup_at: expect.any(Number) });
+    expect(Math.abs(meta(target).backup_at - Date.now())).toBeLessThan(60_000);
     expect(meta(target).epoch).not.toBe("before");
   });
 

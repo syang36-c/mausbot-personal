@@ -4515,12 +4515,13 @@ button:disabled.bg-danger {
   }
   [data-advanced-header] :is([data-chathead-controls], [data-chathead-identity]) { margin-inline-start: 0; gap: 4px; }
   [data-advanced-header] [data-chathead-controls] .size-9,
-  [data-advanced-header] [data-routine-trigger],
+  [data-advanced-header] :is([data-routine-trigger], [data-kb-header]),
   [data-advanced-header] [data-model-pill],
   [data-advanced-header] [data-model-readonly] { width: 32px; height: 32px; min-width: 32px; padding-inline: 0; justify-content: center; }
   [data-advanced-header] [data-model-pill-mark] { margin-inline-end: 0; }
   [data-advanced-header] :is([data-chathead-role], [data-chathead-working], [data-chathead-back], [data-thread-presence]),
   [data-advanced-header] [data-chathead-identity] > span[title]:not([data-chathead-audience]),
+  [data-kb-header] > span,
   [data-routine-trigger] > span { display: none; }
   [data-routine-trigger] > [data-routine-filtered] {
     display: block; position: absolute; top: 3px; inset-inline-end: 3px; width: 6px; height: 6px; overflow: hidden; font-size: 0; border-radius: 50%; background: var(--color-accent);

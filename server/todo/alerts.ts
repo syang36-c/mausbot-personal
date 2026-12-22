@@ -3,8 +3,9 @@ import type { TodoAlerts, TodoDesktopAsk } from "../../shared/todo.ts";
 import { durableTransaction } from "../message-db.ts";
 import { serverLine } from "../server-lines.ts";
 import type { createTodos } from "./apply.ts";
-import { addDays, localWall, pausedUntil, tomorrowSlot } from "./rings.ts";
-import { initMeta, missedLongAgo, readMeta, readSteps, readTodo } from "./rows.ts";
+import { parseRule } from "./recurrence.ts";
+import { addDays, localWall, nextOf, pausedUntil, tomorrowSlot } from "./rings.ts";
+import { initMeta, missedLongAgo, readMeta, readSeries, readSteps, readTodo } from "./rows.ts";
 
 export interface TodoAlertsDeps {
   todos: ReturnType<typeof createTodos>;
@@ -37,25 +38,32 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream }
         if (date >= today) return time;
         return date === addDays(today, -1) ? say("server.todo.wasYesterday", { time }) : say("server.todo.was", { date: `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`, time });
       };
-      const rows = readMeta(db, "alerts_halted") === true ? [] : db.prepare(`SELECT id, todo_id, series_id, occurrence_date, due_at, attempt, shown_at, shown_attempt FROM todo_rings
+      const halted = readMeta(db, "alerts_halted") === true ? { reason: "restored" as const, count: Number(db.prepare("SELECT count(DISTINCT todos.id) AS n FROM todo_rings JOIN todos ON todos.id = todo_id WHERE todo_rings.state IN ('waiting', 'ringing')").get()!.n), backupAt: Number(readMeta(db, "backup_at")) } : undefined;
+      const rows = halted ? [] : db.prepare(`SELECT id, todo_id, series_id, occurrence_date, due_at, attempt, shown_at, shown_attempt FROM todo_rings
         WHERE state = 'ringing' AND (closed_attempt IS NULL OR closed_attempt < attempt) ORDER BY due_at, id`).all() as unknown as Ringing[];
       let older = 0;
       const alerts = rows.flatMap((ring): TodoAlerts["alerts"] => {
         const todo = readTodo(db, ring.todo_id);
-        if (!todo || todo.state !== "open" || todo.deletedAt !== null) return [];
+        const missed = todo?.state === "missed";
+        if (!todo || (todo.state !== "open" && !missed) || todo.deletedAt !== null) return [];
         if (missedLongAgo({ shownAt: ring.shown_at, dueAt: ring.due_at }, at)) { older++; return []; }
         const step = readSteps(db, todo.id).find((each) => each.state === "open" && each.deletedAt === null)?.title;
         const slot = tomorrowSlot(todo, at, mine);
+        // Where the next one comes by then, "tomorrow" would only run into it.
+        const series = todo.seriesId ? readSeries(db, todo.seriesId) : null;
+        const next = series && parseRule(series.rule)!.basis === "schedule" ? nextOf(series, todo.occurrenceDate!, today) : null;
         return [{
           id: ring.id, attempt: ring.attempt, todoId: todo.id,
           ...(ring.series_id ? { seriesId: ring.series_id } : {}), ...(ring.occurrence_date ? { occurrenceDate: ring.occurrence_date } : {}),
           title: todo.title, ...(step ? { step } : {}), dueAt: ring.due_at, when: when(ring.due_at), loud: todo.loud, insist: todo.insist, once: todo.once,
-          shownBefore: (ring.shown_attempt ?? 0) >= ring.attempt, missed: false,
-          buttons: [
+          shownBefore: (ring.shown_attempt ?? 0) >= ring.attempt, missed,
+          buttons: missed ? [{ action: "backfill", label: say("server.todo.backfill") }, { action: "close", label: say("server.todo.close") }] : [
             { action: "done", label: say("server.todo.done") },
             { action: "snooze10", label: say("server.todo.snooze10") },
             { action: "snooze60", label: say("server.todo.snooze60") },
-            { action: "tomorrow", label: say(slot.afterDawn ? "server.todo.afterDawn" : "server.todo.tomorrow", { time: slot.time }) },
+            next && slot.planDate >= next
+              ? { action: "skip", label: say("server.todo.skip") }
+              : { action: "tomorrow", label: say(slot.afterDawn ? "server.todo.afterDawn" : "server.todo.tomorrow", { time: slot.time }) },
             { action: "close", label: say("server.todo.close") },
           ],
           open: { ...(todo.source.thread_id ? { threadId: todo.source.thread_id } : {}), todoId: todo.id },
@@ -63,7 +71,7 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream }
       });
       return {
         kind: "todo.alerts", epoch: String(readMeta(db, "epoch")), seq: Number(readMeta(db, "seq") ?? 0),
-        hideContent: !!pausedUntil(db, "hide_content_until", at, mine), older, alerts, yields: [], notices: [],
+        hideContent: !!pausedUntil(db, "hide_content_until", at, mine), older, ...(halted ? { halted } : {}), alerts, yields: [], notices: [],
       };
     });
   }

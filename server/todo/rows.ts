@@ -47,9 +47,11 @@ export interface TodoEvent {
   before: object | null;
   after: object | null;
   undoes?: string;
+  seriesId?: string | null;
+  listId?: string | null;
 }
 
-const JSON_FIELDS = new Set(["reminders", "source", "links", "actorRef", "before", "after"]);
+const JSON_FIELDS = new Set(["reminders", "source", "links", "actorRef", "before", "after", "rule", "template"]);
 const FLAGS = new Set(["timeAssumed", "insist", "once"]);
 const column = (field: string) => field.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 const field = (name: string) => name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
@@ -78,6 +80,75 @@ export function readTodo(db: DatabaseSync, id: string): TodoRow | null {
 
 export function readSteps(db: DatabaseSync, parentId: string): TodoRow[] {
   return db.prepare("SELECT * FROM todos WHERE parent_id = ? ORDER BY sort, no").all(parentId).map((row) => decode<TodoRow>(row));
+}
+
+export interface SeriesRow {
+  id: string;
+  rule: object;
+  startDate: string;
+  template: object;
+  endsOn: string | null;
+  /** How many more times it is to be done. */
+  leftCount: number | null;
+  endedAt: number | null;
+  rev: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function readSeries(db: DatabaseSync, id: string): SeriesRow | null {
+  const row = db.prepare("SELECT * FROM todo_series WHERE id = ?").get(id);
+  return row ? decode<SeriesRow>(row) : null;
+}
+
+/** Every repeat, ended ones too: their past todos still name them. */
+export function readAllSeries(db: DatabaseSync): SeriesRow[] {
+  return db.prepare("SELECT * FROM todo_series").all().map((row) => decode<SeriesRow>(row));
+}
+
+export function readLiveSeries(db: DatabaseSync): SeriesRow[] {
+  return db.prepare("SELECT * FROM todo_series WHERE ended_at IS NULL").all().map((row) => decode<SeriesRow>(row));
+}
+
+export function insertSeries(db: DatabaseSync, row: SeriesRow): void {
+  insert(db, "todo_series", row);
+}
+
+export function updateSeries(db: DatabaseSync, id: string, patch: Partial<SeriesRow>): void {
+  update(db, "todo_series", id, patch);
+}
+
+/** By the day the rule set, earliest first. */
+export function readOccurrences(db: DatabaseSync, seriesId: string): TodoRow[] {
+  return db.prepare("SELECT * FROM todos WHERE series_id = ? ORDER BY occurrence_date").all(seriesId).map((row) => decode<TodoRow>(row));
+}
+
+export function deleteTodo(db: DatabaseSync, id: string): void {
+  db.prepare("DELETE FROM todos WHERE id = ?").run(id);
+}
+
+export interface ListRow { id: string; name: string; sort: number; rev: number; createdAt: number; updatedAt: number; deletedAt: number | null }
+
+export function readList(db: DatabaseSync, id: string): ListRow | null {
+  const row = db.prepare("SELECT * FROM todo_lists WHERE id = ?").get(id);
+  return row ? decode<ListRow>(row) : null;
+}
+
+/** The ones not deleted, in order. */
+export function readLists(db: DatabaseSync): ListRow[] {
+  return db.prepare("SELECT * FROM todo_lists WHERE deleted_at IS NULL ORDER BY sort, id").all().map((row) => decode<ListRow>(row));
+}
+
+export function insertList(db: DatabaseSync, row: ListRow): void {
+  insert(db, "todo_lists", row);
+}
+
+export function updateList(db: DatabaseSync, id: string, patch: Partial<ListRow>): void {
+  update(db, "todo_lists", id, patch);
+}
+
+export function readFiled(db: DatabaseSync, listId: string): TodoRow[] {
+  return db.prepare("SELECT * FROM todos WHERE list_id = ?").all(listId).map((row) => decode<TodoRow>(row));
 }
 
 /** The ones that can still ring. */
@@ -161,7 +232,8 @@ export function readTodos(db: DatabaseSync, since: number | null): TodoRow[] {
 }
 
 export function readPurged(db: DatabaseSync, since: number | null): string[] {
-  return db.prepare("SELECT todo_id FROM todo_events WHERE kind = 'purged' AND seq > ?").all(since ?? 0).map((row) => String(row.todo_id));
+  // One withdrawn may have been made again since.
+  return db.prepare("SELECT DISTINCT todo_id FROM todo_events WHERE kind IN ('purged', 'withdrawn') AND seq > ? AND todo_id NOT IN (SELECT id FROM todos)").all(since ?? 0).map((row) => String(row.todo_id));
 }
 
 /** Done or trashed todos, latest first, starting after the cursor `[time, no]`. */
@@ -179,7 +251,7 @@ export function readHistory(db: DatabaseSync, todoId: string, before: number, li
 
 /** The changes a batch made, in order. */
 export function readBatch(db: DatabaseSync, batchId: string): Array<TodoEvent & { todoId: string; after: object }> {
-  return db.prepare("SELECT * FROM todo_events WHERE batch_id = ? AND todo_id IS NOT NULL AND after IS NOT NULL AND kind <> 'ignored' ORDER BY seq").all(batchId).map((row) => decode(row));
+  return db.prepare("SELECT * FROM todo_events WHERE batch_id = ? AND (todo_id IS NOT NULL OR list_id IS NOT NULL) AND (after IS NOT NULL OR kind = 'withdrawn') AND kind <> 'ignored' ORDER BY seq").all(batchId).map((row) => decode(row));
 }
 
 /** What `name` was right after `event`: its own value, else what the next change of it replaced, else what it still is. */
@@ -193,6 +265,17 @@ export function valueAfter(db: DatabaseSync, event: { seq: number; todoId: strin
 export function changedWithParent(db: DatabaseSync, stepId: string, parentId: string, name: "state" | "deletedAt"): boolean {
   const last = db.prepare("SELECT op_id FROM todo_events WHERE todo_id = ? AND kind <> 'ignored' AND json_type(after, ?) IS NOT NULL ORDER BY seq DESC LIMIT 1").get(stepId, `$.${name}`) as { op_id: string } | undefined;
   return !!last && !!db.prepare("SELECT 1 FROM todo_events WHERE todo_id = ? AND op_id = ?").get(parentId, last.op_id);
+}
+
+/** Whether `seriesId` was last ended by the very command that last changed `name` on `todoId`, one other than `stop`. */
+export function endedWith(db: DatabaseSync, seriesId: string, todoId: string, name: "state" | "deletedAt"): boolean {
+  type Own = { op_id: string; kind: string; undoes: string | null };
+  const own = db.prepare("SELECT op_id, kind, undoes FROM todo_events WHERE todo_id = ? AND kind <> 'ignored' AND json_type(after, ?) IS NOT NULL ORDER BY seq DESC LIMIT 1").get(todoId, `$.${name}`) as Own | undefined;
+  // An undone and redone command is still the command it was.
+  let first = own;
+  while (first?.undoes) first = db.prepare("SELECT op_id, kind, undoes FROM todo_events WHERE todo_id = ? AND batch_id = ? AND kind <> 'series' LIMIT 1").get(todoId, first.undoes) as Own | undefined;
+  const end = db.prepare("SELECT op_id FROM todo_events WHERE series_id = ? AND kind = 'series' AND json_type(after, '$.endedAt') = 'integer' ORDER BY seq DESC LIMIT 1").get(seriesId) as { op_id: string } | undefined;
+  return !!own && first?.kind !== "stop" && own.op_id === end?.op_id;
 }
 
 /** Whether a command changed `name` with a press later than `at`. The system's own changes settle nothing. */
@@ -213,7 +296,7 @@ export function isPurged(db: DatabaseSync, id: string): boolean {
 export function eraseTodo(db: DatabaseSync, id: string): void {
   db.prepare("DELETE FROM todos WHERE id = ?").run(id);
   db.prepare("UPDATE todo_events SET before = NULL, after = NULL WHERE todo_id = ?").run(id);
-  db.prepare("UPDATE command_receipts SET result = json_remove(result, '$.text') WHERE kind = 'todo.op' AND json_type(result, '$.text') IS NOT NULL").run();
+  db.prepare("UPDATE command_receipts SET result = json_remove(result, '$.text', '$.kept') WHERE kind = 'todo.op' AND (json_type(result, '$.text') IS NOT NULL OR json_type(result, '$.kept') IS NOT NULL)").run();
 }
 
 export function insertTodo(db: DatabaseSync, row: Omit<TodoRow, "no">): TodoRow {

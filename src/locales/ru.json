@@ -7671,6 +7671,8 @@
   "server.todo.tomorrow": "Завтра {time}",
   "server.todo.afterDawn": "После рассвета {time}",
   "server.todo.close": "Закрыть",
+  "server.todo.skip": "Пропустить в этот раз",
+  "server.todo.backfill": "Отметить выполненным",
   "server.todo.wasYesterday": "Срок был вчера {time}",
   "server.todo.was": "Срок был {date} {time}",
   "githubSignIn.title": "Вход в GitHub",
