@@ -493,8 +493,10 @@ export async function resolveWorkspaceFileReference(
     throw badRequest("A valid file path reference is required.");
   }
 
+  // A note links up to a neighbouring folder (`../raw/a.md`). Only naming a file, this may leave the folder, as a full path already may.
+  const up = cleanPath.split(/[\\/]/).includes("..") && !win32.isAbsolute(cleanPath) && req.cwd ? req.cwd.trim() : "";
   const target = await resolveNormalizedTarget({
-    path: cleanPath,
+    path: posix.isAbsolute(up) ? posix.join(up, cleanPath.replace(/\\/g, "/")) : win32.isAbsolute(up) ? win32.join(up, cleanPath) : cleanPath,
     cwd: req.cwd,
     machine: req.machine,
     resolveMachineCwd: deps.resolveMachineCwd,

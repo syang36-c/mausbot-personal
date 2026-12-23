@@ -5,7 +5,7 @@ import { durableTransaction } from "../message-db.ts";
 import { serverLine } from "../server-lines.ts";
 import type { createTodos } from "./apply.ts";
 import type { PendingCard } from "./gate.ts";
-import { reportSummary } from "./reports.ts";
+import { reportBlocks } from "./reports.ts";
 import { parseRule } from "./recurrence.ts";
 import { addDays, localWall, nextOf, pausedUntil, tomorrowSlot } from "./rings.ts";
 import { initMeta, missedLongAgo, readMeta, readSeries, readSteps, readTodo, sourceMessage } from "./rows.ts";
@@ -72,7 +72,7 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream, 
         return [{
           id: ring.id, attempt: ring.attempt, todoId: todo.id,
           ...(ring.series_id ? { seriesId: ring.series_id } : {}), ...(ring.occurrence_date ? { occurrenceDate: ring.occurrence_date } : {}),
-          title: todo.title, ...(step ? { step } : {}), ...(todo.sourceKey?.startsWith("report:") && todo.note ? { summary: reportSummary(todo.note) } : {}), dueAt: ring.due_at, when: when(ring.due_at), loud: todo.loud, insist: todo.insist, once: todo.once,
+          title: todo.title, ...(step ? { step } : {}), ...(todo.sourceKey?.startsWith("report:") && todo.note ? { report: reportBlocks(todo.note) } : {}), dueAt: ring.due_at, when: when(ring.due_at), loud: todo.loud, insist: todo.insist, once: todo.once,
           shownBefore: (ring.shown_attempt ?? 0) >= ring.attempt, missed,
           buttons: missed ? [{ action: "backfill", label: say("server.todo.backfill") }, { action: "close", label: say("server.todo.close") }] : [
             { action: "done", label: say("server.todo.done") },

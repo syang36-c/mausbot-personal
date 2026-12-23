@@ -1,5 +1,10 @@
 // An automation's report the person must act on is a to-do that pops up: one per automation, rung again by each new
 // report until it is ticked or they answer in the chat it reports to.
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { gfm } from "micromark-extension-gfm";
+
+import type { TodoReportBlock } from "../../shared/todo.ts";
 import { durableTransaction } from "../message-db.ts";
 import type { createTodos } from "./apply.ts";
 import { localWall } from "./rings.ts";
@@ -8,21 +13,40 @@ const MINUTE = 60_000;
 
 export interface TodoReport { /** The automation. */ key: string; title: string; note: string; botId: string; botName: string; threadId: string }
 
-const SUMMARY_LINES = 5, SUMMARY_CHARS = 90;
-const plain = (line: string) => line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/[*_`~]{1,3}/g, "").replace(/^[\s#>-]+/, "").replace(/\s+/g, " ").trim();
-const clipped = (line: string) => (line.length > SUMMARY_CHARS ? `${line.slice(0, SUMMARY_CHARS - 1)}…` : line);
+type Node = { type: string; value?: string; url?: string; alt?: string | null; children?: Node[] };
+type Parts = TodoReportBlock["parts"];
 
-/** A report in a few plain lines: its numbered headings when it is a list of them, else how it starts. */
-export function reportSummary(note: string): string[] {
-  const lines = note.split(/\r?\n/), headings = lines.filter((line) => /^\s*\*\*\d+[.、]/.test(line));
-  const rows = lines.flatMap((line, at) => {
-    if (!/^\s*\|/.test(line)) return [line];
-    // A table's heading and the rule under it say nothing on their own.
-    if (/^[\s|:-]+$/.test(line) || /^[\s|:-]+$/.test(lines[at + 1] ?? "")) return [];
-    return [line.split("|").map((cell) => cell.trim()).filter(Boolean).join(" · ")];
-  });
-  return (headings.length > 1 ? headings : rows).map(plain).filter(Boolean).slice(0, SUMMARY_LINES).map(clipped);
+const partsOf = (node: Node, mark: { strong?: true; href?: string } = {}): Parts => {
+  if (node.type === "break") return [{ text: "\n", ...mark }];
+  if (node.type === "image") return node.alt ? [{ text: node.alt, ...mark }] : [];
+  if (node.value !== undefined) return [{ text: node.value, ...mark }];
+  const own = node.type === "strong" ? { ...mark, strong: true as const } : node.type === "link" && /^https?:\/\//i.test(node.url ?? "") ? { ...mark, href: node.url } : mark;
+  return (node.children ?? []).flatMap((child) => partsOf(child, own));
+};
+
+function blocksOf(node: Node): TodoReportBlock[] {
+  const children = node.children ?? [];
+  switch (node.type) {
+    case "heading": return [{ kind: "heading", parts: partsOf(node) }];
+    case "paragraph": {
+      // A bold first line over its text is how a bot writes a heading in a chat.
+      const [first, next] = children;
+      if (first?.type !== "strong" || (next && next.type !== "break" && !/^\s*\n/.test(next.value ?? ""))) return [{ kind: "text", parts: partsOf(node) }];
+      const rest = partsOf({ type: "paragraph", children: children.slice(next?.type === "break" ? 2 : 1) });
+      if (rest[0]) rest[0] = { ...rest[0], text: rest[0].text.trimStart() };
+      return [{ kind: "heading", parts: partsOf({ type: "paragraph", children: first.children }) }, { kind: "text", parts: rest }];
+    }
+    case "listItem": return children.flatMap(blocksOf).map((block) => (block.kind === "text" ? { ...block, kind: "item" } : block));
+    // A table's heading says nothing without its columns.
+    case "table": return children.slice(1).map((row) => ({ kind: "item", parts: (row.children ?? []).map((cell) => partsOf(cell)).filter((cell) => cell.length).flatMap((cell, at) => (at ? [{ text: " · " }, ...cell] : cell)) }));
+    case "code": case "html": return [{ kind: "code", parts: partsOf(node) }];
+    default: return children.flatMap(blocksOf);
+  }
 }
+
+/** A report as the popup draws it, whole. */
+export const reportBlocks = (note: string): TodoReportBlock[] =>
+  blocksOf(fromMarkdown(note, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }) as Node).filter((block) => block.parts.some((part) => part.text.trim()));
 
 export function createTodoReports(deps: { todos: Pick<ReturnType<typeof createTodos>, "apply">; now: () => number; zone: () => string; newId: () => string; log?: (line: string) => void }) {
   const open = (where: string, value: string) => durableTransaction((db) =>

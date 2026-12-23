@@ -30,7 +30,7 @@ function todoPage({ rows, hideContent, older, halted }, { t, language, revealed,
   };
   const esc = `<span class="esc"> Esc</span>`;
   const keyHint = `<span class="hint">${hotkey ? escaped(t("native.todo.keyboard")) : ""}</span>`;
-  const dialog = (name, body) => page(`<main role="alertdialog" aria-label="${escaped(name)}" class="${rows.length > 1 && !hidden ? "many" : "one"}">${body}</main>`);
+  const dialog = (name, body) => page(`<main role="alertdialog" aria-label="${escaped(name)}" class="${rows.length > 1 && !hidden ? "many" : "one"}${!hidden && rows.some((row) => row.report?.length) ? " read" : ""}">${body}</main>`);
   const older_ = older && !hidden ? `<div class="older">${escaped(t("native.todo.older", { count: older }))} ${link("todos", "", t("native.todo.openTodo"), { className: "quiet" })}</div>` : "";
 
   if (!rows.length && !halted) {
@@ -49,8 +49,18 @@ function todoPage({ rows, hideContent, older, halted }, { t, language, revealed,
     return dialog(title, `<h2>${escaped(title)}</h2><div class="answers"><nav>${later ? link("all-snooze", "", one ? later.label : t("native.todo.snoozeAll"), { land: true }) : ""}</nav><nav class="first">${link("reveal", "", t("native.todo.reveal"), { className: "main" })}</nav></div><footer><span></span>${keyHint}${link("all-close", "", one ? t("native.todo.dismiss") : t("native.todo.closeAll", { count: rows.length }), { className: "quiet", land: true, suffix: esc })}</footer>`);
   }
 
+  const written = (item) => (item.report?.length ? `<article>${item.report.map(({ kind, parts }) => {
+    const tag = { heading: "h3", item: "div", code: "pre" }[kind] ?? "p";
+    return `<${tag}>${parts.map((part) => {
+      const text = part.strong ? `<b>${escaped(part.text)}</b>` : escaped(part.text);
+      if (!part.href) return text;
+      const path = `link/${allowed.size}`;
+      allowed.set(path, ["link", part.href]);
+      return `<a class="web" draggable="false" href="${ANSWERS}${path}">${text}</a>`;
+    }).join("")}</${tag}>`;
+  }).join("")}</article>` : "");
   const row = (item) => {
-    const head = `<time>${escaped(item.when)}</time><h2 title="${escaped(item.title)}">${escaped(item.title)}</h2>${item.step ? `<p>${escaped(item.step)}</p>` : ""}${one && item.summary?.length ? `<ul>${item.summary.map((line) => `<li>${escaped(line)}</li>`).join("")}</ul>` : ""}`;
+    const head = `<time>${escaped(item.when)}</time><h2 title="${escaped(item.title)}">${escaped(item.title)}</h2>${item.step ? `<p>${escaped(item.step)}</p>` : ""}${one ? written(item) : ""}`;
     if (BUSY[item.status]) {
       return `<section>${head}<div class="status" role="status">${escaped(t(BUSY[item.status]))}</div><nav>${item.status === "failed" ? link("retry", item.key, t("native.todo.retry")) : ""}${link("dismiss", item.key, t("native.todo.dismiss"), { land: true })}</nav></section>`;
     }
@@ -63,7 +73,7 @@ function todoPage({ rows, hideContent, older, halted }, { t, language, revealed,
       return `<section>${head}<div class="answers"><nav>${toRead ? of(PRIMARY) : ""}${delays(DELAYS)}</nav><nav class="first">${toRead ? openLink : of(PRIMARY, { className: "main" })}</nav></div><footer>${toRead ? "<span></span>" : openLink}${keyHint}${of(["close"], { className: "quiet", land: true, suffix: esc })}</footer></section>`;
     }
     const later = of(DELAYS);
-    return `<section>${head}<nav>${openLink}${later ? `<input type="checkbox" aria-label="${escaped(t("native.todo.more"))}">` : ""}${of(PRIMARY, { className: "main" })}${item.missed || item.leftover ? of(["close"]) : ""}</nav>${later ? `<nav class="later">${later}</nav>` : ""}</section>`;
+    return `<section>${head}<nav>${openLink}${later ? `<input type="checkbox" aria-label="${escaped(t("native.todo.more"))}">` : ""}${of(PRIMARY, { className: "main" })}${item.missed || item.leftover ? of(["close"]) : ""}</nav>${later ? `<nav class="later">${later}</nav>` : ""}${written(item)}</section>`;
   };
   if (one) return dialog(rows[0].title, row(rows[0]) + older_);
   const title = t(rows.every((item) => item.late) ? "native.todo.away" : "native.todo.many", { count: rows.length });
@@ -81,18 +91,23 @@ h1{margin:0 0 16px;font-size:15px;font-weight:500;color:var(--ink2)}
 time{display:block;font-size:24px;line-height:32px;font-weight:500;color:var(--ink2);font-variant-numeric:tabular-nums}
 h2{margin:12px 0 0;font-size:40px;line-height:48px;font-weight:600;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere}
 p{margin:8px 0 0;font-size:18px;line-height:26px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-ul{margin:24px 0 0;padding:16px 20px;list-style:none;border-radius:12px;background:var(--fill);text-align:left;font-size:16px;line-height:24px}li+li{margin-top:8px}ul+.answers{margin-top:24px}
+.read{width:min(1080px,94vw)}.one.read{display:flex;max-height:94vh;padding:32px 0 20px;overflow:hidden}.one.read section{display:flex;flex-direction:column;flex:1;min-width:0}.one.read section>:not(article){margin-left:56px;margin-right:56px}
+.one.read time{font-size:16px;line-height:24px}.one.read h2{margin-top:4px;font-size:30px;line-height:40px;flex-shrink:0}.one.read .answers{flex-flow:row wrap;justify-content:center;gap:8px;margin-top:20px}.one.read .answers nav{margin-top:0}.one.read a.main{min-height:48px;min-width:160px}.one.read footer{margin-top:12px}
+article{text-align:left;font-size:18px;line-height:30px;overflow-wrap:anywhere;user-select:text}.one article{flex:1;min-height:0;overflow-y:auto;margin-top:20px;padding:4px 56px 24px;border-block:1px solid var(--edge)}
+.many article{flex-basis:100%;margin:4px 0 12px;padding:4px 20px 16px;border-radius:12px;background:var(--fill);font-size:16px;line-height:26px}
+article>*{margin:8px 0 0;font-size:inherit;line-height:inherit;color:inherit;white-space:pre-line}article h3{margin-top:24px;font-size:1.15em;font-weight:600}article div{padding-left:20px}article div::before{content:"•";float:left;margin-left:-16px}article pre{padding:12px 16px;border-radius:8px;background:var(--fill);font:14px/22px Consolas,monospace;white-space:pre-wrap}
 .answers{display:flex;flex-direction:column;align-items:center;margin-top:40px}.first{order:-1}
 nav{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}.first+*,.answers nav:not(.first){margin-top:16px}
 a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 24px;border-radius:999px;text-decoration:none;color:var(--ink);background:var(--fill)}
 a:hover{background:var(--hover)}a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+article a.web{display:inline;min-height:0;padding:0;border-radius:2px;font-size:inherit;color:var(--focus);background:none;text-decoration:underline;text-underline-offset:3px;white-space:normal}
 a.main{min-height:56px;min-width:220px;font-size:17px;font-weight:600;color:var(--card);background:var(--ink)}a.main:hover{opacity:.9}
 a.quiet{min-height:32px;padding:0 8px;font-size:13px;background:none;color:var(--ink2)}
 footer{display:flex;justify-content:space-between;align-items:center;margin-top:32px;font-size:13px;color:var(--ink2)}footer:empty{display:none}
 .status{margin:40px 0 16px}.wrap{white-space:normal}.older{margin-top:12px;font-size:13px;color:var(--ink2)}
 .many section{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:56px;padding:8px 0;text-align:left}
-.many time{width:48px;font-size:14px;line-height:28px}.many h2{flex:1;min-width:160px;margin:0;font-size:20px;line-height:28px;-webkit-line-clamp:2}.many p{display:none}
-.many nav{flex-wrap:nowrap;align-items:center}.many section a{min-height:36px;min-width:0;padding:0 12px;font-size:13px;font-weight:400;white-space:nowrap}.many section a.main{padding:0 16px;color:var(--ink);background:var(--fill)}
+.many time{width:48px;font-size:14px;line-height:28px}.many h2{flex:1;min-width:160px;margin:0;font-size:20px;line-height:28px;-webkit-line-clamp:2}.many section>p{display:none}
+.many nav{flex-wrap:nowrap;align-items:center}.many nav a{min-height:36px;min-width:0;padding:0 12px;font-size:13px;font-weight:400;white-space:nowrap}.many nav a.main{padding:0 16px;color:var(--ink);background:var(--fill)}
 .many input{appearance:none;display:grid;place-items:center;width:36px;height:36px;margin:0;border-radius:999px;cursor:pointer;color:var(--ink2)}.many input::before{content:"⋯";font-size:18px}.many input:hover,.many input:checked{background:var(--fill)}.many input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .many .later{display:none;flex-basis:100%;justify-content:flex-end}.many section:has(input:checked) .later{display:flex}
 .many .status{margin:0}.many section footer{margin:0}
@@ -107,7 +122,7 @@ main:has(h1){padding:32px 32px 20px}h1{text-align:left}main:has(h1)>footer{margi
  * open. It takes no focus, so what they are typing elsewhere goes on, and stays until they answer.
  * Only a button or Esc answers: a popup that fails opens again, and one that keeps failing goes to `view.gaveUp()`.
  */
-export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, shortcuts, language = () => undefined }) {
+export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, shortcuts, language = () => undefined, openLink = () => {} }) {
   const allowed = new Map();
   let failures = [];
   let win = null, loading = null, view = null, loads = 0, shape = "", painted = "", shownAt = Infinity, revealed = false, hotkey = false, placed = "", watching = false;
@@ -185,6 +200,11 @@ export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now
       if (!settled()) return;
       const answer = url.startsWith(ANSWERS) && allowed.get(url.slice(ANSWERS.length));
       if (!answer) return;
+      if (answer[0] === "link") {
+        // The browser comes up over the popup, which is still there behind it.
+        target.setAlwaysOnTop(false);
+        return openLink(answer[1]);
+      }
       if (answer[0] !== "reveal") return view.act(...answer);
       revealed = true;
       shownAt = Infinity;
@@ -228,6 +248,7 @@ export function createReminderOverlay({ BrowserWindow, screen, t, now = Date.now
       const rangAgain = before?.rows.some((old) => view.rows.some((row) => row.key === old.key && row.attempt > old.attempt));
       if (rangAgain && JSON.stringify(bounds()) !== placed) return replace();
       takeKey();
+      if (relisted) win.setAlwaysOnTop(true, "screen-saver");
       const url = address();
       // The same words still load again: only a finished load starts the settle time.
       if (relisted || url !== painted) load(win, url);

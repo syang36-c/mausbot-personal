@@ -1026,6 +1026,14 @@ describe("createExternalAgentsHost integration", () => {
         line: 42,
       });
 
+      // 3c. a note's link up to a neighbouring folder finds its file; a missing one is not found, not refused
+      writeFileSync(join(docsBulkDir, "raw.md"), "raw", "utf8");
+      const resolveUp = async (rawRef: string) => (await fetch(`${base}/api/external-agents/fs/resolve`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ rawRef, cwd: srcCompDir }),
+      })).json();
+      expect(await resolveUp("../../docs/raw.md")).toMatchObject({ found: true, title: "raw.md", absolutePath: join(docsBulkDir, "raw.md") });
+      expect(await resolveUp("../../docs/gone.md")).toMatchObject({ ok: true, found: false });
+
       // 4. GET /fs/file previews arbitrary valid file OUTSIDE cwd without throwing traversal error!
       const outsidePreviewRes = await fetch(
         `${base}/api/external-agents/fs/file?cwd=${encodeURIComponent(projectDir)}&path=${encodeURIComponent(outsideFile)}`,

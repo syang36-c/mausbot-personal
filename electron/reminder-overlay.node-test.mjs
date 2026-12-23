@@ -108,7 +108,7 @@ test("one that loaded is not reopened for being slow, and quitting opens no more
 const { t } = nativeText.createNativeText({ saved: "zh" });
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function todos({ registers = true } = {}) {
+function todos({ registers = true, openLink } = {}) {
   const windows = [], keys = new Map(), at = { now: 0 }, sent = [], prefs = { asked: null };
   class Window extends EventEmitter {
     dead = false; focused = 0;
@@ -124,7 +124,7 @@ function todos({ registers = true } = {}) {
   const overlay = createReminderOverlay({
     BrowserWindow: Window, t, language: () => "zh-CN", now: () => at.now, setTimer: () => null, clearTimer: () => {},
     screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }), getDisplayNearestPoint: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } }) },
-    shortcuts: { register: (key, run) => registers && Boolean(keys.set(key, run)), unregister: (key) => keys.delete(key) },
+    shortcuts: { register: (key, run) => registers && Boolean(keys.set(key, run)), unregister: (key) => keys.delete(key) }, openLink,
   });
   const panel = () => createTodoAlertsPanel({
     overlay, t, now: () => at.now, setTimer: () => null, clearTimer: () => {}, beep: () => {}, banner: () => ({}), toast: { show() {}, close() {} },
@@ -258,11 +258,19 @@ test("one about a message leads with opening it, and done steps back", () => {
   assert.doesNotMatch(w.win().page, /class="main done"/);
 });
 
-test("one report shows what it says under its title, as plain words", () => {
-  const w = todos();
-  const report = ringing("a", "学习: 新模型", { summary: ["1. Opus 5.6 <b>", "2. paper2video"] });
-  w.overlay.sync(view([report]));
-  assert.ok(w.win().page.includes("<ul><li>1. Opus 5.6 &#60;b&#62;</li><li>2. paper2video</li></ul>"));
+test("a report is laid out whole, alone or among others, and its web links open behind no answer", () => {
+  const opened = [], acted = [];
+  const w = todos({ openLink: (url) => opened.push(url) });
+  const report = ringing("a", "学习: 新模型", { report: [{ kind: "heading", parts: [{ text: "1. Opus 5.6 <b>" }] }, { kind: "text", parts: [{ text: "原文", href: "https://x.y/z?a=1&b=2" }] }] });
+  w.overlay.sync(view([report], { act: (...args) => acted.push(args) }));
+  assert.ok(w.win().page.includes("<h3>1. Opus 5.6 &#60;b&#62;</h3><p><a class=\"web\""));
+  const press = () => w.win().webContents.emit("will-navigate", { preventDefault() {} }, /href="([^"]*link\/[^"]*)"/.exec(w.win().page)[1]);
+  press();
+  assert.deepEqual(opened, [], "a click already on its way opens nothing");
+  w.settle(); press();
+  assert.deepEqual([opened, acted], [["https://x.y/z?a=1&b=2"], []]);
   w.overlay.sync(view([report, ringing("b", "吃药")]));
-  assert.ok(!w.win().page.includes("<li>"));
+  assert.ok(w.win().page.includes("<article>"));
+  w.overlay.sync(view([report], { hideContent: true }));
+  assert.ok(!w.win().page.includes("<article>"));
 });

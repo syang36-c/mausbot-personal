@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 
 import type { TodoAlerts, TodoOp } from "../../../shared/todo";
 import { Layer, useIsTopLayer } from "@/components/Layer";
+import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { notificationSoundsEnabled } from "@/lib/notification-preferences";
 import { deliverNotification, dismissNotifications } from "@/lib/notify";
@@ -30,7 +31,7 @@ const command = (action: string) =>
     : { kind: action === "backfill" ? "done" : action };
 
 /** Holds the focus while it is up: Tab stays inside, Escape closes, and whatever had the focus before gets it back. */
-function Dialog({ changed, onEscape, children }: { changed: string; onEscape: () => void; children: ReactNode }) {
+function Dialog({ changed, wide, onEscape, children }: { changed: string; wide: boolean; onEscape: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDivElement>(null);
   const escape = useRef(onEscape);
   escape.current = onEscape;
@@ -47,7 +48,7 @@ function Dialog({ changed, onEscape, children }: { changed: string; onEscape: ()
         return;
       }
       if (event.key !== "Tab") return;
-      const controls = dialog.current!.querySelectorAll<HTMLElement>("button:not([disabled])");
+      const controls = dialog.current!.querySelectorAll<HTMLElement>("a[href], button:not([disabled])");
       if (!controls.length) { event.preventDefault(); dialog.current!.focus(); return; }
       const first = controls[0]!;
       const last = controls[controls.length - 1]!;
@@ -73,7 +74,7 @@ function Dialog({ changed, onEscape, children }: { changed: string; onEscape: ()
   }, [changed, isTop]);
   return (
     <div ref={dialog} role="alertdialog" aria-modal="true" aria-label={t("todos.title")} tabIndex={-1} data-look="dialog" data-todo-alerts
-      className="max-h-full w-full max-w-[520px] overflow-y-auto rounded-2xl border border-hairline/50 bg-panel p-5 shadow-2xl">
+      className={cn("max-h-full w-full overflow-y-auto rounded-2xl border border-hairline/50 bg-panel p-5 shadow-2xl", wide ? "max-w-[960px]" : "max-w-[520px]")}>
       {children}
     </div>
   );
@@ -183,7 +184,7 @@ export function ReminderPopup() {
   return (
     <Layer modal>
       <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-6">
-        <Dialog changed={`${layout} ${[...sending].join(" ")}`} onEscape={() => { if (older) seeOlder(); else answerAll("close"); }}>
+        <Dialog wide={!hidden && rows.some((alert) => alert.report?.length)} changed={`${layout} ${[...sending].join(" ")}`} onEscape={() => { if (older) seeOlder(); else answerAll("close"); }}>
           <AlarmClock size={18} aria-hidden="true" className="text-warning" />
           {older > 0 ? (
             <>
@@ -211,7 +212,13 @@ export function ReminderPopup() {
               <p className="text-[13px] text-ink-secondary">{alert.when}</p>
               <h2 className="break-words text-[20px] font-semibold text-ink">{alert.title}</h2>
               {alert.step && <p className="break-words text-[15px] text-ink-secondary">{alert.step}</p>}
-              {alert.summary?.map((line, at) => <p key={at} className="mt-1 break-words text-[14px] text-ink-secondary">{line}</p>)}
+              {alert.report?.map(({ kind, parts }, at) => (
+                <p key={at} className={cn("mt-2 whitespace-pre-line break-words text-[15px] leading-6 text-ink", kind === "heading" && "mt-4 text-[16px] font-semibold", kind === "item" && "ps-4", kind === "code" && "font-mono text-[13px]")}>
+                  {parts.map((part, i) => (part.href
+                    ? <a key={i} href={part.href} target="_blank" rel="noreferrer" className="text-accent underline">{part.text}</a>
+                    : <span key={i} className={part.strong && "font-semibold"}>{part.text}</span>))}
+                </p>
+              ))}
               <div className="mt-3 flex flex-wrap gap-2">
                 {alert.buttons.map((button) => choice(alert, button))}
                 {!alert.missed && <button type="button" className="ui-button" disabled={sending.has(ringKey(alert))} onClick={() => { if (settled()) { void answer(alert, "close"); follow.current(alert.open); } }}>{t(alert.open.threadId ? "todos.ringing.openChat" : "todos.ringing.openTodos")}</button>}
