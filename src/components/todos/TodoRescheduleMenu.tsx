@@ -14,7 +14,7 @@ export type Todo = TodoItem & {
   note?: string; parentId?: string | null; listId?: string | null; loud?: "full" | "banner" | "alarm"; insist?: boolean;
   reminders?: Reminder[] | null; seriesId?: string | null; occurrenceDate?: string | null;
   planZone?: string | null;
-  source?: { kind: string; bot_name?: string; thread_id?: string };
+  source?: { kind: string; bot_name?: string; thread_id?: string; message_id?: string };
 };
 export type Reminder = { base: "plan" | "due"; minutes: number } | { base: "plan" | "due"; days: number; time: string } | { at: string };
 export type Series = { id: string; rule?: Rule | null; endsOn?: string | null; leftCount?: number | null; endedAt?: number | null };

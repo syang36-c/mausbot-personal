@@ -9,7 +9,7 @@ import { currentTimeZone } from "../time-zone.ts";
 import { cardKey, cardOpId, decide, held, holdCard, keptRows, oldCards, TIMES, pendingCard, sameTitle, type PendingCard } from "./gate.ts";
 import { parseRule } from "./recurrence.ts";
 import { addDays, localWall, nextOf, pausedUntil, planRings, syncRings, tomorrowSlot, waitingRings, wallInstant } from "./rings.ts";
-import { answerMissed, changedAfter, changedWithParent, endedWith, eraseTodo, initMeta, insertEvent, insertTodo, isPurged, personChangedSince, readBatch, readHistory, readMeta, readPast, readPurged, readTodos, readSteps, readTodo, insertRing, readRing, updateRing, updateTodo, voidSnoozes, valueAfter, writeMeta, readLiveSeries, readOccurrences, readAllSeries, readSeries, insertList, readFiled, readList, readLists, updateList, type ListRow, type RingRow, type SeriesRow, type TodoRow } from "./rows.ts";
+import { answerMissed, changedAfter, changedWithParent, endedWith, eraseTodo, initMeta, insertEvent, insertTodo, isPurged, personChangedSince, readBatch, readHistory, readMeta, readPast, readPurged, readTodos, readSteps, readTodo, insertRing, readRing, updateRing, updateTodo, voidSnoozes, valueAfter, writeMeta, readLiveSeries, readOccurrences, readAllSeries, readSeries, insertList, readFiled, readList, readLists, updateList, type ListRow, type RingRow, type SeriesRow, type TodoRow, sourceMessage } from "./rows.ts";
 import { changeSeries, followed, followUp, handOverSeries, newSeries, restart, resume, ruleFrom, seriesFields, templateOf, withdraw } from "./series.ts";
 import { addRow, change, checkHorizon, close, diff, DUE, PLAN, record, Refused, RESCHEDULES, same, today, todoFields, type TodoContext, type Tx } from "./tx.ts";
 
@@ -818,7 +818,7 @@ export function createTodos({ store, now, newId, changed, applied }: { store: St
         const ringsPausedUntil = until("rings_paused_until"), halted = readMeta(db, "alerts_halted") === true;
         return {
           epoch: current, seq, full: from === null, personZone: currentTimeZone(), serverNow: now(),
-          todos: readTodos(db, from), series: readAllSeries(db), lists: readLists(db), deleted: readPurged(db, from),
+          todos: readTodos(db, from).map((row) => (row.state === "open" && row.sourceKey ? { ...row, source: { ...row.source, message_id: sourceMessage(db, row) } } : row)), series: readAllSeries(db), lists: readLists(db), deleted: readPurged(db, from),
           rings: halted ? [] : waitingRings(db), ringsThrough: "",
           ...(halted ? { ringsHalted: { reason: "restored" as const } } : ringsPausedUntil ? { ringsHalted: { reason: "paused" as const, until: ringsPausedUntil } } : {}),
           settings: { ringsPausedUntil, hideContentUntil: until("hide_content_until") }, stuck: [], daily: { morningStopped: false, wrapupQuiet: false }, phones: [], hints: hints(db),

@@ -302,7 +302,7 @@ export function TodosPage() {
     else setNotice(text);
   };
 
-  const openChat = (todo: Todo) => openNotificationTarget(dispatch, { threadId: todo.source!.thread_id! }, state, threadsShown);
+  const openChat = (todo: Todo) => openNotificationTarget(dispatch, { threadId: todo.source!.thread_id!, messageId: todo.source!.message_id }, state, threadsShown);
   const menuOf = (todo: Todo): SidebarMenuItem[] => {
     const item = (key: string, label: LocaleKey, onSelect: () => void, more?: Partial<SidebarMenuItem>) => ({ key, label: t(label), onSelect, ...more });
     const trigger = () => rowElement(todo.id)?.querySelector<HTMLButtonElement>("[data-todo-when]")?.click();
@@ -596,7 +596,7 @@ export function TodosPage() {
         note={[rule && ruleText(rule), !indented && parentTitle, lists.find((list) => list.id === todo.listId)?.name].filter(Boolean).join(" · ") || undefined}
         indent={indented}
         selected={selected.has(todo.id)} drag={!offline && movable.includes(todo) ? sortDrag(todo) : undefined} open={detail?.id === todo.id} tabIndex={todo.id === tabbed ? 0 : -1} failed={failures.get(todo.id)} menu={menuOf(todo)}
-        disabled={offline} fading={fading && lingering.has(todo.id)} onToggle={() => void toggle(todo)} onPick={(pick) => void reschedule(todo, pick)}
+        disabled={offline} fading={fading && lingering.has(todo.id)} onToggle={() => void toggle(todo)} onPick={(pick) => void reschedule(todo, pick)} onChat={todo.source?.thread_id ? () => openChat(todo) : undefined}
         onClick={(event: MouseEvent) => {
           if ((event.target as Element).closest("button,input,[role=menu]")) return;
           if (event.ctrlKey || event.metaKey || event.shiftKey) pickRow(todo.id, event.shiftKey);

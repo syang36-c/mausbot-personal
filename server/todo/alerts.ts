@@ -7,7 +7,7 @@ import type { createTodos } from "./apply.ts";
 import type { PendingCard } from "./gate.ts";
 import { parseRule } from "./recurrence.ts";
 import { addDays, localWall, nextOf, pausedUntil, tomorrowSlot } from "./rings.ts";
-import { initMeta, missedLongAgo, readMeta, readSeries, readSteps, readTodo } from "./rows.ts";
+import { initMeta, missedLongAgo, readMeta, readSeries, readSteps, readTodo, sourceMessage } from "./rows.ts";
 
 export interface TodoAlertsDeps {
   todos: ReturnType<typeof createTodos>;
@@ -35,14 +35,6 @@ function confirmNotices(db: DatabaseSync): TodoAlerts["notices"] {
     const message = db.prepare("SELECT id FROM messages WHERE thread_id = ? AND json_extract(json, '$.todo.items[0].opId') = ?").get(card.threadId, key.slice("confirm:".length)) as { id: string } | undefined;
     return { kind: "confirm" as const, key, text: `还有 ${card.ops.filter((op) => op.kind !== "list_create").length} 条待办等你确认`, ...(message ? { messageId: message.id } : {}) };
   });
-}
-
-/** The message a to-do came from: for an automation's report or a brief, the newest one in the chat. */
-function sourceMessage(db: DatabaseSync, { source, sourceKey }: { source: { thread_id?: string; message_id?: string }; sourceKey: string | null }): string | undefined {
-  const key = sourceKey?.match(/^report:(.+):[^:]+$/)?.[1];
-  if (!source.thread_id || !key) return source.message_id;
-  const newest = (where: string, ...values: string[]) => (db.prepare(`SELECT id FROM messages WHERE thread_id = ? AND ${where} ORDER BY at DESC LIMIT 1`).get(source.thread_id!, ...values) as { id: string } | undefined)?.id;
-  return key === "brief" ? newest("kind = 'widget' AND json_extract(json, '$.serverCard') IS NOT NULL") : newest("json_extract(json, '$.automation.routineId') = ?", key);
 }
 
 export function createTodoAlerts({ todos, now, zone, language, desktop, stream, remind }: TodoAlertsDeps) {

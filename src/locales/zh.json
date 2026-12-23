@@ -15120,7 +15120,7 @@
   "todos.makeMany": "记成 {count} 件",
   "todos.makeOne": "记成 1 件",
   "todos.sameName": "已经有一件同名的",
-  "todos.open": "打开",
+  "todos.open": "看详情",
   "todos.overdue": "已过截止日",
   "todos.earlier": "之前的 {count} 件",
   "todos.allTomorrow": "全部改到明天",

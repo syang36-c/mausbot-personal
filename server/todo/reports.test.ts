@@ -65,5 +65,6 @@ it("a report's popup opens the newest message of its automation, and a brief's t
   schedule.start();
   await vi.advanceTimersByTimeAsync(60_000);
   expect(Object.fromEntries(current().alerts.map((alert) => [alert.title, alert.open.messageId]))).toEqual({ r1: "m2", brief: "m3" });
+  expect((todos.sync() as unknown as { todos: Array<{ title: string; source: { message_id?: string } }> }).todos.map((todo) => [todo.title, todo.source.message_id])).toEqual([["r1", "m2"], ["brief", "m3"]]);
   schedule.stop();
 });

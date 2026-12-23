@@ -190,3 +190,9 @@ it("says by the person's own clock what rings next, for a todo planned in anothe
   expect([...page.find('[data-todo-coming="rings"]')!.querySelectorAll("li")].map((each) => each.textContent)).toEqual(["12:00写论文", "明天 02:00写论文"]);
   expect(page.find('[data-todo-coming="later"]')!.textContent).toContain("买纸");
 });
+
+it("a to-do that came from a chat has the way there on its row", async ({ onTestFinished }) => {
+  const page = await openPage(onTestFinished, [row("督学卡", { planDate: "2026-12-21", source: { kind: "chat", thread_id: "t1", message_id: "m1" } }), row("写论文", { planDate: "2026-12-21" })]);
+  expect(page.line("督学卡").querySelector("[data-todo-chat]")!.textContent).toBe("打开聊天");
+  expect(page.line("写论文").querySelector("[data-todo-chat]")).toBeNull();
+});

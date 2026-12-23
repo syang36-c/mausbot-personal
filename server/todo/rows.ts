@@ -231,6 +231,14 @@ export function readTodos(db: DatabaseSync, since: number | null): TodoRow[] {
   return rows.map((row) => decode<TodoRow>(row));
 }
 
+/** The message a to-do came from: for an automation's report or a brief, the newest one in the chat. */
+export function sourceMessage(db: DatabaseSync, { source, sourceKey }: Pick<TodoRow, "source" | "sourceKey">): string | undefined {
+  const key = sourceKey?.match(/^report:(.+):[^:]+$/)?.[1];
+  if (!source.thread_id || !key) return source.message_id;
+  const newest = (where: string, ...values: string[]) => (db.prepare(`SELECT id FROM messages WHERE thread_id = ? AND ${where} ORDER BY at DESC LIMIT 1`).get(source.thread_id!, ...values) as { id: string } | undefined)?.id;
+  return key === "brief" ? newest("kind = 'widget' AND json_extract(json, '$.serverCard') IS NOT NULL") : newest("json_extract(json, '$.automation.routineId') = ?", key);
+}
+
 export function readPurged(db: DatabaseSync, since: number | null): string[] {
   // One withdrawn may have been made again since.
   return db.prepare("SELECT DISTINCT todo_id FROM todo_events WHERE kind IN ('purged', 'withdrawn') AND seq > ? AND todo_id NOT IN (SELECT id FROM todos)").all(since ?? 0).map((row) => String(row.todo_id));

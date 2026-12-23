@@ -1,4 +1,4 @@
-import { BellRing, Circle, CircleCheck, Ellipsis, GripVertical } from "lucide-react";
+import { BellRing, Circle, CircleCheck, Ellipsis, GripVertical, MessageCircle } from "lucide-react";
 import type { DragEvent, MouseEvent, ReactNode } from "react";
 
 import type { Rule } from "../../../shared/todo-rule";
@@ -38,7 +38,7 @@ export interface RowDrag {
   onDragEnd: () => void;
 }
 
-export function TodoRow({ todo, today, now, next, repeats, checked, tail, strong, second, note, missed, indent, selected, open, fading, tabIndex, failed, disabled, drag, menu, onToggle, onPick, onClick }: {
+export function TodoRow({ todo, today, now, next, repeats, checked, tail, strong, second, note, missed, indent, selected, open, fading, tabIndex, failed, disabled, drag, menu, onToggle, onPick, onChat, onClick }: {
   todo: Todo;
   today: string;
   now: string;
@@ -67,6 +67,8 @@ export function TodoRow({ todo, today, now, next, repeats, checked, tail, strong
   menu: SidebarMenuItem[];
   onToggle: () => void;
   onPick: (pick: Pick) => void;
+  /** Opens the chat it came from. */
+  onChat?: () => void;
   onClick: (event: MouseEvent) => void;
 }) {
   return (
@@ -100,6 +102,11 @@ export function TodoRow({ todo, today, now, next, repeats, checked, tail, strong
           )}
         </div>
         <div className="flex h-8 shrink-0 items-center gap-1 touch:h-11">
+          {onChat && (
+            <button type="button" data-todo-chat tabIndex={-1} onClick={onChat} className="me-2 flex h-8 items-center gap-1.5 rounded-full border border-hairline px-3 text-[13px] font-medium text-ink hover:bg-ink/[0.06] touch:h-11">
+              <MessageCircle size={14} aria-hidden />{t("todos.openChat")}
+            </button>
+          )}
           {todo.insist && !!tail && <BellRing size={14} role="img" aria-label={t("todos.insist")} className="shrink-0 text-ink-secondary" />}
           <TodoRescheduleMenu todo={todo} today={today} now={now} next={next} repeats={repeats} label={tail} name={[t("todos.reschedule"), tail].filter(Boolean).join(" ")} onPick={onPick} tabIndex={-1}
             className={cn("min-h-6 min-w-4 rounded-md px-1 text-end text-[13px] font-medium leading-5 tabular-nums", strong && !checked ? "text-ink" : "text-ink-tertiary")} />
