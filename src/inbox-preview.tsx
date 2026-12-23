@@ -64,6 +64,8 @@ const teamRows: InboxRow[] = [
 ];
 
 const personalRows: InboxRow[] = [
+  { id: "words", kind: "ask", tab: "needs-you", unread: true, at: ago(2), from: SCOUT, origin: origin("scout", "scout-study", "Study card"),
+    text: "Keep nanolize or drop it (if you keep it, which small folder should it try first)? Reply: keep, drop, or what you have read so far." },
   question,
   finished,
   approval,

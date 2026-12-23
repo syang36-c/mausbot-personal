@@ -183,7 +183,7 @@ describe("the inbox panel", () => {
     expect(document.querySelector("[data-inbox-headline]")!.textContent).toBe("1 项待处理");
     await click(`[data-inbox-row="${questionRow.id}"] button`);
     expect(document.querySelector('[data-inbox-answer-kind="question"]')).not.toBeNull();
-    expect(document.querySelector('[data-inbox-reading] [title="在聊天中打开"]')).toBeNull();
+    expect(document.querySelector('[data-inbox-reading] [title="打开聊天"]')).toBeNull();
   });
 
   it("is a sheet at phone width", async () => {

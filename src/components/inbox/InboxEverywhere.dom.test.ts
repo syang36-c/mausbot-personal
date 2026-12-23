@@ -282,6 +282,24 @@ describe("a place's inbox in the panel", () => {
     expect(dispatch.mock.calls.map(([action]) => action.threadId).filter(Boolean).every((threadId) => threadId === "eli-launch"), "nothing opens another of the bot's threads").toBe(true);
   });
 
+  it("opens the conversation of a question asked in words, and read in full takes a reply there or opens it", async () => {
+    const eli = bot({ tasks: [{ threadId: "eli-launch", title: "Launch work", createdAt: 2 }] as Bot["tasks"] });
+    const { card: _card, ...inWords } = question;
+    await panel([inWords, news], [eli]);
+    await click('[data-inbox-row="card-q"] > button');
+    expect(currentInboxPanel().reading, "the chat itself is where it is answered").toBeNull();
+    expect(dispatch).toHaveBeenCalledWith({ type: "revealThread", threadId: "eli-launch" });
+    expect(dispatch).toHaveBeenCalledWith({ type: "focusMessage", threadId: "eli-launch", messageId: "card-q" });
+    dispatch.mockClear();
+    await act(async () => { readInboxLine("line-n"); });
+    await click('[aria-label="Previous"]');
+    expect(currentInboxPanel().reading).toBe("card-q");
+    expect(document.querySelector("[data-inbox-reading] textarea")).not.toBeNull();
+    expect(document.querySelector('[data-inbox-reading] [data-inbox-action="done"]')).not.toBeNull();
+    await click("[data-inbox-reading] [data-inbox-open-chat]");
+    expect(dispatch).toHaveBeenCalledWith({ type: "focusMessage", threadId: "eli-launch", messageId: "card-q" });
+  });
+
   it("lists the conversations at work with a jump to each and the pin, leaving out what the inbox already asks", async () => {
     setAdvancedMode(true);
     const working = { threadId: "eli-work", title: "Writing the page", createdAt: 1, busy: true, activity: "working" as const };

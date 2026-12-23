@@ -22,7 +22,7 @@ import { useEveryRoomWorkStatuses } from "../room-feed/use-room-work";
 import { PinnedThreads, pinnedThreadRows } from "./PinnedThreads";
 import { MyWorkList } from "./MyWorkList";
 import { matchesSearch, nextAfter } from "./inbox-answer";
-import { forYouCount, groupRows, inboxFixes, listedRows, rowsIn, type QuickAction } from "./inbox-view";
+import { forYouCount, groupRows, inboxFixes, listedRows, rowsIn, wordsAsk, type QuickAction } from "./inbox-view";
 import { InboxRowItem } from "./InboxRow";
 import { useInboxActions, useInboxJump } from "./use-inbox-actions";
 import { useInboxHold } from "./use-inbox-hold";
@@ -67,11 +67,11 @@ export const InboxPanel = memo(function InboxPanel({ overlay = false }: { overla
   const reading = panel.reading ? view?.rows.find((row) => row.id === panel.reading) : undefined;
   const openThread = useStoreSelector((state) => inboxOpenThread(state), sameJson);
   const { held, marked, pick, undo } = useInboxHold(view, panel.reading, openThread?.threadId ?? null);
-  /** An ask waits for an answer here and a message waits for a reply, so those open in the panel; finished work opens
-   * the conversation it came from, at the message it is about. */
+  /** An ask waits for an answer here and a message waits for a reply, so those open in the panel; finished work, and a
+   * question asked in words, open the conversation they came from, at the message they are about. */
   const open = (row: InboxRow) => {
     pick(row);
-    if (row.tab === "needs-you" || row.replies) { readInboxLine(row.id); return; }
+    if ((row.tab === "needs-you" && !wordsAsk(row)) || row.replies) { readInboxLine(row.id); return; }
     openInChat(row);
   };
   const act = (row: InboxRow, action: QuickAction) => {
@@ -102,7 +102,9 @@ export const InboxPanel = memo(function InboxPanel({ overlay = false }: { overla
 
   const step = (by: -1 | 1) => {
     const row = rows[at + by];
-    if (row) open(row);
+    if (!row) return;
+    pick(row);
+    readInboxLine(row.id);
   };
   const faces = useStoreSelector((state) => botFaces(state.bots), sameJson);
   const botNames = useStoreSelector((state) => state.bots.map(({ id, name }) => ({ id, name })), sameJson);
