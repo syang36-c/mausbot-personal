@@ -120,7 +120,7 @@ describe("sidebar top row", () => {
     buttons: row.indexOf("data-sidebar-top-buttons"),
   });
 
-  it("leaves the traffic lights to the window frame's top bar on macOS: a drag space, then the compact server switcher beside the buttons in Advanced mode", () => {
+  it("leaves the traffic lights to the window frame's top bar on macOS: a drag space, then the buttons, and no server switcher on this computer in Advanced mode", () => {
     fixture.windowChrome = "mac-inset";
     desktop();
     const html = render();
@@ -130,8 +130,8 @@ describe("sidebar top row", () => {
     expect(lights).toBe(-1);
     expect(slot).toBeGreaterThan(-1);
     expect(spacer).toBeGreaterThan(slot);
-    expect(switcher).toBeGreaterThan(spacer);
-    expect(buttons).toBeGreaterThan(switcher);
+    expect(switcher, "only another place is named").toBe(-1);
+    expect(buttons).toBeGreaterThan(spacer);
     expect(row.slice(buttons).match(/<button/g)).toHaveLength(1);
     const rowClasses = classesOf(row, "data-sidebar-top-row");
     expect(rowClasses).toEqual(expect.arrayContaining(["relative", "pl-4", "pr-2"]));
@@ -142,11 +142,9 @@ describe("sidebar top row", () => {
     expect(switcherClasses).toEqual(expect.arrayContaining(["min-w-0", "max-w-[140px]"]));
     expect(switcherClasses).not.toContain("flex-1");
     expect(classesOf(row, "data-sidebar-top-buttons")).toEqual(expect.arrayContaining(["shrink-0", "gap-0.5"]));
-    expect(row).toMatch(/aria-label="Switch server: Servers"[^>]*title="Servers"[^>]*class="[^"]*\bh-7\b[^"]*\boverflow-hidden\b[^"]*\btext-\[13px\][^"]*" style="-webkit-app-region:no-drag"/);
-    expect(row).toContain('<span class="min-w-0 truncate @max-[96px]/sidebar-top:hidden">Servers</span>');
     expect(row).toContain("focus-visible:outline-2");
     expect(html).toContain('title="New or share"');
-    expect(html.match(/Switch server:/g)).toHaveLength(1);
+    expect(html).not.toContain("Switch server:");
   });
 
   it.each(["mac-inset", "win-caption"] as const)("in Simple mode on %s leads with the search pill, with round Inbox and a filled + at its right end: no drag region, no server pill, nothing on the edge", (windowChrome) => {
@@ -191,9 +189,9 @@ describe("sidebar top row", () => {
       const { slot, spacer, switcher, buttons } = order(row);
       expect(slot).toBeGreaterThan(-1);
       expect(spacer).toBeGreaterThan(slot);
-      expect(switcher).toBeGreaterThan(spacer);
-      expect(buttons).toBeGreaterThan(switcher);
-      expect(html.match(/Switch server:/g)).toHaveLength(1);
+      expect(switcher).toBe(-1);
+      expect(buttons).toBeGreaterThan(spacer);
+      expect(html).not.toContain("Switch server:");
     },
   );
 
@@ -372,7 +370,8 @@ describe("sidebar head and foot", () => {
       };
       const head = at('data-glass-bar="top"');
       const topRow = at("data-sidebar-top-row");
-      const search = at('aria-label="Search bots and messages"');
+      // At comfortable density the search shows only once asked for.
+      const search = density === "icons" ? at('aria-label="Search bots and messages"') : at('data-sidebar-top-buttons');
       const list = at('data-scroll-fade-frame=""');
       const foot = at('data-glass-bar="bottom"');
       const automations = at('data-sidebar-nav="automations"');

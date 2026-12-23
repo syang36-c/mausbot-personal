@@ -7,7 +7,7 @@ import { closeMessageDb, prepared } from "../message-db.ts";
 import { Store } from "../store.ts";
 import { createTodoAlerts } from "./alerts.ts";
 import { createTodos } from "./apply.ts";
-import { createTodoReports } from "./reports.ts";
+import { createTodoReports, reportSummary } from "./reports.ts";
 import { createTodoSchedule } from "./schedule.ts";
 
 const zoneBefore = process.env.TZ;
@@ -67,4 +67,11 @@ it("a report's popup opens the newest message of its automation, and a brief's t
   expect(Object.fromEntries(current().alerts.map((alert) => [alert.title, alert.open.messageId]))).toEqual({ r1: "m2", brief: "m3" });
   expect((todos.sync() as unknown as { todos: Array<{ title: string; source: { message_id?: string } }> }).todos.map((todo) => [todo.title, todo.source.message_id])).toEqual([["r1", "m2"], ["brief", "m3"]]);
   schedule.stop();
+});
+
+it("sums a report up in a few plain lines", () => {
+  expect(reportSummary("**1. Opus 5.6：同价发布**\n对你有什么用：更强\n**2. paper2video**：论文转视频 · https://x.y/z\n末尾")).toEqual(["1. Opus 5.6：同价发布", "2. paper2video：论文转视频 ·"]);
+  expect(reportSummary("邮件简报：\n\n| 发件人 | 主题 |\n| --- | --- |\n| 王老师 | [周五开会](https://a.b) |")).toEqual(["邮件简报：", "王老师 · 周五开会"]);
+  expect(reportSummary("a\nb\nc\nd\ne\nf")).toHaveLength(5);
+  expect(reportSummary("长".repeat(200))[0]).toHaveLength(90);
 });

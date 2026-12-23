@@ -72,7 +72,14 @@ const typeInto = (input: HTMLInputElement, value: string) => flushSync(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
 });
-const search = (query: string) => typeInto(searchInput(), query);
+// Advanced shows the search only once asked for, from the avatars' magnifier.
+const search = (query: string) => {
+  if (!searchInput()) {
+    flushSync(() => setSidebarDensity("icons"));
+    flushSync(() => sidebarRoot().querySelector<HTMLButtonElement>(`button[aria-label="${t("sidebar.searchAria")}"]`)!.click());
+  }
+  typeInto(searchInput(), query);
+};
 const botRow = (id = "atlas") => sidebarRoot().querySelector<HTMLElement>(`[data-sidebar-bot-row="${id}"]`)!;
 const press = (target: Element, key: string) => flushSync(() => {
   target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
@@ -94,6 +101,7 @@ afterAll(() => {
 beforeEach(() => setEdgePin("left", true));
 afterEach(() => {
   flushSync(() => root.render(null));
+  setSidebarDensity("comfortable");
   forgetHandledRevealForTests();
   forgetSearchDisclosuresForTests();
   closeEdges();

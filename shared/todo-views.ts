@@ -3,6 +3,8 @@ export interface TodoItem {
   id: string; no?: number; title: string; state: string; sort: number; parentId?: string | null;
   planDate: string | null; planTime: string | null; dueDate: string | null; dueTime: string | null;
   updatedAt: number; closedAt: number | null; deletedAt: number | null;
+  /** `report:…` on what an automation left for the person. */
+  sourceKey?: string | null;
 }
 
 /** An open todo's column and place in it, as a key to sort by. A plan after today holds it in "later" whatever its due date. */

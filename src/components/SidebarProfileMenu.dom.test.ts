@@ -13,7 +13,7 @@ const sessionNow = vi.hoisted(() => ({ value: null as unknown }));
 import { forgetSharedSession } from "@/lib/session-reuse";
 vi.mock("@/lib/interface-mode", async (original) => ({ ...await original<typeof import("@/lib/interface-mode")>(), useAdvancedMode: () => mode.advanced }));
 vi.mock("@/lib/session", async (original) => ({ ...await original<typeof import("@/lib/session")>(), readSessionState: async () => sessionNow.value }));
-const { KbHeaderButton } = await import("./kb/KbHeaderButton");
+const { KbEntry } = await import("./kb/KbEntry");
 const { SidebarProfileMenu } = await import("./SidebarProfileMenu");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -35,8 +35,8 @@ async function simpleEntry() {
 }
 async function advancedEntry() {
   mode.advanced = true;
-  await mount(createElement(KbHeaderButton));
-  return host.querySelector<HTMLButtonElement>("[data-kb-header]");
+  await mount(createElement(KbEntry, { className: "", iconSize: 16 }));
+  return host.querySelector<HTMLButtonElement>("[data-sidebar-kb]");
 }
 
 beforeEach(() => {
@@ -56,7 +56,7 @@ describe("Knowledge base entry", () => {
     expect(dispatch).toHaveBeenCalledWith({ type: "showKb" });
   });
 
-  it("opens the knowledge base from Advanced's chat header", async () => {
+  it("opens the knowledge base from the top of Advanced's sidebar", async () => {
     const entry = await advancedEntry();
     expect(entry?.getAttribute("aria-label") ?? entry?.textContent).toContain("Knowledge base");
     await act(async () => entry!.click());

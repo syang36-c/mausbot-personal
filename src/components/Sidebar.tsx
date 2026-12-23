@@ -79,7 +79,7 @@ import { GlassBar, GlassScrollFrame, GlassScroller } from "./GlassScrollFrame";
 import { DesktopWorkspaceSwitcher, endCloudHowTo } from "./DesktopWorkspaceSwitcher"; import { PlaceTint } from "./PlaceTint"; import { ChromeRailToggle } from "./ChromeRailToggle";
 import { useCloudOwner } from "./CloudOwner"; import { OtherPlaceLine } from "./OtherPlaceBots"; import { BotPlaceBadge, BotPlaceMark } from "./BotPlaceMark"; import { isPlacedBot, otherPlaceDispatch, placedLine, rowPlaceMark, useOneListHere, useOtherPlaceBots } from "@/lib/place-rows"; import { openPlacedMenu, PlacedBotMenuHost, PlacedRowActions } from "./PlacedBotMenu"; import { isPlaceId } from "@/lib/place-chat"; import { useOneList } from "./one-list-sidebar"; import { PlaceGroups, PlaceListTop, usePlaceList } from "./PlaceGroups"; const NO_SECTIONS: string[] = []; import type { BotHome } from "@/lib/places-together"; import { NewBotItems } from "./LivesOn";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
-import { NeedsYouButton, OwnerPickerHost } from "./TeamOwner"; import { SidebarPeople } from "./SidebarPeople"; import { TodoEntry } from "./todos/TodoEntry"; import { SidebarInboxButton, SidebarInboxRow, TOP_BAR_ICON } from "./SidebarInboxRow"; import { TeamSideSwitch, threadReadOnly, useTeamSideLists } from "./TeamSideSwitch"; import { SidebarActiveThreads } from "./SidebarActiveThreads"; import { setAttentionPinned, useAttentionPinned } from "./inbox/attention-pinned"; import { useInboxSupport } from "@/state/inbox";
+import { NeedsYouButton, OwnerPickerHost } from "./TeamOwner"; import { SidebarPeople } from "./SidebarPeople"; import { TodoEntry } from "./todos/TodoEntry"; import { KbEntry } from "./kb/KbEntry"; import { SidebarInboxButton, SidebarInboxRow, TOP_BAR_ICON } from "./SidebarInboxRow"; import { TeamSideSwitch, threadReadOnly, useTeamSideLists } from "./TeamSideSwitch"; import { SidebarActiveThreads } from "./SidebarActiveThreads"; import { setAttentionPinned, useAttentionPinned } from "./inbox/attention-pinned"; import { useInboxSupport } from "@/state/inbox";
 import { TeamMenuItems } from "./SidebarTeamMenu";
 import { MENU_ITEM, MENU_ITEM_SEPARATOR, MENU_SHEET } from "./menu-recipe";
 import { ELEVATED_CONTROL } from "./elevated";
@@ -1168,6 +1168,8 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
   const { interactive: layoutInteractive, collapsed: sectionCollapsed, toggle: toggleSection } = sections;
   const archivedBots = state.bots.filter((bot) => bot.hidden && !bot.movedTo);
   const archivedEntry = remoteClient ? undefined : { count: archivedBots.length, open: () => setArchivedBotsOpen(true) };
+  // This computer is where one is unless told otherwise, so only another place is named.
+  const elsewhere = window.ogb?.remoteClient?.active === true || state.config?.cloudHome === true || state.cloudHowTo;
   const inboxInTopBar = density !== "icons" && !simple && !phone;
   const showAttention = (advanced && inboxSupport === "no") || (attentionPinned && density !== "icons");
   const attention = showAttention ? crossBotAttentionThreads(state.bots, state.pendingQueued, undefined, state.groups) : [];
@@ -1325,10 +1327,10 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
         ) : null}{!phone && !framed && <ChromeRailToggle advanced={advanced} icons={density === "icons"} style={windowNoDragStyle} />}
         {density !== "icons" && (simpleDesk ? <div data-sidebar-top-slot className={cn("me-2 min-w-0 flex-1", !framed && "ms-2.5")} style={windowNoDragStyle}>{!lights && searchPill}</div> : (
           <div data-sidebar-top-slot className={cn("@container/sidebar-top flex min-w-0 flex-1 items-center", simple && "justify-end")}>
-            {!simple && !phone && <SidebarAtelierTopPill style={windowNoDragStyle} />}{inboxInTopBar && <div className="flex" style={windowNoDragStyle}><SidebarInboxRow icons={false} top large={false} running={inboxRunning} /><TodoEntry className={TOP_BAR_ICON} iconSize={16} onOpened={onOpened} /></div>}
+            {!simple && !phone && <SidebarAtelierTopPill style={windowNoDragStyle} />}{inboxInTopBar && <div className="flex" style={windowNoDragStyle}><SidebarInboxRow icons={false} top large={false} running={inboxRunning} /><TodoEntry className={TOP_BAR_ICON} iconSize={16} onOpened={onOpened} /><KbEntry className={TOP_BAR_ICON} iconSize={16} onOpened={onOpened} /></div>}
             {!simple && <div data-sidebar-top-spacer className="min-w-0 flex-1 @min-[96px]/sidebar-top:min-w-6" />}
             <div data-sidebar-top-switcher className={simple ? "flex min-w-0 items-center" : "flex min-w-0 max-w-[140px] items-center"}>
-              {!placeList?.coversRail && <DesktopWorkspaceSwitcher inline pill={simple} cloudHome={state.config?.cloudHome === true} place={state.config?.team?.name} owner={cloudOwner} howTo={state.cloudHowTo} onMenuClosed={endHowTo} />}
+              {!placeList?.coversRail && (simple || elsewhere) && <DesktopWorkspaceSwitcher inline pill={simple} cloudHome={state.config?.cloudHome === true} place={state.config?.team?.name} owner={cloudOwner} howTo={state.cloudHowTo} onMenuClosed={endHowTo} />}
             </div>
           </div>
         ))}
@@ -1347,7 +1349,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
 
       {density === "icons" && !rail && !placeList?.coversRail && <DesktopWorkspaceSwitcher compact cloudHome={state.config?.cloudHome === true} place={state.config?.team?.name} owner={cloudOwner} howTo={state.cloudHowTo} onMenuClosed={endHowTo} />}
       <OrganizationIdentity compact={density === "icons"} />
-      {phone || density === "icons" ? null : simple ? lights && <div className="px-4 pb-2">{searchPill}</div> : <div className="px-3 pt-0.5 pb-2">
+      {phone || density === "icons" ? null : simple ? lights && <div className="px-4 pb-2">{searchPill}</div> : searchOpen && <div className="px-3 pt-0.5 pb-2">
         <div className={cn("flex h-8 items-center gap-2 rounded-full px-3 focus-within:ring-focus", ELEVATED_CONTROL)}>
           <Search size={15} className="shrink-0 text-ink-secondary" />
           <input

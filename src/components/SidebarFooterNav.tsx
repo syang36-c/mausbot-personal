@@ -15,7 +15,7 @@ import { useWebPanels } from "@/lib/web-panel-preferences";
 import { useSidebarToolsLayout, type SidebarDensity } from "@/lib/sidebar-preferences";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
-import { useKbAllowed } from "./kb/KbHeaderButton";
+import { useKbAllowed } from "./kb/KbEntry";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { TodoEntry } from "./todos/TodoEntry";
 import { UpdateIndicator } from "./UpdateIndicator";
@@ -168,8 +168,8 @@ export function SidebarFooterNav({
     onClick={() => dispatch({ type: "showFiles" })}
   />;
   const kbAllowed = useKbAllowed();
-  // Advanced has it in the chat header.
-  const kbRow = !advanced && kbAllowed && <NavRow
+  // Advanced has it among the top icons.
+  const kbRow = (!advanced || iconsOnly) && kbAllowed && <NavRow
     id="kb"
     label={t("sidebar.nav.kb")}
     {...presentation}

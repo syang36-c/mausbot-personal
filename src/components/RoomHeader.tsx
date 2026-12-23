@@ -21,7 +21,6 @@ import { ConversationTurnLimit } from "./ConversationTurnLimit";
 import { useCaptionChrome } from "./DesktopCapabilities";
 import { ExportTranscriptMenu } from "./ExportTranscriptMenu";
 import { RoomHeaderCallButton } from "./GroupCallView";
-import { KbHeaderButton } from "./kb/KbHeaderButton";
 import { GroupUsageChip } from "./GroupUsageChip";
 import { PinnedMessagesMenu, pinnedPreview } from "./PinnedMessagesMenu";
 import { PlaceIcon } from "./PlaceIcon";
@@ -252,7 +251,6 @@ export function RoomHeader({
             <div className="flex items-center gap-2">
               <span className="truncate text-[15px] font-semibold text-ink">{groupDisplayName(group)}</span><RoomAudienceMark />
               {!group.dm && !feed && <GroupTaskPicker group={group} />}
-              <KbHeaderButton />
             </div>
             {group.description && <p className="truncate text-[12px] leading-4 text-ink-secondary">{group.description}</p>}
           </div>

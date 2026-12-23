@@ -1,22 +1,17 @@
 import { ListTodo } from "lucide-react";
 
-import { groupTodos } from "../../../shared/todo-views";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
-import { useMinuteTick } from "@/lib/minute-tick";
 import { useTodos } from "@/lib/todos";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import { localDay } from "./TodoRescheduleMenu";
 
-/** Todos as one of the sidebar's top icons, in the look `className` gives it, with how many are left today. */
+/** Todos as one of the sidebar's top icons, in the look `className` gives it, with how many a bot left for the person to handle or read. */
 export function TodoEntry({ className, iconSize, onOpened }: { className: string; iconSize: number; onOpened?: () => void }) {
   const { todos, refused } = useTodos();
   const dispatch = useStoreDispatch();
   const open = useStoreSelector((state) => state.activeView === "todos");
-  const today = localDay(useMinuteTick(), todos?.personZone);
-  // What stands from earlier days is not counted, nor a step under its todo.
-  const count = todos && groupTodos([...todos.byId.values()], today).today
-    .filter((todo) => !todo.indented && (todo.planDate === today || (todo.dueDate && todo.dueDate <= today))).length;
+  // The person's own list is no news to them.
+  const count = todos && [...todos.byId.values()].filter((todo) => todo.state === "open" && todo.deletedAt === null && todo.sourceKey?.startsWith("report:")).length;
   if (refused) return null;
   const label = count ? t("todos.entry.left", { count }) : t("todos.title");
   return (

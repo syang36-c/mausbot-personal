@@ -211,6 +211,7 @@ export function ReminderPopup() {
               <p className="text-[13px] text-ink-secondary">{alert.when}</p>
               <h2 className="break-words text-[20px] font-semibold text-ink">{alert.title}</h2>
               {alert.step && <p className="break-words text-[15px] text-ink-secondary">{alert.step}</p>}
+              {alert.summary?.map((line, at) => <p key={at} className="mt-1 break-words text-[14px] text-ink-secondary">{line}</p>)}
               <div className="mt-3 flex flex-wrap gap-2">
                 {alert.buttons.map((button) => choice(alert, button))}
                 {!alert.missed && <button type="button" className="ui-button" disabled={sending.has(ringKey(alert))} onClick={() => { if (settled()) { void answer(alert, "close"); follow.current(alert.open); } }}>{t(alert.open.threadId ? "todos.ringing.openChat" : "todos.ringing.openTodos")}</button>}

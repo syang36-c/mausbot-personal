@@ -152,6 +152,14 @@ export function classifyHerdrProgram(statusApp: string | null | undefined, argv:
   return PROGRAM_ALIASES[firstLower] ?? (SHELL_NAMES.has(firstLower) ? "shell" : (firstLower || "program"));
 }
 
+/** A terminal this one started, at any depth, or a part of its own that it reports, is at work. */
+export function hasWorkingHelper(terminal: HerdrTerminal, all: ReadonlyArray<HerdrTerminal>, seen = new Set<string>()): boolean {
+  if (seen.has(terminal.address)) return false;
+  seen.add(terminal.address);
+  return Object.values(terminal.records ?? {}).some((record) => record.state === "working")
+    || all.some((child) => child.parent === terminal.address && child.state === "live" && (child.status?.state === "working" || hasWorkingHelper(child, all, seen)));
+}
+
 /** Maps OSC 7501 state + `herdr.seen` turn labels to Herdr's cross-client attention state. */
 export function deriveHerdrAttention(
   terminal: HerdrTerminal,
@@ -434,7 +442,10 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const { machine, machinePrefix, localTerminalId } = machineOfAddress(terminal.address);
     const activeArgv = terminal.foreground?.argv?.length ? terminal.foreground.argv : (terminal.argv ?? []);
     const program = classifyHerdrProgram(terminal.status?.app, activeArgv);
-    const { attention, blockedKind, seenTurn, unreadDone } = deriveHerdrAttention(terminal, reducer.seenTurnOf(terminal.address));
+    const own = deriveHerdrAttention(terminal, reducer.seenTurnOf(terminal.address)), { blockedKind, seenTurn } = own;
+    // One that stopped to wait for terminals it started is not finished.
+    const helping = (own.attention === "idle" || own.attention === "done") && hasWorkingHelper(terminal, allTerminals);
+    const attention = helping ? "working" as const : own.attention, unreadDone = !helping && own.unreadDone;
     const cwd = terminal.foreground?.cwd || terminal.cwd || undefined;
     const whereLabel = terminal.labels?.where?.trim() || undefined;
     const workspace = whereLabel || folderLeaf(cwd);

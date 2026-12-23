@@ -643,10 +643,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
               >
                 <Plus size={11} aria-hidden="true" />
               </button>
-              <span
-                className={cn("size-1.5 shrink-0 rounded-full", machineSections.winConnected ? "bg-success" : "bg-ink-tertiary/50")}
-                aria-hidden="true"
-              />
+              {!machineSections.winConnected && <span className="size-1.5 shrink-0 rounded-full bg-ink-tertiary/50" title={t("externalAgents.machine.offline")} />}
             </div>
             {machineSections.winSpaces.map(renderSpaceRow)}
           </div>
@@ -665,10 +662,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
               >
                 <Plus size={11} aria-hidden="true" />
               </button>
-              <span
-                className={cn("size-1.5 shrink-0 rounded-full", machineSections.wslConnected ? "bg-success" : "bg-ink-tertiary/50")}
-                aria-hidden="true"
-              />
+              {!machineSections.wslConnected && <span className="size-1.5 shrink-0 rounded-full bg-ink-tertiary/50" title={t("externalAgents.machine.offline")} />}
             </div>
             {machineSections.wslSpaces.map(renderSpaceRow)}
           </div>
@@ -688,10 +682,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
                 >
                   <Plus size={11} aria-hidden="true" />
                 </button>
-                <span
-                  className={cn("size-1.5 shrink-0 rounded-full", remote.connected ? "bg-success" : "bg-ink-tertiary/50")}
-                  aria-hidden="true"
-                />
+                {!remote.connected && <span className="size-1.5 shrink-0 rounded-full bg-ink-tertiary/50" title={t("externalAgents.machine.offline")} />}
               </div>
               {remote.spaces.map(renderSpaceRow)}
             </div>

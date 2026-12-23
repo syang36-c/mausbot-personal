@@ -56,13 +56,13 @@ const page = {
   onChanged: vi.fn(() => () => {}),
   arrange: vi.fn(async (entries: unknown[]) => entries),
 };
-const tree = (bots: Bot[], icons = false) => createElement(BotEditorStore, {
-  value: { state: { ...initialState, connected: true, bots, sections: ["Finance"], selectedId: bots[0]!.id, hydrated: true as const }, dispatch,
+const tree = (bots: Bot[], icons = false, config?: object) => createElement(BotEditorStore, {
+  value: { state: { ...initialState, connected: true, bots, sections: ["Finance"], selectedId: bots[0]!.id, hydrated: true as const, ...(config ? { config: config as never } : {}) }, dispatch,
     flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} },
   children: createElement(Sidebar, { open: true, onClose: () => {}, collapseToIcons: icons }),
 });
-async function render(bots = OWN, icons = false) {
-  await act(async () => root.render(tree(bots, icons)));
+async function render(bots = OWN, icons = false, config?: object) {
+  await act(async () => root.render(tree(bots, icons, config)));
   await act(async () => { await Promise.resolve(); });
 }
 async function shows(state: PlacesTogetherState, bots = OWN) {
@@ -289,14 +289,14 @@ describe("all places", () => {
     mode.advanced = true;
     window.ogb = { placesTogether: page, workspaces: { state: async () => ({ local: true, name: "This computer" }), places: async () => ({ places: [], add: {} }), menu: async () => {}, onChanged: () => () => {} } } as never;
     answer = async () => said([computer, cloud()]);
-    await render();
+    await render(OWN, false, { cloudHome: true });
     expect(q("[data-place-header]")).not.toBeNull();
     expect(q("[data-workspace-switcher]"), "a rail that still stands, or that the person hid, leaves the switcher").not.toBeNull();
     await act(async () => root.unmount());
     resetPlacesTogetherForTest(); resetPlaceRowsForTest(); resetPlaceListForTest();
     root = createRoot(host);
     answer = async () => said([computer, cloud()], { railAside: true });
-    await render();
+    await render(OWN, false, { cloudHome: true });
     expect(q("[data-workspace-switcher]")).toBeNull();
   });
 });
@@ -367,6 +367,7 @@ describe("search", () => {
   it.each([false, true])("finds the rows kept for a place that is away, under its header (advanced: %s)", async (advanced) => {
     mode.advanced = advanced;
     await shows(said([computer, cloud(), mini({ state: "offline", bots: kept, sections: [] })]));
+    if (advanced) await render(OWN, true);
     await search("forge");
     expect(rows()).toEqual([`${MINI}:forge`]);
     expect(all("[data-place-header]").map((header) => header.dataset.placeHeader)).toEqual([MINI]);

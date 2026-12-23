@@ -257,3 +257,12 @@ test("one about a message leads with opening it, and done steps back", () => {
   assert.match(w.win().page, /<a class="main open"/);
   assert.doesNotMatch(w.win().page, /class="main done"/);
 });
+
+test("one report shows what it says under its title, as plain words", () => {
+  const w = todos();
+  const report = ringing("a", "学习: 新模型", { summary: ["1. Opus 5.6 <b>", "2. paper2video"] });
+  w.overlay.sync(view([report]));
+  assert.ok(w.win().page.includes("<ul><li>1. Opus 5.6 &#60;b&#62;</li><li>2. paper2video</li></ul>"));
+  w.overlay.sync(view([report, ringing("b", "吃药")]));
+  assert.ok(!w.win().page.includes("<li>"));
+});

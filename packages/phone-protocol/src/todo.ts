@@ -21,7 +21,9 @@ export type TodoCard = { outcome?: TodoCardOutcome; kind: "saved" | "confirm" | 
 /** Everything ringing now, never a single change: a row that is missing is taken down. */
 export type TodoAlerts = { kind: "todo.alerts"; epoch: string; seq: number; hideContent: boolean; older: number;
   alerts: Array<{ id: string; attempt: number; todoId: string; seriesId?: string; occurrenceDate?: string;
-    title: string; step?: string; dueAt: number; when: string; loud: "full" | "banner" | "alarm"; insist: boolean; once: boolean;
+    title: string; step?: string;
+    /** What a report says, in a few plain lines. */
+    summary?: string[]; dueAt: number; when: string; loud: "full" | "banner" | "alarm"; insist: boolean; once: boolean;
     shownBefore: boolean; missed: boolean; buttons: Array<{ action: string; label: string }>; open: { threadId?: string; messageId?: string; todoId: string } }>;
   yields: Array<{ id: string; attempt: number; until: number }>;
   notices: Array<{ kind: "confirm" | "wrapup" | "deadline"; key: string; text: string; messageId?: string }>;

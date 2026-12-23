@@ -14122,7 +14122,7 @@
   "team.people.countOne": "1 人",
   "team.people.countMany": "{count} 人",
   "team.people.remove": "移除 {name}",
-  "team.defaultGroup.teamHub": "所有人",
+  "team.defaultGroup.teamHub": "所有人 · 群聊",
   "team.defaultGroup.departmentLabel": "{name}",
   "team.defaultGroup.newThread": "在 {name} 開新對話",
   "team.defaultGroup.departmentBulletin": "{name} 部門的預設群組。每個專案、需求或討論都請另開一個新對話。",

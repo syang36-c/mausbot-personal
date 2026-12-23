@@ -50,7 +50,7 @@ function todoPage({ rows, hideContent, older, halted }, { t, language, revealed,
   }
 
   const row = (item) => {
-    const head = `<time>${escaped(item.when)}</time><h2 title="${escaped(item.title)}">${escaped(item.title)}</h2>${item.step ? `<p>${escaped(item.step)}</p>` : ""}`;
+    const head = `<time>${escaped(item.when)}</time><h2 title="${escaped(item.title)}">${escaped(item.title)}</h2>${item.step ? `<p>${escaped(item.step)}</p>` : ""}${one && item.summary?.length ? `<ul>${item.summary.map((line) => `<li>${escaped(line)}</li>`).join("")}</ul>` : ""}`;
     if (BUSY[item.status]) {
       return `<section>${head}<div class="status" role="status">${escaped(t(BUSY[item.status]))}</div><nav>${item.status === "failed" ? link("retry", item.key, t("native.todo.retry")) : ""}${link("dismiss", item.key, t("native.todo.dismiss"), { land: true })}</nav></section>`;
     }
@@ -81,6 +81,7 @@ h1{margin:0 0 16px;font-size:15px;font-weight:500;color:var(--ink2)}
 time{display:block;font-size:24px;line-height:32px;font-weight:500;color:var(--ink2);font-variant-numeric:tabular-nums}
 h2{margin:12px 0 0;font-size:40px;line-height:48px;font-weight:600;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere}
 p{margin:8px 0 0;font-size:18px;line-height:26px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ul{margin:24px 0 0;padding:16px 20px;list-style:none;border-radius:12px;background:var(--fill);text-align:left;font-size:16px;line-height:24px}li+li{margin-top:8px}ul+.answers{margin-top:24px}
 .answers{display:flex;flex-direction:column;align-items:center;margin-top:40px}.first{order:-1}
 nav{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}.first+*,.answers nav:not(.first){margin-top:16px}
 a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 24px;border-radius:999px;text-decoration:none;color:var(--ink);background:var(--fill)}

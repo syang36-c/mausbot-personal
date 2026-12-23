@@ -8,6 +8,22 @@ const MINUTE = 60_000;
 
 export interface TodoReport { /** The automation. */ key: string; title: string; note: string; botId: string; botName: string; threadId: string }
 
+const SUMMARY_LINES = 5, SUMMARY_CHARS = 90;
+const plain = (line: string) => line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/[*_`~]{1,3}/g, "").replace(/^[\s#>-]+/, "").replace(/\s+/g, " ").trim();
+const clipped = (line: string) => (line.length > SUMMARY_CHARS ? `${line.slice(0, SUMMARY_CHARS - 1)}…` : line);
+
+/** A report in a few plain lines: its numbered headings when it is a list of them, else how it starts. */
+export function reportSummary(note: string): string[] {
+  const lines = note.split(/\r?\n/), headings = lines.filter((line) => /^\s*\*\*\d+[.、]/.test(line));
+  const rows = lines.flatMap((line, at) => {
+    if (!/^\s*\|/.test(line)) return [line];
+    // A table's heading and the rule under it say nothing on their own.
+    if (/^[\s|:-]+$/.test(line) || /^[\s|:-]+$/.test(lines[at + 1] ?? "")) return [];
+    return [line.split("|").map((cell) => cell.trim()).filter(Boolean).join(" · ")];
+  });
+  return (headings.length > 1 ? headings : rows).map(plain).filter(Boolean).slice(0, SUMMARY_LINES).map(clipped);
+}
+
 export function createTodoReports(deps: { todos: Pick<ReturnType<typeof createTodos>, "apply">; now: () => number; zone: () => string; newId: () => string; log?: (line: string) => void }) {
   const open = (where: string, value: string) => durableTransaction((db) =>
     db.prepare(`SELECT id FROM todos WHERE source_key LIKE 'report:%' AND state = 'open' AND deleted_at IS NULL AND ${where}`).all(value) as Array<{ id: string }>);

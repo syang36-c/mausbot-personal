@@ -30,10 +30,6 @@ export function SidebarAtelierTopPill({
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
 
-  const activeCount = useMemo(
-    () => agents.filter((a) => a.attention === "working" || a.attention === "blocked").length,
-    [agents],
-  );
   const hasBlocked = useMemo(
     () => agents.some((a) => a.attention === "blocked"),
     [agents],
@@ -65,10 +61,10 @@ export function SidebarAtelierTopPill({
         )}
       >
         <Building2 size={18} aria-hidden="true" />
-        {activeCount > 0 && (
+        {hasBlocked && (
           <span
             aria-hidden="true"
-            className={cn("absolute end-1.5 top-1.5 size-2 rounded-full", hasBlocked ? "bg-warning" : "bg-success")}
+            className="absolute end-1.5 top-1.5 size-2 rounded-full bg-warning"
           />
         )}
       </button>
@@ -91,10 +87,10 @@ export function SidebarAtelierTopPill({
       )}
     >
       <Building2 size={16} aria-hidden="true" />
-      {activeCount > 0 && (
+      {hasBlocked && (
         <span
           aria-hidden="true"
-          className={cn("absolute end-1 top-1 size-2 rounded-full border border-panel", hasBlocked ? "bg-warning" : "bg-success")}
+          className="absolute end-1 top-1 size-2 rounded-full border border-panel bg-warning"
         />
       )}
     </button>
@@ -215,8 +211,6 @@ export function SidebarWorkspaceModeBar({
           <span className="truncate">{t("externalAgents.mode.projects")}</span>
           {sessionsStatus.attention === "blocked" ? (
             <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
-          ) : sessionsStatus.attention === "working" ? (
-            <span className="size-1.5 shrink-0 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
           ) : sessionsStatus.unreadDone || sessionsStatus.attention === "done" ? (
             <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
           ) : externalSessions.length > 0 ? (

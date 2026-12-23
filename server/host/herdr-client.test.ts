@@ -16,6 +16,7 @@ import {
   deriveHerdrAttention,
   discoverHerdrEndpoint,
   ensureHerdrDaemon,
+  hasWorkingHelper,
   HerdrEventReducer,
   HerdrRpcError,
   resizeHerdrTerminal,
@@ -443,6 +444,14 @@ function bridge(fake: FakeHerdrCore, openTransport = fake.connect) {
     openTransport,
   });
 }
+
+it("counts a terminal as at work while one it started is, at any depth, but not for a plain shell left open", () => {
+  const terminal = (address: string, state?: string, parent?: string) => ({ address, state: "live", parent, ...(state ? { status: { state } } : {}) }) as unknown as HerdrTerminal;
+  const lead = terminal("t1", "done"), middle = terminal("t2", "done", "t1");
+  expect(hasWorkingHelper(lead, [lead, middle, terminal("t3", "working", "t2")])).toBe(true);
+  expect(hasWorkingHelper(lead, [lead, middle, terminal("t3", undefined, "t1"), terminal("t4", "working")])).toBe(false);
+  expect(hasWorkingHelper(terminal("t5", "done", "t5"), [terminal("t5", "done", "t5")])).toBe(false);
+});
 
 describe("createHerdrClient", () => {
   it("broadcasts layout changes without a terminal update", async () => {
