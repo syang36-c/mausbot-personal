@@ -199,3 +199,7 @@ export function useTodoAlerts() {
   }, []);
   return { alerts, submit: client.submit, withdraw };
 }
+
+/** The to-dos an automation left for the person to handle or read; their own list is no news to them. */
+export const reportsLeft = (todos: ReturnType<typeof useSharedTodos>["todos"]): number =>
+  todos ? [...todos.byId.values()].filter((todo) => todo.state === "open" && todo.deletedAt === null && todo.sourceKey?.startsWith("report:")).length : 0;

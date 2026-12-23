@@ -212,7 +212,7 @@ describe("threads a bot opened", () => {
     const waiting = render({ threadId: "qa", title: "QA PR 245", openedBy, activity: "waiting-on-you", unread: true });
     expect(waiting).toContain('title="QA PR 245 · Waiting · Unread"');
     expect(waiting).toContain(">Waiting</span>");
-    expect(waiting).toContain('aria-label="Unread"');
+    expect(waiting.match(/data-status-mark="\w+"/g)).toEqual(['data-status-mark="needs"']);
     expect(waiting).toContain("opened by Scout");
     const rows = Array.from({ length: 9 }, (_, index) => ({ threadId: String(index), title: `Thread ${index}` }));
     const opened = [...rows, { threadId: "qa", title: "QA PR 245", openedBy, activity: "waiting-on-you" as const, busy: false }];

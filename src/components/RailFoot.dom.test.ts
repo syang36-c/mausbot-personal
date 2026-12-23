@@ -36,7 +36,8 @@ it("the rail's own page draws its foot once the page beside can open what it ask
   const plan = host.querySelector<HTMLButtonElement>('[data-sidebar-shortcut="plan"]');
   expect(plan).not.toBeNull();
   expect(plan!.querySelector("[data-usage-dial]")?.getAttribute("data-usage-dial")).toBe("near");
-  expect(host.querySelector('[data-sidebar-shortcut="announcements"] [data-shortcut-dot]')).toBeNull();
+  const news = () => host.querySelector('[data-sidebar-shortcut="announcements"]')!;
+  expect(news().getAttribute("aria-label")).not.toContain("New announcements");
   expect(host.querySelector('[data-sidebar-shortcut="help"]')).not.toBeNull();
   await act(async () => { plan!.click(); });
   await act(async () => { host.querySelector<HTMLButtonElement>('[data-sidebar-shortcut="announcements"]')!.click(); });
@@ -44,7 +45,8 @@ it("the rail's own page draws its foot once the page beside can open what it ask
   expect(railAct.mock.calls).toEqual([["plan"], ["announcements"]]);
 
   await act(async () => { tell(true); });
-  expect(host.querySelector('[data-sidebar-shortcut="announcements"] [data-shortcut-dot]')).not.toBeNull();
+  expect(news().getAttribute("aria-label")).toContain("New announcements");
+  expect(news().querySelector("[data-shortcut-dot], [data-status-mark]"), "news is named, not marked").toBeNull();
 
   await act(async () => { tell(null); });
   expect(host.querySelector("[data-rail-shortcuts]"), "a page beside that can't open them: the foot goes").toBeNull();

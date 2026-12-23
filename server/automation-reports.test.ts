@@ -52,6 +52,10 @@ it("reads a closing TODO line as something for the person to do, and leaves it o
   expect(readRunReply("Three TODO comments were removed.")).toEqual({ quiet: false, text: "Three TODO comments were removed." });
 });
 
+it("takes a whole reply that is one marked line as the to-do itself", () => {
+  expect(readRunReply("READ: x")).toEqual({ quiet: false, text: "x", todo: { kind: "learn", title: "x" } });
+});
+
 describe("routineRunPushLine", () => {
   it("gives the person's line only to a run that fully succeeded and posts its own report", () => {
     expect(routineRunPushLine({ pushLine: "Stock check done" })).toBe("Stock check done");
@@ -254,6 +258,16 @@ describe("automation reports", () => {
     f.reports.flush();
     expect(f.lines(), "nothing new is written once the chat frees up").toHaveLength(1);
     expect(f.runs.get(done.id)!.report).toEqual({ state: "quiet" });
+  });
+
+  it("keeps a marked reply of a run that posted elsewhere", () => {
+    const f = fixture();
+    const run = f.finished("Posted the plan in #family.\nTODO: Book the dentist", "Keep an eye on my day", { status: "running" });
+    f.reports.postedElsewhere({ ...run });
+    f.runs.get(run.id)!.status = "completed";
+    f.reports.runSettled({ ...f.runs.get(run.id)! }, `turn-${run.id}`);
+    expect(f.lines().map((line) => line.text)).toEqual(["Posted the plan in #family."]);
+    expect(f.ringing).toEqual([run.id]);
   });
 
   it("ignores a post from a conversation that is not a running automation run", () => {

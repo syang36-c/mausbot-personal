@@ -4,11 +4,12 @@ import {
   Building2, Check, FileText, FolderOpen, FolderTree, GitBranch, GitCompareArrows,
   LoaderCircle, Menu, MessageSquarePlus, MoreHorizontal, Pencil, Plus, Trash2, X,
 } from "lucide-react";
-import { AgentBrandIcon, AgentStatusRing, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
+import { AgentBrandIcon, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
+import { StatusMark } from "@/components/StatusMark";
 import { hasDocDraft, useDocDraftIds, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import type { HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { cn } from "@/lib/cn";
-import { aggregateAgentsStatus, openAgentAtelier } from "@/lib/external-agents-store";
+import { agentsMark, openAgentAtelier } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
 import { collectHerdrLeafPanes, type HerdrSpace, type HerdrTab } from "../../../shared/herdr-workspace-types";
@@ -187,7 +188,6 @@ export function HerdrWorkspaceHeader({
             const preferred = leaves.find(leaf => leaf.id === zoomedPaneByTab?.[tab.id])
               ?? leaves.find(leaf => leaf.id === focusedPaneByTab?.[tab.id]);
             const leadAgent = agentsById.get(preferred?.agentId ?? "") ?? agentsByTerminal.get(preferred?.terminalId ?? "") ?? tabAgents[0];
-            const tabStatus = aggregateAgentsStatus(tabAgents);
             const tabTitle = (tab.named && tab.title) || leadAgent?.title || tab.title || "Terminal";
             return (
               <div
@@ -201,7 +201,7 @@ export function HerdrWorkspaceHeader({
                   <AgentBrandIcon program={leadAgent?.program} source={leadAgent?.source ?? "herdr"} size={13} className="shrink-0" />
                   <span dir="auto" className="max-w-[150px] truncate">{tabTitle}</span>
                   {leaves.length > 1 && <span className="rounded bg-raised px-1 text-[10px] text-ink-tertiary tabular-nums">{leaves.length}</span>}
-                  {tabAgents.length > 0 && <AgentStatusRing attention={tabStatus.attention} unreadDone={tabStatus.unreadDone} size={12} className="shrink-0" />}
+                  <StatusMark mark={agentsMark(tabAgents)} />
                 </button>
                 {leaves.length > 1 && (
                   <button

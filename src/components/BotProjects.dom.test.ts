@@ -7,7 +7,7 @@ import type { Bot } from "@/state/store";
 import { setLocale } from "@/lib/i18n";
 import { BotProjectDialog, FolderActions } from "./BotProjects";
 import { RenameTitle } from "./RenameTitle";
-import { AvatarCornerDot } from "./SidebarRowMarkers";
+import { CornerMark } from "./StatusMark";
 
 const dispatch = vi.hoisted(() => vi.fn());
 vi.mock("@/state/store-select", () => ({ useStoreDispatch: () => dispatch }));
@@ -119,11 +119,11 @@ it.each(["Escape", "Enter"])("keeps composing compact names and returns to the b
   const onCommit = vi.fn();
   flushSync(() => root.render(createElement("div", { tabIndex: 0, "data-sidebar-bot-row": "bot" },
     createElement(RenameTitle, { value: "Name", onCommit, compact: true }),
-    createElement(AvatarCornerDot, { compact: true, activity: "failed", large: false }))));
+    createElement(CornerMark, { mark: "needs" }))));
   const label = host.querySelector<HTMLElement>("[data-sidebar-bot-row] > span")!;
   expect(label.hasAttribute("role")).toBe(false);
   expect(label.tabIndex).toBe(-1);
-  expect(host.querySelector('[role="status"]')!.classList.contains("ring-[var(--row)]")).toBe(true);
+  expect(host.querySelector('[data-status-mark="needs"]')!.classList.contains("bg-[var(--row,var(--color-panel))]")).toBe(true);
   key(label, "Enter");
   const editor = host.querySelector("input")!;
   key(editor, end, true);

@@ -286,7 +286,7 @@ export function phoneDevicesSubtitle(state: PhonePlaceState, place: string): str
 }
 
 export function phoneDevicesItem(state: PhonePlaceState, place: string, onSelect: () => void): SidebarMenuItem {
-  const dot = state.kind === "paired" && state.connected ? "bg-success" : state.kind === "attention" ? "bg-warning" : null;
+  const dot = state.kind === "attention" ? "bg-success" : null;
   return {
     key: "phone-devices",
     label: t("settings.page.devices"),
@@ -347,18 +347,10 @@ export function accountLabel(name: string, { automationsNeedYou, update, move = 
   return [name, needsYou, move === "sending" ? t("sidebar.account.moving") : "", update ?? "", announcements ? t("announcements.new") : ""].filter(Boolean).join(" · ");
 }
 
-export type AccountDot = "danger" | "accent";
-const DOT_COLOR: Record<AccountDot, string> = { danger: "bg-danger", accent: "bg-accent" };
-
-/** The avatar's dot: red while automations, a failed update or the failing move to My Cloud need the person, or while
- * an announcement is new to them; the accent for an update; none for the move on its way or done (what it brought waits
- * in the menu). */
-export function accountDot({ automationsNeedYou, update, move, announcements = false }: {
-  automationsNeedYou: boolean; update: "failed" | "news" | null; move: AccountMoveKind | null; announcements?: boolean;
-}): AccountDot | null {
-  if (automationsNeedYou || update === "failed" || move === "failed") return "danger";
-  return update || announcements ? "accent" : null;
-}
+/** The avatar's dot: only while automations, a failed update or the failing move to My Cloud need the person. News and
+ * updates wait in the menu. */
+export const accountNeedsYou = ({ automationsNeedYou, updateFailed, move }: { automationsNeedYou: boolean; updateFailed: boolean; move: AccountMoveKind | null }): boolean =>
+  automationsNeedYou || updateFailed || move === "failed";
 
 /** `besideRail`: the window's rail of places stands beside the page and switches places, so Switch to… isn't offered twice. */
 export function placeMenuItems(place: Pick<WorkspacePlace, "bridge" | "current" | "cloudHome" | "onLine" | "openMenu" | "switchable">, { owner, name, onCloudSettings, besideRail = false }: {
@@ -745,9 +737,9 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
   const initials = profileInitials(profile);
   const nameless = simple && initials === "?" ? <UserRound size={16} aria-hidden /> : undefined;
   const label = accountLabel(name, { automationsNeedYou: needsYou, update: simple && noteworthy && update ? update.label : null, move: move.kind, announcements: newsDot });
-  const dot = accountDot({ automationsNeedYou: needsYou, update: noteworthy ? (update.phase === "error" ? "failed" : "news") : null, move: move.kind, announcements: newsDot });
-  // Advanced's full row has its own update badge: its avatar's dot is the move's and the announcements' alone.
-  const moveDot = accountDot({ automationsNeedYou: false, update: null, move: move.kind, announcements: newsDot });
+  const dot = accountNeedsYou({ automationsNeedYou: needsYou, updateFailed: Boolean(noteworthy) && update?.phase === "error", move: move.kind });
+  // Advanced's full row has its own update badge: its avatar's dot is the move's alone.
+  const moveDot = move.kind === "failed";
 
   return (
     <>
@@ -767,7 +759,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
             className={cn("relative flex size-9 items-center justify-center rounded-full ring-2 transition-shadow", open ? "ring-ink/15" : "ring-transparent hover:ring-ink/10")}
           >
             <InitialsAvatar initials={initials} avatarUrl={profile?.avatarUrl} size={36} fallback={nameless} fontSize={14} className="ring-1 ring-inset ring-ink/[0.04]" />
-            {dot && <span aria-hidden data-account-dot={dot} className={cn("absolute -right-0.5 -top-0.5 size-2.5 rounded-full ring-2 ring-panel", DOT_COLOR[dot])} />}
+            {dot && <span aria-hidden data-account-dot="" className={cn("absolute -right-0.5 -top-0.5 size-2.5 rounded-full ring-2 ring-panel", "bg-success")} />}
           </span>
         ) : iconOnly ? (
           <span
@@ -780,7 +772,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
             )}
           >
             <InitialsAvatar initials={initials} avatarUrl={profile?.avatarUrl} size={rail ? 30 : circle ? 26 : 28} />
-            {dot && <span aria-hidden data-account-dot={dot} className={cn("absolute end-1 top-1 size-2.5 rounded-full ring-2 ring-app", DOT_COLOR[dot])} />}
+            {dot && <span aria-hidden data-account-dot="" className={cn("absolute end-1 top-1 size-2.5 rounded-full ring-2 ring-app", "bg-success")} />}
           </span>
         ) : (
           <span
@@ -792,7 +784,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
           >
             <span className="relative flex shrink-0">
               <InitialsAvatar initials={profileInitials(profile)} avatarUrl={profile?.avatarUrl} size={28} />
-              {moveDot && <span aria-hidden data-account-dot={moveDot} className={cn("absolute -right-0.5 -top-0.5 size-2 rounded-full ring-2 ring-app", DOT_COLOR[moveDot])} />}
+              {moveDot && <span aria-hidden data-account-dot="" className={cn("absolute -right-0.5 -top-0.5 size-2 rounded-full ring-2 ring-app", "bg-success")} />}
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-[14px] font-medium leading-5 text-ink">{name}</span>

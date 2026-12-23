@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import { aggregateAgentsStatus, type AggregatedWorkspaceStatus } from "./external-agents-store";
 import { extractExternalAgentFolder, type ExternalAgentProject, type ExternalAgentRecord } from "../../shared/external-agents";
 
 /** A folder the person added to the projects tab. */
@@ -87,7 +86,7 @@ export function useSavedSessionProjects(): SavedSessionProjects {
 
 interface ProjectSessionFolderGroup {
   key: string; folderName: string; cwd?: string; machine?: string;
-  agents: ExternalAgentRecord[]; status: AggregatedWorkspaceStatus; latestUpdatedAt: string;
+  agents: ExternalAgentRecord[]; latestUpdatedAt: string;
 }
 
 export function groupSessionsIntoProjects(
@@ -117,7 +116,7 @@ export function groupSessionsIntoProjects(
   }
   const groups = [...buckets.entries()].map(([key, b]): ProjectSessionFolderGroup => {
     const sorted = [...b.agents].sort(newestFirst);
-    return { key, folderName: b.folderName, cwd: b.cwd, machine: b.machine, agents: sorted, status: aggregateAgentsStatus(sorted), latestUpdatedAt: sorted[0]?.updatedAt ?? "" };
+    return { key, folderName: b.folderName, cwd: b.cwd, machine: b.machine, agents: sorted, latestUpdatedAt: sorted[0]?.updatedAt ?? "" };
   });
   return [
     ...groups.filter((g) => g.agents.length > 0).sort((a, b) => b.latestUpdatedAt.localeCompare(a.latestUpdatedAt)),

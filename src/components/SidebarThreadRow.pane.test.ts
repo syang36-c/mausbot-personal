@@ -70,7 +70,7 @@ it("puts the preview and status below the pane title and the model in the toolti
   expect(heading.textContent).toBe("Notes" + formatTime(now));
   expect(heading.querySelector('[aria-label="Pinned"]')).not.toBeNull();
   expect(detail.textContent).toBe("Latest message");
-  expect(detail.querySelector('[aria-label="Unread"]')).not.toBeNull();
+  expect(detail.querySelector('[data-status-mark="needs"]')).not.toBeNull();
   expect(host.querySelector("[data-thread-model]")).toBeNull();
   expect(row.title).toContain("Model: Other (Test)");
   expect(row.title).toContain("opened by Parker");
@@ -310,7 +310,7 @@ it("keeps archived unread titles prominent and shows archive alongside the close
   expect(name.title).toBe(title);
   expect(name.classList.contains("font-[650]")).toBe(true);
   expect(name.classList.contains("text-ink")).toBe(true);
-  expect(row.querySelector('[aria-label="Unread"]')?.classList.contains("size-2")).toBe(true);
+  expect(row.querySelector('[data-status-mark="needs"]')?.classList.contains("ms-auto")).toBe(true);
   expect(row.querySelector('[aria-label="Archived"]')).not.toBeNull();
   expect(row.querySelector("time")?.classList.contains("text-[11px]")).toBe(true);
   expect(row.querySelector("time")?.textContent).toMatch(/AM/);

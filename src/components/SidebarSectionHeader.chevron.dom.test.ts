@@ -33,7 +33,7 @@ describe.each([true, false])("the section chevron, line=%s", (line) => {
     expect(open.classList).toContain("chevron-turn");
     expect(open.classList).toContain("motion-reduce:transition-none");
 
-    render({ line, department: true, collapsed: true, attention: { waiting: 1, unread: 2, working: 0 } });
+    render({ line, department: true, collapsed: true, attention: "needs" });
     expect(chevron()).toBe(open);
     expect(open.dataset.sectionChevron).toBe("closed");
     expect(open.classList).toContain("lucide-chevron-right");
@@ -42,10 +42,10 @@ describe.each([true, false])("the section chevron, line=%s", (line) => {
   });
 
   it("sits right after the name, and the collapsed section's marks come after it", () => {
-    render({ line, department: true, collapsed: true, attention: { waiting: 1, unread: 2, working: 0 } });
+    render({ line, department: true, collapsed: true, attention: "needs" });
     const name = [...container.querySelectorAll("span")].find((span) => span.textContent === "This computer")!;
     expect(name.nextElementSibling).toBe(chevron());
-    const marks = container.querySelectorAll("[data-section-mark]");
+    const marks = container.querySelectorAll("[data-status-mark]");
     expect(marks.length).toBeGreaterThan(0);
     for (const mark of marks) expect(chevron().compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -58,13 +58,13 @@ describe("the Simple line's chevron", () => {
   });
 
   it("keeps the marks in an end slot with room held for them, so their arrival does not move the chevron", () => {
-    render({ line: true, department: true, collapsed: true, attention: { waiting: 0, unread: 1, working: 0 } });
+    render({ line: true, department: true, collapsed: true, attention: "needs" });
     const trail = container.querySelector<HTMLElement>("[data-section-trail]")!;
     expect(trail.classList).toContain("ms-auto");
     expect(trail.classList).toContain("min-w-10");
-    expect(trail.querySelector("[data-section-mark='unread']")).not.toBeNull();
+    expect(trail.querySelector("[data-status-mark='needs']")).not.toBeNull();
     render({ line: true, department: true, collapsed: false });
     expect(container.querySelector("[data-section-trail]")).toBe(trail);
-    expect(trail.querySelector("[data-section-mark]")).toBeNull();
+    expect(trail.querySelector("[data-status-mark]")).toBeNull();
   });
 });

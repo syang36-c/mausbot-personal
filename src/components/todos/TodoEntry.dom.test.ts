@@ -26,18 +26,23 @@ const today = (title: string, over = {}) => row(title, { planDate: "2026-12-21",
 it("counts what bots left for the person, not their own list, and opens the page in one press", async ({ onTestFinished }) => {
   const report = (title: string, over = {}) => today(title, { sourceKey: `report:r:${title}`, ...over });
   const { button, dispatch } = await entry(onTestFinished, [today("买药"), report("处理：回复王老师"), report("学习：新模型"), report("好了", { state: "done", closedAt: 1 })]);
-  expect(button.textContent).toBe("2");
+  expect(button.getAttribute("data-sidebar-todos")).toBe("2");
+  expect(button.querySelector('[data-status-mark="needs"]')).not.toBeNull();
+  expect(button.textContent).toBe("");
   expect(button.getAttribute("aria-label")).toBe("待办，2 件等你看");
   await act(async () => button.click());
   expect(dispatch).toHaveBeenCalledWith({ type: "showTodos" });
 });
 
-it("has no number at zero, says 9+ past nine, and goes back to the chat when pressed again", async ({ onTestFinished }) => {
+it("has no mark at zero, one mark and no number past nine, and goes back to the chat when pressed again", async ({ onTestFinished }) => {
   const none = await entry(onTestFinished, []);
-  expect(none.button.textContent).toBe("");
+  expect(none.button.getAttribute("data-sidebar-todos")).toBe("0");
+  expect(none.button.querySelector("[data-status-mark]")).toBeNull();
   expect(none.button.getAttribute("aria-label")).toBe("待办");
   const ten = await entry(onTestFinished, Array.from({ length: 10 }, (_, i) => today(`t${i}`, { sourceKey: `report:r:${i}` })), { activeView: "todos" });
-  expect(ten.button.textContent).toBe("9+");
+  expect(ten.button.getAttribute("data-sidebar-todos")).toBe("10");
+  expect(ten.button.querySelectorAll('[data-status-mark="needs"]')).toHaveLength(1);
+  expect(ten.button.textContent).toBe("");
   expect(ten.button.getAttribute("aria-current")).toBe("page");
   await act(async () => ten.button.click());
   expect(ten.dispatch).toHaveBeenCalledWith({ type: "showChat" });

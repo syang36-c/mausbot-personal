@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const sounds = vi.hoisted(() => ({ enabled: true, finished: true, reports: true }));
+const sounds = vi.hoisted(() => ({ enabled: true }));
 vi.mock("./notification-preferences", () => ({
   notificationSoundsEnabled: () => sounds.enabled,
-  finishedNotificationsEnabled: () => sounds.finished,
-  reportNotificationsEnabled: () => sounds.reports,
 }));
 
 import { setLocale } from "./i18n";
@@ -49,8 +47,6 @@ function installNotification(permission: NotificationPermission, focused = false
 afterEach(() => {
   vi.unstubAllGlobals();
   sounds.enabled = true;
-  sounds.finished = true;
-  sounds.reports = true;
 });
 
 describe("desktop notifications", () => {
@@ -90,20 +86,8 @@ describe("desktop notifications", () => {
     expect(requestPermission).not.toHaveBeenCalled();
   });
 
-  it("this device's switch mutes finished-work notices, never approval, sign-in or spend ones", () => {
-    const { notices } = installNotification("granted");
-    sounds.finished = false;
-    showNotification(frame, vi.fn());
-    expect(notices).toHaveLength(0);
-    showNotification({ ...frame, kind: "approval" }, vi.fn());
-    showNotification({ ...frame, kind: "sign-in" }, vi.fn());
-    showNotification({ ...frame, kind: "spend" }, vi.fn());
-    expect(notices).toHaveLength(3);
-  });
-
-  it("rings a reminder with its conversation on screen and finished replies turned off, keeps it up until the person dismisses it, and lets later news replace neither it nor another reminder", () => {
+  it("rings a reminder with its conversation on screen, keeps it up until the person dismisses it, and lets later news replace neither it nor another reminder", () => {
     const { notices } = installNotification("granted", true);
-    sounds.finished = false;
     showNotification({ ...frame, kind: "reminder", id: "r-1", body: "```git push```" }, vi.fn(), null, frame.threadId);
     showNotification({ ...frame, kind: "reminder", id: "r-2" }, vi.fn(), null, frame.threadId);
     showNotification({ ...frame, kind: "question", id: "q-1" }, vi.fn());
@@ -124,20 +108,6 @@ describe("desktop notifications", () => {
 
     dismissNotifications(["n-question", frame.id]);
     expect(notices.map((notice) => notice.closed)).toEqual([false, true, false, false, true, false]);
-  });
-
-  it("keeps scheduled reports on their own switch, apart from chat replies", () => {
-    const { notices } = installNotification("granted");
-    const report: NotifyFrame = { ...frame, routine: true, title: "Maus finished: Daily digest" };
-    sounds.finished = false;
-    showNotification(frame, vi.fn());
-    showNotification(report, vi.fn());
-    expect(notices.map((notice) => notice.title)).toEqual([report.title]);
-    sounds.finished = true;
-    sounds.reports = false;
-    showNotification(frame, vi.fn());
-    showNotification(report, vi.fn());
-    expect(notices.map((notice) => notice.title)).toEqual([report.title, frame.title]);
   });
 
   it("shows a notification after permission is granted", () => {

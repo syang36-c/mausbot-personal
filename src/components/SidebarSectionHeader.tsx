@@ -3,19 +3,17 @@ import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type M
 
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
-import {
-  sidebarAttentionLabel,
-  type SidebarSectionAttention,
-} from "@/lib/sidebar-attention";
+import type { Mark } from "@/lib/sidebar-attention";
 import type { MausColor } from "@/lib/mascot";
 import type { SectionNaming } from "./SidebarBotDrag";
+import { StatusMark } from "./StatusMark";
 import { DepartmentColorDot } from "./SidebarTeamColor";
 
 export function SidebarSectionHeader({
   name,
   count,
   collapsed,
-  attention,
+  attention = null,
   alert,
   onToggle,
   reorderable: canReorder,
@@ -39,7 +37,7 @@ export function SidebarSectionHeader({
   /** How many rows the section holds, for a section whose size is the point of it. */
   count?: number;
   collapsed: boolean;
-  attention?: SidebarSectionAttention;
+  attention?: Mark;
   alert?: boolean;
   onToggle?: () => void;
   reorderable: boolean;
@@ -71,7 +69,6 @@ export function SidebarSectionHeader({
   // A tucked heading is a small label over its card. A department's always shows, so its card has a name at rest.
   const nameType = tucked ? "text-[12px] leading-4 font-medium text-ink-secondary" : department && quiet ? "text-[13px] leading-[18px] font-medium text-ink-secondary" : department ? "text-[15px] leading-5 font-semibold text-ink" : "text-[13px] leading-[18px] text-ink-secondary";
   const markSize = tucked ? 12 : quiet ? 15 : 18, markTone = quiet || tucked ? "text-ink-tertiary" : "text-ink-secondary";
-  const attentionLabel = attention ? sidebarAttentionLabel(attention) : "";
   const onHeaderKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (!reorderable || !event.altKey) return;
     if (event.key === "ArrowUp") {
@@ -132,7 +129,7 @@ export function SidebarSectionHeader({
             {chevron}
             <span data-section-trail="" className="ms-auto flex min-w-10 shrink-0 items-center justify-end gap-1.5">
               {size}
-              {collapsed && <SectionAttention attention={attention} label={attentionLabel} alert={alert} />}
+              {collapsed && <SectionAttention mark={attention} alert={alert} />}
             </span>
           </button>
         ) : (
@@ -140,7 +137,6 @@ export function SidebarSectionHeader({
             {mark}
             <span className={cn("min-w-0 truncate", nameType)}>{name}</span>
             {size}
-            {attentionLabel && <span className="sr-only">{attentionLabel}</span>}
           </div>
         )}
         {onMenu && !naming && (
@@ -180,7 +176,7 @@ export function SidebarSectionHeader({
           </span>
           {size}
           <SectionChevron open={!collapsed} className="text-ink-secondary" />
-          <SectionAttention attention={attention} label={attentionLabel} alert={alert} />
+          <SectionAttention mark={attention} alert={alert} />
         </button>
       ) : (
         <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1 py-0.5">
@@ -189,7 +185,6 @@ export function SidebarSectionHeader({
             {name}
           </span>
           {size}
-          {attentionLabel && <span className="sr-only">{attentionLabel}</span>}
         </div>
       )}
       {onMenu && !naming && (
@@ -275,47 +270,6 @@ function SectionNameField({ value, label, onCommit, onCancel }: SectionNaming) {
   );
 }
 
-type SectionMark = "waiting" | "unread" | "working";
-
-const SECTION_MARK: Record<SectionMark, string> = {
-  waiting: "size-2 bg-warning",
-  unread: "size-2 bg-accent",
-  working: "size-1.5 animate-pulse bg-success motion-reduce:animate-none",
-};
-
-/** Waiting and unread each keep their own dot, so a wait never hides unread rows; working shows only when neither does. */
-function sectionMarks(attention: SidebarSectionAttention | undefined): SectionMark[] {
-  if (!attention) return [];
-  const marks: SectionMark[] = [];
-  if (attention.waiting > 0) marks.push("waiting");
-  if (attention.unread > 0) marks.push("unread");
-  if (marks.length === 0 && attention.working > 0) marks.push("working");
-  return marks;
-}
-
-/** How many rows inside need the person: unread or waiting on them. */
-function needsYouCount(attention: SidebarSectionAttention | undefined): number {
-  return attention ? attention.needsYou ?? attention.unread + attention.waiting : 0;
-}
-
-function SectionAttention({ attention, label, alert }: { attention?: SidebarSectionAttention; label: string; alert?: boolean }) {
-  const marks = alert ? [] : sectionMarks(attention);
-  const needs = alert ? 0 : needsYouCount(attention);
-  return (
-    <>
-      {needs > 0 && <span aria-hidden="true" title={label} data-section-needs="" className="shrink-0 text-[12px] leading-4 tabular-nums text-ink-tertiary">{needs}</span>}
-      {marks.map((mark) => (
-        <span key={mark} aria-hidden="true" title={label} data-section-mark={mark} className="flex size-4 shrink-0 items-center justify-center">
-          <span className={cn("rounded-full", SECTION_MARK[mark])} />
-        </span>
-      ))}
-      {label && <span className="sr-only">{label}</span>}
-      {alert && (
-        <>
-          <span data-testid="section-alert" aria-hidden="true" className="size-2 shrink-0 rounded-full bg-danger" />
-          <span className="sr-only">{t("computer.routines.needsYou")}</span>
-        </>
-      )}
-    </>
-  );
+function SectionAttention({ mark, alert }: { mark: Mark; alert?: boolean }) {
+  return <StatusMark mark={alert ? "needs" : mark} label={alert ? t("computer.routines.needsYou") : undefined} />;
 }

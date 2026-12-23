@@ -72,8 +72,10 @@ export function createTodoReports(deps: { todos: Pick<ReturnType<typeof createTo
       if (held) send("set", held.id, fields, report);
       else send("create", deps.newId(), fields, report, `report:${report.key}:${deps.newId()}`);
     },
+    /** They wrote in the chat: its newest report is what they are answering. Mail waits for its own Done. */
     answered(threadId: string): void {
-      for (const { id } of open("json_extract(source, '$.thread_id') = ?", threadId)) send("done", id, undefined, { threadId });
+      const [latest] = open("source_key NOT LIKE 'report:brief:%' AND json_extract(source, '$.thread_id') = ? ORDER BY plan_date DESC, plan_time DESC, no DESC", threadId);
+      if (latest) send("done", latest.id, undefined, { threadId });
     },
   };
 }

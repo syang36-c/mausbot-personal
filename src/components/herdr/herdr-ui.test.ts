@@ -9,7 +9,7 @@ import { initialState, StoreContext, type AppState, type Bot } from "@/state/sto
 import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 import {
-  AgentBrandIcon, agentBrandLabel, AgentStatusRing, extractSpaceGlyph,
+  AgentBrandIcon, agentBrandLabel, extractSpaceGlyph,
   resolveAgentBrand, resolveSpaceColorVar, SpaceBadge,
 } from "./AgentBrandIcon";
 import { HerdrDocumentViewer, isMarkdownPath, splitPathSegments, type WorkspaceDocItem } from "./HerdrDocumentViewer";
@@ -65,7 +65,7 @@ function renderWithStore(node: ReactElement): string {
   );
 }
 
-describe("AgentBrandIcon, SpaceBadge, and AgentStatusRing", () => {
+describe("AgentBrandIcon and SpaceBadge", () => {
   it("resolves brand icons and generates collision-free SVG IDs across multiple instances", () => {
     expect(resolveAgentBrand("claude", "herdr")).toBe("claude");
     expect(resolveAgentBrand("agy", "agy-desktop")).toBe("agy");
@@ -90,7 +90,7 @@ describe("AgentBrandIcon, SpaceBadge, and AgentStatusRing", () => {
     expect(maskIds[0]).not.toBe(maskIds[1]);
   });
 
-  it("renders SpaceBadge glyphs on semantic identity tokens and AgentStatusRing states", () => {
+  it("renders SpaceBadge glyphs on semantic identity tokens", () => {
     expect(extractSpaceGlyph("~")).toBe("~");
     expect(extractSpaceGlyph("storagent 子代理")).toBe("S");
     expect(extractSpaceGlyph("OpenMontage")).toBe("O");
@@ -100,12 +100,6 @@ describe("AgentBrandIcon, SpaceBadge, and AgentStatusRing", () => {
     const badgeHtml = renderToStaticMarkup(createElement(SpaceBadge, { name: "storagent 子代理", color: "ansi3" }));
     expect(badgeHtml).toContain(">S<");
     expect(badgeHtml).toContain("var(--identity-orange)");
-
-    const workingHtml = renderToStaticMarkup(createElement(AgentStatusRing, { attention: "working" }));
-    expect(workingHtml).toContain("animate-spin");
-
-    const unreadDoneHtml = renderToStaticMarkup(createElement(AgentStatusRing, { attention: "done", unreadDone: true }));
-    expect(unreadDoneHtml).toContain("bg-accent");
   });
 });
 
@@ -859,7 +853,7 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
   });
 
   it("Wave 10: keeps no AGY session in workspace, detects WSL/Windows/relative file references, and renders Ctrl+Click file chips & links", () => {
-    // 1. Workspace retention for unread completion ("done" / unreadDone: true) & blocked AGY sessions
+    // 1. No AGY session is retained in the workspace; a finished one wears no mark
     const candidates: ExternalAgentRecord[] = [
       { id: "agy:done-unread", source: "agy-desktop", machine: "win32", program: "agy", title: "Swarm Workflow For Mec", attention: "done", unreadDone: true, cwd: "C:\\Users\\admin\\自动化实验室", updatedAt: "2026-12-01T01:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
       { id: "agy:blocked", source: "agy-desktop", machine: "win32", program: "agy", title: "等待确认方案", attention: "blocked", cwd: "C:\\Users\\admin\\自动化实验室", updatedAt: "2026-12-01T01:02:00Z", canSend: true, canKeys: false, canInterrupt: true },
@@ -868,7 +862,7 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     const retained = filterWorkspaceSidebarAgents(candidates, []);
     expect(retained).toEqual([]);
 
-    const sessionsWithUnreadHtml = renderWithStore(
+    const finishedSessionHtml = renderWithStore(
       createElement(SidebarExternalSessions, {
         density: "comfortable",
         query: "",
@@ -877,8 +871,8 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
         agyProjectsOverride: [{ id: "p-lab", name: "自动化实验室" }],
       }),
     );
-    expect(sessionsWithUnreadHtml).toContain("自动化实验室");
-    expect(sessionsWithUnreadHtml).toContain("bg-accent");
+    expect(finishedSessionHtml).toContain("自动化实验室");
+    expect(finishedSessionHtml).not.toContain("data-status-mark");
 
     // 2. looksLikeFileReference & terminal line scanner across WSL, Windows, UNC, file://, and bare/relative filenames
     for (const valid of [

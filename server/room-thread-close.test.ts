@@ -12,11 +12,11 @@ async function freshRoom() {
   vi.stubEnv("USERPROFILE", home);
   const { Store } = await import("./store.ts");
   const close = await import("./room-thread-close.ts");
-  const { markGroupThreadUnreadAfterTurn } = await import("./group-task-state.ts");
+  const { endGroupTurn } = await import("./group-task-state.ts");
   const store = new Store(() => ({ instanceId: "claude", model: "m" }));
   const bot = store.createBot();
   const room = store.createGroup("Launch", [bot.id]);
-  return { store, bot, room, thread: room.threadId, close, turnEnds: () => markGroupThreadUnreadAfterTurn(store, room.id, room.threadId, null) };
+  return { store, bot, room, thread: room.threadId, close, turnEnds: () => endGroupTurn(store, room.id, room.threadId, null) };
 }
 
 afterEach(async () => {
@@ -62,7 +62,8 @@ describe("closing a room thread", () => {
     store.appendMessage(thread, { role: "bot", kind: "text", text: "Fixed.", from: { botId: bot.id, name: bot.name, color: bot.color } });
     expect(store.groupTaskByThread(room.id, thread)?.closedAt).toBeUndefined();
     turnEnds();
-    expect(store.groupTaskByThread(room.id, thread)).toMatchObject({ closedBy: { kind: "bot", id: bot.id, name: bot.name }, unread: true });
+    expect(store.groupTaskByThread(room.id, thread)).toMatchObject({ closedBy: { kind: "bot", id: bot.id, name: bot.name } });
+    expect(store.groupTaskByThread(room.id, thread), "a plain reply leaves the thread read").not.toHaveProperty("unread");
     turnEnds();
     expect(store.groupTaskByThread(room.id, thread)?.closedBy?.kind).toBe("bot");
   });

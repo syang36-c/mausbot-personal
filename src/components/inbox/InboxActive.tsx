@@ -98,14 +98,14 @@ export function InboxActive({ view, current, exclude, faces, filter = {}, work, 
         </section>
       )}
       {(entries.length > 0 || (pin && pinned)) && (
-        <section data-inbox-active aria-label={t("attention.title")} className={cn(className, "rounded-2xl bg-warning/[0.07] p-1")}>
+        <section data-inbox-active aria-label={t("attention.title")} className={cn(className, "rounded-2xl bg-ink/[0.04] p-1")}>
           {pin && <div className="flex justify-end px-1">
             <button type="button" data-inbox-pin onClick={() => setAttentionPinned(!pinned)} aria-label={t(pinned ? "attention.unpin" : "attention.pin")} title={t(pinned ? "attention.unpin" : "attention.pin")}
               className="flex size-6 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
               {pinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />}
             </button>
           </div>}
-          <AttentionThreadRows inset entries={entries} faces={faces} unreadDot current={current} onJump={jump} work={work} />
+          <AttentionThreadRows inset entries={entries} faces={faces} current={current} onJump={jump} work={work} />
         </section>
       )}
     </>

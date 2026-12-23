@@ -4,6 +4,7 @@ import { COMPACT_BUBBLE } from "@/lib/compact-chip";
 import { cn } from "@/lib/cn";
 import { ELEVATED_FLOAT, ELEVATED_HOVER } from "./elevated";
 import { t } from "@/lib/i18n";
+import { CornerMark } from "./StatusMark";
 
 export function WatchScreenButton({ round, disabled, onClick }: { round: boolean; disabled: boolean; onClick: MouseEventHandler<HTMLButtonElement> }) {
   return (
@@ -16,7 +17,7 @@ export function WatchScreenButton({ round, disabled, onClick }: { round: boolean
       title={t("chat.watchScreenHint")} aria-label={t("chat.watchScreen")}
     >
       <Monitor size={round ? 16 : 13} aria-hidden="true" />
-      {round ? <span aria-hidden="true" className="absolute end-1 top-1 size-1.5 animate-pulse motion-reduce:animate-none rounded-full bg-success" /> : <span>{t("chat.watchScreen")}</span>}
+      {round ? <CornerMark mark="working" label="" className="bottom-auto right-0.5 top-0.5" /> : <span>{t("chat.watchScreen")}</span>}
     </button>
   );
 }

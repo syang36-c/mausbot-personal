@@ -3,16 +3,19 @@ import { Bot, Building2, ChevronDown, Folder, PanelLeftClose, PanelLeftOpen, Pan
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
 import {
-  aggregateAgentsStatus, clearWorkspaceSelection, closeAgentAtelier,
+  agentMark, agentsMark, clearWorkspaceSelection, closeAgentAtelier,
   filterWorkspaceSidebarAgents, hasWorkspaceSelection, isProjectTabAgent, openAgentAtelier,
   resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace,
   setSidebarWorkspaceMode, useAgentAtelierOpen, useExternalAgentsStore,
-  useSidebarWorkspaceMode,
+  useSidebarWorkspaceMode, type SidebarWorkspaceMode,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
+import { botMark, roomMark, topMark, type Mark } from "@/lib/sidebar-attention";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
+import { CornerMark, StatusMark } from "@/components/StatusMark";
 import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { groupSessionsIntoProjects, useSavedSessionProjects } from "@/lib/session-projects";
 
 /**
  * Top-left Primary Optical Anchor Pill (`智能体工坊`) reclaiming the unused left titlebar dead space
@@ -30,10 +33,7 @@ export function SidebarAtelierTopPill({
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
 
-  const hasBlocked = useMemo(
-    () => agents.some((a) => a.attention === "blocked"),
-    [agents],
-  );
+  const mark = useMemo(() => (agentsMark(agents) === "needs" ? "needs" as const : null), [agents]);
 
   const handleOpen = () => {
     if (atelierOpen) {
@@ -61,12 +61,7 @@ export function SidebarAtelierTopPill({
         )}
       >
         <Building2 size={18} aria-hidden="true" />
-        {hasBlocked && (
-          <span
-            aria-hidden="true"
-            className="absolute end-1.5 top-1.5 size-2 rounded-full bg-warning"
-          />
-        )}
+        <CornerMark mark={mark} />
       </button>
     );
   }
@@ -87,19 +82,14 @@ export function SidebarAtelierTopPill({
       )}
     >
       <Building2 size={16} aria-hidden="true" />
-      {hasBlocked && (
-        <span
-          aria-hidden="true"
-          className="absolute end-1 top-1 size-2 rounded-full border border-panel bg-warning"
-        />
-      )}
+      <CornerMark mark={mark} />
     </button>
   );
 }
 
 /**
  * Sticky F-Pattern 3-Mode Switcher (`机器人 | 项目 | 空间`).
- * Live status dots and counts are embedded directly in the mode tabs without redundant banner chrome.
+ * Each tab's mark is embedded directly in the mode tabs without redundant banner chrome.
  */
 export function SidebarWorkspaceModeBar({
   density,
@@ -113,16 +103,21 @@ export function SidebarWorkspaceModeBar({
   toggleList?: () => void;
 }) {
   const mode = useSidebarWorkspaceMode();
-  const { agents, spaces, available, providers } = useExternalAgentsStore();
+  const { agents, spaces, available, providers, agyProjects } = useExternalAgentsStore();
+  const savedProjects = useSavedSessionProjects();
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
 
   const openWorkspaceAgents = useMemo(() => filterWorkspaceSidebarAgents(agents, spaces), [agents, spaces]);
-  const externalSessions = useMemo(() => agents.filter((a) => isProjectTabAgent(a, spaces, providers)), [agents, spaces, providers]);
+  // A project taken off the list no longer speaks for the tab.
+  const externalSessions = useMemo(() => groupSessionsIntoProjects(agents.filter((a) => isProjectTabAgent(a, spaces, providers)), providers.agyDesktop ? agyProjects : [], savedProjects).flatMap((project) => project.agents),
+    [agents, spaces, providers, agyProjects, savedProjects]);
 
-  const sessionsStatus = useMemo(() => aggregateAgentsStatus(externalSessions), [externalSessions]);
-  const overallWorkspaceStatus = useMemo(() => aggregateAgentsStatus(openWorkspaceAgents), [openWorkspaceAgents]);
-  const workspaceCount = spaces.length || openWorkspaceAgents.length;
+  const marks: Record<SidebarWorkspaceMode, Mark> = {
+    bots: useStoreSelector((state) => topMark([...state.bots.filter((bot) => !bot.hidden).map((bot) => botMark(bot)), ...state.groups.filter((group) => !group.dm).map((group) => roomMark(group, state.bots))])),
+    sessions: useMemo(() => agentsMark(externalSessions), [externalSessions]),
+    workspace: useMemo(() => agentsMark(openWorkspaceAgents), [openWorkspaceAgents]),
+  };
 
   const ensureChat = () => {
     if (!isChatView) dispatch({ type: "showChat" });
@@ -147,7 +142,7 @@ export function SidebarWorkspaceModeBar({
     closeAgentAtelier();
     ensureChat();
     if (!hasWorkspaceSelection()) {
-      const firstWorking = openWorkspaceAgents.find((a) => a.attention === "working" || a.attention === "blocked");
+      const firstWorking = openWorkspaceAgents.find((a) => agentMark(a) === "needs") ?? openWorkspaceAgents.find((a) => agentMark(a) === "working");
       const sp = firstWorking && resolveSpaceForAgent(firstWorking, spaces);
       if (firstWorking && sp) {
         selectWorkspaceSpace(sp.id, firstWorking.id);
@@ -183,6 +178,7 @@ export function SidebarWorkspaceModeBar({
       <div className="sticky top-0 z-20 mb-1 flex items-center gap-0.5 bg-panel">
         <label title={name} className="relative flex h-9 min-w-0 flex-1 items-center justify-center rounded-lg bg-raised text-ink hover:bg-card focus-within:ring-2 focus-within:ring-focus">
           <Icon aria-hidden size={17} /><ChevronDown aria-hidden size={12} />
+          <CornerMark mark={topMark(Object.values(marks))} className="[--row:var(--color-raised)]" />
           <select value={mode} aria-label={t("externalAgents.mode.aria") + " · " + name}
             className="absolute inset-0 size-full cursor-pointer opacity-0"
             onChange={event => modes[event.currentTarget.value as keyof typeof modes].choose()}>
@@ -199,9 +195,10 @@ export function SidebarWorkspaceModeBar({
       <div role="tablist" aria-label={t("externalAgents.mode.aria")} className="grid min-w-0 flex-1 grid-cols-3 gap-0.5 rounded-lg border border-hairline/60 bg-raised/60 p-0.5">
         <button
           type="button" role="tab" aria-selected={mode === "bots"} onClick={handleSelectBots}
-          className={cn("flex h-7.5 items-center justify-center rounded-[6px] px-1.5 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "bots" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
+          className={cn("flex h-7.5 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "bots" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
         >
           <span className="truncate">{t("externalAgents.mode.bots")}</span>
+          <StatusMark mark={marks.bots} />
         </button>
 
         <button
@@ -209,13 +206,7 @@ export function SidebarWorkspaceModeBar({
           className={cn("flex h-7.5 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "sessions" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
         >
           <span className="truncate">{t("externalAgents.mode.projects")}</span>
-          {sessionsStatus.attention === "blocked" ? (
-            <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
-          ) : sessionsStatus.unreadDone || sessionsStatus.attention === "done" ? (
-            <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
-          ) : externalSessions.length > 0 ? (
-            <span className="text-[11px] font-normal text-ink-tertiary tabular-nums">{externalSessions.length}</span>
-          ) : null}
+          <StatusMark mark={marks.sessions} />
         </button>
 
         <button
@@ -223,13 +214,7 @@ export function SidebarWorkspaceModeBar({
           className={cn("flex h-7.5 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "workspace" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
         >
           <span className="truncate">{t("externalAgents.mode.workspace")}</span>
-          {overallWorkspaceStatus.attention === "blocked" ? (
-            <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
-          ) : overallWorkspaceStatus.attention === "done" ? (
-            <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
-          ) : overallWorkspaceStatus.attention === "working" ? null : workspaceCount > 0 ? (
-            <span className="text-[11px] font-normal text-ink-tertiary tabular-nums">{workspaceCount}</span>
-          ) : null}
+          <StatusMark mark={marks.workspace} />
         </button>
       </div>
       {toggle}

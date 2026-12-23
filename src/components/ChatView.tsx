@@ -120,6 +120,7 @@ import { JumpToLatestButton } from "./JumpToLatestButton";
 import { BOT_BUBBLE_FINISH, isBotTextRow, joinedCorners, needsStamp, quietRow, simpleRowLayout, SIMPLE_BOT_BUBBLE, SIMPLE_BUBBLE_MAX, SIMPLE_BUBBLE_TEXT, SIMPLE_STACKED, SIMPLE_USER_BUBBLE, type BubbleJoin } from "./chat-bubble";
 import { ThreadGoals } from "./ThreadGoals";
 import { useThreadAccess } from "./TeamSideSwitch";
+import { CornerMark } from "./StatusMark";
 type EditSession = { id: string; draft: RefObject<string | null>; initial?: string };
 
 function editableRequest(message: Message, viewer: string | null): boolean {
@@ -864,7 +865,7 @@ export const ChatView = memo(function ChatView({ bot: profile, opening, inForkPa
     )}
     title={computerLabel} aria-label={busy && place === "browser" ? `${computerLabel}, ${t("place.live")}` : computerLabel}
   >
-    <Monitor size={16} />{busy && place === "browser" && <span aria-hidden="true" className="absolute right-1 top-1 size-1.5 animate-pulse motion-reduce:animate-none rounded-full bg-success" data-testid="computer-button-live" />}
+    <Monitor size={16} />{busy && place === "browser" && <span data-testid="computer-button-live"><CornerMark mark="working" label="" className="bottom-auto right-0.5 top-0.5" /></span>}
   </button>;
   return (
     <ThreadLinkContext value={threadLink}>

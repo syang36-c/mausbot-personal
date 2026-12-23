@@ -104,7 +104,14 @@ describe("closing a room thread", () => {
 
   it("leaves a person's unread mark until they read the thread", async () => {
     const thread = await answeredThread("ada", "Summarise the launch feedback");
-    await until(async () => (await taskFor("bob", thread))?.unread === true);
+    // A reply after where Bob read up to is Bob's unread mark.
+    expect((await as("bob", "POST", `/api/groups/${room}/read`, { threadId: thread })).status).toBe(200);
+    expect((await taskFor("bob", thread))?.unread).not.toBe(true);
+    expect((await as("ada", "POST", `/api/groups/${room}/messages`, { text: "Add the dates", threadId: thread })).status).toBeLessThan(300);
+    await until(async () => {
+      const task = await taskFor("bob", thread);
+      return task?.unread === true && !task.working && !task.busyBotId;
+    });
     expect((await as("ada", "PATCH", `/api/groups/${room}/tasks/${thread}`, { closed: true })).status).toBe(200);
     const bobs = await taskFor("bob", thread);
     expect(bobs).toMatchObject({ unread: true, closedAt: expect.any(Number) });

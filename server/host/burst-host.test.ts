@@ -12,7 +12,6 @@ afterEach(() => { for (const host of hosts.splice(0)) host.close(); });
 function host(over: Partial<BurstHostDeps> = {}) {
   const messages = new Map<string, Record<string, unknown>>();
   const routed: Notification[] = [];
-  const announced: Notification[] = [];
   const bot = { id: "bot", name: "Researcher", color: "blue", notifications: true, modelSelection: { instanceId: "i", model: "big" } };
   const made = createBurstHost({
     dataDir: ":memory:", cloudHome: true, tier: () => "starter", maxParallel: () => undefined, hasRoom: () => true,
@@ -24,11 +23,11 @@ function host(over: Partial<BurstHostDeps> = {}) {
     } as unknown as BurstHostDeps["store"],
     language: () => "en", startTurn: async () => undefined, stop: () => {}, threadBusy: () => false, opened: () => {}, origin: () => ({ kind: "user", request: "x" }),
     approval: () => undefined, defaultModel: () => ({ instanceId: "i", model: "fast" }), modelName: (selection) => selection.model,
-    route: (notification) => { routed.push(notification); return notification; }, announce: (notification) => { announced.push(notification); }, log: () => {},
+    route: (notification) => { routed.push(notification); return notification; }, log: () => {},
     ...over,
   });
   hosts.push(made);
-  return { made, messages, routed, announced };
+  return { made, messages, routed };
 }
 
 const propose = (made: BurstHost, items: readonly string[]) => made.propose({ botId: "bot", threadId: "parent", task: "Research", instructions: "Do it.", items, model: { instanceId: "i", model: "fast" }, modelName: "fast" });
@@ -53,10 +52,10 @@ describe("burst host", () => {
     expect(big.smallPlan).toBeUndefined();
   });
 
-  it("puts the whole result in the Inbox line and a short one in the notification", async () => {
+  it("puts the whole result in the Inbox line", async () => {
     const parts: Array<(text: string) => void> = [];
     let finishMerge = (_ok: string) => {};
-    const { made, routed, announced } = host({
+    const { made, routed } = host({
       startTurn: async (_bot, _text, opts) => {
         if (opts.cardContinuation) finishMerge = (text) => opts.onSettled({ ok: true, text });
         else parts.push((text) => opts.onSettled({ ok: true, text }));
@@ -70,7 +69,6 @@ describe("burst host", () => {
     const merged = "x".repeat(3_000);
     finishMerge(merged);
     expect(routed[0]!.body).toHaveLength(2_000);
-    expect(announced[0]!.body.length).toBeLessThanOrEqual(140);
   });
 });
 

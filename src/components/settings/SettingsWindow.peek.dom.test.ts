@@ -88,22 +88,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([false, true])("focuses the scheduled report switch after search with permission granted (advanced=%s)", async (advanced) => {
-  fx.advanced = advanced;
-  vi.stubGlobal("Notification", { permission: "granted" });
-  const style = document.createElement("style");
-  style.textContent = ".contents { display: contents; }";
-  document.head.append(style);
-  try {
-    flushSync(() => root.render(createElement(SettingsModal)));
-    search("Scheduled report notifications");
-    flushSync(() => hit("report-notifications").click());
-    await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Notify me about scheduled reports"));
-  } finally {
-    style.remove();
-  }
-});
-
 describe("an Advanced setting found from Simple", () => {
   it("hides memory for a selected bot on a paired desktop", () => {
     vi.stubGlobal("ogb", { remoteClient: { active: true } });

@@ -9,12 +9,13 @@ import {
   Terminal,
   Trash2,
 } from "lucide-react";
-import { AgentBrandIcon, AgentStatusRing } from "@/components/herdr/AgentBrandIcon";
+import { StatusMark } from "@/components/StatusMark";
+import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
 import { HerdrTerminalPane } from "@/components/herdr/HerdrTerminalPane";
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { SidebarPopoverMenu } from "@/components/SidebarPopoverMenu";
 import { cn } from "@/lib/cn";
-import { shortenAgentHomePath } from "@/lib/external-agents-store";
+import { agentMark, shortenAgentHomePath } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import type { MausColor } from "@/lib/mascot";
 import type {
@@ -206,7 +207,7 @@ function LeafPaneView({
         onPendingInput={onPendingInput}
         zoomed={isZoomed}
         brandIcon={<AgentBrandIcon program={fallbackAgent.program} source={fallbackAgent.source} size={14} />}
-        statusIndicator={<AgentStatusRing attention={fallbackAgent.attention} unreadDone={fallbackAgent.unreadDone} size={12} />}
+        statusIndicator={<StatusMark mark={agentMark(fallbackAgent)} />}
         onFocus={onFocus}
         onToggleViewMode={onToggleViewMode && hasReadableSteps(agent) ? () => onToggleViewMode("chat") : undefined}
         onSplitRight={onSplitRight}

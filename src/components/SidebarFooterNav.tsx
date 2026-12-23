@@ -66,7 +66,7 @@ function NavRow({
       {attention && (
         <span
           data-testid="routines-attention"
-          className={cn("size-2 shrink-0 rounded-full bg-danger", iconsOnly && (rail ? "absolute right-1 top-1" : "absolute right-2 top-2"))}
+          className={cn("size-2 shrink-0 rounded-full bg-success", iconsOnly && (rail ? "absolute right-1 top-1" : "absolute right-2 top-2"))}
         />
       )}
     </button>

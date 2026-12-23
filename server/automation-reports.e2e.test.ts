@@ -129,16 +129,14 @@ it("reports each run into the main chat as the bot's own line, writes nothing fo
     expect(saved.tasks.find((task: any) => task.threadId === each.threadId)).toMatchObject({ routineRunId: each.id, unread: false });
   }
   expect(saved.tasks.find((task: any) => task.threadId === s.main).unread, "a report that needs nothing from the person leaves the chat out of To review").toBe(false);
-  const done = s.notified().filter((notification) => notification.kind === "done");
-  expect(done).toEqual([expect.objectContaining({ threadId: s.main, body: "Inbox watch: Acme replied: they need the invoice by Friday." })]);
-  expect(done[0], "a Run now is not a scheduled report").not.toHaveProperty("routine");
+  expect(s.notified().filter((notification) => notification.kind === "done"), "a report sends no notice").toEqual([]);
   for (const key of ["first", "second", "third"]) expect(s.toldOnlyReplyLeaves(key)).toBe(true);
   const transcript = await s.messages(all[1].threadId);
   expect(transcript.find((message) => message.role === "user")?.text).toContain(s.header("Inbox watch"));
   expect(transcript.findLast((message) => message.role === "bot" && message.kind === "text")?.text).toBe("Acme replied: they need the invoice by Friday.");
 }, 120_000);
 
-it("marks the notice of a run its schedule started as a scheduled report", async () => {
+it("sends no notice for the report of a run its schedule started", async () => {
   const s = await server();
   s.script([{ key: "due", match: ["Do the Morning digest check."], reply: "Two new orders overnight." }]);
   const { routine } = await s.api("POST", "/api/routines", { name: "Morning digest", prompt: "Do the Morning digest check.", botId: s.bot.id, pushLine: "Morning digest is ready", schedule: { type: "once", at: Date.now() + 1_000 } }, 201);
@@ -147,8 +145,8 @@ it("marks the notice of a run its schedule started as a scheduled report", async
   await s.settled(id);
   await s.reported(id, "posted");
   expect(await s.run(id)).toMatchObject({ triggerSource: "schedule" });
-  await expect.poll(() => s.notified().some((notification) => notification.kind === "done"), { timeout: 10_000 }).toBe(true);
-  expect(s.notified().filter((notification) => notification.kind === "done")).toEqual([expect.objectContaining({ threadId: s.main, body: "Morning digest: Two new orders overnight.", routine: true, pushLine: "Morning digest is ready" })]);
+  expect((await s.lines()).map((line) => line.text)).toEqual(["Two new orders overnight."]);
+  expect(s.notified().filter((notification) => notification.kind === "done")).toEqual([]);
 }, 120_000);
 
 it("opens a file a run linked in its report from the chat it reported to", async () => {
@@ -200,7 +198,7 @@ it("holds a report while the person's own turn runs in the main chat, never dela
   ]);
   await s.cli("wait", "--bot", s.bot.id, "--task", s.main, "--timeout", "20");
   expect(await s.lines()).toHaveLength(1);
-  expect(s.notified().filter((notification) => notification.kind === "done" && notification.body.startsWith("Inbox watch:"))).toHaveLength(1);
+  expect(s.notified().filter((notification) => notification.kind === "done" && notification.body.startsWith("Inbox watch:"))).toEqual([]);
 }, 120_000);
 
 it("copies a question a run waits on into the main chat, and the answer given there carries the run on", async () => {
@@ -277,8 +275,9 @@ it("asks the person in the main chat when a run needs them, and their answer the
     kind: "text", text: "I drafted a reply to Acme's invoice question.\nShould I send it?",
     automation: expect.objectContaining({ needsYou: true, name: "Acme replies" }),
   })]);
-  expect(s.notified().filter((notification) => notification.threadId === s.main).map((notification) => [notification.kind, notification.body]))
-    .toContainEqual(["question", "Acme replies: Should I send it?"]);
+  // The question rings as a to-do, so it sends no notice of its own.
+  expect((await s.api("GET", "/api/todos")).todos).toEqual([expect.objectContaining({ state: "open", note: expect.stringContaining("Should I send it?"), source: expect.objectContaining({ thread_id: s.main }) })]);
+  expect(s.notified().filter((notification) => notification.threadId === s.main)).toEqual([]);
   await s.cli("send", "--bot", s.bot.id, "--task", s.main, "--text", "Yes, send it.");
   await s.cli("wait", "--bot", s.bot.id, "--task", s.main, "--timeout", "20");
   expect((await s.messages(s.main)).findLast((message) => message.role === "bot" && message.kind === "text")?.text).toBe("Sent.");
@@ -368,9 +367,7 @@ it("reports an outside event's run into a chat of its own, not the main chat", a
   expect(await s.lines()).toEqual([]);
   expect(await s.lines(done.resultsThreadId)).toEqual([expect.objectContaining({ text: "Drafted a follow-up for Ada.", automation: expect.objectContaining({ trigger: "webhook", name: "Sales form leads" }) })]);
   expect(s.toldOnlyReplyLeaves("lead")).toBe(true);
-  const leadNotices = s.notified().filter((notification) => notification.kind === "done" && notification.threadId === done.resultsThreadId);
-  expect(leadNotices, "an outside event's run is not a scheduled report").toEqual([expect.objectContaining({ body: "Sales form leads: Drafted a follow-up for Ada." })]);
-  expect(leadNotices[0]).not.toHaveProperty("routine");
+  expect(s.notified().filter((notification) => notification.kind === "done" && notification.threadId === done.resultsThreadId)).toEqual([]);
   const saved = await s.savedBot();
   expect(saved.threadId).toBe(s.main);
   expect(saved.tasks.find((task: any) => task.threadId === done.resultsThreadId)).toMatchObject({ title: "Sales form leads · Results" });

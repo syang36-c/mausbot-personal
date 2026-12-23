@@ -1,6 +1,6 @@
 import { STAYS_UP_KINDS, type NotificationLogEntry } from "../../shared/notification";
 import { plainPreviewText } from "../../shared/plain-preview";
-import { finishedNotificationsEnabled, notificationSoundsEnabled, reportNotificationsEnabled, subscribeNotificationPreferences } from "./notification-preferences";
+import { notificationSoundsEnabled, subscribeNotificationPreferences } from "./notification-preferences";
 
 export type NotifyFrame = NotificationLogEntry;
 
@@ -39,7 +39,6 @@ export function showNotification(
   visibleThreadId?: string | null,
 ) {
   if (typeof Notification === "undefined" || frame.todo) return;
-  if (frame.kind === "done" && !(frame.routine ? reportNotificationsEnabled() : finishedNotificationsEnabled())) return;
   const spend = frame.kind === "spend", reminder = frame.kind === "reminder";
   if (!spend && !reminder && document.hasFocus() && visibleThreadId === frame.threadId) return;
   if (Notification.permission !== "granted") return;

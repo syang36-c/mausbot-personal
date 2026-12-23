@@ -175,22 +175,6 @@ describe("notification feed preference", () => {
   });
 });
 
-describe("finished-work notifications preference", () => {
-  it("defaults on and persists changes", async () => {
-    let preference = await import("./notification-preferences");
-    expect(preference.finishedNotificationsEnabled()).toBe(true);
-    preference.setFinishedNotifications(false);
-    expect(local.getItem(preference.FINISHED_NOTIFICATIONS_KEY)).toBe("0");
-    expect(preference.useFinishedNotifications()).toBe(false);
-    vi.resetModules();
-    preference = await import("./notification-preferences");
-    expect(preference.finishedNotificationsEnabled()).toBe(false);
-    preference.setFinishedNotifications(true);
-    expect(local.getItem(preference.FINISHED_NOTIFICATIONS_KEY)).toBe("1");
-    expect(preference.finishedNotificationsEnabled()).toBe(true);
-  });
-});
-
 describe("notification tray pin (email 1a1a4fb0)", () => {
   it("defaults off and survives a renderer reload", async () => {
     let preference = await import("./notification-preferences");
@@ -203,25 +187,6 @@ describe("notification tray pin (email 1a1a4fb0)", () => {
     preference.setNotificationTrayPinned(false);
     expect(local.getItem(preference.NOTIFICATION_TRAY_PINNED_KEY)).toBeNull();
     expect(preference.notificationTrayPinned()).toBe(false);
-  });
-});
-
-describe("scheduled report notifications preference", () => {
-  it("follows the finished switch until set, then keeps its own choice", async () => {
-    let preference = await import("./notification-preferences");
-    expect(preference.reportNotificationsEnabled()).toBe(true);
-    preference.setFinishedNotifications(false);
-    expect(preference.reportNotificationsEnabled()).toBe(false);
-    preference.setReportNotifications(true);
-    expect(local.getItem(preference.REPORT_NOTIFICATIONS_KEY)).toBe("1");
-    expect(preference.useReportNotifications()).toBe(true);
-    vi.resetModules();
-    preference = await import("./notification-preferences");
-    expect(preference.finishedNotificationsEnabled()).toBe(false);
-    expect(preference.reportNotificationsEnabled()).toBe(true);
-    preference.setReportNotifications(false);
-    preference.setFinishedNotifications(true);
-    expect(preference.reportNotificationsEnabled()).toBe(false);
   });
 });
 

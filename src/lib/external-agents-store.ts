@@ -1,3 +1,4 @@
+import { markOf, topMark, type Mark } from "./sidebar-attention";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { saveHerdrLayout } from "./herdr-layout";
 import { t } from "@/lib/i18n";
@@ -237,7 +238,7 @@ export function filterWorkspaceSidebarAgents(
 
   return agents.filter((agent) => {
     if (isExternalAgentTombstoned(agent.id, nowMs) || agent.attention === "finished" || !isInWorkspaceSpace(agent, spaces)) return false;
-    if (agent.attention === "working" || agent.attention === "blocked") return true;
+    if (agentMark(agent)) return true;
     return mountedAgentIds.has(agent.id) || (Boolean(agent.terminalId) && mountedTerminalIds.has(agent.terminalId!));
   });
 }
@@ -255,12 +256,15 @@ export function isInWorkspaceSpace(agent: ExternalAgentRecord, spaces: readonly 
   return agent.source === "herdr" && Boolean(resolveSpaceForAgent(agent, spaces));
 }
 
-function needsLook(agent: Pick<ExternalAgentRecord, "attention" | "unreadDone">): boolean {
-  return agent.attention === "blocked" || agent.attention === "error" || agent.attention === "working"
-    || agent.attention === "done" || Boolean(agent.unreadDone);
+/** One waiting on an answer or stopped by an error needs the person; a finished one asks for nothing. */
+export const agentMark = ({ attention }: Pick<ExternalAgentRecord, "attention">): Mark =>
+  markOf({ needs: attention === "blocked" || attention === "error", working: attention === "working" });
+
+function needsLook(agent: Pick<ExternalAgentRecord, "attention">): boolean {
+  return agentMark(agent) !== null;
 }
 
-export function visibleSpaceSessions<T extends Pick<ExternalAgentRecord, "id" | "attention" | "unreadDone">>(
+export function visibleSpaceSessions<T extends Pick<ExternalAgentRecord, "id" | "attention">>(
   sessions: readonly T[],
   selectedId: string | null,
   limit: number,
@@ -274,23 +278,7 @@ export function visibleSpaceSessions<T extends Pick<ExternalAgentRecord, "id" | 
   });
 }
 
-export interface AggregatedWorkspaceStatus {
-  attention: ExternalAgentAttention;
-  unreadDone: boolean;
-  hasActiveRing: boolean;
-}
-
-export function aggregateAgentsStatus(
-  agents: readonly Pick<ExternalAgentRecord, "attention" | "unreadDone">[],
-): AggregatedWorkspaceStatus {
-  if (agents.length === 0) return { attention: "idle", unreadDone: false, hasActiveRing: false };
-  const unreadDone = agents.some((a) => Boolean(a.unreadDone) || a.attention === "done");
-  if (agents.some((a) => a.attention === "blocked")) return { attention: "blocked", unreadDone, hasActiveRing: true };
-  if (agents.some((a) => a.attention === "working")) return { attention: "working", unreadDone, hasActiveRing: true };
-  if (agents.some((a) => a.attention === "error")) return { attention: "error", unreadDone, hasActiveRing: true };
-  if (unreadDone) return { attention: "done", unreadDone: true, hasActiveRing: true };
-  return { attention: "idle", unreadDone: false, hasActiveRing: false };
-}
+export const agentsMark = (agents: readonly Pick<ExternalAgentRecord, "attention">[]): Mark => topMark(agents.map(agentMark));
 
 export type SidebarWorkspaceMode = "bots" | "sessions" | "workspace";
 const MODE_STORAGE_KEY = "omb.sidebar.workspaceMode";

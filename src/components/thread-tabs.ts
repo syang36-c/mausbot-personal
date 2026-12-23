@@ -12,6 +12,8 @@ export interface ThreadTab {
   threadId: string;
   title: string;
   pinned: boolean;
+  /** It waits on the person, or stopped and asks for a look. */
+  needs: boolean;
   working: boolean;
   /** The blank New thread chat, which has no thread yet. */
   draft: boolean;
@@ -47,23 +49,24 @@ export function threadTabs(bot: TabsBot, desktopAdvanced = false): ThreadTab[] {
   const main = bot.mainThreadId;
   const real = tasks.length;
   const tabs: ThreadTab[] = tasks.map((task) => {
+    const needs = task.activity === "waiting-on-you" || Boolean(task.unread);
     const working = isWorking(task) || (task.threadId === bot.threadId && Boolean(bot.busy));
     return {
-      threadId: task.threadId, title: task.title, pinned: task.pinned === true, working, draft: false,
+      threadId: task.threadId, title: task.title, pinned: task.pinned === true, needs, working, draft: false,
       closable: real > 1 && task.threadId !== main && !task.sharedChat && !working,
       renamable: !task.sharedChat,
     };
   });
   if (isNewChatThread(open)) {
     const at = tabs.findIndex((tab) => !tab.pinned);
-    const draft: ThreadTab = { threadId: open, title: "", pinned: false, working: false, draft: true, closable: true, renamable: false };
+    const draft: ThreadTab = { threadId: open, title: "", pinned: false, needs: false, working: false, draft: true, closable: true, renamable: false };
     tabs.splice(at < 0 ? tabs.length : at, 0, draft);
   }
   return tabs;
 }
 
 const sameTab = (a: ThreadTab, b: ThreadTab) => a.threadId === b.threadId && a.title === b.title && a.pinned === b.pinned
-  && a.working === b.working && a.draft === b.draft && a.closable === b.closable && a.renamable === b.renamable;
+  && a.needs === b.needs && a.working === b.working && a.draft === b.draft && a.closable === b.closable && a.renamable === b.renamable;
 
 /** Whether two strips draw the same tabs in the same order. */
 export function sameTabs(a: readonly ThreadTab[], b: readonly ThreadTab[]): boolean {
@@ -82,7 +85,7 @@ export function stripTabs(bot: TabsBot, desktopAdvanced = false): ThreadTab[] {
   if (!open || tabs.some((tab) => tab.threadId === open)) return tabs;
   const at = tabs.findIndex((tab) => !tab.pinned);
   const tab: ThreadTab = {
-    threadId: open, title: UNTITLED, pinned: false, working: open === bot.threadId && Boolean(bot.busy), draft: false, closable: false, renamable: false,
+    threadId: open, title: UNTITLED, pinned: false, needs: false, working: open === bot.threadId && Boolean(bot.busy), draft: false, closable: false, renamable: false,
   };
   return [...tabs.slice(0, at < 0 ? tabs.length : at), tab, ...tabs.slice(at < 0 ? tabs.length : at)];
 }

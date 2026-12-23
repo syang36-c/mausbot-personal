@@ -25,7 +25,7 @@ import { closeInbox, currentInbox, openInbox, replyToInboxRow, setInboxView } fr
 import { setTeamPeople } from "@/state/team-people";
 import { approvalRow, inboxView, messageRow, questionRow, reportRow } from "@/testing/inbox-fixture";
 import type { InboxView } from "../../../shared/inbox";
-import { SidebarInboxButton, SidebarInboxRow } from "../SidebarInboxRow";
+import { SidebarInboxRow } from "../SidebarInboxRow";
 import { InboxPanel } from "./InboxPanel";
 import { READ_AFTER_MS } from "./use-inbox-hold";
 
@@ -247,30 +247,15 @@ describe("reading a line in the inbox", () => {
 });
 
 describe("the sidebar's Inbox row", () => {
-  it("counts For you only, and is bold with no number while only Activity is new", async () => {
+  it("counts For you only, and marks nothing while only Activity is new", async () => {
     await mount(createElement(SidebarInboxRow, { icons: false, large: true, running: false }));
     const row = () => document.querySelector<HTMLElement>("[data-sidebar-inbox]")!;
     expect(row().dataset.sidebarInbox).toBe("3");
-    expect(row().hasAttribute("data-inbox-activity")).toBe(false);
+    expect(row().querySelector("[data-status-mark]")?.getAttribute("data-status-mark")).toBe("needs");
 
     await act(async () => { shown(inboxView([reportRow, { ...messageRow, unread: false }])); });
     expect(row().dataset.sidebarInbox).toBe("0");
-    expect(document.querySelector("[data-inbox-count]")).toBeNull();
-    expect(row().hasAttribute("data-inbox-activity")).toBe(true);
-    expect(row().getAttribute("aria-label")).toBe("Inbox, new activity");
-    expect(row().querySelector(".font-semibold")?.textContent).toBe("Inbox");
-  });
-
-  it("as Simple's round button, lights its icon for new activity instead of a dot", async () => {
-    await mount(createElement(SidebarInboxButton, { className: "size-9 text-ink-secondary", iconSize: 16, running: false }));
-    const button = () => document.querySelector<HTMLElement>("[data-sidebar-inbox]")!;
-    await act(async () => { shown(inboxView([])); });
-    expect(button().classList.contains("text-ink-secondary")).toBe(true);
-
-    await act(async () => { shown(inboxView([reportRow, { ...messageRow, unread: false }])); });
-    expect(button().hasAttribute("data-inbox-activity")).toBe(true);
-    expect(button().classList.contains("text-ink")).toBe(true);
-    expect(button().classList.contains("text-ink-secondary")).toBe(false);
-    expect(button().querySelector(".bg-accent")).toBeNull();
+    expect(row().querySelector("[data-status-mark]")).toBeNull();
+    expect(row().getAttribute("aria-label")).toBe("Inbox");
   });
 });

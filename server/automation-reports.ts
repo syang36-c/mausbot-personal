@@ -35,7 +35,11 @@ const firstLine = (text: string) => text.split(/\r?\n/).map((line) => line.repla
 /** What a run's last reply says to the person. Its last line alone being NOTHING NEW or {"quiet": true} keeps it quiet. */
 export function readRunReply(text: string, attached = false): RunReply {
   const lines = text.trim().split(/\r?\n/);
-  const mark = lines.length > 1 ? FOR_THEM.exec(lines.at(-1)!) : null;
+  const mark = FOR_THEM.exec(lines.at(-1)!);
+  if (mark && lines.length === 1) {
+    const title = mark[2]?.replace(/[*_`]+$/, "").trim();
+    return title ? { quiet: false, text: title, todo: { kind: mark[1] === "READ" ? "learn" : "act", title } } : { quiet: true };
+  }
   if (mark) {
     const reply = readRunReply(lines.slice(0, -1).join("\n"), attached);
     if (reply.quiet) return reply;
@@ -205,7 +209,7 @@ export function createAutomationReports(deps: AutomationReportDeps) {
   const read = (run: RoutineRun, message: Message | undefined): RunReply => {
     const shown = sentWith(run, message).length > 0 || widgetsOf(run).length > 0;
     const reply = readRunReply(message?.text ?? "", shown);
-    return !reply.quiet && reply.question === undefined && !shown && marks.get(run.id) === "posted" ? { quiet: true } : reply;
+    return !reply.quiet && reply.question === undefined && !reply.todo && !shown && marks.get(run.id) === "posted" ? { quiet: true } : reply;
   };
 
   /** The automation's line before this run's in the chat, written or still waiting ahead of it, says a run failed. */

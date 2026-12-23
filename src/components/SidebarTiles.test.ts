@@ -62,15 +62,15 @@ describe("the sidebar tiles", () => {
     expect(tileHtml({}, true)).not.toContain('data-testid="chief-badge"');
   });
 
-  it("fills the selected tile and marks it current, shows working and waiting as a dot on the avatar, and unread only in its name", () => {
+  it("fills the selected tile and marks it current, marks working, waiting and unread on the avatar, and says so in words", () => {
     const selected = renderToStaticMarkup(createElement(SidebarBotTile, { ...props(bot(), true), primary: true }));
     expect(selected).toContain('aria-current="page"');
     expect(selected).toContain("[--tile:var(--color-raised)]");
-    expect(renderToStaticMarkup(createElement(SidebarBotTile, props(bot({ busy: true }))))).toContain('data-testid="working-dot"');
-    expect(renderToStaticMarkup(createElement(SidebarBotTile, props(bot({ activity: "waiting-on-you" }))))).toContain('data-testid="waiting-dot"');
+    expect(renderToStaticMarkup(createElement(SidebarBotTile, props(bot({ busy: true }))))).toContain('data-status-mark="working"');
+    expect(renderToStaticMarkup(createElement(SidebarBotTile, props(bot({ activity: "waiting-on-you" }))))).toContain('data-status-mark="needs"');
     const unread = renderToStaticMarkup(createElement(SidebarBotTile, props(bot({ unread: true }))));
-    expect(unread).not.toContain('data-testid="unread-dot"');
-    expect(unread).toContain('aria-label="MausBot · Unread"');
+    expect(unread).toContain('data-status-mark="needs"');
+    expect(unread).toContain('aria-label="MausBot · Waiting for you…"');
   });
 
   it("shows every bot face at full strength on a tile and on a row, open or not", () => {
@@ -85,16 +85,14 @@ describe("the sidebar tiles", () => {
     expect(css, "no stylesheet rests bot faces").not.toMatch(/\[data-[\w-]*face[\w-]*\][^{}]*\{[^}]*\b(?:opacity|filter)\s*:/);
   });
 
-  it("shows a failed last turn as a red dot on the tile and on a Simple row, never the orange waiting one", () => {
+  it("names a failed last turn on the tile, and marks neither the tile nor a Simple row once read", () => {
     const failed = bot({ messages: [{ id: "e1", role: "bot", kind: "activity", at: 2, tool: { name: "error: The site did not answer.", ok: false } }] as Bot["messages"] });
     const html = renderToStaticMarkup(createElement(SidebarBotTile, props(failed)));
-    expect(html).toMatch(/data-testid="failed-dot"[^>]*class="[^"]*\bbg-danger\b/);
     expect(html).toContain('aria-label="MausBot · Ran into a problem"');
-    expect(html).not.toContain('data-testid="waiting-dot"');
+    expect(html).not.toContain("data-status-mark");
     const row = renderToStaticMarkup(createElement(BotListItem, props(failed)));
-    expect(row).toMatch(/data-testid="failed-dot"[^>]*class="[^"]*\bbg-danger\b/);
-    expect(row).not.toContain('data-testid="waiting-dot"');
-    expect(row).toContain('<span class="sr-only">Ran into a problem</span>');
+    expect(row).toContain("The site did not answer.");
+    expect(row).not.toContain("data-status-mark");
   });
 
   it("opens the bot on Enter and its menu from the ContextMenu key", () => {

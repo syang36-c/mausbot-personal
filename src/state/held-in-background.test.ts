@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lastLine } from "@/components/sidebar-preview";
-import { botUnreadCount } from "@/lib/bot-unread";
+import { botMark } from "@/lib/sidebar-attention";
 import { forgetTranscriptPositions, rememberTranscriptPosition } from "@/lib/transcript-follow";
 import { setWebPanels } from "@/lib/web-panel-preferences";
 import { createAppStore } from "./app-store";
@@ -23,10 +23,10 @@ const land = (state: AppState, index: number) => {
   const parentId = held(state).activeLeafId ?? null;
   return reducer(state, { type: "messageAdded", threadId: "work", message: row(index, parentId) });
 };
-const looksLike = (bot: Bot) => ({ simple: lastLine(bot, visibleMessages(bot), [], false), advanced: lastLine(bot, visibleMessages(bot), [], true), unread: botUnreadCount(bot) });
+const looksLike = (bot: Bot) => ({ simple: lastLine(bot, visibleMessages(bot), [], false), advanced: lastLine(bot, visibleMessages(bot), [], true), mark: botMark(bot) });
 
 describe("a conversation nobody has on screen, as its rows keep landing", () => {
-  it("keeps only its newest rows past the cap, with the same preview and unread count", () => {
+  it("keeps only its newest rows past the cap, with the same preview and mark", () => {
     let state: AppState = { ...initialState, bots: [worker(HELD_IN_BACKGROUND), reader], selectedId: "reader", activeView: "chat" };
     const before = looksLike(held(state));
     state = land(state, HELD_IN_BACKGROUND);
@@ -36,7 +36,8 @@ describe("a conversation nobody has on screen, as its rows keep landing", () => 
     const unchanged = { ...looksLike(held(state)) };
     const grown = reducer({ ...initialState, bots: [worker(HELD_IN_BACKGROUND + 1), reader], selectedId: "reader", activeView: "chat" }, { type: "showChat" });
     expect(unchanged).toEqual(looksLike(held(grown)));
-    expect(before.unread).toBe(unchanged.unread);
+    expect(before.mark).toBe("needs");
+    expect(unchanged.mark).toBe("needs");
     for (let index = HELD_IN_BACKGROUND + 1; index < HELD_IN_BACKGROUND * 3; index++) state = land(state, index);
     expect(held(state).messages.length).toBeLessThanOrEqual(HELD_IN_BACKGROUND);
   });

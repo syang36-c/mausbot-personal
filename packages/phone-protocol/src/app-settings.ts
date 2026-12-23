@@ -53,7 +53,6 @@ export const WINDOW_PREFS = {
   "appearance.windowFrame": z.boolean(),
   "appearance.sidebarColor": z.enum([...PLACE_SWATCHES, "none"]),
   "general.followUp": z.enum(["steer", "queue"]),
-  "general.finishedNotifications": z.boolean(),
   "general.notificationFeed": z.boolean(),
   "general.talkShortcut": z.object({ enabled: z.boolean(), key: z.enum(TALK_KEYS) }).strict(),
   "account.productEmails": z.boolean(),

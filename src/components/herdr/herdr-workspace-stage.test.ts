@@ -9,7 +9,7 @@ import { NewProjectSessionDialog } from "./NewProjectSessionDialog";
 import { findSpawnTargetSpace } from "./SpawnExternalAgentDialog";
 import {
   agentRevealed,
-  aggregateAgentsStatus,
+  agentsMark,
   clearExternalAgentTombstonesForTests,
   clearWorkspaceSelection,
   filterWorkspaceSidebarAgents,
@@ -265,7 +265,7 @@ describe("15s closed-ID tombstones and 4-pass Space resolution", () => {
     expect(afterClose.map((a) => a.id)).toEqual(["herdr:wsl:t36"]);
 
     expect(resolveSpaceForAgent(t36Working, spaces)?.id).toBe("wsl/sp62a26465");
-    expect(aggregateAgentsStatus([t36Working]).hasActiveRing).toBe(true);
+    expect(agentsMark([t36Working])).toBe("working");
     expect(isLiveExternalAgent(runningCodex)).toBe(true);
 
     upsertWorkspaceSpace(mainStoraGentSpace);
@@ -274,7 +274,7 @@ describe("15s closed-ID tombstones and 4-pass Space resolution", () => {
 });
 
 describe("visibleSpaceSessions", () => {
-  const row = (id: string, attention: ExternalAgentRecord["attention"], unreadDone = false) => ({ id, attention, unreadDone });
+  const row = (id: string, attention: ExternalAgentRecord["attention"]) => ({ id, attention });
 
   it("shows every session that needs a look, then fills up to the limit with quiet ones in order", () => {
     const sessions = [row("w1", "working"), row("w2", "working"), row("b", "blocked"), ...Array.from({ length: 9 }, (_, i) => row(`i${i}`, "idle"))];
@@ -286,13 +286,23 @@ describe("visibleSpaceSessions", () => {
     expect(visibleSpaceSessions(sessions, null, 5).map((a) => a.id)).toEqual(["w0", "w1", "w2", "w3", "w4", "w5"]);
   });
 
-  it("pins the selected session, an error and an unread finish even when they sort among quiet ones", () => {
-    const sessions = [row("e", "error"), ...Array.from({ length: 6 }, (_, i) => row(`i${i}`, "idle")), row("u", "idle", true), row("sel", "idle")];
-    expect(visibleSpaceSessions(sessions, "sel", 5).map((a) => a.id)).toEqual(["e", "i0", "i1", "u", "sel"]);
+  it("pins the selected session and an error, but not a finished one, even when they sort among quiet ones", () => {
+    const sessions = [row("e", "error"), ...Array.from({ length: 6 }, (_, i) => row(`i${i}`, "idle")), row("u", "done"), row("sel", "idle")];
+    expect(visibleSpaceSessions(sessions, "sel", 5).map((a) => a.id)).toEqual(["e", "i0", "i1", "i2", "sel"]);
   });
 
   it("returns a short list whole", () => {
     expect(visibleSpaceSessions([row("i0", "idle"), row("i1", "idle")], null, 5).map((a) => a.id)).toEqual(["i0", "i1"]);
+  });
+});
+
+describe("agentsMark", () => {
+  const of = (...attentions: ExternalAgentRecord["attention"][]) => agentsMark(attentions.map((attention) => ({ attention })));
+  it("puts a blocked or errored agent over a working one, and marks nothing for a finished one", () => {
+    expect(of("working", "blocked")).toBe("needs");
+    expect(of("working", "error")).toBe("needs");
+    expect(of("working")).toBe("working");
+    expect(of("done")).toBeNull();
   });
 });
 

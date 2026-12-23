@@ -50,6 +50,17 @@ it("rings a report within a minute, keeps one to-do per automation, and an answe
   schedule.stop();
 });
 
+it("a typed message finishes only the newest open report in its chat, never the brief", async () => {
+  const todos = createTodos({ store: new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" })), now: Date.now, newId: randomUUID, changed: () => {} });
+  const reports = createTodoReports({ todos, now: Date.now, zone: () => "UTC", newId: randomUUID, log: (line) => { throw new Error(line); } });
+  for (const key of ["older", "newer", "brief"]) {
+    reports.arrived({ key, title: key, note: "", botId: "b1", botName: "督学官", threadId: "t1" });
+    await vi.advanceTimersByTimeAsync(60_000);
+  }
+  reports.answered("t1");
+  expect(prepared("SELECT title, state FROM todos ORDER BY created_at").all()).toEqual([{ title: "older", state: "open" }, { title: "newer", state: "done" }, { title: "brief", state: "open" }]);
+});
+
 it("a report's popup opens the newest message of its automation, and a brief's the brief", async () => {
   const store = new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" }));
   const todos = createTodos({ store, now: Date.now, newId: randomUUID, changed: () => schedule.poke() });

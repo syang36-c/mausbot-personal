@@ -199,20 +199,20 @@ describe("Tools header", () => {
     expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the failed-run dot on the header only while collapsed", () => {
+  it("marks the header for a failed run only while collapsed", () => {
     fixture.advanced = true;
     fixture.state.routineRuns = [{ id: "r", routineId: "daily", status: "failed", scheduledFor: 1 }];
     const collapsed = render("comfortable", { collapsed: true }).html;
-    expect(collapsed).toContain('data-testid="section-alert"');
+    expect(collapsed).toContain('data-status-mark="needs"');
     expect(collapsed).not.toContain('data-testid="routines-attention"');
     const expanded = render("comfortable").html;
-    expect(expanded).not.toContain('data-testid="section-alert"');
+    expect(expanded).not.toContain("data-status-mark");
     expect(expanded).toContain('data-testid="routines-attention"');
   });
 
-  it("shows no dot on a collapsed header when nothing needs you", () => {
+  it("shows no mark on a collapsed header when nothing needs you", () => {
     fixture.advanced = true;
-    expect(render("comfortable", { collapsed: true }).html).not.toContain('data-testid="section-alert"');
+    expect(render("comfortable", { collapsed: true }).html).not.toContain("data-status-mark");
   });
 
   it("hides the icon rows when the shared Tools section is collapsed", () => {

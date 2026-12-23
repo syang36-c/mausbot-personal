@@ -22,7 +22,9 @@ import { withSidebarMove } from "./sidebar-move";
 import { openBotContextMenu, useVisibleMessages, type BotRowProps } from "./Sidebar";
 import { sidebarBotStatus } from "./SidebarBotActivity";
 import { SIMPLE_ROW_FOCUS } from "./SidebarSimpleTop";
+import { CornerMark } from "./StatusMark";
 import { useBotUnread } from "./unread-notice";
+import { botMark } from "@/lib/sidebar-attention";
 
 const RING = "ring-2 ring-[var(--tile)]";
 
@@ -35,12 +37,13 @@ export const SidebarBotTile = memo(function SidebarBotTile({ primary = false, dr
   const remoteClient = typeof window !== "undefined" && window.ogb?.remoteClient?.active === true;
   const [renaming, setRenaming] = useState(false);
   const visible = useVisibleMessages(bot);
-  const { waiting, working, failed, teammateWait, queued } = sidebarBotStatus(bot, pendingQueued, visible);
-  const { unread, noticing } = useBotUnread(bot); const beat = useMotionBeat(mascotMotion?.kind, mascotMotion?.nonce ?? 0);
+  const { working, failed, teammateWait, queued } = sidebarBotStatus(bot, pendingQueued, visible);
+  const { noticing } = useBotUnread(bot), beat = useMotionBeat(mascotMotion?.kind, mascotMotion?.nonce ?? 0);
   const onLiveCall = liveBadgeFor(bot.id, liveMedia, liveCall);
   const tooltip = botTooltip(bot, instances);
-  const status = waiting ? t("sidebar.preview.waiting") : working ? t("chat.activity.working") : failed ? t("sidebar.preview.failed") : teammateWait ? t("sidebar.preview.waitingOnTeammate") : queued ? t("task.queued") : "";
-  const label = [bot.name, bot.chiefOfStaff ? t("sidebar.bot.chiefOfStaff") : "", onLiveCall ? t("call.live.badge") : "", status, unread ? t("task.unread") : ""].filter(Boolean).join(" · ");
+  const mark = botMark(bot);
+  const status = mark === "needs" ? t("sidebar.preview.waiting") : working ? t("chat.activity.working") : failed ? t("sidebar.preview.failed") : teammateWait ? t("sidebar.preview.waitingOnTeammate") : queued ? t("task.queued") : "";
+  const label = [bot.name, bot.chiefOfStaff ? t("sidebar.bot.chiefOfStaff") : "", onLiveCall ? t("call.live.badge") : "", status].filter(Boolean).join(" · ");
   const reorder = pinnedCircleDragHandlers(bot.id, { drag, dragging, prevId, nextId });
   const open = () => openBotRow(dispatch, bot, showThreads, selected);
   const rename = (name: string) => {
@@ -62,7 +65,6 @@ export const SidebarBotTile = memo(function SidebarBotTile({ primary = false, dr
       reorder.onKeyDown?.(event);
     }
   };
-  const dot = (testId: string, tone: string) => <span data-testid={testId} aria-hidden="true" className={cn("absolute -right-0.5 -top-0.5 size-3 rounded-full", tone, RING)} />;
   return (
     <div
       role={renaming ? undefined : "button"}
@@ -103,13 +105,7 @@ export const SidebarBotTile = memo(function SidebarBotTile({ primary = false, dr
           <span data-testid="live-call-badge" className={cn("absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-success", RING)}>
             <Phone size={9} strokeWidth={2.5} aria-hidden="true" />
           </span>
-        ) : waiting ? (
-          <span data-testid="waiting-dot" aria-hidden="true" className={cn("absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-warning text-[11px] font-black leading-none text-panel", RING)}>!</span>
-        ) : working ? dot("working-dot", "bg-success")
-          : failed ? dot("failed-dot", "bg-danger")
-          : teammateWait ? dot("teammate-wait-dot", "bg-accent")
-          : queued ? dot("queued-dot", "bg-ink-tertiary")
-          : null}
+        ) : <CornerMark mark={mark} className="-top-0.5 bottom-auto [--row:var(--tile)]" />}
         {deleting && (
           <span className="absolute inset-0 flex items-center justify-center rounded-full bg-panel/60 text-ink-secondary">
             <Loader2 size={16} className="animate-spin" aria-hidden="true" />

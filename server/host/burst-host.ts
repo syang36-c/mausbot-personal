@@ -2,7 +2,7 @@
 // so a burst thread gets the memory gate, the budget check and every other guard of a normal turn. The seam for a thread's
 // own computer is `openThread`: each part is one thread with one model today, and the same place can ask for a computer.
 import { fastModelFor } from "../turn-route.ts";
-import { buildNotification, summarize, type NotifyBot } from "../notify.ts";
+import { buildNotification, type NotifyBot } from "../notify.ts";
 import type { BurstCardData, BurstPhase } from "../../shared/burst.ts";
 import type { Notification } from "../../shared/notification.ts";
 import { redactSecretsInText } from "../../shared/redact.ts";
@@ -59,7 +59,6 @@ export interface BurstHostDeps {
   defaultModel(bot: BotRecord, threadId: string): ModelSelection;
   modelName(selection: ModelSelection): string;
   route(notification: Notification): Notification | null;
-  announce(notification: Notification): void;
   log?: (line: string) => void;
 }
 
@@ -127,8 +126,7 @@ export function createBurstHost(deps: BurstHostDeps): BurstManager & { model(bot
       const short = buildNotification("done", notifiable, burst.threadId, text, { avatarUrl: bot.avatarUrl });
       if (!short) return;
       const clean = redactSecretsInText(text);
-      const routed = deps.route({ ...short, body: clean.length > INBOX_TEXT_MAX ? `${clean.slice(0, INBOX_TEXT_MAX - 1).trimEnd()}…` : clean });
-      if (routed) deps.announce({ ...routed, body: summarize(clean) });
+      deps.route({ ...short, body: clean.length > INBOX_TEXT_MAX ? `${clean.slice(0, INBOX_TEXT_MAX - 1).trimEnd()}…` : clean });
     },
     ...(deps.log ? { log: deps.log } : {}),
   });

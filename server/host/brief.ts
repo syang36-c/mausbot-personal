@@ -344,7 +344,7 @@ export function createBrief(deps: BriefDeps) {
   }
 
   /** Posts today's brief, or edits it in place. `create`: post one when it has anything to show, not only what needs the
-   * person. `worth`: the card has something in it, so an arrival may open it. */
+   * person. `worth`: it needs them, so an arrival may open it. */
   async function render(options: { create: boolean; notify: boolean; morning?: boolean }): Promise<{ botId: string; threadId: string; worth: boolean } | null> {
     if (deps.hosted || !deps.watching()) return null;
     const bot = chief();
@@ -370,7 +370,7 @@ export function createBrief(deps: BriefDeps) {
       dirty = false;
       const card = briefCard(built);
       const json = JSON.stringify(card.card);
-      if (existing && written?.messageId === existing.card.messageId && written.json === json && !options.morning) return { botId: bot.id, threadId, worth };
+      if (existing && written?.messageId === existing.card.messageId && written.json === json && !options.morning) return { botId: bot.id, threadId, worth: needsPerson };
       const shown = existing ? edit(bot, existing.card, card) : post(bot, threadId, card);
       if (!shown) return null;
       written = { messageId: shown, json };
@@ -381,11 +381,11 @@ export function createBrief(deps: BriefDeps) {
       }
       const seen = new Set(state.notified ?? []);
       const fresh = signature(built).filter((key) => !seen.has(key));
-      if (options.morning && worth) deps.notify(bot, threadId, deps.morning?.push(card.summary) ?? card.summary);
+      if (options.morning && needsPerson) deps.notify(bot, threadId, deps.morning?.push(card.summary) ?? card.summary);
       else if ((options.notify || !existing) && (fresh.length || !existing) && needsPerson) deps.notify(bot, threadId, card.summary);
       state.notified = [...seen, ...fresh].slice(-200);
       save();
-      return { botId: bot.id, threadId, worth };
+      return { botId: bot.id, threadId, worth: needsPerson };
     } finally {
       rendering = false;
     }
@@ -417,7 +417,6 @@ export function createBrief(deps: BriefDeps) {
     if (!bot || !threadId) return null;
     const messageId = post(bot, threadId, built);
     if (!messageId) return null;
-    deps.notify(bot, threadId, built.summary);
     return { bot, threadId, messageId };
   }
 
@@ -442,7 +441,10 @@ export function createBrief(deps: BriefDeps) {
     waiting = found.waiting;
     unfenced = found.unfenced === true;
     helpersSort = found.helpersSort === true;
-    for (const event of found.remind ?? []) postCard(reminderCard({ event, timeZone: timeZone(), now: now() }));
+    for (const event of found.remind ?? []) {
+      const card = reminderCard({ event, timeZone: timeZone(), now: now() }), posted = postCard(card);
+      if (posted) deps.notify(posted.bot, posted.threadId, card.summary);
+    }
     const picked = found.picked ?? [];
     for (const pick of picked) keepImportant(pick.email, pick.why, pick.needsReply, found.at, found.gmail?.address, pick.whyText);
     if (picked.length) save();

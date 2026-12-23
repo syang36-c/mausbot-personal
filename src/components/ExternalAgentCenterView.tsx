@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, FolderTree, GitBranch, Menu, MessageSquarePlus, MessageSquareText, Network, RefreshCw, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { AgentBrandIcon, AgentStatusRing, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
+import { AgentBrandIcon, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
+import { StatusMark } from "@/components/StatusMark";
 import { AgySwarmView } from "@/components/herdr/AgySwarmView";
 import { discardDocDraft, HerdrDocumentViewer, hasDocDraft, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import { useStageDocs } from "@/components/herdr/stage-docs";
@@ -12,7 +13,7 @@ import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/H
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
-import { agentRevealed, clearWorkspaceSelection, closeExternalAgent, formatAgentDisplay, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToReveal, useExternalAgentsStore } from "@/lib/external-agents-store";
+import { agentMark, agentRevealed, clearWorkspaceSelection, closeExternalAgent, formatAgentDisplay, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToReveal, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { usePageVisible } from "@/lib/page-visible";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
@@ -969,9 +970,7 @@ export function ExternalAgentCenterView({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 dir="auto" className="truncate text-[15px] font-semibold leading-5 text-ink">{display.title}</h1>
-                {(activeAgent.attention === "working" || activeAgent.attention === "blocked" || activeAgent.attention === "error" || activeAgent.attention === "done" || Boolean(activeAgent.unreadDone)) && (
-                  <AgentStatusRing attention={activeAgent.attention} unreadDone={Boolean(activeAgent.unreadDone) || activeAgent.attention === "done"} size={14} />
-                )}
+                <StatusMark mark={agentMark(activeAgent)} size={14} />
               </div>
               {display.subtitle && <p dir="auto" className="truncate text-[12px] leading-4 text-ink-tertiary">{display.subtitle}</p>}
             </div>

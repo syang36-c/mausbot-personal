@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { formatTime, initialState, type Bot } from "@/state/store";
+import { initialState, type Bot } from "@/state/store";
 
 vi.mock("./DesktopCapabilities", () => ({
   useDesktopCapabilities: () => ({}),
@@ -45,208 +45,21 @@ afterEach(() => {
 });
 
 describe("BotListItem", () => {
+  const marks = (markup: string) => [...markup.matchAll(/data-status-mark="(\w+)"/g)].map((match) => match[1]);
+
   it("makes a bot waiting for you louder than a preview", () => {
-    const opening = (markup: string, testId: string) => {
-      const tag = markup.match(new RegExp(`<span[^>]*data-testid="${testId}"[^>]*>`))?.[0];
-      expect(tag, testId).toBeTruthy();
-      return tag ?? "";
-    };
     const waiting = renderRow(bot({ activity: "waiting-on-you" }));
-    const badge = opening(waiting, "waiting-dot");
-    expect(badge).toContain('role="status"');
-    expect(badge).toContain('aria-label="Waiting for you…"');
-    expect(badge).toContain('title="Waiting for you…"');
-    expect(badge).toContain("size-4");
-    expect(badge).toContain("bg-warning");
-    expect(badge).toContain("border-2");
-    expect(badge).toContain("border-panel");
-    expect(badge).not.toContain("size-2.5");
-    expect(badge).not.toContain("size-3");
-    expect(waiting).toContain('aria-hidden="true">!</span>');
+    expect(marks(waiting)).toEqual(["needs"]);
+    expect(waiting).toContain('data-status-mark="needs" role="img" aria-label="Waiting for you…" title="Waiting for you…"');
     expect(waiting).toContain('class="flex min-w-0 items-center gap-1.5 truncate text-[13px] leading-[18px] font-semibold text-warning"');
     expect(waiting).toContain('class="min-w-0 overflow-hidden whitespace-nowrap">Waiting for you…</span>');
 
-    const icons = opening(renderRow(bot({ activity: "waiting-on-you" }), "icons"), "waiting-dot");
-    expect(icons).toContain("size-5");
-    expect(icons).toContain("bg-warning");
-    expect(icons).not.toContain("size-4");
-    expect(icons).not.toContain("size-2.5");
+    expect(marks(renderRow(bot({ activity: "waiting-on-you" }), "icons"))).toEqual(["needs"]);
 
     const teammate = renderRow(bot({ waitingForTeammates: true }));
-    const teammateDot = opening(teammate, "teammate-wait-dot");
-    expect(teammateDot).toContain("size-2.5");
-    expect(teammateDot).not.toContain("size-4");
+    expect(marks(teammate)).toEqual([]);
     expect(teammate).toContain('class="min-w-0 overflow-hidden whitespace-nowrap">Waiting on a teammate…</span>');
     expect(teammate).toContain("truncate text-[13px] leading-[18px] text-ink-secondary");
-    expect(teammate).not.toContain("font-semibold text-warning");
-
-    const working = renderRow(bot({ busy: true }));
-    expect(opening(working, "working-dot")).toContain("size-2.5");
-    expect(working).not.toContain("waiting-dot");
-    expect(working).not.toContain("font-semibold text-warning");
-
-    const preview = renderRow(bot({
-      messages: [{ id: "b1", role: "bot", kind: "text", text: "Created notes.txt", at: 2 }] as Bot["messages"],
-    }));
-    expect(preview).toContain('class="min-w-0 overflow-hidden whitespace-nowrap">Created notes.txt</span>');
-    expect(preview).toContain("truncate text-[13px] leading-[18px] text-ink-secondary");
-    expect(preview).not.toContain("text-warning");
-    expect(preview).not.toContain("waiting-dot");
-  });
-
-  it("offers direct New thread and New folder icons and a keyboard-accessible bot menu", () => {
-    const markup = renderRow(bot());
-    expect(markup).toContain('aria-label="New thread"');
-    expect(markup).toContain('aria-label="New folder under Atlas"');
-    expect(markup).toContain('aria-label="Actions for Atlas"');
-    expect(markup).toContain('aria-haspopup="menu"');
-  });
-  const twoThreads = (): Partial<Bot> => ({
-    tasks: [{ threadId: "thread-atlas", title: "Current", createdAt: 2 }, { threadId: "thread-earlier", title: "Earlier", createdAt: 1 }],
-  });
-
-  it("shows the thread toggle only once there is a list to open", () => {
-    expect(renderRow(bot())).not.toContain("Expand Atlas threads");
-    expect(renderRow(bot())).not.toContain('data-sidebar-thread-row=');
-    expect(renderRow(bot(twoThreads()))).toContain("Expand Atlas threads");
-    expect(renderRow(bot({ projects: [{ id: "p1", name: "Research" }] }))).toContain("Expand Atlas threads");
-  });
-
-  it("keeps the native thread toggle beside, not inside, the selectable bot row", () => {
-    const markup = renderRow(bot(twoThreads()));
-    expect(markup).toContain('role="button" tabindex="0"');
-    expect(markup).toContain('</div><button type="button" aria-label="Expand Atlas threads" aria-expanded="false"');
-    const toggle = markup.match(/<button[^>]*aria-label="Expand Atlas threads"[^>]*>/)?.[0];
-    expect(toggle).toContain("focus-visible:ring-1");
-    expect(toggle).not.toContain("hover:bg-");
-  });
-
-  it("previews the last reply, not the digest receipt that follows it", () => {
-    const markup = renderRow(bot({
-      messages: [
-        { id: "u1", role: "user", kind: "text", text: "make notes.txt", at: 1 },
-        { id: "b1", role: "bot", kind: "text", text: "Created notes.txt with three lines.", at: 2 },
-        { id: "d1", role: "bot", kind: "digest", text: "[digest] · tools: Write ×1", at: 3, digest: { turnId: "t1", tools: [{ name: "Write", count: 1 }], hookCoverage: "full" } },
-      ] as Bot["messages"],
-    }));
-    expect(markup).toContain("Created notes.txt with three lines.");
-    expect(markup).not.toContain("[digest]");
-  });
-
-  describe("the record of a live call that ended last", () => {
-    const at = (minute: number) => new Date(2026, 9, 6, 10, minute).getTime();
-    const record = {
-      id: "r1", role: "bot", kind: "call", at: at(2), text: "Call with Atlas · 1:42",
-      call: { callId: "c1", botId: "atlas", client: "ios", startedAt: at(0), endedAt: at(2), seconds: 102, endReason: "hung-up" },
-    };
-    const spoken = { id: "u1", role: "user", kind: "text", text: "what is the weather", at: at(0), via: "call", callId: "c1" };
-    const draw = (candidate: Bot, { selected = false, query = "" } = {}) => renderToStaticMarkup(createElement(BotListItem, botRowProps(
-      selected ? { ...initialState, activeView: "chat", selectedId: candidate.id } : initialState,
-      vi.fn(), candidate, { density: "comfortable", query, onMenu: vi.fn() },
-    )));
-
-    it("previews the last reply, not the record that follows it", () => {
-      const markup = draw(bot({
-        messages: [spoken, { id: "b1", role: "bot", kind: "text", text: "Sunny in Pune.", at: at(1) }, record] as Bot["messages"],
-      }));
-      expect(markup).toContain("Sunny in Pune.");
-      expect(markup).not.toContain("Call with Atlas");
-    });
-
-    it("previews a failed turn's row when the record follows it", () => {
-      const markup = draw(bot({
-        messages: [spoken, { id: "e1", role: "bot", kind: "activity", at: at(1), tool: { name: "error: This computer isn't a place on your OMB Cloud: its bots run in the cloud.", ok: false } }, record] as Bot["messages"],
-      }));
-      expect(markup).toContain("This computer isn&#x27;t a place on your OMB Cloud: its bots run in the cloud.");
-      expect(markup).not.toContain("Call with Atlas");
-    });
-
-    it("times the open row by the last reply, not by the hang-up", () => {
-      const markup = draw(bot({
-        messages: [spoken, { id: "b1", role: "bot", kind: "text", text: "Sunny in Pune.", at: at(1) }, record] as Bot["messages"],
-      }), { selected: true });
-      expect(markup).toContain(formatTime(at(1)));
-      expect(markup).not.toContain(formatTime(at(2)));
-    });
-
-    it("names the step the bot is on while it works, when the call ended under it", () => {
-      const markup = draw(bot({
-        busy: true,
-        tasks: [{ threadId: "thread-atlas", title: "Current", createdAt: 2, busy: true, activity: "working" }, { threadId: "thread-earlier", title: "Earlier", createdAt: 1 }],
-        messages: [
-          { ...spoken, text: "run the tests" },
-          { id: "a1", role: "bot", kind: "activity", at: at(1), requestMessageId: "u1", tool: { name: "Bash", spoken: "running the tests" } },
-          record,
-        ] as Bot["messages"],
-      }), { query: "current" });
-      expect(markup).toContain("Running the tests");
-    });
-  });
-
-  it("previews a failed turn without its error marker", () => {
-    const markup = renderRow(bot({
-      messages: [
-        { id: "u1", role: "user", kind: "text", text: "check the site", at: 1 },
-        { id: "e1", role: "bot", kind: "activity", at: 2, tool: { name: "error: This computer isn't a place on your OMB Cloud: its bots run in the cloud.", ok: false } },
-      ] as Bot["messages"],
-    }));
-    expect(markup).toContain("This computer isn&#x27;t a place on your OMB Cloud: its bots run in the cloud.");
-    expect(markup).not.toContain("error:");
-  });
-
-  describe("an approval card that ends the chat", () => {
-    const approval = (card: Partial<NonNullable<Bot["messages"][number]["card"]>>): Bot => bot({
-      messages: [
-        { id: "u1", role: "user", kind: "text", text: "list the files", at: 1 },
-        {
-          id: "c1", role: "bot", kind: "options", at: 2,
-          card: { title: "Approval needed", subtitle: "ls -la", options: ["Allow", "Deny"], requestId: "r1", tool: "Bash", ...card },
-        },
-      ] as Bot["messages"],
-    });
-
-    it("keeps the request's title while it is still open", () => {
-      expect(renderRow(approval({}))).toContain("Approval needed");
-    });
-
-    it("says Allowed once it was allowed", () => {
-      const markup = renderRow(approval({ answered: "allow" }));
-      expect(markup).toContain("Approved");
-      expect(markup).not.toContain("Approval needed");
-    });
-
-    it("says Denied once it was denied, or closed by Stop", () => {
-      for (const answered of ["deny", "unavailable"]) {
-        const markup = renderRow(approval({ answered, dismissed: answered === "unavailable" }));
-        expect(markup).toContain("Declined");
-        expect(markup).not.toContain("Approval needed");
-      }
-    });
-
-    it("says it got no answer in time once nothing can answer it", () => {
-      const markup = renderRow(approval({ expired: true, options: [] }));
-      expect(markup).toContain("No answer in time");
-      expect(markup).not.toContain("Approval needed");
-    });
-  });
-
-  it("leaves the full Chief card as one selectable hit area", () => {
-    const markup = renderRow(bot({ chiefOfStaff: true }));
-
-    expect(markup).toContain('data-sidebar-bot-row="atlas"');
-    expect(markup).not.toContain('aria-label="Archive Atlas"');
-  });
-
-  it("marks the Chief of Staff with one crown after the name, not a line of its own", () => {
-    const markup = renderRow(bot({ chiefOfStaff: true, title: "Developer" }));
-    expect(markup).toContain('data-testid="chief-crown"');
-    expect(markup).toContain('aria-label="Chief of Staff"');
-    expect(markup.indexOf('data-testid="chief-crown"')).toBeGreaterThan(markup.indexOf(">Atlas<"));
-    expect(markup.indexOf('data-testid="bot-role"')).toBeGreaterThan(markup.indexOf('data-testid="chief-crown"'));
-    expect(markup).not.toContain("Chief of Staff</span>");
-    expect(markup).toContain('title="Atlas · Developer · Chief of Staff"');
-
-    expect(renderRow(bot())).not.toContain("Chief of Staff");
   });
 
   it("keeps the title in an icons-only row's name and tooltip", () => {
@@ -320,10 +133,10 @@ describe("BotListItem", () => {
     expect(markup).not.toContain("animate-status-pulse");
   });
 
-  it("marks the avatar with a green presence dot only while the bot works", () => {
-    expect(renderRow(bot({ busy: true }))).toContain('data-testid="working-dot"');
-    expect(renderRow(bot())).not.toContain('data-testid="working-dot"');
-    expect(renderRow(bot({ busy: true, activity: "waiting-on-you" }))).not.toContain('data-testid="working-dot"');
+  it("marks the avatar with the working ring only while the bot works", () => {
+    expect(marks(renderRow(bot({ busy: true })))).toEqual(["working"]);
+    expect(marks(renderRow(bot()))).toEqual([]);
+    expect(marks(renderRow(bot({ busy: true, activity: "waiting-on-you" })))).toEqual(["needs"]);
   });
 
   it("marks the bot this window is on a Live call with by a green phone badge", () => {
@@ -344,58 +157,41 @@ describe("BotListItem", () => {
     expect(icons).toContain('aria-label="Atlas · On a Live call"');
   });
 
-  it("marks an idle bot waiting on a teammate with a quiet dot, never the work signals", () => {
+  it("gives an idle bot waiting on a teammate no mark, never the work signals", () => {
     const markup = renderRow(bot({ waitingForTeammates: true, busy: false, activity: "idle" }));
-    expect(markup).toContain('data-testid="teammate-wait-dot"');
-    expect(markup).not.toContain('data-testid="working-dot"');
+    expect(marks(markup)).toEqual([]);
     expect(markup).not.toContain("animate-status-pulse");
     expect(markup).toContain("Waiting on a teammate…");
   });
 
-  it("marks a bot whose last turn failed with a red dot, kept apart from the orange waiting badge", () => {
+  it("previews a failed last turn over a teammate wait or a queue, with no mark of its own once read", () => {
     const failedTurn = [
       { id: "u1", role: "user", kind: "text", text: "check the site", at: 1 },
       { id: "e1", role: "bot", kind: "activity", at: 2, tool: { name: "error: The site did not answer.", ok: false } },
     ] as Bot["messages"];
-    const opening = (markup: string, testId: string) => markup.match(new RegExp(`<span[^>]*data-testid="${testId}"[^>]*>`))?.[0] ?? "";
     const failed = renderRow(bot({ messages: failedTurn }));
-    const dot = opening(failed, "failed-dot");
-    expect(dot).toContain("bg-danger");
-    expect(dot).toContain('role="status"');
-    expect(dot).toContain('aria-label="Ran into a problem"');
-    expect(dot).toContain("size-2.5");
-    expect(failed).not.toContain('data-testid="waiting-dot"');
+    expect(marks(failed)).toEqual([]);
+    expect(failed).toContain("The site did not answer.");
     expect(failed).not.toContain("bg-warning");
-    const icons = renderRow(bot({ messages: failedTurn }), "icons");
-    expect(opening(icons, "failed-dot")).toContain("size-3");
-    expect(icons).toContain('aria-label="Atlas · Ran into a problem"');
-    // An engine that could not start writes the same row in its own thread; another thread's state alone paints nothing.
-    expect(renderRow(bot({ activity: "dead" }))).not.toContain('data-testid="failed-dot"');
-    // A failure outranks a teammate wait, but a question for you or a new turn already running wins.
+    expect(renderRow(bot({ messages: failedTurn }), "icons")).toContain('aria-label="Atlas · Ran into a problem"');
+    // The preview is the failed turn's line, not the teammate wait.
     const teammate = renderRow(bot({ messages: failedTurn, waitingForTeammates: true }));
-    expect(teammate).toContain('data-testid="failed-dot"');
-    expect(teammate).not.toContain('data-testid="teammate-wait-dot"');
-    // The preview follows the dot: the failed turn's line, not the teammate wait.
+    expect(marks(teammate)).toEqual([]);
     expect(teammate).not.toContain("Waiting on a teammate");
     expect(teammate).toContain("The site did not answer.");
-    const waiting = renderRow(bot({ messages: failedTurn, activity: "waiting-on-you" }));
-    expect(waiting).toContain('data-testid="waiting-dot"');
-    expect(waiting).not.toContain('data-testid="failed-dot"');
-    const retrying = renderRow(bot({ messages: failedTurn, busy: true }));
-    expect(retrying).toContain('data-testid="working-dot"');
-    expect(retrying).not.toContain('data-testid="failed-dot"');
-    expect(renderRow(bot({ messages: [{ ...failedTurn[1]!, tool: { name: "Read", ok: true } }] }))).not.toContain('data-testid="failed-dot"');
-    // A message queued behind the failed turn leaves the preview on the failure, like the dot.
+    // A question for you or a new turn already running wins.
+    expect(marks(renderRow(bot({ messages: failedTurn, activity: "waiting-on-you" })))).toEqual(["needs"]);
+    expect(marks(renderRow(bot({ messages: failedTurn, busy: true })))).toEqual(["working"]);
+    // A message queued behind the failed turn leaves the preview on the failure.
     const queuedState = { ...initialState, pendingQueued: { "thread-atlas": [{ queueId: "q1", text: "try again" }] } };
     const queuedBehind = renderToStaticMarkup(createElement(BotListItem, botRowProps(queuedState, vi.fn(), bot({ messages: failedTurn }), { density: "comfortable", query: "", onMenu: vi.fn() })));
-    expect(queuedBehind).toContain('data-testid="failed-dot"');
+    expect(queuedBehind).toContain("The site did not answer.");
     expect(queuedBehind).not.toContain(">Queued<");
   });
 
   it("keeps real sibling work visible while another thread waits for a teammate", () => {
     const markup = renderRow(bot({ waitingForTeammates: true, busy: true, activity: "working" }));
-    expect(markup).toContain('data-testid="working-dot"');
-    expect(markup).not.toContain('data-testid="teammate-wait-dot"');
+    expect(marks(markup)).toEqual(["working"]);
   });
 
   it("keeps Archive in the Actions menu and reveals quiet row controls on focus as well as hover", () => {

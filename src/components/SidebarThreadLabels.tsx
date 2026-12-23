@@ -14,6 +14,8 @@ import { openBotSettings } from "./bot-panel/panel-link";
 import { reducedMotion } from "./MenuMotion";
 import { UndoToast, useUndoToast } from "./UndoToast";
 import { MainThreadMark } from "./SidebarRowMarkers";
+import { markOf } from "@/lib/sidebar-attention";
+import { StatusMark } from "./StatusMark";
 
 const SLOT = "pointer-events-none absolute end-[30px] top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-lg text-ink-secondary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 max-md:hidden touch:pointer-events-auto touch:opacity-70 motion-reduce:transition-none";
 const ROW = "group/label relative flex h-8 w-full min-w-0 items-center gap-2 rounded-lg ps-2.5 pe-2 text-start text-[13px] leading-[18px] outline-none transition-colors duration-[120ms] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none";
@@ -56,15 +58,11 @@ export function useFillOnLabel(bot: FillBot, drafting = false): boolean {
   return ((useThreadsUnfolded(bot.id) && canUnfold(bot)) || openThreadPinned(bot)) && !drafting;
 }
 
-function StatusMark({ row }: { row: LabelRow }) {
-  switch (row.status) {
-    case "waiting": return <span className="shrink-0 text-[12px] leading-4 text-warning">{t("task.waiting")}</span>;
-    case "working": return <Loader2 size={14} role="img" aria-label={t("chat.activity.working")} className="shrink-0 animate-spin text-success motion-reduce:animate-none" />;
-    case "teammate": return <Clock3 size={14} role="img" aria-label={t("task.waitingOnTeammate")} className="shrink-0 text-warning" />;
-    case "queued": return <Clock3 size={14} role="img" aria-label={t("task.queued")} className="shrink-0 text-ink-tertiary" />;
-    case "unread": return <span role="img" aria-label={t("task.unread")} className="size-1.5 shrink-0 rounded-full bg-accent" />;
-    default: return null;
+function LabelMark({ row }: { row: LabelRow }) {
+  if (row.status === "teammate" || row.status === "queued") {
+    return <Clock3 size={14} role="img" aria-label={t(row.status === "queued" ? "task.queued" : "task.waitingOnTeammate")} className="shrink-0 text-ink-tertiary" />;
   }
+  return <StatusMark mark={markOf({ needs: row.status === "waiting" || row.status === "unread", working: row.status === "working" })} />;
 }
 
 /** The rows under a bot in Simple mode's sidebar: what is going on while folded, the bot's active threads unfolded. */
@@ -181,7 +179,7 @@ export function SidebarThreadLabels({ bot, selected, drafting = false, rowThread
               </span>
               {row.task.threadId === bot.mainThreadId && <MainThreadMark threadTitle={title} />}
               <span className={cn("flex shrink-0 items-center", archivable(row) && "transition-opacity duration-[120ms] group-hover/label:opacity-0 motion-reduce:transition-none")}>
-                <StatusMark row={row} />
+                <LabelMark row={row} />
               </span>
               {archivable(row) && (
                 <button type="button" tabIndex={-1} aria-label={archiveLabel} title={archiveLabel}

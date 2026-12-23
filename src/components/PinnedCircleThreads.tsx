@@ -13,9 +13,10 @@ import { BotProjectDialog } from "./BotProjects";
 import { useShowThreads } from "@/lib/thread-preferences"; import { useHasWorkspaceSelection } from "@/lib/external-agents-store";
 import { setPinnedCircleOrder, usePinnedCircleOrder, type SidebarDensity } from "@/lib/sidebar-preferences";
 import { PINNED_CIRCLE_DRAG_TYPE, pinnedCircleDropPlace, rankPinnedCircles, reorderPinnedCircles, type PinnedCircleDrop, type PinnedCircleDropPlace } from "@/lib/pinned-circle-order";
-import { sidebarBotAttention, sidebarSectionAttention } from "@/lib/sidebar-attention";
+import { botMark, sidebarBotAttention, topMark } from "@/lib/sidebar-attention";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { BotListItem, BotThreadList, type BotRowProps } from "./Sidebar";
+import { CornerMark } from "./StatusMark";
 import { useBotUnread } from "./unread-notice";
 import { rowSelectedSurface } from "./SidebarRowMarkers";
 
@@ -183,7 +184,7 @@ export const PinnedBotCircle = memo(function PinnedBotCircle({
   const canExpand = showThreads && !props.compact && density !== "icons";
   const listShown = canExpand && threadsOpen && hasThreadList;
   const { waiting, working } = sidebarBotAttention(bot);
-  const { unread, noticing } = useBotUnread(bot); const beat = useMotionBeat(mascotMotion?.kind, mascotMotion?.nonce ?? 0);
+  const { noticing } = useBotUnread(bot), beat = useMotionBeat(mascotMotion?.kind, mascotMotion?.nonce ?? 0);
   const radius = avatarCropRadius(botAvatarProfile(bot).avatarCrop);
   return (
     <div className="flex w-full min-w-0 flex-col items-center">
@@ -194,7 +195,7 @@ export const PinnedBotCircle = memo(function PinnedBotCircle({
         draggable={Boolean(drag)}
         aria-current={selected ? "page" : undefined}
         aria-keyshortcuts={drag ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
-        aria-label={`${bot.name}${waiting ? ` · ${t("sidebar.preview.waiting")}` : working ? ` · ${t("chat.activity.working")}` : ""}${unread ? ` · ${t("task.unread")}` : ""}`}
+        aria-label={`${bot.name}${waiting ? ` · ${t("sidebar.preview.waiting")}` : working ? ` · ${t("chat.activity.working")}` : ""}`}
         title={bot.name}
         onClick={() => openBotRow(dispatch, bot, showThreads, selected)}
         {...pinnedCircleDragHandlers(bot.id, { drag, dragging, prevId, nextId })}
@@ -219,24 +220,7 @@ export const PinnedBotCircle = memo(function PinnedBotCircle({
               animated={beat || working || noticing}
             />
           </span>
-          {unread && (
-            <span className="absolute top-0.5 right-0.5 size-2.5 rounded-full border-2 border-panel bg-accent" aria-label={t("task.unreadMany")} />
-          )}
-          {working && (
-            <span
-              data-testid="working-dot"
-              className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-panel bg-success"
-            />
-          )}
-          {waiting && (
-            <span
-              data-testid="waiting-dot"
-              role="status"
-              aria-label={t("sidebar.preview.waiting")}
-              title={t("sidebar.preview.waiting")}
-              className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-panel bg-warning"
-            />
-          )}
+          <CornerMark mark={botMark(bot)} />
         </span>
         <span className="w-full truncate text-center text-[11px] leading-4 text-ink">{bot.name}</span>
       </button>
@@ -306,7 +290,7 @@ export function PinnedCircleThreadSection({
       <SidebarSectionHeader
         name={name}
         collapsed={collapsed}
-        attention={collapsed ? sidebarSectionAttention(bots, []) : undefined}
+        attention={collapsed ? topMark(bots.map((bot) => botMark(bot))) : null}
         onToggle={onToggle}
         reorderable={false}
         dragging={false}

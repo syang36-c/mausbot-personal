@@ -376,12 +376,6 @@ export function inspectAgyTranscriptTailText(rawTail: string, mtimeMs = 0): AgyT
         }
       }
     }
-
-    if (typeof entry.content === "string" && i >= afterUser.length - 2) {
-      if (/\b(?:PAYMENT_REQUIRED|APPROVAL_REQUIRED|WAITING_FOR_USER_APPROVAL)\b/.test(entry.content)) {
-        pendingBlocked = { kind: "approval", message: "等待权限或操作确认" };
-      }
-    }
   }
 
   return {
