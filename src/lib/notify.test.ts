@@ -54,6 +54,14 @@ afterEach(() => {
 });
 
 describe("desktop notifications", () => {
+  it("shows no banner for a report that rings as a to-do", () => {
+    const { notices } = installNotification("granted");
+    showNotification({ ...frame, kind: "question", todo: true }, vi.fn());
+    expect(notices).toHaveLength(0);
+    showNotification({ ...frame, kind: "question" }, vi.fn());
+    expect(notices).toHaveLength(1);
+  });
+
   it("does not request permission from a background notification frame", () => {
     const { notices, requestPermission } = installNotification("default");
     showNotification(frame, vi.fn());

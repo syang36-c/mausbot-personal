@@ -126,8 +126,8 @@ export interface AutomationReportDeps {
   busy(botId: string, threadId: string): boolean;
   /** After a line this conversation's session did not write: it reaches the next turn. The chat is marked unread here. */
   wrote(bot: BotRecord, threadId: string): void;
-  /** `run`: the routine run this notice reports on. */
-  notify(kind: "done" | "question", bot: BotRecord, threadId: string, detail: string, run: RoutineRun): void;
+  /** `run`: the routine run this notice reports on; `todo`: the report goes to `todo` as well. */
+  notify(kind: "done" | "question", bot: BotRecord, threadId: string, detail: string, run: RoutineRun, todo: boolean): void;
   /** The report asks something of the person. */
   todo?(bot: BotRecord, threadId: string, run: RoutineRun, text: string): void;
   /** A run that delivers to the brief completed: its answer is the brief's to read. */
@@ -375,7 +375,7 @@ export function createAutomationReports(deps: AutomationReportDeps) {
     deps.routines()?.noteReport(run.id, { state: "posted", threadId: target.threadId, messageId: (posted ?? copies[0]!).id });
     deps.wrote(target.bot, target.threadId);
     if (line.kind === "failure" || asks || (!settled.has(run.id) && routineRunNeedsReview(run))) store.patchTask(target.bot.id, target.threadId, { unread: true });
-    if (line.kind === "reply" && !recovered) deps.notify(asks ? "question" : "done", target.bot, target.threadId, `${run.routineName}: ${reply.question ?? (reply.text || widgets[0]?.text)}`, reply.question === undefined ? run : { ...run, pushLine: undefined });
+    if (line.kind === "reply" && !recovered) deps.notify(asks ? "question" : "done", target.bot, target.threadId, `${run.routineName}: ${reply.question ?? (reply.text || widgets[0]?.text)}`, reply.question === undefined ? run : { ...run, pushLine: undefined }, asks || reply.todo === true);
     if (line.kind === "reply" && !recovered && (asks || reply.todo)) deps.todo?.(target.bot, target.threadId, run, reply.text);
     return true;
   };
@@ -508,8 +508,9 @@ export function createAutomationReports(deps: AutomationReportDeps) {
           if (target) settleAsks(run, target.threadId);
         }
         else if (bot) {
-          deps.notify("done", bot, run.threadId, noted.text, noted.question === undefined ? run : { ...run, pushLine: undefined });
-          if (noted.question !== undefined || noted.todo) deps.todo?.(bot, run.threadId, run, noted.text);
+          const todo = noted.question !== undefined || noted.todo === true;
+          deps.notify("done", bot, run.threadId, noted.text, noted.question === undefined ? run : { ...run, pushLine: undefined }, todo);
+          if (todo) deps.todo?.(bot, run.threadId, run, noted.text);
         }
         marks.delete(run.id);
       }

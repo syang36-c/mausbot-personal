@@ -68,6 +68,8 @@ export interface Notification {
   routine?: true;
   /** On a `done` of a routine: the line the person wrote for its phone push. */
   pushLine?: string;
+  /** The same report is a to-do that rings on the computer within a minute, so the computer shows no banner of its own. */
+  todo?: true;
 }
 
 /** A `Notification` as the feed stores it: the live `notify` frame and `GET /api/notifications` carry the same entry. */
