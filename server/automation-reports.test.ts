@@ -43,7 +43,11 @@ describe("readRunReply", () => {
 });
 
 it("reads a closing TODO line as something for the person to do, and leaves it out of the report", () => {
-  expect(readRunReply("Read one paper today.\n\nTODO")).toEqual({ quiet: false, text: "Read one paper today.", todo: true });
+  expect(readRunReply("Read one paper today.\n\nTODO")).toEqual({ quiet: false, text: "Read one paper today.", todo: { kind: "act", title: "Read one paper today." } });
+  expect(readRunReply("| From | Subject |\n\nTODO: 今天回复王老师，确认周五开会")).toMatchObject({ text: "| From | Subject |", todo: { kind: "act", title: "今天回复王老师，确认周五开会" } });
+  expect(readRunReply("Three releases.\n**READ：Opus 5.6 的新用法**")).toMatchObject({ text: "Three releases.", todo: { kind: "learn", title: "Opus 5.6 的新用法" } });
+  expect(readRunReply("Card.\nNEEDS INPUT: Keep it?\nTODO")).toMatchObject({ question: "Keep it?", todo: { kind: "act", title: "Keep it?" } });
+  expect(readRunReply("Done.\nREADME: updated")).toEqual({ quiet: false, text: "Done.\nREADME: updated" });
   expect(readRunReply("Checked.\nNOTHING NEW\nTODO")).toEqual({ quiet: true });
   expect(readRunReply("Three TODO comments were removed.")).toEqual({ quiet: false, text: "Three TODO comments were removed." });
 });

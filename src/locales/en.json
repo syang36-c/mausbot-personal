@@ -14846,6 +14846,8 @@
   "server.todo.backfill": "Mark as done",
   "server.todo.wasYesterday": "Due yesterday {time}",
   "server.todo.was": "Due {date} {time}",
+  "server.todo.act": "To do: {title}",
+  "server.todo.learn": "Worth reading: {title}",
   "devicesPage.atelierLine": "Agent Atelier, full screen: {url}",
   "settings.app.updateFailedLine": "{version} · Couldn't check for updates",
   "apps.category.email": "Email",

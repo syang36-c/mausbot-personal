@@ -33,9 +33,9 @@ it("rings a report within a minute, keeps one to-do per automation, and an answe
   expect(ringing()).toEqual({ n: 1 });
 
   vi.setSystemTime(new Date("2026-12-23T02:10:30Z"));
-  reports.arrived({ ...card, note: "今天写一段" });
+  reports.arrived({ ...card, title: "处理: 写一段", note: "今天写一段" });
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(rows()).toMatchObject([{ note: "今天写一段", state: "open" }]);
+  expect(rows()).toMatchObject([{ title: "处理: 写一段", note: "今天写一段", state: "open" }]);
   expect(ringing()).toEqual({ n: 1 });
 
   reports.answered("elsewhere");

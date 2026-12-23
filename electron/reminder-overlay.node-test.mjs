@@ -249,3 +249,11 @@ test("a new attempt with the same words loads again and waits out a click again"
   w.settle(); w.visit("done");
   assert.deepEqual(acted, [["done", "a"]]);
 });
+
+test("one about a message leads with opening it, and done steps back", () => {
+  const w = todos();
+  w.overlay.sync(view([ringing("a", "处理: 回复王老师", { open: { todoId: "a", threadId: "th", messageId: "m" } })]));
+  assert.deepEqual(w.links().map((link) => link.label), ["完成", "10 分钟后", "1 小时后", "明天 15:00", "打开聊天", "关闭 Esc"]);
+  assert.match(w.win().page, /<a class="main open"/);
+  assert.doesNotMatch(w.win().page, /class="main done"/);
+});

@@ -21,10 +21,10 @@ export function createTodoReports(deps: { todos: Pick<ReturnType<typeof createTo
     arrived(report: TodoReport): void {
       // Only a ring still to come is laid out, so it rings at the next whole minute.
       const [planDate, planTime] = localWall(deps.now() + MINUTE, deps.zone()).split("T") as [string, string];
-      const fields = { note: report.note.slice(0, 4000), planDate, planTime };
+      const fields = { title: report.title.slice(0, 200), note: report.note.slice(0, 4000), planDate, planTime };
       const [held] = open("source_key LIKE ?", `report:${report.key}:%`);
       if (held) send("set", held.id, fields, report);
-      else send("create", deps.newId(), { ...fields, title: report.title.slice(0, 200) }, report, `report:${report.key}:${deps.newId()}`);
+      else send("create", deps.newId(), fields, report, `report:${report.key}:${deps.newId()}`);
     },
     answered(threadId: string): void {
       for (const { id } of open("json_extract(source, '$.thread_id') = ?", threadId)) send("done", id, undefined, { threadId });

@@ -14825,6 +14825,8 @@
   "server.todo.backfill": "补记完成",
   "server.todo.wasYesterday": "原定 昨天 {time}",
   "server.todo.was": "原定 {date} {time}",
+  "server.todo.act": "处理：{title}",
+  "server.todo.learn": "学习：{title}",
   "edgePull.keepOpen.top": "保持顶端工具列打开",
   "edgePull.keepOpen.left": "保持侧边栏打开",
   "edgePull.keepOpen.right": "保持机器人设置打开",

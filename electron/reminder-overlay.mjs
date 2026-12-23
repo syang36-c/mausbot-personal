@@ -55,10 +55,12 @@ function todoPage({ rows, hideContent, older, halted }, { t, language, revealed,
       return `<section>${head}<div class="status" role="status">${escaped(t(BUSY[item.status]))}</div><nav>${item.status === "failed" ? link("retry", item.key, t("native.todo.retry")) : ""}${link("dismiss", item.key, t("native.todo.dismiss"), { land: true })}</nav></section>`;
     }
     const of = (actions, options) => item.buttons.filter((button) => actions.includes(button.action)).map((button) => link(button.action, item.key, button.label, typeof options === "function" ? options(button) : options)).join("");
-    const openLink = item.missed ? "" : link("open", item.key, t(item.open.threadId ? "native.reminder.open" : "native.todo.openTodo"), { className: "quiet" });
+    // A message to read or answer is what this one is about: opening it comes first.
+    const toRead = one && !item.missed && Boolean(item.open.messageId);
+    const openLink = item.missed ? "" : link("open", item.key, t(item.open.threadId ? "native.reminder.open" : "native.todo.openTodo"), { className: toRead ? "main" : "quiet" });
     const delays = (actions) => of(actions, (button) => ({ land: button.action === "snooze10" }));
     if (one) {
-      return `<section>${head}<div class="answers"><nav>${delays(DELAYS)}</nav><nav class="first">${of(PRIMARY, { className: "main" })}</nav></div><footer>${openLink}${keyHint}${of(["close"], { className: "quiet", land: true, suffix: esc })}</footer></section>`;
+      return `<section>${head}<div class="answers"><nav>${toRead ? of(PRIMARY) : ""}${delays(DELAYS)}</nav><nav class="first">${toRead ? openLink : of(PRIMARY, { className: "main" })}</nav></div><footer>${toRead ? "<span></span>" : openLink}${keyHint}${of(["close"], { className: "quiet", land: true, suffix: esc })}</footer></section>`;
     }
     const later = of(DELAYS);
     return `<section>${head}<nav>${openLink}${later ? `<input type="checkbox" aria-label="${escaped(t("native.todo.more"))}">` : ""}${of(PRIMARY, { className: "main" })}${item.missed || item.leftover ? of(["close"]) : ""}</nav>${later ? `<nav class="later">${later}</nav>` : ""}</section>`;
