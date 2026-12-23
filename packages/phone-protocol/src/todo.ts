@@ -22,7 +22,7 @@ export type TodoCard = { outcome?: TodoCardOutcome; kind: "saved" | "confirm" | 
 export type TodoAlerts = { kind: "todo.alerts"; epoch: string; seq: number; hideContent: boolean; older: number;
   alerts: Array<{ id: string; attempt: number; todoId: string; seriesId?: string; occurrenceDate?: string;
     title: string; step?: string; dueAt: number; when: string; loud: "full" | "banner" | "alarm"; insist: boolean; once: boolean;
-    shownBefore: boolean; missed: boolean; buttons: Array<{ action: string; label: string }>; open: { threadId?: string; todoId: string } }>;
+    shownBefore: boolean; missed: boolean; buttons: Array<{ action: string; label: string }>; open: { threadId?: string; messageId?: string; todoId: string } }>;
   yields: Array<{ id: string; attempt: number; until: number }>;
   notices: Array<{ kind: "confirm" | "wrapup" | "deadline"; key: string; text: string; messageId?: string }>;
   halted?: { reason: "restored"; count: number; backupAt: number } };

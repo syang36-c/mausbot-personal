@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DATA_DIR } from "../config.ts";
 import { closeMessageDb, prepared } from "../message-db.ts";
 import { Store } from "../store.ts";
+import { createTodoAlerts } from "./alerts.ts";
 import { createTodos } from "./apply.ts";
 import { createTodoReports } from "./reports.ts";
 import { createTodoSchedule } from "./schedule.ts";
@@ -46,5 +47,23 @@ it("rings a report within a minute, keeps one to-do per automation, and an answe
   await vi.advanceTimersByTimeAsync(60_000);
   reports.arrived(card);
   expect(rows()).toMatchObject([{ state: "done" }, { state: "open" }]);
+  schedule.stop();
+});
+
+it("a report's popup opens the newest message of its automation, and a brief's the brief", async () => {
+  const store = new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" }));
+  const todos = createTodos({ store, now: Date.now, newId: randomUUID, changed: () => schedule.poke() });
+  const schedule: ReturnType<typeof createTodoSchedule> = createTodoSchedule({ todos, now: Date.now, zone: () => "UTC", onChange: () => {}, log: () => {} });
+  const reports = createTodoReports({ todos, now: Date.now, zone: () => "UTC", newId: randomUUID });
+  const { current } = createTodoAlerts({ todos, now: Date.now, zone: () => "UTC" });
+  const wrote = (id: string, kind: string, json: object) => prepared("INSERT INTO messages(thread_id, id, at, role, kind, text, json) VALUES ('t1', ?, ?, 'bot', ?, '', ?)").run(id, Date.now() + Number(id.slice(1)), kind, JSON.stringify({ id, ...json }));
+  wrote("m1", "text", { automation: { routineId: "r1" } });
+  wrote("m2", "text", { automation: { routineId: "r1" } });
+  wrote("m3", "widget", { serverCard: true });
+  wrote("m4", "text", { automation: { routineId: "other" } });
+  for (const key of ["r1", "brief"]) reports.arrived({ key, title: key, note: "", botId: "b1", botName: "督学官", threadId: "t1" });
+  schedule.start();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(Object.fromEntries(current().alerts.map((alert) => [alert.title, alert.open.messageId]))).toEqual({ r1: "m2", brief: "m3" });
   schedule.stop();
 });

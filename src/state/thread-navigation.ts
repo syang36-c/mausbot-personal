@@ -194,7 +194,9 @@ export function openNotificationTarget(
   else if ("capture" in target) dispatch({ type: "notice", notice: { kind: "note", botName: null, text: captureNoticeText(target) } });
   else if ("botId" in target) openThread(dispatch, target, state, threadsShown);
   // A todo popup or banner names a chat without its bot, or nothing but the todo.
-  else if (target.threadId) openThread(dispatch, { botId: "", threadId: target.threadId }, state, threadsShown);
+  else if (target.threadId) {
+    if (openThread(dispatch, { botId: "", threadId: target.threadId }, state, threadsShown) && target.messageId) dispatch({ type: "focusMessage", threadId: target.threadId, messageId: target.messageId });
+  }
   else dispatch({ type: "showTodos", todoId: target.todoId });
 }
 

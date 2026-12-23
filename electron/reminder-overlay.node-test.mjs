@@ -173,7 +173,10 @@ test("several are one list in order, a missed one only backfills or closes", () 
   const { page } = w.win();
   assert.ok(page.includes("3 件到时间了"));
   assert.ok(page.indexOf("寄发票") < page.indexOf("给妈妈打电话") && page.indexOf("给妈妈打电话") < page.indexOf("吃药"));
-  assert.ok(page.includes("<details>") && page.includes("都推迟 10 分钟") && page.includes("全部关闭（3 件）"));
+  assert.ok(page.includes("都推迟 10 分钟") && page.includes("全部关闭（3 件）"));
+  const [first] = page.match(/<section>.*?<\/section>/);
+  const [always, later] = first.split('<nav class="later">');
+  assert.deepEqual([always, later].map((part) => [...part.matchAll(/<a [^>]*>(.*?)<\/a>/g)].map(([, label]) => label)), [["打开聊天", "完成"], ["10 分钟后", "1 小时后", "明天 15:00"]]);
 
   const late = todos();
   late.overlay.sync(view([ringing("m", "吃药", { missed: true, when: "原定 昨天 20:00", buttons: [{ action: "backfill", label: "补记完成" }, { action: "close", label: "关闭" }] })]));

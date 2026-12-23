@@ -37,6 +37,14 @@ function confirmNotices(db: DatabaseSync): TodoAlerts["notices"] {
   });
 }
 
+/** The message a to-do came from: for an automation's report or a brief, the newest one in the chat. */
+function sourceMessage(db: DatabaseSync, { source, sourceKey }: { source: { thread_id?: string; message_id?: string }; sourceKey: string | null }): string | undefined {
+  const key = sourceKey?.match(/^report:(.+):[^:]+$/)?.[1];
+  if (!source.thread_id || !key) return source.message_id;
+  const newest = (where: string, ...values: string[]) => (db.prepare(`SELECT id FROM messages WHERE thread_id = ? AND ${where} ORDER BY at DESC LIMIT 1`).get(source.thread_id!, ...values) as { id: string } | undefined)?.id;
+  return key === "brief" ? newest("kind = 'widget' AND json_extract(json, '$.serverCard') IS NOT NULL") : newest("json_extract(json, '$.automation.routineId') = ?", key);
+}
+
 export function createTodoAlerts({ todos, now, zone, language, desktop, stream, remind }: TodoAlertsDeps) {
   const reminded = new Set<string>();
   /** Sounds sent and not yet reported shown, by `<id>-<attempt>`. */
@@ -67,6 +75,7 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream, 
         // Where the next one comes by then, "tomorrow" would only run into it.
         const series = todo.seriesId ? readSeries(db, todo.seriesId) : null;
         const next = series && parseRule(series.rule)!.basis === "schedule" ? nextOf(series, todo.occurrenceDate!, today) : null;
+        const messageId = sourceMessage(db, todo);
         return [{
           id: ring.id, attempt: ring.attempt, todoId: todo.id,
           ...(ring.series_id ? { seriesId: ring.series_id } : {}), ...(ring.occurrence_date ? { occurrenceDate: ring.occurrence_date } : {}),
@@ -81,7 +90,7 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream, 
               : { action: "tomorrow", label: say(slot.afterDawn ? "server.todo.afterDawn" : "server.todo.tomorrow", { time: slot.time }) },
             { action: "close", label: say("server.todo.close") },
           ],
-          open: { ...(todo.source.thread_id ? { threadId: todo.source.thread_id } : {}), todoId: todo.id },
+          open: { ...(todo.source.thread_id ? { threadId: todo.source.thread_id } : {}), ...(messageId ? { messageId } : {}), todoId: todo.id },
         }];
       });
       return {

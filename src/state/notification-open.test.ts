@@ -458,6 +458,7 @@ describe("opening what a todo popup names", () => {
     };
     expect(opened({ threadId: "t-1", todoId: "todo-1" })).toContainEqual({ type: "revealThread", threadId: "t-1" });
     expect(opened({ threadId: "t-1", todoId: "todo-1" })).toContainEqual(expect.objectContaining({ id: "scout" }));
+    expect(opened({ threadId: "t-1", messageId: "m-1", todoId: "todo-1" }).at(-1)).toEqual({ type: "focusMessage", threadId: "t-1", messageId: "m-1" });
     expect(opened({ todoId: "todo-1" })).toEqual([{ type: "showTodos", todoId: "todo-1" }]);
     expect(opened({})).toEqual([{ type: "showTodos" }]);
   });

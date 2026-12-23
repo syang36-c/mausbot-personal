@@ -60,13 +60,13 @@ function todoPage({ rows, hideContent, older, halted }, { t, language, revealed,
     if (one) {
       return `<section>${head}<div class="answers"><nav>${delays(DELAYS)}</nav><nav class="first">${of(PRIMARY, { className: "main" })}</nav></div><footer>${openLink}${keyHint}${of(["close"], { className: "quiet", land: true, suffix: esc })}</footer></section>`;
     }
-    const more = of(["snooze60"]) + openLink;
-    return `<section>${head}<div class="answers"><nav>${delays(["snooze10", "tomorrow", "skip"])}</nav><nav class="first">${of(PRIMARY, { className: "main" })}${item.missed || item.leftover ? of(["close"]) : ""}</nav></div>${more ? `<details><summary aria-label="${escaped(t("native.todo.more"))}">⋯</summary><nav>${more}</nav></details>` : ""}</section>`;
+    const later = of(DELAYS);
+    return `<section>${head}<nav>${openLink}${later ? `<input type="checkbox" aria-label="${escaped(t("native.todo.more"))}">` : ""}${of(PRIMARY, { className: "main" })}${item.missed || item.leftover ? of(["close"]) : ""}</nav>${later ? `<nav class="later">${later}</nav>` : ""}</section>`;
   };
   if (one) return dialog(rows[0].title, row(rows[0]) + older_);
   const title = t(rows.every((item) => item.late) ? "native.todo.away" : "native.todo.many", { count: rows.length });
   const snoozable = rows.some((item) => item.buttons.some((button) => button.action === "snooze10"));
-  return dialog(title, `<h1>${escaped(title)}</h1>${rows.map(row).join("")}${older_}<footer>${snoozable ? link("all-snooze", "", t("native.todo.snoozeAll"), { className: "quiet" }) : "<span></span>"}${keyHint}${link("all-close", "", t("native.todo.closeAll", { count: rows.length }), { className: "quiet", land: true, suffix: esc })}</footer>`);
+  return dialog(title, `<h1>${escaped(title)}</h1>${rows.map(row).join("")}${older_}<footer>${snoozable ? link("all-snooze", "", t("native.todo.snoozeAll"), { className: "quiet", land: true }) : "<span></span>"}${keyHint}${link("all-close", "", t("native.todo.closeAll", { count: rows.length }), { className: "quiet", land: true, suffix: esc })}</footer>`);
 }
 
 const page = (body) => `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${escaped("MausBot")}</title><style>
@@ -89,11 +89,11 @@ footer{display:flex;justify-content:space-between;align-items:center;margin-top:
 .status{margin:40px 0 16px}.wrap{white-space:normal}.older{margin-top:12px;font-size:13px;color:var(--ink2)}
 .many section{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:56px;padding:8px 0;text-align:left}
 .many time{width:48px;font-size:14px;line-height:28px}.many h2{flex:1;min-width:160px;margin:0;font-size:20px;line-height:28px;-webkit-line-clamp:2}.many p{display:none}
-.many .answers{flex-direction:row;align-items:center;margin:0;gap:8px}.many .first{order:1;margin:0}.many .answers nav:not(.first){margin:0}
-.many .answers a,.many a.main{min-height:36px;min-width:0;padding:0 8px;font-size:13px;font-weight:400;color:var(--ink2);background:none;white-space:nowrap}.many .answers .tomorrow,.many .answers .skip{min-width:104px}.many .answers a.main{padding:0 16px;color:var(--ink);background:var(--fill)}
+.many nav{flex-wrap:nowrap;align-items:center}.many section a{min-height:36px;min-width:0;padding:0 12px;font-size:13px;font-weight:400;white-space:nowrap}.many section a.main{padding:0 16px;color:var(--ink);background:var(--fill)}
+.many input{appearance:none;display:grid;place-items:center;width:36px;height:36px;margin:0;border-radius:999px;cursor:pointer;color:var(--ink2)}.many input::before{content:"⋯";font-size:18px}.many input:hover,.many input:checked{background:var(--fill)}.many input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.many .later{display:none;flex-basis:100%;justify-content:flex-end}.many section:has(input:checked) .later{display:flex}
 .many .status{margin:0}.many section footer{margin:0}
 main:has(h1){padding:32px 32px 20px}h1{text-align:left}main:has(h1)>footer{margin:32px -8px 0}
-details{position:relative}summary{list-style:none;cursor:pointer;padding:0 8px;color:var(--ink2)}details nav{justify-content:flex-end}
 .esc{display:none;margin-left:6px}
 @keyframes dim{from{opacity:0}}@keyframes rise{from{transform:translateY(12px) scale(.98)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
