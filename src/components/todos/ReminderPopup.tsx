@@ -216,7 +216,7 @@ export function ReminderPopup() {
                 <p key={at} className={cn("mt-2 whitespace-pre-line break-words text-[15px] leading-6 text-ink", kind === "heading" && "mt-4 text-[16px] font-semibold", kind === "item" && "ps-4", kind === "code" && "font-mono text-[13px]")}>
                   {parts.map((part, i) => (part.href
                     ? <a key={i} href={part.href} target="_blank" rel="noreferrer" className="text-accent underline">{part.text}</a>
-                    : <span key={i} className={part.strong && "font-semibold"}>{part.text}</span>))}
+                    : <span key={i} className={cn(part.strong && "font-semibold", part.code && "font-mono text-[0.9em]")}>{part.text}</span>))}
                 </p>
               ))}
               <div className="mt-3 flex flex-wrap gap-2">

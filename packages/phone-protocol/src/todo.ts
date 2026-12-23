@@ -19,7 +19,7 @@ export type TodoCardOutcome = { kind: "applied" | "rejected" | "expired"; count:
 export type TodoCard = { outcome?: TodoCardOutcome; kind: "saved" | "confirm" | "ask" | "morning" | "wrapup" | "suggest" | "takeover"; batchId?: string; date?: string; head?: string; /** A `confirm` card says why it asks by code: outside, pasted, image, said, bulk or silences. */ source?: string; why?: string; items: Array<{ todoId?: string; opId?: string; title: string; before?: string; after?: string; basis?: string; when?: { planDate?: string; planTime?: string; dueDate?: string; dueTime?: string }; section?: "due" | "review" | "heard" }> };
 
 /** One piece of a report, ready to draw: no markdown is left in it, and `href` is always a web address. */
-export type TodoReportBlock = { kind: "heading" | "text" | "item" | "code"; parts: Array<{ text: string; strong?: true; href?: string }> };
+export type TodoReportBlock = { kind: "heading" | "text" | "item" | "code"; parts: Array<{ text: string; strong?: true; code?: true; href?: string }> };
 
 /** Everything ringing now, never a single change: a row that is missing is taken down. */
 export type TodoAlerts = { kind: "todo.alerts"; epoch: string; seq: number; hideContent: boolean; older: number;

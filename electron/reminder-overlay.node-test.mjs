@@ -261,9 +261,10 @@ test("one about a message leads with opening it, and done steps back", () => {
 test("a report is laid out whole, alone or among others, and its web links open behind no answer", () => {
   const opened = [], acted = [];
   const w = todos({ openLink: (url) => opened.push(url) });
-  const report = ringing("a", "学习: 新模型", { report: [{ kind: "heading", parts: [{ text: "1. Opus 5.6 <b>" }] }, { kind: "text", parts: [{ text: "原文", href: "https://x.y/z?a=1&b=2" }] }] });
+  const report = ringing("a", "学习: 新模型", { report: [{ kind: "heading", parts: [{ text: "1. Opus 5.6 <b>" }] }, { kind: "text", parts: [{ text: "怎么上手：先读\n再试 · " }, { text: "https://x.y/z?a=1&b=2", href: "https://x.y/z?a=1&b=2" }] }] });
   w.overlay.sync(view([report], { act: (...args) => acted.push(args) }));
-  assert.ok(w.win().page.includes("<h3>1. Opus 5.6 &#60;b&#62;</h3><p><a class=\"web\""));
+  assert.match(w.win().page, /<h3>Opus 5\.6 &#60;b&#62;<\/h3><\/div><div class="row"><h4><span>怎么上手<\/span><\/h4><div class="text">先读<\/div><\/div><div class="row"><div class="text plain ">再试<a class="web site"[^>]*>x\.y\/z\?a=1&#38;b=2<\/a>/);
+  assert.match(w.win().page, /<span class="kind">学习<\/span><span class="title">新模型<\/span>/);
   const press = () => w.win().webContents.emit("will-navigate", { preventDefault() {} }, /href="([^"]*link\/[^"]*)"/.exec(w.win().page)[1]);
   press();
   assert.deepEqual(opened, [], "a click already on its way opens nothing");
@@ -273,4 +274,18 @@ test("a report is laid out whole, alone or among others, and its web links open 
   assert.ok(w.win().page.includes("<article>"));
   w.overlay.sync(view([report], { hideContent: true }));
   assert.ok(!w.win().page.includes("<article>"));
+});
+
+test("a report of several lists them to pick from, and its last words stand under the list", () => {
+  const w = todos();
+  const heading = (text) => ({ kind: "heading", parts: [{ text }] }), text = (words) => ({ kind: "text", parts: [{ text: words }] });
+  const report = [heading("1. 甲乙：好用"), text("第一条"), heading("2. 丙丁"), text("第二条"), text("想收就回我")];
+  w.overlay.sync(view([ringing("a", "学习：两条", { report })]));
+  const { page } = w.win();
+  assert.deepEqual([...page.matchAll(/<b>(\d)<\/b><span><strong>(.*?)<\/strong>(.*?)<\/span>/g)].map((found) => found.slice(1)), [["1", "甲乙", "好用"], ["2", "丙丁", ""]]);
+  assert.deepEqual([...page.matchAll(/<article>(.*?)<\/article>/g)].map(([, body]) => body.includes("第一条")), [true, false]);
+  assert.match(page, /<div class="foot"><p>想收就回我<\/p>/);
+  w.overlay.sync(view([ringing("a", "学习：两条", { report, status: "failed" })]));
+  assert.deepEqual(w.links().map((link) => link.action), ["retry", "dismiss"]);
+  assert.ok(w.win().page.includes("第二条"));
 });

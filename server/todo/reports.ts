@@ -19,7 +19,7 @@ type Parts = TodoReportBlock["parts"];
 const partsOf = (node: Node, mark: { strong?: true; href?: string } = {}): Parts => {
   if (node.type === "break") return [{ text: "\n", ...mark }];
   if (node.type === "image") return node.alt ? [{ text: node.alt, ...mark }] : [];
-  if (node.value !== undefined) return [{ text: node.value, ...mark }];
+  if (node.value !== undefined) return [{ text: node.value, ...mark, ...(node.type === "inlineCode" && { code: true as const }) }];
   const own = node.type === "strong" ? { ...mark, strong: true as const } : node.type === "link" && /^https?:\/\//i.test(node.url ?? "") ? { ...mark, href: node.url } : mark;
   return (node.children ?? []).flatMap((child) => partsOf(child, own));
 };
@@ -37,8 +37,14 @@ function blocksOf(node: Node): TodoReportBlock[] {
       return [{ kind: "heading", parts: partsOf({ type: "paragraph", children: first.children }) }, { kind: "text", parts: rest }];
     }
     case "listItem": return children.flatMap(blocksOf).map((block) => (block.kind === "text" ? { ...block, kind: "item" } : block));
-    // A table's heading says nothing without its columns.
-    case "table": return children.slice(1).map((row) => ({ kind: "item", parts: (row.children ?? []).map((cell) => partsOf(cell)).filter((cell) => cell.length).flatMap((cell, at) => (at ? [{ text: " · " }, ...cell] : cell)) }));
+    // Each row in full, a line for each cell under its column's name.
+    case "table": {
+      const [names, ...rows] = children.map((row) => (row.children ?? []).map((cell) => partsOf(cell)));
+      return rows.map((row) => ({ kind: "text", parts: row.flatMap((cell, at) => {
+        const name = names?.[at]?.map((part) => part.text).join("") ?? "";
+        return cell.length ? [{ text: `${at ? "\n" : ""}${name && `${name}：`}` }, ...cell] : [];
+      }) }));
+    }
     case "code": case "html": return [{ kind: "code", parts: partsOf(node) }];
     default: return children.flatMap(blocksOf);
   }
