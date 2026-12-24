@@ -20,7 +20,6 @@ CREATE TABLE IF NOT EXISTS cards (
   asks          INTEGER NOT NULL DEFAULT 0,
   state         TEXT NOT NULL DEFAULT 'open',
   show_at       INTEGER,
-  job_thread_id TEXT,
   saved_at      INTEGER,
   created_at    INTEGER NOT NULL,
   closed_at     INTEGER

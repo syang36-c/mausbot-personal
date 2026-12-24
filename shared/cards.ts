@@ -24,8 +24,6 @@ export interface PendingCard {
   createdAt: number;
   /** Put off until then. */
   showAt?: number;
-  /** The conversation a bot was sent to do it in. */
-  jobThreadId?: string;
   /** Kept in the knowledge base. */
   savedAt?: number;
 }
@@ -66,5 +64,4 @@ export interface CardWindowBridge extends CardsBridge {
 
 export type CardChange =
   | { action: "done" | "todo" | "reopen" | "saved" }
-  | { action: "later"; until: number }
-  | { action: "job"; threadId: string };
+  | { action: "later"; until: number };

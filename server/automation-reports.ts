@@ -27,6 +27,10 @@ const QUIET_JSON = /^[\s`]*\{\s*"quiet"\s*:\s*true\s*\}[\s`]*$/;
 const FOR_THEM = /^[\s*_`]*(TODO|READ)(?:[\s*_`]*[:：](.*)|[\s*_`.]*)$/;
 const NEEDS_INPUT = /^\s*needs input:\s*/i;
 
+/** What may be answered, as a report writes it after its closing question: "Keep it? | Reply Keep: <for what> | Drop". */
+export const REPLY_OPTIONS = /[ \t]*[|｜][ \t]*(?:回复|回覆|reply(?: with)?)[ \t]*[:：]?[ \t]*([^\n]+)$/i;
+const optionsOf = (list = "") => list.split(/[|｜]/).map((choice) => choice.trim()).filter(Boolean);
+
 export type RunReply = { quiet: true } | { quiet: false; text: string; question?: string; todo?: ReportTodo };
 export interface ReportTodo { kind: "act" | "learn"; title: string; /** What they pick from, when a pick is all it takes. */ choices?: string[] }
 
@@ -35,7 +39,7 @@ const firstLine = (text: string) => text.split(/\r?\n/).map((line) => line.repla
 /** "Keep this paper? [Keep | Drop]": what they must do, and the choices written after it. */
 function forThem(mark: string, words: string): ReportTodo {
   const kind = mark === "READ" ? "learn" : "act", [, title = "", list] = /^(.*\S)\s*[[【]([^[\]【】]*)[\]】]$/.exec(words) ?? [];
-  const choices = list?.split(/[|｜]/).map((choice) => choice.trim()).filter(Boolean) ?? [];
+  const choices = optionsOf(list);
   return choices.length > 1 ? { kind, title, choices } : { kind, title: words };
 }
 
@@ -53,7 +57,8 @@ export function readRunReply(text: string, attached = false): RunReply {
     const reply = readRunReply(lines.slice(0, -1).join("\n"), attached);
     if (reply.quiet) return reply;
     const title = mark[2]?.replace(/[*_`]+$/, "").trim() || reply.question || firstLine(reply.text);
-    return { ...reply, todo: forThem(mark[1]!, title) };
+    const todo = forThem(mark[1]!, title), options = optionsOf(REPLY_OPTIONS.exec(reply.question ?? "")?.[1]);
+    return { ...reply, todo: !todo.choices && options.length > 1 ? { ...todo, choices: options } : todo };
   }
   const last = lines.at(-1) ?? "";
   if (QUIET.test(last) || QUIET_JSON.test(last) || (!text.trim() && !attached)) return { quiet: true };

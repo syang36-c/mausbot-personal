@@ -75,9 +75,8 @@ it("takes each press, and undo brings the card back", () => {
   expect(titles()).toEqual(["skills.sh：供应链攻击"]);
   expect(cards.view().reports.m1).toEqual({ total: 2, left: 1 });
   cards.change("c1", { action: "reopen" });
-  cards.change("c1", { action: "job", threadId: "t9" });
   cards.change("c1", { action: "saved" });
-  expect(cards.view().cards[0]).toMatchObject({ id: "c1", state: "open", jobThreadId: "t9", savedAt: at });
+  expect(cards.view().cards[0]).toMatchObject({ id: "c1", state: "open", savedAt: at });
   expect(cards.change("gone", { action: "done" })).toBe(false);
 });
 

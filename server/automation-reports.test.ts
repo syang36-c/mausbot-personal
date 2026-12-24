@@ -55,6 +55,9 @@ it("reads a closing TODO line as something for the person to do, and leaves it o
 it("reads the choices written after a TODO line, and leaves any other bracket in its words", () => {
   expect(readRunReply("Report.\nTODO: 这篇留不留【留｜弃】")).toMatchObject({ todo: { kind: "act", title: "这篇留不留", choices: ["留", "弃"] } });
   expect(readRunReply("TODO: Keep it? [Keep | Drop]")).toEqual({ quiet: false, text: "Keep it?", todo: { kind: "act", title: "Keep it?", choices: ["Keep", "Drop"] } });
+  expect(readRunReply("报告。\nNEEDS INPUT: 这条留还是弃？｜回复 留：<用途>｜弃｜直接删\nTODO: 决定留还是弃")).toMatchObject({ question: "这条留还是弃？｜回复 留：<用途>｜弃｜直接删", todo: { title: "决定留还是弃", choices: ["留：<用途>", "弃", "直接删"] } });
+  expect(readRunReply("Report.\nNEEDS INPUT: Is a | b right? Reply when you can.\nTODO: Check it")).toMatchObject({ todo: { kind: "act", title: "Check it" } });
+  expect((readRunReply("Report.\nNEEDS INPUT: Is a | b right?\nTODO: Check it") as { todo?: object }).todo).not.toHaveProperty("choices");
   for (const title of ["Reply to [Acme]", "Pick [one |]", "[a | b]"]) expect(readRunReply(`Report.\nTODO: ${title}`)).toMatchObject({ todo: { kind: "act", title } });
 });
 

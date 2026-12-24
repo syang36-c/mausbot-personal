@@ -8,7 +8,7 @@ import type { TodoReportBlock } from "../../../shared/todo";
 import { composeMessage } from "@/lib/composer-attachments";
 import { citationAttachment } from "@/lib/citations";
 import { listenLiveFrames } from "@/lib/live-events";
-import { pointFrame, type PointBot, type PointLine, type PointReply } from "@/lib/point-chat";
+import { pointFrame, type PointLine, type PointReply } from "@/lib/point-chat";
 import { randomUuid } from "@/lib/random-uuid";
 import { t } from "@/lib/i18n";
 import { api } from "@/state/api";
@@ -26,8 +26,8 @@ export interface DeckItem {
   title: string;
   blocks: TodoReportBlock[];
   at: number;
-  /** Answers a tap gives: words for the bot, or an ask's own answer. */
-  picks: Array<{ label: string; answer?: CardResponse }>;
+  /** Answers a tap gives: words for the bot, an ask's own answer, or the start of words they finish (`fill`). */
+  picks: Array<{ label: string; answer?: CardResponse; fill?: string }>;
   /** The server's card; absent for a question or approval, which is answered or opened and has nothing to put off. */
   card?: PendingCard;
   requestId?: string;
@@ -36,9 +36,14 @@ export interface DeckItem {
 const wordsOf = (block: TodoReportBlock) => block.parts.map((part) => (part.href && part.href !== part.text ? `${part.text} (${part.href})` : part.text)).join("");
 export const plainText = (item: Pick<DeckItem, "blocks">): string => item.blocks.map(wordsOf).join("\n\n");
 
+/** "Keep: <for what>" is an answer they have to finish. */
+const pickOf = (label: string): DeckItem["picks"][number] => {
+  const [, fill] = /^(.+?)[<＜〈][^<>＜＞〈〉]*[>＞〉]$/.exec(label) ?? [];
+  return fill ? { label: `${fill.replace(/[\s:：]+$/, "")}…`, fill } : { label };
+};
 const fromCard = (card: PendingCard): DeckItem => ({
   id: card.id, look: card.kind, from: card.from, botId: card.botId, threadId: card.threadId, title: card.title, blocks: card.blocks, at: card.createdAt,
-  picks: card.choices.map((label) => ({ label })), card,
+  picks: card.choices.map(pickOf), card,
 });
 
 /** Questions and approvals open now. One asked only in words is its report's own card already. */
@@ -116,34 +121,6 @@ export function useTalks() {
     }
   };
   return { talks, say };
-}
-
-/** Sends the bot to do it in a conversation of its own, and says which. */
-export async function startJob(item: DeckItem): Promise<string> {
-  const made = await api<{ task?: { threadId?: string } }>(`/api/bots/${encodeURIComponent(item.botId)}/tasks`,
-    { method: "POST", body: JSON.stringify({ select: false, sendId: randomUuid(), title: item.title.slice(0, 80) }), timeoutMs: 15_000 });
-  const threadId = made.task?.threadId;
-  if (!threadId) throw new Error("no conversation");
-  await post(item.botId, { text: composeMessage(t("cards.job.ask"), [quoted(item)]), threadId, sendId: randomUuid() });
-  return threadId;
-}
-
-export type JobState = "working" | "needs-you" | "done";
-/** How the bot sent to do it is getting on. Null until known, or when that conversation is gone. */
-export function useJob(botId: string, threadId: string | undefined): JobState | null {
-  const [job, setJob] = useState<{ threadId: string; state: JobState } | null>(null);
-  useEffect(() => {
-    if (!threadId) return;
-    let live = true;
-    const read = () => void api<{ bot: PointBot }>(`/api/bots/${encodeURIComponent(botId)}?messages=0`).then(({ bot }) => {
-      const task = bot.tasks?.find((each) => each.threadId === threadId);
-      if (live) setJob(task ? { threadId, state: task.activity === "waiting-on-you" ? "needs-you" : task.busy ? "working" : "done" } : null);
-    }, () => {});
-    read();
-    const stop = listenLiveFrames({ onFrame: (frame) => { if (frame.kind === "bot" && frame.bot.id === botId) read(); }, onMissedFrames: read });
-    return () => { live = false; stop(); };
-  }, [botId, threadId]);
-  return job && job.threadId === threadId ? job.state : null;
 }
 
 /** Answers a question or an approval where it was asked. */

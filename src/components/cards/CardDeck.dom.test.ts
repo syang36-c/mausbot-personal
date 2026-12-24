@@ -80,6 +80,17 @@ it("sends a choice with the card it is about, in the chat the card came from", a
   expect(face().querySelector(".pc-me")!.textContent).toBe("Keep");
 });
 
+it("starts the words of an answer they have to finish, and sends nothing yet", async () => {
+  view = { cards: [card("open", { kind: "act", choices: ["Keep: <for what>", "Drop"] })], reports: {} };
+  await act(async () => root.render(createElement(CardDeck, { key: "again" })));
+  await settle();
+  while (title() !== "Card open") await press(t("cards.previous"));
+  await press("Keep…");
+  expect(face().querySelector("input")!.value).toBe("Keep: ");
+  expect(document.activeElement).toBe(face().querySelector("input"));
+  expect(posts).toEqual([]);
+});
+
 it("makes a card of an open approval, and none of a question its report already asks or of news", () => {
   const row = (id: string, more: Partial<InboxRow>): InboxRow => ({ id, kind: "ask", tab: "needs-you", from: { name: "Scout", botId: "b1" }, origin: { botId: "b1", threadId: "t2", title: "x" }, text: "npm test", at: 1, unread: true, ...more });
   const inbox = { rows: [row("a", { card: { requestId: "r1", title: "Run a command", subtitle: "npm test", options: [], tool: "Bash" } as unknown as InboxRow["card"] }), row("words", {}), row("news", { kind: "result", tab: "info" })] } as unknown as InboxView;

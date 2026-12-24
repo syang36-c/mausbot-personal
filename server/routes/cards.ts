@@ -10,7 +10,6 @@ import { PASS, type RouteHandler } from "./table.ts";
 const changeSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.enum(["done", "todo", "reopen", "saved"]) }),
   z.strictObject({ action: z.literal("later"), until: z.int().positive() }),
-  z.strictObject({ action: z.literal("job"), threadId: z.string().min(1).max(200) }),
 ]);
 
 export function createCardRoutes({ cards, teamCloud }: { cards: Pick<ReturnType<typeof createCards>, "view" | "change">; teamCloud: boolean }): RouteHandler {

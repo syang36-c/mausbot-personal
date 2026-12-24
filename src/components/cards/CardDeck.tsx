@@ -2,7 +2,7 @@
 // there, or as a panel in the app.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ArrowUp, ArrowUpRight, BookMarked, Bot, CalendarPlus, Check, ChevronLeft, ChevronRight, Clock, MessageCircle, Minus, PanelRight, Pin, Undo2 } from "lucide-react";
+import { ArrowUp, ArrowUpRight, BookMarked, CalendarPlus, Check, ChevronLeft, ChevronRight, Clock, MessageCircle, Minus, PanelRight, Pin, Undo2 } from "lucide-react";
 
 import type { CardGrip, CardWindowBridge } from "../../../shared/cards";
 import type { TodoReportBlock } from "../../../shared/todo";
@@ -13,7 +13,7 @@ import { randomUuid } from "@/lib/random-uuid";
 import { submitTodo } from "@/lib/todos";
 import { placeCards, pressCard, reachedCardTarget, useCardsBridge, useCardsPlace, useCardTarget } from "@/state/cards";
 import { ChatMarkdown } from "../ChatMarkdown";
-import { answerAsk, plainText, saveToKb, startJob, useDeckItems, useJob, useTalks, type DeckItem } from "./deck";
+import { answerAsk, plainText, saveToKb, useDeckItems, useTalks, type DeckItem } from "./deck";
 import "./card.css";
 
 const OUT = "cubic-bezier(.16,1,.3,1)";
@@ -110,7 +110,7 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
   const [draft, setDraft] = useState("");
   const [held, setHeld] = useState(false);
-  const spot = useRef(0), deck = useRef<HTMLElement>(null), face = useRef<HTMLDivElement>(null), fly = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null);
+  const spot = useRef(0), deck = useRef<HTMLElement>(null), face = useRef<HTMLDivElement>(null), fly = useRef<HTMLDivElement>(null), ask = useRef<HTMLInputElement>(null), body = useRef<HTMLDivElement>(null);
 
   const waiting = (read ?? []).filter((item) => !gone.has(item.id));
   // An answer can close a card on the server while its talk is still being read here.
@@ -121,7 +121,6 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   const item = items[at];
   const talk = item && talks[item.id];
   const card = item?.card;
-  const job = useJob(item?.botId ?? "", card?.jobThreadId);
   useEffect(() => { spot.current = at; if (item) setCurrent(item.id); }, [at, item]);
   useEffect(() => { if (item && talk?.lines.length) setKept(item); }, [item, talk]);
   useEffect(() => { setMenu(null); setDraft(""); if (body.current) body.current.scrollTop = 0; }, [item?.id]);
@@ -140,7 +139,7 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   const wanted = read !== null && (count > 0 || (had.current && !stacked));
   useEffect(() => { shell?.wanted(wanted); if (!count && stacked) had.current = false; }, [shell, wanted, count, stacked]);
 
-  const openChat = (one: DeckItem, threadId = one.threadId) => (shell ? shell.openChat(one.botId, threadId) : onChat?.(one.botId, threadId, threadId === one.threadId ? one.card?.messageId : undefined));
+  const openChat = (one: DeckItem) => (shell ? shell.openChat(one.botId, one.threadId) : onChat?.(one.botId, one.threadId, one.card?.messageId));
 
   /** One card leaves and the one under it comes up. */
   const turn = (way: Way, change: () => void) => {
@@ -190,7 +189,7 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   };
   const during = (run: () => Promise<unknown>) => { setBusy(true); setNote(null); void run().catch(failed).finally(() => setBusy(false)); };
   const tell = (one: DeckItem, words: string) => during(async () => { setKept(one); setCurrent(one.id); try { await say(one, words); } catch (error) { setDraft(words); throw error; } });
-  const pick = (one: DeckItem, choice: DeckItem["picks"][number]) => (choice.answer
+  const pick = (one: DeckItem, choice: DeckItem["picks"][number]) => (choice.fill ? (setDraft(choice.fill), ask.current?.focus()) : choice.answer
     ? leave(one, "right", t("cards.answered", { answer: choice.label }), () => answerAsk(one, choice.answer!)) : tell(one, choice.label));
 
   const keys = (event: KeyboardEvent | ReactKeyboardEvent) => {
@@ -262,26 +261,23 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
         {item && <>
           <div className="pc-words"><div ref={body} className="pc-body" dir="auto" tabIndex={0}>
             <Blocks blocks={item.blocks} />
-            {asking && <div className="pc-picks">{item.picks.map((choice) => <button key={choice.label} type="button" disabled={busy} onClick={() => pick(item, choice)}>{choice.label}</button>)}</div>}
-            {(card?.jobThreadId || talk) && <div className="pc-talk">
-              {card?.jobThreadId && <div className="pc-job">{job === "done" ? <Check size={16} aria-hidden /> : <Bot size={16} aria-hidden />}<span>{t(job === "done" ? "cards.job.done" : job === "needs-you" ? "cards.job.needsYou" : "cards.job.working")}</span>{job === "working" && <Dots />}
-                <button type="button" className="pc-link" onClick={() => openChat(item, card.jobThreadId)}>{t(job === "done" ? "cards.job.result" : "cards.job.open")}</button></div>}
+            {talk && <div className="pc-talk">
               {talk?.lines.map((line) => (line.role === "user" ? <p key={line.id} className="pc-me">{line.text}</p> : <div key={line.id} className="pc-bot chat-text"><ChatMarkdown text={line.text} /></div>))}
               {talk?.reply.state === "working" && <div className="pc-bot chat-text">{talk.reply.streaming ? <ChatMarkdown text={talk.reply.streaming} /> : <Dots />}</div>}
               {talk?.reply.state === "failed" && <p>{t("cards.replyFailed")}</p>}
               {(talk?.reply.state === "needs-you" || talk?.reply.state === "failed") && <button type="button" className="pc-link" onClick={() => openChat(item)}>{t("cards.openChat")}</button>}
             </div>}
           </div>
+          {asking && <div className="pc-picks">{item.picks.map((choice) => <button key={choice.label} type="button" disabled={busy} onClick={() => pick(item, choice)}>{choice.label}</button>)}</div>}
           <div className="pc-foot">
           {card && <form className="pc-ask" onSubmit={(event) => { event.preventDefault(); const words = draft.trim(); if (words && !busy) { setDraft(""); tell(item, words); } }}>
-            <input value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={4_000} placeholder={t("cards.talk")} aria-label={t("cards.talk")} autoComplete="off" />
+            <input ref={ask} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={4_000} placeholder={t("cards.talk")} aria-label={t("cards.talk")} autoComplete="off" />
             <button type="submit" className="pc-icon" aria-label={t("cards.send")} title={t("cards.send")}><ArrowUp size={16} /></button>
           </form>}
           <nav className="pc-acts" aria-label={t("cards.actions")}>
             {card ? <>
               <button type="button" className="pc-main" data-quiet={asking ? "" : undefined} onClick={() => done(item)}><Check size={16} aria-hidden />{t("cards.done")}</button>
               <button type="button" title={t("cards.later")} aria-haspopup="menu" aria-expanded={menu === "later"} onClick={() => setMenu(menu === "later" ? null : "later")}><Clock size={16} aria-hidden />{t("cards.later")}</button>
-              <button type="button" title={t("cards.job")} disabled={busy || Boolean(card.jobThreadId)} onClick={() => during(async () => pressCard(item.id, { action: "job", threadId: await startJob(item) }))}><Bot size={16} aria-hidden />{t("cards.job")}</button>
               <button type="button" title={t("cards.todo")} aria-haspopup="menu" aria-expanded={menu === "todo"} onClick={() => setMenu(menu === "todo" ? null : "todo")}><CalendarPlus size={16} aria-hidden />{t("cards.todo")}</button>
               <button type="button" title={t(card.savedAt ? "cards.saved" : "cards.save")} disabled={busy || Boolean(card.savedAt)} onClick={() => during(async () => { await saveToKb(item); await pressCard(item.id, { action: "saved" }); setNote({ text: t("cards.saved.said") }); })}><BookMarked size={16} aria-hidden />{t(card.savedAt ? "cards.saved" : "cards.save")}</button>
               {menu && <Menu key={menu} label={t(menu === "later" ? "cards.later" : "cards.todo")} choices={menu === "later" ? laters(item) : days(item)} onClose={() => setMenu(null)} />}

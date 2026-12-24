@@ -35,7 +35,7 @@ const cardOf = (row: Row): PendingCard => ({
   ...(row.message_id && { messageId: String(row.message_id) }), ...(row.automation && { automationId: String(row.automation) }), title: String(row.title),
   blocks: JSON.parse(String(row.blocks)) as TodoReportBlock[], choices: JSON.parse(String(row.choices)) as string[],
   state: row.state as PendingCard["state"], createdAt: Number(row.created_at),
-  ...(row.show_at && { showAt: Number(row.show_at) }), ...(row.job_thread_id && { jobThreadId: String(row.job_thread_id) }), ...(row.saved_at && { savedAt: Number(row.saved_at) }),
+  ...(row.show_at && { showAt: Number(row.show_at) }), ...(row.saved_at && { savedAt: Number(row.saved_at) }),
 });
 
 export function createCards(deps: { now: () => number; newId: () => string; changed: () => void }) {
@@ -69,7 +69,6 @@ export function createCards(deps: { now: () => number; newId: () => string; chan
         case "done": case "todo": return write("UPDATE cards SET state = ?, closed_at = ? WHERE id = ?", change.action, deps.now(), id);
         case "reopen": return write("UPDATE cards SET state = 'open', closed_at = NULL, show_at = NULL WHERE id = ?", id);
         case "later": return write("UPDATE cards SET show_at = ? WHERE id = ? AND state = 'open'", change.until, id);
-        case "job": return write("UPDATE cards SET job_thread_id = ? WHERE id = ?", change.threadId, id);
         case "saved": return write("UPDATE cards SET saved_at = ? WHERE id = ?", deps.now(), id);
       }
     },
