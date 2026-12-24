@@ -33,7 +33,7 @@ function setup(t, { available = () => true } = {}) {
   class FakeWindow extends EventEmitter {
     constructor(options) {
       super();
-      this.options = options; this.bounds = { x: options.x, y: options.y, width: options.width, height: options.height }; this.shown = false; this.gone = false; this.sent = [];
+      this.options = options; this.bounds = { x: options.x, y: options.y, width: options.width, height: options.height }; this.shown = false; this.top = false; this.gone = false; this.sent = [];
       this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, ipc: { handle() {} }, isDestroyed: () => this.gone, send: (...args) => this.sent.push(args) });
       windows.push(this);
     }
