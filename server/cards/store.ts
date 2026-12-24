@@ -11,6 +11,8 @@ export interface CardText { title: string; blocks: TodoReportBlock[]; choices?: 
 
 const words = (block: TodoReportBlock) => block.parts.map((part) => part.text).join("").trim();
 const NUMBERED = /^\d{1,2}[.、]\s*(?=\S)/;
+/** A heading that says its whole story: the headline up to its colon, and more than a title has room for after it. */
+const TOLD = /^(.{4,60}?)(?:：|: )\s*(.{30,})$/s;
 
 /** A report's items: one for each numbered heading when it has several, else the whole report under `title`. Words
  * before the first item go with it; a heading with no number is part of the item it stands in. */
@@ -18,10 +20,13 @@ export function reportItems(note: string, title: string): CardText[] {
   const blocks = reportBlocks(note);
   const starts = blocks.flatMap((block, at) => (block.kind === "heading" && NUMBERED.test(words(block)) ? [at] : []));
   if (starts.length < 2) return [{ title, blocks }];
-  return starts.map((start, at) => ({
-    title: words(blocks[start]!).replace(NUMBERED, ""),
-    blocks: [...(at ? [] : blocks.slice(0, start)), ...blocks.slice(start + 1, starts[at + 1])],
-  }));
+  return starts.map((start, at) => {
+    const heading = words(blocks[start]!).replace(NUMBERED, ""), [, headline = heading, story] = TOLD.exec(heading) ?? [];
+    return {
+      title: headline,
+      blocks: [...(at ? [] : blocks.slice(0, start)), ...(story ? [{ kind: "text" as const, parts: [{ text: story }] }] : []), ...blocks.slice(start + 1, starts[at + 1])],
+    };
+  });
 }
 
 type Row = Record<string, string | number | null>;

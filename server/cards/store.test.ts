@@ -33,6 +33,14 @@ it("makes one item of each numbered heading and keeps every word", () => {
   expect(said[1]).toContain("先别装");
 });
 
+it("takes a long heading's headline as the title and puts the rest first in the text", () => {
+  const story = "一个覆盖 8 个学科 45 个物理仿真实验的自主科学实验基准，最好的也只完成 57.8%。";
+  const [item] = reportItems(`**1. LabAtlas（arXiv:2612.35038）：${story}**\n有什么用：看\n\n**2. 短的：同价发布**\n内容`, "x");
+  expect(item!.title).toBe("LabAtlas（arXiv:2612.35038）");
+  expect(item!.blocks[0]).toEqual({ kind: "text", parts: [{ text: story }] });
+  expect(item!.blocks[1]!.parts[0]!.text).toContain("有什么用");
+});
+
 it("keeps a report whole when its headings are only its sections", () => {
   for (const note of ["**今天读什么**\n一篇\n\n**为什么**\n有用", "**1. 只有一条**\n内容", "一句话", ""]) {
     expect(reportItems(note, "处理：读一篇"), note).toMatchObject([{ title: "处理：读一篇" }]);
