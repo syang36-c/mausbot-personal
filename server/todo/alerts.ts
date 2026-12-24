@@ -20,7 +20,7 @@ export interface TodoAlertsDeps {
   desktop?: (message: TodoDesktopAsk | { type: "todo.alerts"; data: TodoAlerts }) => void;
   stream?: (frame: { kind: "todo.alerts"; data: TodoAlerts }) => void;
   /** A ring new to this run: phone apps that do not draw to-dos are told by a `reminder` notification. */
-  remind?: (threadId: string, title: string) => void;
+  remind?: (threadId: string, title: string, fromReport: boolean) => void;
 }
 
 const ASK_AHEAD_MS = 20_000;
@@ -104,7 +104,7 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream, 
       keys.add(key);
       if (!alert.shownBefore && !reminded.has(alert.id) && alert.open.threadId) {
         reminded.add(alert.id);
-        remind?.(alert.open.threadId, data.hideContent ? "…" : alert.title);
+        remind?.(alert.open.threadId, data.hideContent ? "…" : alert.title, durableTransaction((db) => readTodo(db, alert.todoId)?.sourceKey?.startsWith("report:")) === true);
       }
       if (desktop && !alert.shownBefore && !awaiting.has(key)) awaiting.set(key, { at: now() + SHOWN_WAIT_MS, resent: false, ringId: alert.id, todoId: alert.todoId });
     }

@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.NotificationFrame
 import com.openmausbot.companion.core.NotificationSink
+import com.openmausbot.companion.lifecycle.SleepHours
 import com.openmausbot.companion.storage.ChatPreferences
 
 /**
@@ -34,6 +35,7 @@ class LocalNotificationPoster(
 
     override fun deliver(notification: NotificationFrame, sequence: Int?) {
         if (!canPost()) return
+        if (SleepHours.phase() == SleepHours.Phase.ASLEEP && !NotificationMapping.wakes(notification)) return
         val channelId = NotificationMapping.channelId(notification)
         // Identity lives in Intent data (botId + threadId), not a hashed
         // requestCode — extras alone cannot distinguish PendingIntents.
@@ -92,6 +94,26 @@ class LocalNotificationPoster(
         } catch (_: SecurityException) {
             // Permission can be revoked between canPost() and notify(). A missed
             // local banner is safer than crashing the live companion session.
+        }
+    }
+
+    /** Shown over the app in use shortly before bedtime shuts it. */
+    fun warnOfBedtime() {
+        if (!canPost()) return
+        val lang = ChatPreferences(appContext).language.value.ui
+        val notification = NotificationCompat.Builder(appContext, NotificationMapping.CHANNEL_DONE)
+            .setSmallIcon(R.drawable.ic_maus_mark)
+            .setContentTitle(lang.pick(en = "Almost bedtime", zh = "快到睡觉时间了"))
+            .setContentText(lang.pick(en = "MausBot closes at 23:00. Finish up.", zh = "MausBot 23:00 准时锁上，抓紧收尾。"))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setTimeoutAfter(SleepHours.untilNextPhase())
+            .build()
+        try {
+            manager.notify(TAG_BEDTIME, 0, notification)
+        } catch (_: SecurityException) {
+            // The permission can go between canPost() and notify().
         }
     }
 
@@ -219,6 +241,7 @@ class LocalNotificationPoster(
         const val EXTRA_THREAD_ID = "openmaus.threadId"
         const val EXTRA_BOT_ID = "openmaus.botId"
         const val EXTRA_KIND = "openmaus.kind"
+        private const val TAG_BEDTIME = "openmaus.bedtime"
         private const val EXTRA_NOTIFICATION_ID = "openmaus.notificationId"
 
         /** Permission string for the UI pass's launcher contract. */

@@ -25,11 +25,13 @@ import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.permissions.CompanionPermissions
 import com.openmausbot.companion.dictation.SpeechDictation
 import com.openmausbot.companion.lifecycle.AlwaysOnConnectionService
+import com.openmausbot.companion.lifecycle.SleepHours
 import com.openmausbot.companion.notifications.notificationTarget
 import com.openmausbot.companion.browser.CloudDesktopBrowser
 import com.openmausbot.companion.sharing.TranscriptSharing
 import com.openmausbot.companion.storage.ChatPreferences
 import android.os.PowerManager
+import com.openmausbot.companion.ui.BedtimeScreen
 import com.openmausbot.companion.ui.CameraPermissionController
 import com.openmausbot.companion.ui.ChatDraftHolder
 import com.openmausbot.companion.ui.CompanionEnvironment
@@ -221,6 +223,12 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            val sleep by app.sleep.collectAsState()
+            if (sleep == SleepHours.Phase.ASLEEP) {
+                val language by environment.chatPreferences.language.collectAsState()
+                BedtimeScreen(language.ui)
+                return@setContent
+            }
             val pendingTarget by notificationNavigation.pending.collectAsState()
             val chiefCallRequested by pendingChiefCall.collectAsState()
             CompositionLocalProvider(LocalCompanion provides environment) {
@@ -247,6 +255,11 @@ class MainActivity : ComponentActivity() {
         // A tap that arrives while the app is already up is always a new request,
         // even for a target that was opened from a notification before.
         handleIntent(intent, fresh = true)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.checkSleep()
     }
 
     override fun onResume() {
@@ -278,7 +291,8 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?, fresh: Boolean = false) {
         if (intent == null) return
         if (intent.action == ACTION_CALL_CHIEF_OF_STAFF) {
-            _pendingChiefCall.value = true
+            // Kept, a call asked for at night would start by itself in the morning.
+            _pendingChiefCall.value = SleepHours.phase() != SleepHours.Phase.ASLEEP
             return
         }
 

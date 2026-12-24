@@ -94,6 +94,8 @@ describe("buildNotification", () => {
     expect(buildNotification("done", bot, "thread-1", "Daily digest ready")).not.toHaveProperty("routine");
     expect(buildNotification("done", bot, "thread-1", "Daily digest ready", { routine: false })).not.toHaveProperty("routine");
     expect(buildNotification("routine-failed", bot, "thread-1", "boom", { routine: true })).not.toHaveProperty("routine");
+    expect(buildNotification("reminder", bot, "thread-1", "Daily digest", { routine: true })?.routine).toBe(true);
+    expect(buildNotification("reminder", bot, "thread-1", "Call the bank", { routine: false })).not.toHaveProperty("routine");
   });
   it("carries a routine's push line on its finish, and nothing else", () => {
     expect(buildNotification("done", bot, "thread-1", "Daily digest ready", { pushLine: "Morning brief is ready" })?.pushLine).toBe("Morning brief is ready");

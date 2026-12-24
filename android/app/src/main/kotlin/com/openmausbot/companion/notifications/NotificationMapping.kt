@@ -33,6 +33,9 @@ object NotificationMapping {
 
     fun isHighImportance(notification: NotificationFrame): Boolean = notification.isBlocking || notification.kind == "reminder"
 
+    /** Whether it still comes through at night: only a reminder the person set, not one a routine's report made. */
+    fun wakes(notification: NotificationFrame): Boolean = notification.kind == "reminder" && !notification.routine
+
     /** The id a read elsewhere takes this notification down by; none for a reminder, which only the person dismisses. */
     fun readableId(notification: NotificationFrame): String? = notification.id.takeUnless { notification.kind == "reminder" }
 

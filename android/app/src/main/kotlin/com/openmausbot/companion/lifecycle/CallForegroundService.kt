@@ -142,6 +142,9 @@ class CallForegroundService : Service() {
             runCatching { ContextCompat.startForegroundService(context, intent) }
         }
 
+        /** Hangs up the call in progress, if there is one, as its own notification does. */
+        fun hangUp() { _endCallRequests.tryEmit(Unit) }
+
         fun stop(context: Context) {
             runCatching { context.stopService(Intent(context, CallForegroundService::class.java)) }
         }

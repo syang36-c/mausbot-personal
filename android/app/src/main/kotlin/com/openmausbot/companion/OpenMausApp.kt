@@ -26,8 +26,10 @@ import com.openmausbot.companion.discovery.NsdDiscovery
 import com.openmausbot.companion.lifecycle.AlwaysOnAction
 import com.openmausbot.companion.lifecycle.AlwaysOnConnectionService
 import com.openmausbot.companion.lifecycle.AlwaysOnConnectionState
+import com.openmausbot.companion.lifecycle.CallForegroundService
 import com.openmausbot.companion.lifecycle.ServiceProcessAnchor
 import com.openmausbot.companion.lifecycle.SessionLingerController
+import com.openmausbot.companion.lifecycle.SleepHours
 import com.openmausbot.companion.lifecycle.alwaysOnAction
 import com.openmausbot.companion.lifecycle.installSessionLinger
 import com.openmausbot.companion.notifications.LocalNotificationPoster
@@ -50,6 +52,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -67,6 +71,9 @@ class OpenMausApp : Application() {
     private val networkAvailable = MutableStateFlow(true)
     private val appForeground = MutableStateFlow(false)
     private var networkChangeJob: Job? = null
+    private val _sleep = MutableStateFlow(SleepHours.phase())
+    val sleep = _sleep.asStateFlow()
+    private var warnedOfBedtime = false
 
     lateinit var session: Session
         private set
@@ -225,6 +232,23 @@ class OpenMausApp : Application() {
             alwaysOn = { AlwaysOnConnectionState.active },
         )
 
+        appScope.launch {
+            while (true) {
+                checkSleep()
+                // Short waits: the phone's own sleep holds a long one back, and the clock can be set.
+                delay(minOf(SleepHours.untilNextPhase(), 30_000))
+            }
+        }
+        appScope.launch {
+            combine(sleep, appForeground) { phase, inUse -> phase to inUse }.collect { (phase, inUse) ->
+                if (phase != SleepHours.Phase.SOON) warnedOfBedtime = false
+                else if (inUse && !warnedOfBedtime) {
+                    warnedOfBedtime = true
+                    notifications.warnOfBedtime()
+                }
+            }
+        }
+
         alwaysOn = AlwaysOnPreferences(this)
         // The setting is on until someone saves an explicit false. Start the
         // foreground service only once a pairing is actually restored, so an
@@ -254,6 +278,15 @@ class OpenMausApp : Application() {
                     if (unpaired && AlwaysOnConnectionState.active) AlwaysOnConnectionService.stop(this@OpenMausApp)
                 }
         }
+    }
+
+    /** Opens or shuts the app by the time it is now. A call ends here, since the app may be off the screen during it. */
+    fun checkSleep() {
+        _sleep.value = SleepHours.phase()
+        if (_sleep.value != SleepHours.Phase.ASLEEP) return
+        CallForegroundService.hangUp()
+        voicePreview.stop()
+        voiceNotes.pause()
     }
 
     @Suppress("DEPRECATION")

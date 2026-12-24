@@ -35,6 +35,8 @@ data class NotificationFrame(
     val title: String,
     val body: String,
     val id: String? = null,
+    /** From a scheduled routine's report rather than something the person set or asked. */
+    val routine: Boolean = false,
 ) {
     /** A bot is stopped on the person: an approval, a question, a password or a sign-in. */
     val isBlocking: Boolean get() = kind in BLOCKING_KINDS

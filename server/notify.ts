@@ -74,7 +74,7 @@ export function buildNotification(
   const notification: Notification = { kind, botId: bot.id, botName: bot.name, threadId, title, body };
   if (extra?.avatarUrl) notification.avatarUrl = extra.avatarUrl;
   if (extra?.group) notification.groupId = extra.group.id;
-  if (extra?.routine && kind === "done") notification.routine = true;
+  if (extra?.routine && (kind === "done" || kind === "reminder")) notification.routine = true;
   if (extra?.pushLine && kind === "done") notification.pushLine = extra.pushLine;
   if (extra?.todo) notification.todo = true;
   return notification;

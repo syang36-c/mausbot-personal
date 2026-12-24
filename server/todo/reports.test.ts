@@ -80,6 +80,20 @@ it("a report's popup opens the newest message of its automation, and a brief's t
   schedule.stop();
 });
 
+it("tells the phone which reminder is a report's and which one the person set", async () => {
+  const store = new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" }));
+  const told: Array<[string, boolean]> = [];
+  const todos = createTodos({ store, now: Date.now, newId: randomUUID, changed: () => schedule.poke() });
+  const alerts = createTodoAlerts({ todos, now: Date.now, zone: () => "UTC", remind: (_threadId, title, fromReport) => told.push([title, fromReport]) });
+  const schedule: ReturnType<typeof createTodoSchedule> = createTodoSchedule({ todos, now: Date.now, zone: () => "UTC", onChange: alerts.publish, log: () => {} });
+  createTodoReports({ todos, now: Date.now, zone: () => "UTC", newId: randomUUID }).arrived({ key: "r1", title: "Digest", note: "", botId: "b1", botName: "督学官", threadId: "t1" });
+  todos.apply({ sentAt: Date.now(), ops: [{ opId: "own", at: Date.now(), kind: "create", target: { id: "own" }, fields: { title: "Call the bank", planDate: "2026-12-22", planTime: "02:11" } }] }, { actor: "bot", botId: "b1", botName: "小管家", threadId: "t1" });
+  schedule.start();
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(told.sort()).toEqual([["Call the bank", false], ["Digest", true]]);
+  schedule.stop();
+});
+
 it("lays a whole report out: bold first lines as headings, web links kept, tables as rows, no markdown left", () => {
   expect(reportBlocks("**1. Opus 5.6：同价发布**\n对你有什么用：`更强` · https://x.y/z\n\n**注意** 这句是正文")).toEqual([
     { kind: "heading", parts: [{ text: "1. Opus 5.6：同价发布" }] },

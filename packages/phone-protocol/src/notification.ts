@@ -64,7 +64,8 @@ export interface Notification {
    * passed a message to. It reaches nobody else, an admin included. */
   forPerson?: string;
   /** On a `done`: the report of a scheduled routine run, not a reply in a chat. Clients may let the person keep these
-   * while chat replies stay quiet. Absent from older servers and from the saved feed. */
+   * while chat replies stay quiet. On a `reminder`: that report's to-do, not one they set. Absent from older servers
+   * and from the saved feed. */
   routine?: true;
   /** On a `done` of a routine: the line the person wrote for its phone push. */
   pushLine?: string;
