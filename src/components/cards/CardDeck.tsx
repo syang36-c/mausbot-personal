@@ -213,6 +213,7 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   };
   useEffect(() => () => answer.current?.(), []);
   const pick = (one: DeckItem, choice: DeckItem["picks"][number]) => {
+    setMenu(null);
     if (choice.fill) { setDraft(choice.fill); ask.current?.focus(); }
     else if (choice.answer) leave(one, "right", t("cards.answered", { answer: choice.label }), () => answerAsk(one, choice.answer!));
     else hold(one, choice.label);
@@ -297,7 +298,6 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
           </WorkspaceFileContext.Provider></div>
           <div className="pc-foot">
           {card && <form className="pc-ask" onSubmit={(event) => { event.preventDefault(); const words = draft.trim(); if (words && !busy && !answering) { setDraft(""); tell(item, words); } }}>
-            {picks}
             <input ref={ask} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={4_000} placeholder={t("cards.talk")} aria-label={t("cards.talk")} autoComplete="off" />
             {model && <label className="pc-model" title={`${t("model.simple.model")}: ${model.name}`}><Sparkles size={14} aria-hidden /><span>{model.name}</span>
               <select aria-label={t("model.simple.model")} value={model.value} disabled={busy || talk?.reply.state === "working"} onChange={(event) => { const { value } = event.target; during(() => model.pick(value)); }}>
@@ -306,16 +306,16 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
               </select></label>}
             <button type="submit" className="pc-icon" aria-label={t("cards.send")} title={t("cards.send")}><ArrowUp size={16} /></button>
           </form>}
-          {!card && picks}
           <nav className="pc-acts" aria-label={t("cards.actions")}>
             {card ? <>
               <button type="button" className="pc-main" data-quiet={asking ? "" : undefined} onClick={() => done(item)}><Check size={16} aria-hidden />{t("cards.done")}</button>
+              {picks}
               <button type="button" title={t("cards.later")} aria-haspopup="menu" aria-expanded={menu === "later"} onClick={() => setMenu(menu === "later" ? null : "later")}>{t("cards.later")}</button>
               <button type="button" title={t("cards.todo")} aria-haspopup="menu" aria-expanded={menu === "todo"} onClick={() => setMenu(menu === "todo" ? null : "todo")}>{t("cards.todo")}</button>
               <button type="button" title={t(card.savedAt ? "cards.saved" : "cards.save")} disabled={busy || Boolean(card.savedAt)} onClick={() => during(async () => { await saveToKb(item); await pressCard(item.id, { action: "saved" }); setNote({ text: t("cards.saved.said") }); })}>{t(card.savedAt ? "cards.saved" : "cards.save")}</button>
               <button type="button" title={t("cards.delete")} onClick={() => remove(item)}>{t("common.delete")}</button>
               {menu && <Menu key={menu} label={t(menu === "later" ? "cards.later" : "cards.todo")} choices={menu === "later" ? laters(item) : days(item)} onClose={() => setMenu(null)} />}
-            </> : <button type="button" className="pc-main" data-quiet={asking ? "" : undefined} onClick={() => openChat(item)}><MessageCircle size={16} aria-hidden />{t("cards.openChat")}</button>}
+            </> : <><button type="button" className="pc-main" data-quiet={asking ? "" : undefined} onClick={() => openChat(item)}><MessageCircle size={16} aria-hidden />{t("cards.openChat")}</button>{picks}</>}
           </nav>
           {said}
           </div></div>
