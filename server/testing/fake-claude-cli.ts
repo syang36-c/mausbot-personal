@@ -53,6 +53,7 @@
 //   FAKE_CLAUDE_REPLIES  JSON array of replies (string, or string[] for several items) used in order
 //   FAKE_CLAUDE_REPLY_STATE  counter file keeping FAKE_CLAUDE_REPLIES in order across processes
 //   FAKE_CLAUDE_MARKERS_LATEST  1: reply and tool-call markers match only the prompt after its history block
+//   FAKE_CLAUDE_FRESH_SESSION_IDS  1: every session started without --resume gets its own id (unset: "fake-session")
 //   FAKE_CLAUDE_TOOL_CALLS  JSON [{name, input?, ok?, hold?}] each turn calls before its reply (unset: one Bash call). A call
 //     with `hold` keeps running until FAKE_CLAUDE_RELEASE exists, sending a tool_progress every FAKE_CLAUDE_TOOL_PROGRESS_MS
 //     (default 30000) as 2.1.306 does; hold "busy" | "idle" | "network" also keeps a stand-in child process that burns CPU,
@@ -195,7 +196,7 @@ const scriptedReplies = (() => {
   }
 })();
 type ScriptedHold = true | "busy" | "idle" | "network";
-type ScriptedToolCall = { name: string; id?: string; input: Record<string, unknown>; ok: boolean; output?: unknown; server?: string; hold?: ScriptedHold };
+type ScriptedToolCall = { name: string; id?: string; input: Record<string, unknown>; ok: boolean; output?: unknown; server?: string; hold?: ScriptedHold; /** The name its frames carry, as the CLI names an MCP tool; `name` still picks the tool run. */ as?: string };
 const HOLDS = new Set<unknown>([true, "busy", "idle", "network"]);
 const parseToolCalls = (raw: string | undefined): ScriptedToolCall[] | null => {
   if (raw === undefined) return null;
@@ -211,6 +212,7 @@ const parseToolCalls = (raw: string | undefined): ScriptedToolCall[] | null => {
         ok: call.ok !== false,
         output: call.output,
         ...(typeof call.server === "string" ? { server: call.server } : {}),
+        ...("as" in call && typeof call.as === "string" ? { as: call.as } : {}),
         ...(HOLDS.has(call.hold) ? { hold: call.hold as ScriptedHold } : {}),
       }));
   } catch {
@@ -714,7 +716,7 @@ async function playOneShot(prompt: string): Promise<void> {
 // Like the real CLI under --input-format stream-json: each stdin message starts a turn, and one
 // sent mid-turn is folded into it.
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
-const sessionId = argAfter("--resume") ?? argAfter("--session-id") ?? "fake-session";
+const sessionId = argAfter("--resume") ?? argAfter("--session-id") ?? (process.env.FAKE_CLAUDE_FRESH_SESSION_IDS ? randomUUID() : "fake-session");
 const model = argAfter("--model") ?? "claude-fake";
 const requestedPermissionMode = argAfter("--permission-mode") ?? "default";
 const autoUnavailableFor = (process.env.FAKE_CLAUDE_AUTO_UNAVAILABLE_MODELS ?? "").split(",").filter(Boolean);
@@ -1548,7 +1550,7 @@ const playTurnNow = (prompt: JsonValue, late = false) => {
     const failureContext: string[] = [];
     for (const call of scriptedCalls) {
       const id = call.id ?? `tu-${process.pid}-${++toolUseCount}`;
-      out({ type: "assistant", message: { content: [{ type: "tool_use", id, name: call.name, input: call.input }], usage } });
+      out({ type: "assistant", message: { content: [{ type: "tool_use", id, name: call.as ?? call.name, input: call.input }], usage } });
       const reply = call.server ? await anyMcpToolCall(call.server, call.name, call.input)
         : call.name === "Bash" && call.output === undefined && process.env.FAKE_CLAUDE_RUN_BASH === "1" ? runBash(String((call.input as { command?: unknown } | undefined)?.command ?? ""))
         : { ok: call.ok, content: call.output };

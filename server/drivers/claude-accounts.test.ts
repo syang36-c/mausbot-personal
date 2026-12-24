@@ -6,7 +6,8 @@ import { ensureDirs } from "../config.ts";
 import type { ProviderInstance } from "../contracts.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { recordEvents } from "../testing/events.ts";
-import { CLAUDE_ACCOUNT_ENV_KEYS, ClaudeDriver, claudeEnvironment, readClaudeAuthSettings, resolveClaudeConfigDir } from "./claude.ts";
+import { CLAUDE_ACCOUNT_ENV_KEYS, claudeEnvironment } from "./claude-environment.ts";
+import { ClaudeDriver, readClaudeAuthSettings, resolveClaudeConfigDir } from "./claude.ts";
 import { AWS_CREDENTIAL_ENV_KEYS } from "./claude-bedrock-aws.ts";
 
 // Reads synthetic account labels and records its spawn contract; never the real CLI, Keychain or network.

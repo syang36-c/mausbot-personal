@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { Action } from "@/state/store";
+import type { Action } from "@/state/actions";
 import type { KeyId } from "./key-catalog";
 
 /** A named open of the keys page: `row` is where it lands, the key's own row or a row in another section that uses it.

@@ -3,7 +3,7 @@ import { blankCode, offersSkillCommand } from "../../shared/skill-command";
 /** A command that acts on the conversation itself instead of sending a message. */
 export type ComposerThreadCommand = "archive" | "delete" | "compact" | "context" | "new";
 
-export type ComposerSlashCommandId = "goal" | "schedule" | "setup" | "swarm" | "fork" | "btw" | "refine" | ComposerThreadCommand;
+export type ComposerSlashCommandId = "goal" | "schedule" | "setup" | "swarm" | "fork" | "btw" | "refine" | "todo" | ComposerThreadCommand;
 
 export type ComposerSlashCommand =
   | { kind: "command"; id: ComposerSlashCommandId; label: `/${ComposerSlashCommandId}`; description: string; aliases?: readonly string[] }
@@ -50,6 +50,14 @@ export function goalTextFromComposer(text: string): string | null {
 
 export function scheduleTextFromComposer(text: string): string | null {
   const match = /^\/schedule(?:\s+([\s\S]*))?$/i.exec(text);
+  return match ? (match[1] ?? "").trim() : null;
+}
+
+export const TODO_ALIASES = ["待办"] as const;
+
+/** The words after `/todo` (or `/待办`), "" for the bare command; null when the text is not one. */
+export function todoTextFromComposer(text: string): string | null {
+  const match = /^\/(?:todo|待办)(?:\s+([\s\S]*))?$/i.exec(text);
   return match ? (match[1] ?? "").trim() : null;
 }
 

@@ -5,7 +5,7 @@ import { appSwitchPatch, botAppScope } from "@/lib/bot-app-access";
 import type { ConnectorStatus } from "@/lib/connector-status";
 import { t } from "@/lib/i18n";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
-import { type Action, type Bot, type InstanceInfo } from "@/state/store";
+import { type Bot, type InstanceInfo } from "@/state/store"; import type { Action } from "@/state/actions";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { EMAIL_SLUG } from "../../shared/email";
 import { BotAvatar } from "./Avatar";

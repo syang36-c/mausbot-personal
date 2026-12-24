@@ -1,7 +1,8 @@
 // Reading an engine CLI's `--version` probe and comparing dotted versions.
 import { execCliProbe } from "../../cli-probe-cache.ts";
 import { inconclusiveMark } from "../../harness/probe-hold.ts";
-import type { AcpConfig, AcpSupport } from "./core.ts";
+import type { AcpConfig } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 import type { EngineCliReason } from "../../../shared/engine-cli-reason.ts";
 
 type AcpVersionProbe = { version?: string; reason?: string; reasonCode?: EngineCliReason; other?: true; busy?: true };

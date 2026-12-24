@@ -8,7 +8,8 @@ import { localizedTaskTitle } from "@/lib/task-title";
 import { liveActivityLabel, sidebarMessage } from "@/lib/live-activity";
 import { stateForBot } from "@/lib/mascot";
 import { lastNonReceipt } from "@/lib/receipts";
-import { sidebarBotAttention } from "@/lib/sidebar-attention";
+import { botMark } from "@/lib/sidebar-attention";
+import { StatusMark } from "./StatusMark";
 import { THREADS_PANE_MIN } from "@/lib/sidebar-preferences";
 import { BotAvatar } from "./Avatar";
 import { BotProjectDialog } from "./BotProjects";
@@ -79,8 +80,6 @@ function ThreadPane({ bot, hidden = false, threadsPaneToggle, width = THREADS_PA
     createdFolder.current = null;
   }, [bot.projects, creatingFolder, hidden]);
 
-  const { waiting, working } = sidebarBotAttention(bot, true);
-  const status = waiting ? t("sidebar.preview.waiting") : working ? t("chat.activity.working") : null;
   const newThread = t("task.newPaneThread", { name: bot.name });
   const items: SidebarMenuItem[] = [
     { key: "folder", label: t("folder.newNamed", { name: bot.name }), icon: <FolderPlus size={16} />, onSelect: () => setCreatingFolder(true) },
@@ -107,9 +106,7 @@ function ThreadPane({ bot, hidden = false, threadsPaneToggle, width = THREADS_PA
           {threadsPaneToggle}
           <span aria-hidden className="shrink-0"><BotAvatar bot={bot} state={stateForBot({ ...bot, messages: visible })} size={24} /></span>
           <h2 dir="auto" title={bot.name} className="min-w-0 flex-1 truncate text-[14px] font-semibold leading-5 text-ink">{bot.name}</h2>
-          {status && <span role="img" aria-label={status} title={status} className={waiting
-            ? "flex size-3.5 shrink-0 items-center justify-center rounded-full bg-warning text-[10px] font-black text-panel"
-            : "size-2 shrink-0 rounded-full bg-success"}>{waiting && "!"}</span>}
+          <StatusMark mark={botMark(bot, true)} />
           {!readOnly && <>
             <button type="button" aria-label={newThread} title={`${newThread} (${shortcutLabel("new-thread")})`}
               aria-keyshortcuts="Meta+T Control+T Meta+Shift+N Control+Shift+N" disabled={selecting}

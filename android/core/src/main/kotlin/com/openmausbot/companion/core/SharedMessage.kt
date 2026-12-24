@@ -30,14 +30,19 @@ object SharedMessageComposer {
     ): String {
         val parts = mutableListOf<String>()
         appendNonEmpty(instruction, parts)
+        // Shared words are someone else's: the desktop composer's paste wrapper keeps them apart from the typed ones.
+        var pasted = 0
+        fun paste(value: String) {
+            parts += "<pasted-text index=\"${++pasted}\">\n$value\n</pasted-text>"
+        }
         val seenText = mutableSetOf<String>()
         text.forEach { value ->
             val trimmed = value.trim()
-            if (trimmed.isNotEmpty() && seenText.add(trimmed)) parts += trimmed
+            if (trimmed.isNotEmpty() && seenText.add(trimmed)) paste(trimmed)
         }
         val seenUrls = mutableSetOf<String>()
         urls.forEach { value ->
-            if (seenUrls.add(value)) appendNonEmpty(value, parts)
+            if (seenUrls.add(value) && value.isNotBlank()) paste(value.trim())
         }
         attachments.forEach { attachment ->
             val path = escapeAttribute(attachment.path)

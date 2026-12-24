@@ -2,7 +2,7 @@
 // bot's model (the bot has a room round on another thread, or this session may not change it), the chat still switches,
 // alone, and the person is told the bot's model stayed. Any other failure is the save's own, as before.
 import { t } from "@/lib/i18n";
-import type { Action } from "@/state/store";
+import type { Action } from "@/state/actions";
 
 /** What the chat alone takes: `ask` when its own switch needs Ask permissions, not only the bot's. */
 export interface ChatAlone { ask: boolean; name: string }

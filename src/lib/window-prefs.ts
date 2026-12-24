@@ -9,8 +9,7 @@ import type { CompanionRoute } from "./companion-types";
 import { applyFont, readFont } from "./fonts";
 import { readFollowUpDefault, setFollowUpDefault } from "./follow-up";
 import { readAdvancedMode, setAdvancedMode } from "./interface-mode";
-import { finishedNotificationsEnabled, notificationFeedEnabled, notificationSoundsEnabled, setFinishedNotifications, setNotificationFeed, setNotificationSounds } from "./notification-preferences";
-import { requestNotificationPermission } from "./notify";
+import { notificationFeedEnabled, notificationSoundsEnabled, setNotificationFeed, setNotificationSounds } from "./notification-preferences";
 import { choosePlaceColor } from "./place-look";
 import { readSendKey, setSendKey } from "./send-key";
 import { loadPinnedCircles, loadSidebarToolsLayout, loadUniversalPins, setPinnedCircles, setSidebarToolsLayout, setUniversalPins } from "./sidebar-preferences";
@@ -77,11 +76,6 @@ const PREFS: { [I in WindowPrefId]: Pref<I> } = {
     write: (swatch) => choosePlaceColor(swatch === "none" ? null : swatch),
   },
   "general.followUp": { read: () => readFollowUpDefault(), write: (choice) => setFollowUpDefault(choice) },
-  "general.finishedNotifications": {
-    read: () => finishedNotificationsEnabled(),
-    // As the row does: turning it on asks the system for permission first.
-    write: async (on) => { if (!on) return setFinishedNotifications(false); if ((await requestNotificationPermission()) === "granted") setFinishedNotifications(true); },
-  },
   "general.notificationFeed": { read: () => notificationFeedEnabled(), write: (on) => setNotificationFeed(on) },
   "general.talkShortcut": {
     read: async () => { const state = await ogb()?.talkShortcut?.state(); return state?.available ? { enabled: state.enabled, key: state.key } : undefined; },

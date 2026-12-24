@@ -1,4 +1,4 @@
-import type { Action, AppState, Group } from "@/state/store";
+import type { AppState, Group } from "@/state/store"; import type { Action } from "@/state/actions";
 import { openFeedThread, roomFeedShows } from "./room-feed";
 
 type Viewer = string | null | undefined;

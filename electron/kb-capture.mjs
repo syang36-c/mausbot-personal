@@ -45,14 +45,23 @@ export function installKbCapture({ globalShortcut, clipboard, prefs, localServer
   return { close() { if (registered) globalShortcut.unregister(key); } };
 }
 
-const TOAST = { width: 320, height: 64, margin: 24, showMs: 3000 };
+const TOAST = { width: 320, height: 64, margin: 24, showMs: 3000, undoMs: 6000 };
 
-const toastPage = text => `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><body style="margin:0;display:flex;align-items:center;height:100vh;padding:0 16px;box-sizing:border-box;font:14px system-ui,sans-serif;color:#fcfcfc;background:#111;border-radius:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;user-select:none">${String(text).replace(/[&<>]/g, ch => `&#${ch.charCodeAt(0)};`)}</body>`)}`;
+const TOAST_PRESSED = "https://toast.invalid/";
+const toastEscaped = text => String(text).replace(/[&<>]/g, ch => `&#${ch.charCodeAt(0)};`);
+// With an `action` only its word is the link; without one the whole box is. Main stops the navigation, so no script.
+const toastPage = (text, { action, run } = {}) => {
+  const link = (body, style) => `<a href="${TOAST_PRESSED}" draggable="false" style="color:inherit;${style}">${body}</a>`;
+  const body = action ? `<span style="flex:1;overflow:hidden;text-overflow:ellipsis">${toastEscaped(text)}</span>${link(toastEscaped(action), "margin-left:12px;font-weight:600")}` : run ? link(toastEscaped(text), "flex:1;text-decoration:none;line-height:64px") : toastEscaped(text);
+  return `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><body style="margin:0;display:flex;align-items:center;height:100vh;padding:0 16px;box-sizing:border-box;font:14px system-ui,sans-serif;color:#fcfcfc;background:#111;border-radius:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;user-select:none">${body}</body>`)}`;
+};
 
 /** A small box at the bottom right that never takes focus and goes away by itself. */
-export function createKbToast({ BrowserWindow, screen }) {
+/** `lift`: one box higher, for a toast that can be up together with another. */
+export function createKbToast({ BrowserWindow, screen, lift = false }) {
   let win = null;
   let timer = null;
+  let pressed = null, listening = null;
   const live = () => win && !win.isDestroyed();
   const close = () => {
     clearTimeout(timer);
@@ -61,12 +70,13 @@ export function createKbToast({ BrowserWindow, screen }) {
     win = null;
   };
   return {
-    show(text) {
+    /** `run` answers a press; `sticky` stays until closed, on the screen the person is at. */
+    show(text, { action, run, sticky } = {}) {
       if (!live()) {
-        const { x, y, width, height } = screen.getPrimaryDisplay().workArea;
+        const { x, y, width, height } = (sticky ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) : screen.getPrimaryDisplay()).workArea;
         win = new BrowserWindow({
           x: x + width - TOAST.width - TOAST.margin,
-          y: y + height - TOAST.height - TOAST.margin,
+          y: y + height - (TOAST.height + TOAST.margin) * (lift ? 2 : 1),
           width: TOAST.width,
           height: TOAST.height,
           frame: false,
@@ -79,10 +89,15 @@ export function createKbToast({ BrowserWindow, screen }) {
         });
         win.setAlwaysOnTop(true, "screen-saver");
       }
-      win.loadURL(toastPage(text)).catch(() => {});
+      pressed = run;
+      if (run && listening !== win) {
+        listening = win;
+        win.webContents.on("will-navigate", event => { event.preventDefault(); const press = pressed; close(); press?.(); });
+      }
+      win.loadURL(toastPage(text, { action, run })).catch(() => {});
       win.showInactive();
       clearTimeout(timer);
-      timer = setTimeout(close, TOAST.showMs);
+      if (!sticky) timer = setTimeout(close, action ? TOAST.undoMs : TOAST.showMs);
     },
     close,
   };

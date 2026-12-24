@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronDown, Cloud, Laptop } from "lucide-react";
 import { track } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
-import type { Action } from "@/state/store";
+import type { Action } from "@/state/actions";
 import type { CloudPlanSnapshot } from "../../electron/cloud-account.mjs";
 import { cloudColor } from "@/lib/cloud-look";
 import { t } from "@/lib/i18n";

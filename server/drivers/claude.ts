@@ -5,19 +5,19 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { homedir, tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 
-import { DATA_DIR, stripCredentialEnv, stripWorkspaceCredentialEnv } from "../config.ts";
+import { DATA_DIR } from "../config.ts";
 import { openStartupModelCatalog, startupRefreshNow, carryUnconfirmedModelCatalog, unconfirmedModelCatalog, writeStartupModelCache } from "../startup-model-catalog.ts";
 import { writeFileAtomicIfChanged } from "../atomic.ts";
-import { augmentedPath, findCliCandidates } from "../env-path.ts"; import { BASH_MAX_TIMEOUT_MS } from "../system-prompt.ts";
+import { findCliCandidates } from "../env-path.ts";
 import { boxAudienceKey, describeSpawnFailure, killCliTree } from "../procs.ts"; import { stopEngineTree, stopEngineTrees } from "../engine-stop.ts";
 import { execCliProbe } from "../cli-probe-cache.ts"; import { cliToLaunch, cliVersionProbe } from "../cli-version-probe.ts";
 import { claudeSignIn, readClaudeAccount, withClaudeAccountModels, type ClaudeAccountRead } from "./claude-sign-in.ts";
 import { CLAUDE_SESSION_TITLE, ClaudeInput, claudeSpawner, loadClaudeSdk, runClaudeOnce, withoutCanUseToolShadowedWarning, type ClaudeChild, type ClaudeQuery, type ClaudeQueryOptions, type SDKUserMessage } from "./claude-sdk.ts";
 import { ASK_SERVER, ASK_TOOL, claudeAskServer, claudeAsks, claudeCanUseTool, type Ask, type ClaudeAsks } from "./claude-asks.ts";
 import { projectMcpServers } from "./claude-project-mcp.ts";
-import { botSettingsFor, folderSettingsEnv, withBotSettings } from "./claude-bot-settings.ts"; import { withoutSessionNaming } from "./claude-session-naming.ts"; import { claudeHookSettings, resolveClaudeConfigDir, withUserClaudeHooks } from "./claude-hooks.ts"; import { launchesThroughWsl, wslStdioServer, wslWindowsProgram } from "../harness/wsl-launch.ts";
+import { botSettingsFor, folderSettingsEnv, withBotSettings } from "./claude-bot-settings.ts"; import { claudeHookSettings, resolveClaudeConfigDir, withUserClaudeHooks } from "./claude-hooks.ts"; import { launchesThroughWsl, wslStdioServer, wslWindowsProgram } from "../harness/wsl-launch.ts";
 import { claudeBilling, claudeCallUsage } from "./claude-billing.ts";
-import { claudeAuthFailure, claudeAuthRecovery, claudeOAuthExpired, readRefusalFrame, refusedSignedOut, type RefusalRead } from "./claude-auth-recovery.ts"; import { sumNativeTurnResults, type NativeTurnResult } from "./claude-turn-result.ts"; import { AWS_CREDENTIAL_ENV_KEYS, bedrockResultError, withBedrockCredentialError } from "./claude-bedrock-aws.ts";
+import { claudeAuthFailure, claudeAuthRecovery, claudeOAuthExpired, readRefusalFrame, refusedSignedOut, type RefusalRead } from "./claude-auth-recovery.ts"; import { sumNativeTurnResults, type NativeTurnResult } from "./claude-turn-result.ts"; import { bedrockResultError, withBedrockCredentialError } from "./claude-bedrock-aws.ts";
 import { CLAUDE_MODEL_ID, STATIC_CLAUDE_MODELS, claudeModelExtras, currentEngineCatalog, endpointContextWindowsField, endpointModelCatalog, withCliVersionGate } from "./claude-model-extras.ts";
 import { claudeOwnMcpOverHttp, withLoopbackNoProxy } from "./own-mcp-http.ts"; import { claudeAgentsMount, claudeToolSearchOn, claudeToolSearchSetting } from "./claude-tool-search.ts"; import { claudeDisabledNativeSkillRules, unusableBuiltIns } from "./claude-unusable-tools.ts"; import { claudeNativeDenies } from "./claude-tool-scope.ts"; import { shellOff } from "./shell-off.ts"; import { EMAIL_READ_TOOL_NAMES } from "../../shared/email.ts"; import { ICLOUD_CALENDAR_READ_TOOL_NAMES } from "../../shared/icloud-calendar.ts";
 import { claudeElicitations } from "./claude-elicitation.ts"; import { claudePrestartTools, type ClaudePrestartTools } from "./claude-prestart.ts"; import { claudeStartup, withMcpClock } from "./claude-startup.ts"; import { spawnContractDiff } from "./claude-spawn-contract.ts"; import { liveContextBreakdown } from "./claude-context-usage.ts";
@@ -56,6 +56,8 @@ import {
   probeLocalInjects,
   resolveInjectId,
 } from "./local-inject.ts";
+import { CLAUDE_ACCOUNT_ENV_KEYS, claudeEnvironment } from "./claude-environment.ts";
+import { classifyRead } from "../tool-reads.ts";
 import { appendNative } from "./native.ts";
 import type { KeepWarmContract } from "./claude-keepwarm.ts"; import { claudeForks } from "./claude-warm-summary.ts";
 import { BACKGROUND_CALL_TIMEOUT_MS, backgroundCallOptions, backgroundIsolated } from "./claude-background.ts"; import { CLAUDE_BUNDLED_SKILL_LISTING } from "./claude-bundled-skills.ts"; import { botBox } from "../bot-box/box.ts"; import { withEndpointFolder } from "./claude-endpoint-folder.ts";
@@ -72,22 +74,6 @@ import {
   type AskQuestion,
 } from "../../shared/ask-question.ts";
 
-/** Parent-session credentials/routing a named account must not inherit. */
-export const CLAUDE_ACCOUNT_ENV_KEYS = [
-  "CLAUDE_CODE_OAUTH_TOKEN",
-  "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
-  "CLAUDE_CODE_OAUTH_SCOPES",
-  "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
-  "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
-  "ANTHROPIC_BASE_URL",
-  "ANTHROPIC_CUSTOM_HEADERS",
-  "CLAUDE_CODE_USE_BEDROCK",
-  "CLAUDE_CODE_USE_VERTEX",
-  "CLAUDE_CODE_USE_FOUNDRY",
-] as const;
-
 export { resolveClaudeConfigDir } from "./claude-hooks.ts";
 
 /** What an error `result` says failed: its `errors` (2.1.295: "No conversation found with session ID: …"), else its
@@ -97,38 +83,6 @@ export function claudeResultError(frame: { errors?: unknown; result?: unknown; s
   if (errors.length) return errors.join("; ");
   if (typeof frame.result === "string" && frame.result.trim()) return claudeApiErrorMessage(frame, frame.result);
   return `Claude ended the turn with an error (${String((frame.subtype !== "success" && frame.subtype) || frame.terminal_reason || "unknown")}).`;
-}
-
-/** The CLI environment shared by auth probes and turns, so a probe never reports an API-key login
- * that the turn would strip. */
-export function claudeEnvironment(
-  model?: string | null,
-  source: NodeJS.ProcessEnv = process.env,
-  configDir?: string,
-  instanceEnvironment: NodeJS.ProcessEnv = {},
-  endpoint = false, bedrock = false, teamHomes = engineHomes.active(),
-): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { BASH_MAX_TIMEOUT_MS: String(BASH_MAX_TIMEOUT_MS), ...source, PATH: augmentedPath(), NPM_CONFIG_LOGLEVEL: "error" };
-  if (configDir?.trim()) env.CLAUDE_CONFIG_DIR = resolveClaudeConfigDir(configDir, env);
-  else if (env.CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = resolveClaudeConfigDir(undefined, env);
-  if (configDir?.trim() || endpoint || bedrock) {
-    for (const key of bedrock ? [...CLAUDE_ACCOUNT_ENV_KEYS, ...AWS_CREDENTIAL_ENV_KEYS] : CLAUDE_ACCOUNT_ENV_KEYS) {
-      // Subscription OAuth always comes from this account's own login, never the parent's.
-      if (key.startsWith("CLAUDE_CODE_OAUTH_") || key.endsWith("_FILE_DESCRIPTOR") || !Object.hasOwn(instanceEnvironment, key)) {
-        delete env[key];
-      }
-    }
-  }
-  // Security: on a Team Cloud each person's turns run on their own sign-in in their own engine home; a subscription
-  // token from the environment would run every member on one person's plan.
-  if (teamHomes) for (const key of CLAUDE_ACCOUNT_ENV_KEYS) if (key.startsWith("CLAUDE_CODE_OAUTH_")) delete env[key];
-  delete env.CLAUDECODE;
-  delete env.CLAUDE_CODE_ENTRYPOINT; withoutSessionNaming(env);
-  stripWorkspaceCredentialEnv(env);
-  const applied = applyClaudeInject(env, model);
-  // An inherited ANTHROPIC_API_KEY would flip a subscription login to pay-as-you-go.
-  if (!applied.injected && !instanceEnvironment.ANTHROPIC_API_KEY) stripCredentialEnv(env, ["ANTHROPIC_API_KEY"]);
-  return env;
 }
 
 /** Escape hatch: the bot inherits this machine's Claude Code setup (MCP servers, connectors,
@@ -1257,7 +1211,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
             }
             for (const b of Array.isArray(msg.content) ? msg.content : []) {
               if (b.type === "tool_use") {
-                emit({ ...base(threadId, currentTurnId()), type: "item.started", itemType: "tool", itemId: b.id, title: b.name, summary: commandSummary(b.input), input: toolDetailPreview(todoChecklist(b.name, b.input) ?? b.input) }); if (isOwnScreenToolName(b.name, ownScreen)) ownScreenToolIds.add(b.id);
+                emit({ ...base(threadId, currentTurnId()), type: "item.started", itemType: "tool", itemId: b.id, title: b.name, summary: commandSummary(b.input), input: toolDetailPreview(todoChecklist(b.name, b.input) ?? b.input), reads: classifyRead({ tool: b.name, args: b.input, cwd: session.turn?.input.cwd }) }); if (isOwnScreenToolName(b.name, ownScreen)) ownScreenToolIds.add(b.id);
                 subagents.start(b);
               }
             }
@@ -1284,7 +1238,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
             break;
           case "tool_progress":
             // Claude Code 2.1.306 sends one every 30 s while a tool runs: proof the turn is alive.
-            emit({ ...base(threadId, currentTurnId()), type: "item.updated", itemType: "tool" });
+            emit({ ...base(threadId, currentTurnId()), type: "item.updated", itemType: "tool", reads: "none" });
             break;
           case "result": {
             // A synthetic task-notification completion is not the submitted user turn's result.

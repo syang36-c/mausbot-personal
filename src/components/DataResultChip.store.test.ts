@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { createAppStore } from "@/state/app-store";
-import { initialState, reducer, type Action, type AppState, type Bot, type Message } from "@/state/store";
+import { initialState, reducer, type AppState, type Bot, type Message } from "@/state/store"; import type { Action } from "@/state/actions";
 import { StoreSourceContext, type StoreSource } from "@/state/store-context";
 import { DataResultChip } from "./DataResultChip";
 

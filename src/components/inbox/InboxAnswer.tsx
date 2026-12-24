@@ -40,14 +40,8 @@ function ApprovalAnswer({ row, threadId, asker }: AnswerProps) {
   );
 }
 
-function ReviewAnswer({ view, row }: AnswerProps) {
-  const { openInChat } = useInboxActions(view);
-  return (
-    <div className="space-y-2">
-      <p className="text-[13px] text-ink-secondary">{t("inbox.reviewInChat")}</p>
-      <button type="button" onClick={() => openInChat(row)} className={ASK_QUIET_ANSWER}><ExternalLink size={15} aria-hidden="true" />{t("inbox.action.openInChat")}</button>
-    </div>
-  );
+function ReviewAnswer() {
+  return <p className="text-[13px] text-ink-secondary">{t("inbox.reviewInChat")}</p>;
 }
 
 function settleCardRow(row: InboxRow): void {
@@ -70,14 +64,19 @@ function SignInAnswer({ row, threadId, asker }: AnswerProps) {
   return botId && threadId ? <SignInRequestCard botId={botId} botName={asker?.name ?? row.from.name} color={asker?.color} threadId={threadId} message={asMessage(row)} onSettled={() => settleCardRow(row)} /> : null;
 }
 
-function DoneButton({ view, row }: AnswerProps) {
-  const { run } = useInboxActions(view);
-  if (row.tab !== "info" && !wordsAsk(row)) return null;
-  return <button type="button" data-inbox-action="done" onClick={() => run(row, "done")} className={ASK_QUIET_ANSWER}><Check size={15} aria-hidden="true" />{t("common.done")}</button>;
+function LineActions({ view, row }: Pick<AnswerProps, "view" | "row">) {
+  const { run, openInChat } = useInboxActions(view);
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      <button type="button" data-inbox-open-chat onClick={() => openInChat(row)} className={ASK_QUIET_ANSWER}><ExternalLink size={15} aria-hidden="true" />{t("inbox.action.openInChat")}</button>
+      {(row.tab === "info" || wordsAsk(row)) && (
+        <button type="button" data-inbox-action="done" onClick={() => run(row, "done")} className={ASK_QUIET_ANSWER}><Check size={15} aria-hidden="true" />{t("common.done")}</button>
+      )}
+    </div>
+  );
 }
 
-function ReplyAnswer(props: AnswerProps) {
-  const { view, row, asker } = props;
+function ReplyAnswer({ view, row, asker }: AnswerProps) {
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -103,7 +102,6 @@ function ReplyAnswer(props: AnswerProps) {
         onSend={(text) => void send(text)} sending={sending} multiline />
       {failed && <AskError>{failed}</AskError>}
       {row.replyPrivate && <p data-inbox-reply-private className="text-[12px] leading-4 text-ink-secondary">{t("inbox.reply.cantPost", { name: row.from.name })}</p>}
-      <DoneButton {...props} />
     </div>
   );
 }
@@ -116,10 +114,10 @@ const ANSWERS: Record<InboxAnswerKind, (props: AnswerProps) => ReactNode> = {
   "sign-in": SignInAnswer,
   connect: ConnectAnswer,
   reply: ReplyAnswer,
-  none: DoneButton,
+  none: () => null,
 };
 
 export function InboxAnswer({ kind, view, row, asker }: { kind: InboxAnswerKind; view: InboxView; row: InboxRow; asker?: Bot }) {
   const Answer = ANSWERS[kind];
-  return <div data-inbox-answer-kind={kind}><Answer key={row.id} view={view} row={row} threadId={answerThread(view, row)} asker={asker} /></div>;
+  return <div data-inbox-answer-kind={kind}><Answer key={row.id} view={view} row={row} threadId={answerThread(view, row)} asker={asker} /><LineActions view={view} row={row} /></div>;
 }

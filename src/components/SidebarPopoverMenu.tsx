@@ -239,6 +239,7 @@ export function SidebarPopoverMenu({
   triggerTitle,
   triggerLabel,
   triggerTour,
+  triggerTabIndex,
   onOpenChange,
   renderTrigger,
   width,
@@ -255,6 +256,7 @@ export function SidebarPopoverMenu({
   /** the trigger's own name, when it says more than the menu's */
   triggerLabel?: string;
   triggerTour?: string;
+  triggerTabIndex?: number;
   onOpenChange?: (open: boolean) => void;
   renderTrigger: (state: { open: boolean }) => React.ReactNode;
 }) {
@@ -533,6 +535,7 @@ export function SidebarPopoverMenu({
     >
       <button
         ref={triggerRef}
+        tabIndex={triggerTabIndex}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}

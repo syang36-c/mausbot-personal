@@ -1,4 +1,4 @@
-import { BellDot, CircleAlert, Clock3, Loader2 } from "lucide-react";
+import { Circle, Clock3, Loader2 } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import type { AppState, Bot, Group, GroupTask, Task } from "@/state/store";
 import { botShowsUnread } from "@/lib/bot-unread";
@@ -49,14 +49,14 @@ describe("header activity", () => {
     expect(attentionTriggerLabel(2)).toBe(t("attention.titleCount", { count: 2 }));
   });
 
-  it("marks running or queued work and leaves unread alone", () => {
+  it("marks running work and leaves unread and a queue alone", () => {
     expect(attentionHasRunningWork([entry({ unread: true })])).toBe(false);
     expect(attentionHasRunningWork([entry({ activity: "waiting-on-you" })])).toBe(false);
     expect(attentionHasRunningWork([entry({ activity: "waiting-on-you", busy: true })])).toBe(false);
-    expect(attentionHasRunningWork([entry({ activity: "waiting-on-you", busy: true, queued: true })])).toBe(true);
+    expect(attentionHasRunningWork([entry({ activity: "waiting-on-you", busy: true, queued: true })])).toBe(false);
     expect(attentionHasRunningWork([entry({ activity: "working" })])).toBe(true);
     expect(attentionHasRunningWork([entry({ busy: true })])).toBe(true);
-    expect(attentionHasRunningWork([entry({ queued: true })])).toBe(true);
+    expect(attentionHasRunningWork([entry({ queued: true })])).toBe(false);
   });
 });
 
@@ -288,11 +288,12 @@ describe("cross-bot pinned threads", () => {
 });
 
 describe("attentionRowStatus", () => {
-  it("flags a waiting-on-you task active with the CircleAlert icon", () => {
+  it("flags a waiting-on-you task active with the green dot", () => {
     const status = attentionRowStatus({ threadId: "t", title: "T", createdAt: 0, queued: false, activity: "waiting-on-you" });
     expect(status.active).toBe(true);
     expect(status.label).toBe(t("task.waiting"));
-    expect(status.Icon).toBe(CircleAlert);
+    expect(status.Icon).toBe(Circle);
+    expect(status.colorClass).toBe("scale-[0.65] fill-current text-success");
   });
 
   it("flags a working task active with the spinning Loader2 icon", () => {
@@ -309,11 +310,12 @@ describe("attentionRowStatus", () => {
     expect(status.Icon).toBe(Clock3);
   });
 
-  it("flags an unread task active with the BellDot icon", () => {
+  it("flags an unread task active with the green dot", () => {
     const status = attentionRowStatus({ threadId: "t", title: "T", createdAt: 0, queued: false, unread: true });
     expect(status.active).toBe(true);
     expect(status.label).toBe(t("task.unread"));
-    expect(status.Icon).toBe(BellDot);
+    expect(status.Icon).toBe(Circle);
+    expect(status.colorClass).toBe("scale-[0.65] fill-current text-success");
   });
 
   it("marks a plain idle task inactive", () => {

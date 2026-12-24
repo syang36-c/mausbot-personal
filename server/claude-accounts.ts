@@ -8,7 +8,8 @@ import { DATA_DIR, persistableInstanceConfigs, type AppConfig } from "./config.t
 import type { InstanceConfig, InstanceConfigMap } from "./contracts.ts";
 import { addEndpointSchema } from "./openai-compat-endpoints.ts";
 import { customHeadersPatchSchema } from "./drivers/openai-compat-headers.ts";
-import { CLAUDE_ACCOUNT_ENV_KEYS, resolveClaudeConfigDir } from "./drivers/claude.ts";
+import { CLAUDE_ACCOUNT_ENV_KEYS } from "./drivers/claude-environment.ts";
+import { resolveClaudeConfigDir } from "./drivers/claude.ts";
 import { launchesThroughWsl, wslExecArgs } from "./harness/wsl-launch.ts";
 import { resolveCli } from "./procs.ts";
 

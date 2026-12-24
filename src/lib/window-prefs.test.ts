@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyWindowPref, reportWindowPrefs, windowPrefValues } from "./window-prefs";
 import { setFollowUpDefault } from "./follow-up";
-import { setFinishedNotifications, setNotificationFeed } from "./notification-preferences";
+import { setNotificationFeed } from "./notification-preferences";
 import { setPinnedCircles, setSidebarToolsLayout, setUniversalPins } from "./sidebar-preferences";
 import { setShowThreads } from "./thread-preferences";
 import { setColorUserBubbles } from "./user-bubble-preference";
@@ -64,7 +64,6 @@ describe("window preferences", () => {
     ["pinned pages", () => setWebPanels([])],
     ["follow-up", () => setFollowUpDefault("queue")],
     ["notification feed", () => setNotificationFeed(false)],
-    ["finished notifications", () => setFinishedNotifications(false)],
   ])("tells the server when Settings changes %s", async (_name, change) => {
     vi.useFakeTimers();
     const fetched = vi.fn(async () => new Response("{}"));

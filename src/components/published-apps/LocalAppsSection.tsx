@@ -6,7 +6,7 @@ import type { LocalApp } from "../../../shared/local-apps";
 import { t } from "@/lib/i18n";
 import { changeLocalApp, hideLocalApp, loadLocalApps, openLocalApp, removeLocalApp, useLocalApps } from "@/lib/local-apps";
 import { addLocalAppToDesktop, installLocalApp, removeLocalAppFromDesktop, uninstallLocalApp, useAppInstall } from "@/lib/local-app-install";
-import type { Action, AppState } from "@/state/store";
+import type { AppState } from "@/state/store"; import type { Action } from "@/state/actions";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { desktopFailedText, LocalAppCard, type InstallActions } from "./LocalAppCard";
 

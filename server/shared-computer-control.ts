@@ -22,6 +22,10 @@ export class SharedComputerControl {
   constructor(resources: TurnResources, holderName: (owner: TurnOwner) => string | undefined = () => undefined) {
     this.resources = resources; this.holderName = holderName;
   }
+  /** Whether any bot, of this computer or lent, has the screen now. */
+  inUse(): boolean {
+    return this.resources.holder(HOST) !== undefined;
+  }
   /** Undefined when the screen is now this call's; otherwise the plain reason it is not. */
   acquire(id: string): string | undefined {
     const owner = { threadId: `${SHARED}${id}`, generation: id };

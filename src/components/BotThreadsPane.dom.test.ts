@@ -246,7 +246,7 @@ describe("the threads pane beside the sidebar", () => {
     if (folder.getAttribute("aria-expanded") === "false") flushSync(() => folder.click());
     expect([...row("a-earlier").querySelectorAll(".text-ink")].map(node => node.textContent)).toContain("Needs you");
     flushSync(() => folder.click());
-    expect(folder.querySelector(".text-ink")?.textContent).toBe("Needs you");
+    expect([...folder.querySelectorAll("[data-status-mark]")].map((mark) => mark.getAttribute("data-status-mark"))).toEqual(["needs"]);
     expect(folder.getAttribute("aria-label")).toContain("Needs you");
   });
 

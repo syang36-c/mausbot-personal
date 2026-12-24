@@ -3,7 +3,7 @@ import { sidebarThreadAttention } from "@/lib/sidebar-attention";
 import { newestWaitingHandoff } from "@/lib/handoff";
 import { openPersonWait, overtakenQuestions, restingOnPerson } from "../../shared/person-wait";
 import { visibleMessages } from "./snapshot-navigation";
-import type { Action, AppState, Bot } from "./store";
+import type { AppState, Bot } from "./store"; import type { Action } from "./actions";
 import { captureNoticeText } from "@/lib/kb-capture-notice";
 import type { NotificationOpenTarget } from "@/lib/notify";
 import { WAITING_KINDS, type NotifyKind } from "../../shared/notification";
@@ -192,7 +192,12 @@ export function openNotificationTarget(
 ): void {
   if ("kbPath" in target) dispatch({ type: "showKb", path: target.kbPath });
   else if ("capture" in target) dispatch({ type: "notice", notice: { kind: "note", botName: null, text: captureNoticeText(target) } });
-  else openThread(dispatch, target, state, threadsShown);
+  else if ("botId" in target) openThread(dispatch, target, state, threadsShown);
+  // A todo popup or banner names a chat without its bot, or nothing but the todo.
+  else if (target.threadId) {
+    if (openThread(dispatch, { botId: "", threadId: target.threadId }, state, threadsShown) && target.messageId) dispatch({ type: "focusMessage", threadId: target.threadId, messageId: target.messageId });
+  }
+  else dispatch({ type: "showTodos", todoId: target.todoId });
 }
 
 /** The one way a click on a bot's message reaches its thread, wherever the thread is and whoever started it: a room's, or

@@ -13,11 +13,6 @@ export function openAsksOf(bot: Pick<UnreadBot, "tasks">): number {
   return (bot.tasks ?? []).reduce((sum, task) => sum + (task.openAsks ?? 0), 0);
 }
 
-/** What one bot adds to the unread count: one while it shows unread, or each ask waiting in it when they are more. */
-export function botUnreadCount(bot: UnreadBot): number {
-  return Math.max(botShowsUnread(bot) ? 1 : 0, openAsksOf(bot));
-}
-
 const SHOWN_COUNT = /^\(\d+\) /;
 
 /** Puts the count in front of the page's own title, in place of a count shown before. */

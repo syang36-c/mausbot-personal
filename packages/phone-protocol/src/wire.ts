@@ -2,7 +2,7 @@
  * here is one the server emits in every response and SSE frame that carries
  * the shape. */
 import type { PresenceFrame } from "./team-presence.ts"; import type { DefaultGroupKind, DepartmentMetaSnapshot } from "./departments.ts"; import type { BoardItemFrame } from "./board.ts"; import type { KbFrame } from "./kb-capture.ts"; import type { HandoffCardFields } from "./sign-in-request.ts";
-import type { DataBroadcast } from "./data-surface.ts";
+import type { DataBroadcast } from "./data-surface.ts"; import type { TodoAlerts } from "./todo.ts";
 import type { OutboundCall } from "./outbound.ts";
 import type { ApprovalMode } from "./approval-mode.ts";
 import type { ToolScope } from "./tool-scope.ts"; import type { ToolGroup } from "./tool-groups.ts";
@@ -28,7 +28,7 @@ import type { AutomationLine, RoutineRunCardData } from "./routine-run.ts";
 import type { WidgetPayload } from "./widget.ts"; import type { HomeWidget } from "./home-widget.ts";
 import type { AppFromRef, AppPayload, AppPointedRef } from "./app.ts";
 import type { GroupGoalRunCardData } from "./group-goal-run.ts"; import type { BurstCardData } from "./burst.ts"; import type { RuntimeEvent, SubagentRecord } from "./runtime-events.ts";
-import type { NotificationLogEntry } from "./notification.ts";
+import type { NotificationLogEntry } from "./notification.ts"; import type { TodoCard } from "./todo.ts";
 import type { Routine, RoutineRun } from "./routines.ts";
 import type { WebhookAttempt, WebhookTrigger } from "./webhooks.ts";
 import type { PublishedPageCard } from "./published-page.ts";
@@ -328,6 +328,8 @@ export interface WireBot extends DefaultBotFields, BotAccessFields {
   alwaysAllow?: string[];
   /** Speak this bot's replies aloud as they settle, without being asked. */
   speakReplies?: boolean;
+  seesTodos?: boolean; // Whether this bot sees the person's to-do list. Absent means it does.
+  todoWrites?: "direct" | "confirm" | "none"; // Server-derived: its to-do writes apply at once, after a press, or not at all.
   /** How replies are shaped. Absent = "default". */
   replyStyle?: ReplyStyle;
   /** This bot's own voice id, so a room of bots doesn't sound like one person. */ voice?: string; /** Playback speed; absent follows the installation's setting. */ voicePlaybackRate?: number;
@@ -449,7 +451,9 @@ export interface WireMessage extends ServerTextLine, HelperIntroField, SetupCard
   roomRequest?: { id: string; phase: "request" | "result" };
   id: string;
   role: "bot" | "user";
-  kind: "text" | "options" | "activity" | "screen" | "connector" | "secret" | "signin" | "routine.run" | "goal.run" | "burst" | "digest" | "compaction" | "call" | "widget" | "app" | "subagent";
+  kind: "text" | "options" | "activity" | "screen" | "connector" | "secret" | "signin" | "routine.run" | "goal.run" | "burst" | "digest" | "compaction" | "call" | "widget" | "app" | "subagent" | "todo";
+  /** kind "todo": the card; `text` reads on its own for clients that do not know the kind. */
+  todo?: TodoCard; /** On the person's line: a to-do was asked for, or said to be noted, and none was written. */ todoMissed?: true;
   subagent?: SubagentRecord;
   text?: string;
   digest?: TurnDigest;
@@ -487,7 +491,7 @@ export interface WireMessage extends ServerTextLine, HelperIntroField, SetupCard
   /** user rows sent by an app's ui/message: the app row that sent them. Every client draws "Sent from <title>". */
   fromApp?: AppFromRef;
   /** user rows sent with parts of a bot's page the person pointed at in the preview: what each chip said. */
-  pointed?: AppPointedRef[];
+  pointed?: AppPointedRef[]; /** The person sent a page of their browser with the line. */ attachedPage?: true;
   connector?: ConnectorCardData;
   secret?: SecretRequestCardData;
   /** signin rows: the bot asked the person to sign in to a site themselves. */
@@ -956,6 +960,7 @@ export type ServerFrame =
   | { kind: "bot"; bot: WireBot; /** Only on a stream opened with `?frames=thread`: `bot.tasks` holds just the changed threads; keep the rest. */ tasksPartial?: true }
   | { kind: "group"; group: WireGroup }
   | { kind: "notify"; notification: NotificationLogEntry }
+  | { kind: "todos"; todoSeq: number } | { kind: "todo.alerts"; data: TodoAlerts }
   | { kind: "notifications.read"; threadId: string; ids: string[] }
   | { kind: "group.deleted"; groupId: string }
   | { kind: "routine"; routine: Routine }

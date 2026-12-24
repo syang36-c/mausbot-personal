@@ -13,7 +13,7 @@ const sessionNow = vi.hoisted(() => ({ value: null as unknown }));
 import { forgetSharedSession } from "@/lib/session-reuse";
 vi.mock("@/lib/interface-mode", async (original) => ({ ...await original<typeof import("@/lib/interface-mode")>(), useAdvancedMode: () => mode.advanced }));
 vi.mock("@/lib/session", async (original) => ({ ...await original<typeof import("@/lib/session")>(), readSessionState: async () => sessionNow.value }));
-const { SidebarFooterNav } = await import("./SidebarFooterNav");
+const { KbEntry } = await import("./kb/KbEntry");
 const { SidebarProfileMenu } = await import("./SidebarProfileMenu");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -35,8 +35,8 @@ async function simpleEntry() {
 }
 async function advancedEntry() {
   mode.advanced = true;
-  await mount(createElement(SidebarFooterNav, { density: "comfortable" }));
-  return host.querySelector<HTMLButtonElement>('[data-sidebar-nav="kb"]');
+  await mount(createElement(KbEntry, { className: "", iconSize: 16 }));
+  return host.querySelector<HTMLButtonElement>("[data-sidebar-kb]");
 }
 
 beforeEach(() => {
@@ -56,11 +56,26 @@ describe("Knowledge base entry", () => {
     expect(dispatch).toHaveBeenCalledWith({ type: "showKb" });
   });
 
-  it("opens the knowledge base from Advanced's tools", async () => {
+  it("opens the knowledge base from the top of Advanced's sidebar", async () => {
     const entry = await advancedEntry();
     expect(entry?.getAttribute("aria-label") ?? entry?.textContent).toContain("Knowledge base");
     await act(async () => entry!.click());
     expect(dispatch).toHaveBeenCalledWith({ type: "showKb" });
+  });
+
+  it("has it in Advanced's account menu too, for the pages with no chat header", async () => {
+    mode.advanced = true;
+    const menu = async () => {
+      await mount(createElement(SidebarProfileMenu));
+      await act(async () => host.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!.click());
+      return document.querySelector<HTMLElement>('[data-menu-key="kb"]');
+    };
+    const entry = await menu();
+    await act(async () => entry!.click());
+    expect(dispatch).toHaveBeenCalledWith({ type: "showKb" });
+    act(() => root.unmount()); root = createRoot(host);
+    sessionNow.value = member; forgetSharedSession();
+    expect(await menu()).toBeNull();
   });
 
   it("has no entry for a member or off the desktop, in either layout", async () => {

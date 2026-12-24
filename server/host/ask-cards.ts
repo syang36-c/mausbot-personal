@@ -391,12 +391,13 @@ export function createAskCards(deps: AskCardsDeps) {
 
   /** A bot's own reply in its own chat ended on a NEEDS INPUT line: the line becomes a question card the person taps or
    * answers in words, as their next message there. */
-  function ownQuestion(botId: string, threadId: string, turnId: string): void {
+  function ownQuestion(botId: string, threadId: string, turnId: string): string | undefined {
     if (deps.runningIn(threadId).some((node) => node.parentId && !node.groupId && node.botId === botId)) return;
     const reply = store.activePath(threadId).findLast((message) => message.role === "bot" && message.kind === "text" && message.turnId === turnId);
     const question = reply ? needsInputQuestion(reply.text ?? "") : undefined;
     if (!reply || question === undefined) return;
-    questionCard({ id: `${botId}-${turnId}`, threadId, botId, executions: 1, createdAt: reply.at, startedAt: reply.at } as HandoffView, question);
+    const asked = questionCard({ id: `${botId}-${turnId}`, threadId, botId, executions: 1, createdAt: reply.at, startedAt: reply.at } as HandoffView, question);
+    return asked ? withDefault(question).question : undefined;
   }
 
   return { park, remind, decided, closed, askedAgain, answerParked, answeredInWords, typed, ownQuestion, showWaitingOnPersonChip, settleWaitingOnPersonChips, showWaitingOnCardChip, settleWaitingOnCardChip, reopenWaitingOnCardChip };

@@ -3,7 +3,7 @@ import { Activity, Pin, PinOff } from "lucide-react";
 import { useRef, useState, type Dispatch } from "react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
-import type { Action } from "@/state/store";
+import type { Action } from "@/state/actions";
 import { setAttentionPinned, useAttentionPinned } from "./inbox/attention-pinned";
 import { MENU_SHEET } from "./menu-recipe";
 import { attentionHasRunningWork, attentionJumpAction, attentionTriggerLabel, AttentionThreadRows, type AttentionThread } from "./SidebarBotActivity";

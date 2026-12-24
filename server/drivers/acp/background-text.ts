@@ -4,7 +4,7 @@ import type { ModelCatalog, TextGenerationOptions, TextGenerationUsage } from ".
 import type { BoxSpawnOptions, killCliTree, spawnCli } from "../../procs.ts";
 import { engineFolder } from "../../harness/wsl-launch.ts";
 import { acpModelOption } from "./config-options.ts";
-import type { AcpSupport } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 
 export const BACKGROUND_TEXT_TIMEOUT_MS = 120_000;
 export const BACKGROUND_TEXT_MAX_CHARS = 200_000;

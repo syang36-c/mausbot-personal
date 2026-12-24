@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Action, Bot, Message } from "@/state/store";
+import type { Bot, Message } from "@/state/store"; import type { Action } from "@/state/actions";
 import type { RuntimeEvent } from "../../shared/runtime-events";
 
 const api = vi.hoisted(() => vi.fn());

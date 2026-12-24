@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { openBotRow } from "@/state/thread-navigation";
 import { setTeamChats } from "@/state/team-chats";
-import { sidebarAttentionLabel, sidebarBotAttention, sidebarSectionAttention } from "./sidebar-attention";
+import type { Group } from "@/state/store";
+import { botMark, roomMark, sidebarBotAttention } from "./sidebar-attention";
 
 describe("compact bot attention", () => {
   const idle = { threadId: "home", busy: false };
@@ -42,42 +43,22 @@ describe("compact bot attention", () => {
   });
 });
 
-describe("collapsed sidebar attention", () => {
-  it("keeps unread chats and approval waits visible at the section level", () => {
-    const attention = sidebarSectionAttention(
-      [
-        { unread: true, activity: "waiting-on-you" },
-        { busy: true, activity: "working" },
-      ],
-      [{ unread: true }, { busyBotId: "writer" }],
-    );
+describe("the one mark", () => {
+  const bots = [{ id: "writer", activity: "waiting-on-you" as const }, { id: "coder", activity: "working" as const }];
+  const room = { id: "room", threadId: "main", name: "Room", memberIds: ["writer", "coder"] } as unknown as Group;
 
-    expect(attention).toEqual({ unread: 2, waiting: 1, working: 2, needsYou: 2 });
-    expect(sidebarAttentionLabel(attention)).toBe(
-      "1 waiting for you, 2 unread, 2 working",
-    );
+  it("marks a room waiting or working, and a wait wins", () => {
+    expect(roomMark({ ...room, busyBotId: "coder" }, bots)).toBe("working");
+    expect(roomMark({ ...room, busyBotId: "writer" }, bots)).toBe("needs");
+    expect(roomMark({ ...room, unread: true, working: true }, bots)).toBe("needs");
+    expect(roomMark(room, bots)).toBeNull();
   });
 
-  it("does not count a waiting bot twice as working", () => {
-    expect(
-      sidebarSectionAttention([{ busy: true, activity: "waiting-on-you" }], []),
-    ).toEqual({ unread: 0, waiting: 1, working: 0, needsYou: 1 });
+  it("counts a routine run as working", () => {
+    expect(botMark({ tasks: [{ routineRunId: "run", busy: true }] })).toBe("working");
   });
 
-  it("counts background waits before work and merges unread threads per bot", () => {
-    expect(sidebarSectionAttention([
-      { activity: "idle", tasks: [{ activity: "waiting-on-you" }, { busy: true, unread: true }] },
-      { activity: "idle", tasks: [{ activity: "working" }, { busy: true }] },
-      { tasks: [{ activity: "waiting-on-you", archivedAt: 1 }, { busy: true, routineRunId: "run" }] },
-      { tasks: [{ busy: true, archivedAt: 1 }] },
-    ], [])).toEqual({ unread: 1, waiting: 1, working: 2, needsYou: 1 });
-  });
-
-  it("counts each row that needs the person once, though a waiting bot is unread too", () => {
-    const attention = sidebarSectionAttention(
-      [{ unread: true, activity: "waiting-on-you" }, { unread: true }, { unread: true }, { activity: "waiting-on-you" }, { busy: true }],
-      [{ unread: true }],
-    );
-    expect(attention).toMatchObject({ unread: 4, waiting: 2, needsYou: 5 });
+  it("gives a read, finished reply no mark", () => {
+    expect(botMark({ unread: false, busy: false, activity: "idle", tasks: [{ unread: false, busy: false, activity: "idle" }] })).toBeNull();
   });
 });

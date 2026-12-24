@@ -10,7 +10,7 @@ import { saveOrChatAlone } from "@/lib/chat-alone";
 import { askResetBridge } from "@/lib/desktop";
 import { t } from "@/lib/i18n";
 import { api } from "@/state/api";
-import { currentTaskBot, type Action, type Bot, type Message } from "@/state/store";
+import { currentTaskBot, type Bot, type Message } from "@/state/store"; import type { Action } from "@/state/actions";
 import { approvalModeFor } from "../../shared/approval-mode";
 import { turnStartCount } from "./stop-turn";
 

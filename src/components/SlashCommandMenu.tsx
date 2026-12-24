@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { BookOpen, GitFork, MessageCircleQuestion, Sparkles, Target } from "lucide-react";
+import { BookOpen, GitFork, ListTodo, MessageCircleQuestion, Sparkles, Target } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { ComposerSlashCommand } from "@/lib/composer-commands";
@@ -48,6 +48,8 @@ export function SlashCommandMenu({ listId, listRef, motion, commands, highlight,
               <Target size={15} aria-hidden="true" />
             ) : command.id === "fork" ? (
               <GitFork size={15} aria-hidden="true" />
+            ) : command.id === "todo" ? (
+              <ListTodo size={15} aria-hidden="true" />
             ) : command.id === "btw" ? (
               <MessageCircleQuestion size={15} aria-hidden="true" />
             ) : (

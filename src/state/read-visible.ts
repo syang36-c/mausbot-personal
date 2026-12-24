@@ -1,6 +1,6 @@
 import { botShowsUnread } from "@/lib/bot-unread";
 import { shownChatIsUnread } from "@/lib/shown-chat-unread";
-import type { Action, AppState, BotAnnouncement, Group } from "./store";
+import type { AppState, BotAnnouncement, Group } from "./store"; import type { Action } from "./actions";
 import { serverFetch } from "@/lib/relay-server";
 import { roomFeedShows } from "@/lib/room-feed";
 import { getAgentAtelierOpen, hasWorkspaceSelection } from "@/lib/external-agents-store";

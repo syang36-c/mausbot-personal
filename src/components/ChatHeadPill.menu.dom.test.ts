@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Action, Bot, Task } from "@/state/store";
+import type { Bot, Task } from "@/state/store"; import type { Action } from "@/state/actions";
 
 const dispatch = vi.hoisted(() => vi.fn());
 const store = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));

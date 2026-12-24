@@ -27,6 +27,9 @@ import { MemoryLimitMark } from "./MemoryLimitMark";
 import { RenameTitle } from "./RenameTitle";
 import { threadReadOnly } from "./TeamSideSwitch";
 import type { TeamSide } from "@/state/team-side";
+import { markOf, topMark } from "@/lib/sidebar-attention";
+import { isWorking } from "./SidebarThreadRow";
+import { StatusMark } from "./StatusMark";
 
 /** The factory title a new conversation starts with. */
 const UNTITLED = "New thread";
@@ -49,7 +52,7 @@ function privacyLabelOf(privacy: ChatHeadPrivacy): string | null {
 }
 
 function ThreadMark({ tab }: { tab: ThreadTab }) {
-  if (tab.working) return <span role="img" aria-label={t("chat.activity.working")} className="size-1.5 shrink-0 animate-pulse rounded-full bg-success motion-reduce:animate-none" />;
+  if (tab.needs || tab.working) return <StatusMark mark={markOf(tab)} />;
   if (tab.pinned) return <span className="flex"><Pin size={12} role="img" aria-label={t("task.pinned")} className="text-ink-tertiary" /></span>;
   return null;
 }
@@ -114,7 +117,7 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
   const composerFocused = useComposerFocused(bot.threadId);
   const glance = composerFocused && !bot.busy ? COMPOSER_GLANCE : undefined;
   const activity = new Map(sidebarBotActivityTasks(bot, pendingQueued).map((task) => [task.threadId, task]));
-  const elsewhere = activityDot ? activity.size - Number(activity.has(bot.threadId)) : 0;
+  const elsewhere = activityDot ? topMark([...activity.values()].filter((task) => task.threadId !== bot.threadId).map((task) => markOf({ needs: task.activity === "waiting-on-you" || Boolean(task.unread), working: isWorking(task) }))) : null;
   const privacyLabel = privacyLabelOf(privacy);
   const PrivacyIcon = privacy ? PRIVACY_ICONS[privacy.kind] : Users;
   const active = desktopAdvanced ? bot.threadId : openTabId(bot);
@@ -130,7 +133,7 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
     : !title || title === UNTITLED ? t("task.untitledChat") : localizedTaskTitle(title);
   const profileLabel = t("chat.openProfileAria", { name: bot.name });
   const working = bot.busy ? t("chat.activity.working") : null;
-  const elsewhereLabel = elsewhere > 0 ? t("task.otherActivity", { count: elsewhere }) : null;
+  const elsewhereLabel = elsewhere && t("task.otherActivity", { count: activity.size - Number(activity.has(bot.threadId)) });
   const tabs = useMemo(() => (switcher ? desktopAdvanced ? stripTabs(bot, true) : threadTabs(bot) : []), [desktopAdvanced, switcher, bot.id, bot.threadId, bot.switchingTo, bot.mainThreadId, bot.tasks, bot.busy]);
   const dispatch = useStoreDispatch();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -186,7 +189,7 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
           <span className="sr-only">{privacyLabel}</span>
         </span>
       )}
-      {elsewhere > 0 && <span data-chathead-elsewhere aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent" />}
+      {elsewhere && <span data-chathead-elsewhere="" className="flex"><StatusMark mark={elsewhere} label="" /></span>}
     </>
   );
   const toastView = <UndoToast toast={toast} onDone={() => setToast(null)} />;
@@ -216,8 +219,7 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
       key: `thread:${tab.threadId}`, label: tabTitle(tab), title: tabTitle(tab), checked: selected,
       value: switching ? t("chat.switchingThread") : at ? threadUpdatedLabel(at, now) : undefined,
       trailing: <span className="flex items-center gap-2">
-        {switching ? <LoaderCircle size={12} aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : status ? <status.Icon size={14} role="img" aria-label={status.label} className={cn("text-accent", status.colorClass)} /> : <ThreadMark tab={tab} />}
-        {activeTask?.unread && status?.label !== t("task.unread") && <span role="img" aria-label={t("task.unread")} className="size-1.5 rounded-full bg-accent" />}
+        {switching ? <LoaderCircle size={12} aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : status ? <status.Icon size={14} role="img" aria-label={status.label} className={status.colorClass} /> : <ThreadMark tab={tab} />}
         {selected && <Check size={16} aria-hidden="true" />}
       </span>,
       onSelect: () => { if (!selected || (desktopAdvanced && pending)) dispatch({ type: "switchTask", botId: bot.id, threadId: tab.threadId }); },

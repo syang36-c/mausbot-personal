@@ -7,6 +7,8 @@ import { isToolStep } from "@/lib/activity-runs";
 import type { CheckBackLine as Line } from "../../shared/check-back";
 
 const api = vi.fn(async (..._args: unknown[]) => ({ ok: true }));
+const dispatch = vi.fn();
+vi.mock("@/state/store-select", () => ({ useStoreDispatch: () => dispatch }));
 vi.mock("@/state/store", () => ({ api: (...args: unknown[]) => api(...args) }));
 const { CheckBackLine, checkBackWhen } = await import("./CheckBackLine");
 
@@ -57,6 +59,14 @@ it("says what happened once it ran, was cancelled or could not start, with nothi
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("says an old reminder moved to the to-dos, with a way to open it", async () => {
+  const host = await draw(line({ status: "moved", remind: true, todoId: "t1" }));
+  expect(host.textContent).toContain("Moved to your to-dos");
+  expect(host.textContent).not.toContain("remind");
+  await act(async () => { host.querySelector("button")!.click(); });
+  expect(dispatch).toHaveBeenCalledWith({ type: "showTodos", todoId: "t1" });
 });
 
 it("reads today's time alone and a date beyond the week", () => {

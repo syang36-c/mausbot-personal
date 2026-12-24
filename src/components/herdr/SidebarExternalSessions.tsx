@@ -2,12 +2,13 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { createPortal } from "react-dom";
 import { Bot as BotIcon, Check, ChevronsDownUp, ChevronsUpDown, EyeOff, Folder, FolderOpen, FolderPlus, MoreVertical, Network, Pencil, Plug, Plus, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { AgentBrandIcon, AgentStatusRing } from "@/components/herdr/AgentBrandIcon";
+import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
+import { StatusMark } from "@/components/StatusMark";
 import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
 import { rowSelectedSurface } from "@/components/SidebarRowMarkers";
 import { SIMPLE_ROW_FOCUS, watchSidebarSelection } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
-import {
+import { agentMark, agentsMark,
   compactSidebarRowTitle,
   compareExternalAgents,
   formatRelativeAge,
@@ -422,9 +423,7 @@ function ProjectList({
                   <span dir="auto" className="min-w-0 flex-1 truncate text-[11px] text-ink-tertiary">
                     {group.cwd && sharedNames.has(group.folderName.toLowerCase()) ? `${group.machine === "win32" ? "Windows" : "WSL"} · ${shortenAgentHomePath(group.cwd) ?? group.cwd}` : ""}
                   </span>
-                  {group.status.hasActiveRing && (
-                    <AgentStatusRing attention={group.status.attention} unreadDone={group.status.unreadDone} size={12} className="shrink-0" />
-                  )}
+                  <StatusMark mark={agentsMark(group.agents)} />
                 </button>
                 <button
                   type="button"
@@ -534,7 +533,7 @@ const ProjectIcon = memo(function ProjectIcon({ agent, active, handleOpenAgent }
     >
       <span className="flex items-center gap-1">
         <AgentBrandIcon program={agent.program} source={agent.source} size={17} />
-        <AgentStatusRing attention={agent.attention} unreadDone={agent.unreadDone || agent.attention === "done"} />
+        <StatusMark mark={agentMark(agent)} />
       </span>
       <span className="w-full truncate text-[11px] leading-4">{agent.title}</span>
     </button>
@@ -553,8 +552,7 @@ const ProjectAgentRow = memo(function ProjectAgentRow({ agent, active, handleOpe
   menu: ProjectMenu | null;
   setMenu: (menu: ProjectMenu | null) => void;
 }) {
-  const isUnreadDone = Boolean(agent.unreadDone) || agent.attention === "done";
-  const showRing = agent.attention === "working" || agent.attention === "blocked" || agent.attention === "error" || isUnreadDone;
+  const mark = agentMark(agent);
   const bindCwd = agent.cwd ?? cwd;
   const ownTerminal = agent.source === "herdr" && Boolean(agent.terminalId);
   const title = compactSidebarRowTitle(agent, folderName);
@@ -597,13 +595,13 @@ const ProjectAgentRow = memo(function ProjectAgentRow({ agent, active, handleOpe
       >
         <AgentBrandIcon program={agent.program} source={agent.source} size={14} className="shrink-0" />
         {agent.hasSwarm && <Network size={14} aria-label={t("externalAgents.sessions.swarm")} className="shrink-0 text-accent-text" />}
-        <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-normal text-ink-secondary group-hover/row:text-ink")}>
+        <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active ? "font-semibold text-ink" : "font-normal text-ink-secondary group-hover/row:text-ink")}>
           {title}
         </span>
         {/* On hover the row's own actions take the place of its status, as in Antigravity. */}
         <span className={cn("shrink-0", items.length > 0 && "group-hover/row:invisible group-focus-within/row:invisible")}>
-          {showRing ? (
-            <AgentStatusRing attention={agent.attention} unreadDone={isUnreadDone} size={12} />
+          {mark ? (
+            <StatusMark mark={mark} />
           ) : (
             <span className="text-[12px] text-ink-tertiary tabular-nums"><AgentAge updatedAt={agent.updatedAt} /></span>
           )}

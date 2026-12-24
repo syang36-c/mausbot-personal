@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ATTACHMENTS_DIR } from "./attachments.ts";
-import { chatFollowups, saveChatFollowup } from "./message-db.ts";
+import { chatFollowups, saveChatFollowup } from "./message-db-followups.ts";
 import { killCliTree } from "./procs.ts";
 import {
   cancelSteeredMessage,
@@ -276,13 +276,13 @@ describe("steer-queue module", () => {
     const store = fakeStore([bot]);
     const run = vi.fn();
     const pointed = [{ appId: "", label: "an area on example.com", picture: "example.com-area-0a1b2c3d.png" }];
-    queueSteeredMessage(bot.id, bot.threadId, "make this green", { pointedRefs: pointed });
+    queueSteeredMessage(bot.id, bot.threadId, "make this green", { pointedRefs: pointed, attachedPage: true });
     const [row] = chatFollowups("bot").filter((each) => each.threadId === bot.threadId);
     expect(queuedPointed(row!.payload)).toEqual({ pointed });
     restoreSteeredMessages();
     bot.busy = false;
     drainSteeredMessages(store, run);
-    expect(store.messages.find((message) => message.text === "make this green")).toMatchObject({ pointed });
+    expect(store.messages.find((message) => message.text === "make this green")).toMatchObject({ pointed, attachedPage: true });
   });
 
   it("keeps a call's id on the line it drains, also after a restart", () => {

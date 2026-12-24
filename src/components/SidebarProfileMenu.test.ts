@@ -16,7 +16,7 @@ import {
   switchPlaceOffered,
   resetsIn,
   simpleUpdateTop,
-  accountDot,
+  accountNeedsYou,
   accountLabel,
   toolMenuItems,
   type PlanUsageWindows,
@@ -224,11 +224,12 @@ describe("the Devices row", () => {
     expect(sub({ kind: "portal" }, "studio.example.com")).toBe("Signed in through your organization");
   });
 
-  it("is one row, dotted green while a phone is connected, that opens Devices", () => {
+  it("is one row, dotted only while a phone needs attention, that opens Devices", () => {
     const open = vi.fn();
     const row = phoneDevicesItem({ kind: "paired", count: 1, connected: true }, "This computer", open);
     expect([row.key, row.label]).toEqual(["phone-devices", "Devices"]);
-    expect(row.trailing).toBeTruthy();
+    expect(row.trailing).toBeUndefined();
+    expect(phoneDevicesItem({ kind: "attention", count: 1 }, "This computer", open).trailing).toBeTruthy();
     expect(phoneDevicesItem({ kind: "none" }, "This computer", open).trailing).toBeUndefined();
     row.onSelect();
     expect(open).toHaveBeenCalledOnce();
@@ -419,10 +420,7 @@ describe("Announcements in the profile menu", () => {
     expect(rows.filter((item) => item.separatorBefore).map((item) => item.key)).toEqual(["update"]);
   });
 
-  it("raises the avatar's dot in the accent colour, and names it on the button, while an announcement is new", () => {
-    expect(accountDot({ automationsNeedYou: false, update: null, move: null, announcements: true })).toBe("accent");
-    expect(accountDot({ automationsNeedYou: false, update: "news", move: null, announcements: true })).toBe("accent");
-    expect(accountDot({ automationsNeedYou: false, update: null, move: null, announcements: false })).toBeNull();
+  it("names a new announcement on the button", () => {
     expect(accountLabel("Ada", { automationsNeedYou: false, update: null, announcements: true })).toBe("Ada · New announcements");
     expect(accountLabel("Ada", { automationsNeedYou: false, update: null })).toBe("Ada");
   });
@@ -558,17 +556,14 @@ describe("Simple mode's account menu", () => {
     expect(accountLabel("Omkar", { automationsNeedYou: false, update: null, move: null })).toBe("Omkar");
   });
 
-  it("raises the avatar's dot red for a failing move like automations, and none on its way or once done", () => {
-    expect(accountDot({ automationsNeedYou: false, update: null, move: "failed" })).toBe("danger");
-    expect(accountDot({ automationsNeedYou: true, update: null, move: "failed" })).toBe("danger");
-    expect(accountDot({ automationsNeedYou: false, update: "news", move: "failed" })).toBe("danger");
-    expect(accountDot({ automationsNeedYou: false, update: null, move: "sending" })).toBeNull();
-    expect(accountDot({ automationsNeedYou: false, update: null, move: "done" })).toBeNull();
-    expect(accountDot({ automationsNeedYou: false, update: "news", move: "done" })).toBe("accent");
-    expect(accountDot({ automationsNeedYou: false, update: null, move: null })).toBeNull();
-    expect(accountDot({ automationsNeedYou: true, update: null, move: null })).toBe("danger");
-    expect(accountDot({ automationsNeedYou: false, update: "failed", move: null })).toBe("danger");
-    expect(accountDot({ automationsNeedYou: false, update: "news", move: "sending" })).toBe("accent");
+  it("raises the avatar's dot for a failing move, automations or a failed update, and for nothing else", () => {
+    expect(accountNeedsYou({ automationsNeedYou: false, updateFailed: false, move: "failed" })).toBe(true);
+    expect(accountNeedsYou({ automationsNeedYou: true, updateFailed: false, move: "failed" })).toBe(true);
+    expect(accountNeedsYou({ automationsNeedYou: true, updateFailed: false, move: null })).toBe(true);
+    expect(accountNeedsYou({ automationsNeedYou: false, updateFailed: true, move: null })).toBe(true);
+    expect(accountNeedsYou({ automationsNeedYou: false, updateFailed: false, move: "sending" })).toBe(false);
+    expect(accountNeedsYou({ automationsNeedYou: false, updateFailed: false, move: "done" })).toBe(false);
+    expect(accountNeedsYou({ automationsNeedYou: false, updateFailed: false, move: null })).toBe(false);
   });
 
   it("puts the move's row first, in its own group, above a raised update", () => {

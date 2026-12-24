@@ -49,7 +49,7 @@ import { useDesktopCapabilities, windowFramed } from "./DesktopCapabilities";
 import { showAgentAtelier, useAutomationsNeedYou } from "./SidebarFooterNav";
 import { useCloudFilesReady } from "@/lib/cloud-files";
 import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
-import { api, type Action, type AppSettingsSection } from "@/state/store";
+import { api, type AppSettingsSection } from "@/state/store"; import type { Action } from "@/state/actions";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { serverCheckPhase, serverUpdateRow, type ServerUpdateCheck, type ServerUpdatePhase } from "@/lib/server-update";
 import type { CloudAccountBridge } from "../../electron/cloud-account.mjs";
@@ -286,7 +286,7 @@ export function phoneDevicesSubtitle(state: PhonePlaceState, place: string): str
 }
 
 export function phoneDevicesItem(state: PhonePlaceState, place: string, onSelect: () => void): SidebarMenuItem {
-  const dot = state.kind === "paired" && state.connected ? "bg-success" : state.kind === "attention" ? "bg-warning" : null;
+  const dot = state.kind === "attention" ? "bg-success" : null;
   return {
     key: "phone-devices",
     label: t("settings.page.devices"),
@@ -302,6 +302,8 @@ export function connectPhoneItem(state: PhonePlaceState, onSelect: () => void): 
   if (state.kind === "managed" || state.kind === "chat-only" || state.kind === "portal") return null;
   return { key: "connect-phone", label: t("sidebar.menu.connectPhone"), icon: <QrCode size={16} />, onSelect };
 }
+
+const kbItem = (activeView: string, onSelect: () => void): SidebarMenuItem => ({ key: "kb", label: t("sidebar.nav.kb"), icon: <BookOpen size={16} />, active: activeView === "kb", onSelect });
 
 export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, atelier, onTeamMap, onFiles, onKb, onPublishedApps, onSkillBurgers, onTeamFiles, archived }: {
   activeView: string;
@@ -326,7 +328,7 @@ export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, a
     ...(atelier ? [{ key: "agent-atelier", label: t("sidebar.nav.agentAtelier"), icon: <Building2 size={16} />, active: activeView === "chat" && atelier.open, onSelect: atelier.onSelect }] : []),
     ...(onTeamMap ? [{ key: "team-map", label: t("sidebar.nav.teamMap"), icon: <UsersRound size={16} />, active: activeView === "team-map", onSelect: onTeamMap }] : []),
     ...(onFiles ? [{ key: "files", label: t("sidebar.nav.files"), icon: <FolderOpen size={16} />, active: activeView === "files", onSelect: onFiles }] : []),
-    ...(onKb ? [{ key: "kb", label: t("sidebar.nav.kb"), icon: <BookOpen size={16} />, active: activeView === "kb", onSelect: onKb }] : []),
+    ...(onKb ? [kbItem(activeView, onKb)] : []),
     ...(onPublishedApps ? [{ key: "published-apps", label: t("sidebar.nav.publishedApps"), icon: <Rocket size={16} />, active: activeView === "published-apps", onSelect: onPublishedApps }] : []),
     ...(onSkillBurgers ? [{ key: "skill-burgers", label: t("skillBurger.list.title"), icon: <Hamburger size={16} />, active: activeView === "skill-burgers", onSelect: onSkillBurgers }] : []),
     ...(onTeamFiles ? [{ key: "team-files", label: t("sidebar.nav.teamFiles"), icon: <FolderTree size={16} />, active: activeView === "team-files", onSelect: onTeamFiles }] : []),
@@ -345,18 +347,10 @@ export function accountLabel(name: string, { automationsNeedYou, update, move = 
   return [name, needsYou, move === "sending" ? t("sidebar.account.moving") : "", update ?? "", announcements ? t("announcements.new") : ""].filter(Boolean).join(" · ");
 }
 
-export type AccountDot = "danger" | "accent";
-const DOT_COLOR: Record<AccountDot, string> = { danger: "bg-danger", accent: "bg-accent" };
-
-/** The avatar's dot: red while automations, a failed update or the failing move to My Cloud need the person, or while
- * an announcement is new to them; the accent for an update; none for the move on its way or done (what it brought waits
- * in the menu). */
-export function accountDot({ automationsNeedYou, update, move, announcements = false }: {
-  automationsNeedYou: boolean; update: "failed" | "news" | null; move: AccountMoveKind | null; announcements?: boolean;
-}): AccountDot | null {
-  if (automationsNeedYou || update === "failed" || move === "failed") return "danger";
-  return update || announcements ? "accent" : null;
-}
+/** The avatar's dot: only while automations, a failed update or the failing move to My Cloud need the person. News and
+ * updates wait in the menu. */
+export const accountNeedsYou = ({ automationsNeedYou, updateFailed, move }: { automationsNeedYou: boolean; updateFailed: boolean; move: AccountMoveKind | null }): boolean =>
+  automationsNeedYou || updateFailed || move === "failed";
 
 /** `besideRail`: the window's rail of places stands beside the page and switches places, so Switch to… isn't offered twice. */
 export function placeMenuItems(place: Pick<WorkspacePlace, "bridge" | "current" | "cloudHome" | "onLine" | "openMenu" | "switchable">, { owner, name, onCloudSettings, besideRail = false }: {
@@ -470,6 +464,7 @@ export function profileMenuItems({
   switchPlace = null,
   accounts = [],
   simple,
+  kb = null,
   onSettings,
   onShortcuts,
   onAbout,
@@ -488,6 +483,8 @@ export function profileMenuItems({
   /** the move to My Cloud's own rows, first of all (AccountMove) */
   move?: SidebarMenuItem[];
   header: AccountHeader;
+  /** Advanced's way to the knowledge base from a page with no chat header; Simple has it among its tools */
+  kb?: SidebarMenuItem | null;
   /** a team's Invite people, for its Owner and Admins: under the header */
   invite?: (() => void) | null;
   plan?: SidebarMenuItem | null;
@@ -538,7 +535,7 @@ export function profileMenuItems({
   const devices = connectPhone ? null : phone;
   const groups = simple
     ? [move, present(raised), present(account, inviting), present(devices, connectPhone, settings), simple.tools, present(plan, switchPlace), present(news, support), out]
-    : [move, present(raised), present(account, inviting), present(devices, connectPhone, settings, plan), present(switchPlace, news, support), out];
+    : [move, present(raised), present(account, inviting), present(devices, connectPhone, settings, plan), present(kb), present(switchPlace, news, support), out];
   return groups.filter((group) => group.length > 0)
     .flatMap((group, at) => group.map((item, index) => (at > 0 && index === 0 ? { ...item, separatorBefore: true } : item)));
 }
@@ -720,6 +717,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
       ? { key: "switch-place", label: t("sidebar.menu.switchPlace"), icon: <ArrowLeftRight size={16} />, chevron: true, onSelect: account.place.openMenu } : null,
     accounts: accountMenuItems(accounts),
     ...(account ? { simple: { tools } } : {}),
+    kb: !account && desktop && isOwnerOrAdmin(session) ? kbItem(activeView, () => dispatch({ type: "showKb" })) : null,
     onSettings: () => openSettings("overview"),
     ...help.actions,
     announcements: { unread: news.unread, active: activeView === "announcements", onSelect: () => dispatch({ type: "showAnnouncements" }) },
@@ -739,9 +737,9 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
   const initials = profileInitials(profile);
   const nameless = simple && initials === "?" ? <UserRound size={16} aria-hidden /> : undefined;
   const label = accountLabel(name, { automationsNeedYou: needsYou, update: simple && noteworthy && update ? update.label : null, move: move.kind, announcements: newsDot });
-  const dot = accountDot({ automationsNeedYou: needsYou, update: noteworthy ? (update.phase === "error" ? "failed" : "news") : null, move: move.kind, announcements: newsDot });
-  // Advanced's full row has its own update badge: its avatar's dot is the move's and the announcements' alone.
-  const moveDot = accountDot({ automationsNeedYou: false, update: null, move: move.kind, announcements: newsDot });
+  const dot = accountNeedsYou({ automationsNeedYou: needsYou, updateFailed: Boolean(noteworthy) && update?.phase === "error", move: move.kind });
+  // Advanced's full row has its own update badge: its avatar's dot is the move's alone.
+  const moveDot = move.kind === "failed";
 
   return (
     <>
@@ -761,7 +759,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
             className={cn("relative flex size-9 items-center justify-center rounded-full ring-2 transition-shadow", open ? "ring-ink/15" : "ring-transparent hover:ring-ink/10")}
           >
             <InitialsAvatar initials={initials} avatarUrl={profile?.avatarUrl} size={36} fallback={nameless} fontSize={14} className="ring-1 ring-inset ring-ink/[0.04]" />
-            {dot && <span aria-hidden data-account-dot={dot} className={cn("absolute -right-0.5 -top-0.5 size-2.5 rounded-full ring-2 ring-panel", DOT_COLOR[dot])} />}
+            {dot && <span aria-hidden data-account-dot="" className={cn("absolute -right-0.5 -top-0.5 size-2.5 rounded-full ring-2 ring-panel", "bg-success")} />}
           </span>
         ) : iconOnly ? (
           <span
@@ -774,7 +772,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
             )}
           >
             <InitialsAvatar initials={initials} avatarUrl={profile?.avatarUrl} size={rail ? 30 : circle ? 26 : 28} />
-            {dot && <span aria-hidden data-account-dot={dot} className={cn("absolute end-1 top-1 size-2.5 rounded-full ring-2 ring-app", DOT_COLOR[dot])} />}
+            {dot && <span aria-hidden data-account-dot="" className={cn("absolute end-1 top-1 size-2.5 rounded-full ring-2 ring-app", "bg-success")} />}
           </span>
         ) : (
           <span
@@ -786,7 +784,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
           >
             <span className="relative flex shrink-0">
               <InitialsAvatar initials={profileInitials(profile)} avatarUrl={profile?.avatarUrl} size={28} />
-              {moveDot && <span aria-hidden data-account-dot={moveDot} className={cn("absolute -right-0.5 -top-0.5 size-2 rounded-full ring-2 ring-app", DOT_COLOR[moveDot])} />}
+              {moveDot && <span aria-hidden data-account-dot="" className={cn("absolute -right-0.5 -top-0.5 size-2 rounded-full ring-2 ring-app", "bg-success")} />}
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-[14px] font-medium leading-5 text-ink">{name}</span>

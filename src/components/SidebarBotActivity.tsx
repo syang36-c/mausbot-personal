@@ -1,7 +1,7 @@
 import { groupDisplayName } from "@/lib/group-name";
-import { BellDot, CircleAlert, Clock3, Loader2, Pin, Users, type LucideIcon } from "lucide-react";
+import { Circle, Clock3, Loader2, Pin, Users, type LucideIcon } from "lucide-react";
 import type { Dispatch } from "react";
-import type { Action, AppState, Bot, Group, Task } from "@/state/store";
+import type { AppState, Bot, Group, Task } from "@/state/store"; import type { Action } from "@/state/actions";
 import { cn } from "@/lib/cn";
 import { roomThreadSpeakerId, roomThreadWorking } from "@/lib/room-threads";
 import { openFeedThread, roomFeedShows } from "@/lib/room-feed";
@@ -140,14 +140,14 @@ export function attentionTriggerLabel(count: number): string {
 }
 
 const taskHasRunningWork = (task: { activity?: Task["activity"]; busy?: boolean; queued?: boolean }): boolean =>
-  task.activity === "working" || (task.busy === true && task.activity !== "waiting-on-you") || task.queued === true;
+  task.activity === "working" || (task.busy === true && task.activity !== "waiting-on-you");
 
 export function attentionHasRunningWork(entries: readonly AttentionThread[]): boolean {
   return entries.some((entry) => taskHasRunningWork(entry.task));
 }
 
 export function hasCrossBotRunningWork(bots: Bot[], queued: Record<string, unknown[]>, groups: Group[] = []): boolean {
-  return bots.some((bot) => !bot.hidden && sidebarBotActivityTasks(bot, queued, true).some(taskHasRunningWork))
+  return bots.some((bot) => !bot.hidden && (sidebarBotActivityTasks(bot, queued, true).some(taskHasRunningWork) || Boolean(bot.tasks?.some(runningRoutineRun))))
     || groups.some((group) => sidebarGroupActivityTasks(group, bots, queued).some(taskHasRunningWork));
 }
 
@@ -159,8 +159,8 @@ export function attentionRowStatus(task: AttentionThread["task"], work?: WorkSta
   const active = waiting || teammateWait || working || task.queued || task.unread === true;
   const handoff = task.handoff && (waiting ? task.handoff.state === "waiting" : true) ? handoffStatusText(task.handoff) : undefined;
   const label = handoff ?? (waiting ? t("task.waiting") : working ? t("chat.activity.working") : teammateWait ? t("task.waitingOnTeammate") : task.queued ? t("task.queued") : work?.label ?? t("task.unread"));
-  const Icon = waiting ? CircleAlert : working ? Loader2 : teammateWait || task.queued ? Clock3 : BellDot;
-  const colorClass = cn(working && "animate-spin text-success", (waiting || teammateWait) && "text-warning");
+  const Icon = working ? Loader2 : !waiting && (teammateWait || task.queued) ? Clock3 : Circle;
+  const colorClass = working ? "animate-spin text-success" : Icon === Circle ? "scale-[0.65] fill-current text-success" : "";
   return { active, Icon, colorClass, label };
 }
 
@@ -237,14 +237,12 @@ export function threadRowDetail(name: string, task: AttentionThread["task"], sta
   return [name, task.owner ? t("room.thread.owner", { name: task.owner.name }) : "", status].filter(Boolean).join(" · ");
 }
 
-export function AttentionThreadRows({ entries, onJump, inset = false, unreadDot = false, current, faces, work }: {
+export function AttentionThreadRows({ entries, onJump, inset = false, current, faces, work }: {
   entries: AttentionThread[]; onJump: (entry: AttentionThread) => void; inset?: boolean;
   /** Each work thread's status, by thread (use-room-work.ts). */
   work?: ReadonlyMap<string, WorkStatus>;
   /** Lead each row with its bot's picture; without them the status icon leads the row. */
   faces?: readonly BotFace[];
-  /** Mark an unread conversation with a dot and a heavier title, the way the Inbox's own rows are marked. */
-  unreadDot?: boolean;
   /** The conversation the chat window has open, marked like a selected sidebar row. */
   current?: OpenThread;
 }) {
@@ -253,7 +251,6 @@ export function AttentionThreadRows({ entries, onJump, inset = false, unreadDot 
       const { Icon, colorClass, label: status } = attentionRowStatus(entry.task, work?.get(entry.task.threadId));
       const name = attentionOwnerName(entry);
       const label = t("attention.item", { title: entry.task.title, name, status });
-      const unread = unreadDot && entry.task.unread === true;
       const open = isOpenThread(entry, current);
       return <button key={`${entry.kind}-${entry.kind === "bot" ? entry.botId : entry.groupId}-${entry.task.threadId}`} type="button" aria-label={label} title={label}
         aria-current={open ? "page" : undefined} data-open-thread={open || undefined}
@@ -263,10 +260,9 @@ export function AttentionThreadRows({ entries, onJump, inset = false, unreadDot 
           ? <AttentionFace entry={entry} faces={faces} Icon={Icon} iconClass={colorClass} />
           : <Icon size={inset ? 16 : 15} aria-hidden="true" className={cn("shrink-0", colorClass)} />}
         <span className="min-w-0 flex-1">
-          <span className={cn("block truncate", unread && "font-medium text-ink")}>{entry.task.title}</span>
+          <span className="block truncate">{entry.task.title}</span>
           <span className="block truncate text-[12px] leading-4 text-ink-secondary">{threadRowDetail(name, entry.task, status)}</span>
         </span>
-        {unread && <span data-attention-unread-dot aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent" />}
       </button>;
     })}
   </>;
@@ -287,14 +283,13 @@ export function SidebarBotActivity({ bot, rowThreadId, density, pendingQueued, d
       const pinnedOnly = !waiting && !working && !teammateWait && !task.queued && !task.unread && task.pinned === true;
       const status = waiting ? t("sidebar.preview.waiting") : working ? t("chat.activity.working") : teammateWait ? t("sidebar.preview.waitingOnTeammate") : task.queued ? t("task.queued") : pinnedOnly ? t("task.pinned") : t("task.unread");
       const title = localizedTaskTitle(task.title);
-      const label = `${bot.name}: ${title} · ${status}${task.unread && (waiting || working || teammateWait || task.queued) ? ` · ${t("task.unread")}` : ""}`;
-      const Icon = waiting ? CircleAlert : working ? Loader2 : teammateWait || task.queued ? Clock3 : pinnedOnly ? Pin : BellDot;
+      const label = `${bot.name}: ${title} · ${status}`;
+      const Icon = working ? Loader2 : !waiting && (teammateWait || task.queued) ? Clock3 : pinnedOnly ? Pin : Circle;
       return <button key={task.threadId} type="button" data-sidebar-activity-row={task.threadId} aria-label={label} title={label}
         onClick={() => dispatch({ type: "switchTask", botId: bot.id, threadId: task.threadId })}
-        className={cn("flex min-h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-left text-[13px] leading-[18px] outline-none hover:bg-ink/[0.06] focus-visible:ring-1 focus-visible:ring-accent/60", iconOnly && "justify-center", waiting ? "text-warning" : "text-ink-secondary")}>
-        <Icon size={14} aria-hidden="true" className={cn("shrink-0", working && "animate-spin text-success", teammateWait && "text-warning", task.unread && !waiting && !working && !teammateWait && "text-accent")} />
-        {!iconOnly && <><span className="min-w-0 flex-1 truncate">{title}</span>{task.threadId === bot.mainThreadId && <MainThreadMark threadTitle={title} />}{!pinnedOnly && <span className="shrink-0 text-[12px] leading-4">{waiting ? t("task.waiting") : status}</span>}
-          {task.unread && (waiting || working || teammateWait || task.queued) && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />}</>}
+        className={cn("flex min-h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-left text-[13px] leading-[18px] outline-none hover:bg-ink/[0.06] focus-visible:ring-1 focus-visible:ring-accent/60", iconOnly && "justify-center", "text-ink-secondary")}>
+        <Icon size={14} aria-hidden="true" className={cn("shrink-0", working && "animate-spin text-success", Icon === Circle && "scale-[0.65] fill-current text-success")} />
+        {!iconOnly && <><span className="min-w-0 flex-1 truncate">{title}</span>{task.threadId === bot.mainThreadId && <MainThreadMark threadTitle={title} />}{!pinnedOnly && <span className="shrink-0 text-[12px] leading-4">{waiting ? t("task.waiting") : status}</span>}</>}
       </button>;
     })}
   </div>;

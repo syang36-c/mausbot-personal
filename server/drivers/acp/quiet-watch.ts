@@ -6,7 +6,7 @@ import {
 } from "./quiet-status.ts";
 import type { ServerText } from "../../../shared/server-text.ts";
 import { HOST_SLEEP_TOLERANCE_MS } from "./host.ts";
-import type { AcpSupport } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 import type { AcpSession, AcpTurn } from "./turn-state.ts";
 
 export function startAcpQuietWatch(input: {

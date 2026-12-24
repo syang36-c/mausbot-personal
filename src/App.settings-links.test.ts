@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { initialState, type Action, type AppState } from "./state/store";
+import { initialState, type AppState } from "./state/store"; import type { Action } from "./state/actions";
 
 const state: AppState = { ...initialState, connected: true, hydrated: true };
 let dispatched: Action[] = [];

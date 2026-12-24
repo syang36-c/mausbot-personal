@@ -8,7 +8,7 @@
 // private chats were theirs alone sent an Admin every member's.
 import { useEffect } from "react";
 import { api } from "./api";
-import type { Action, Bot } from "./store";
+import type { Bot } from "./store"; import type { Action } from "./actions";
 import { readSessionState } from "@/lib/session";
 
 /** The team on screen, whether this person is a Member (no admin scope), the conversations the server says they opened

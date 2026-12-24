@@ -17,7 +17,7 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: tru
 
 function ctx(path: string, method = "GET") {
   const sent: { status?: number; body?: Record<string, unknown> } = {};
-  const context = { req: {} as RouteContext["req"], res: {} as RouteContext["res"], url: new URL(`http://x${path}`), path, method, auth,
+  const context = { req: { headers: {} } as RouteContext["req"], res: {} as RouteContext["res"], url: new URL(`http://x${path}`), path, method, auth,
     json: ((_res: unknown, status: number, value: Record<string, unknown>) => { sent.status = status; sent.body = value; }) as unknown as RouteContext["json"],
     readBody: (async () => undefined) as unknown as RouteContext["readBody"] } as RouteContext;
   return { context, sent };
@@ -30,7 +30,7 @@ function wait(id: string, threadId: string, label: string, expiresAt: number): W
 function setup(over: Partial<BotPendingDeps> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "omb-bot-pending-"));
   dirs.push(dir);
-  const checkBacks = createCheckBacks({ dataDir: dir, now: () => T0, alive: () => true, busy: () => false, line: () => undefined, start: async () => {}, ring: () => {}, failed: () => {}, post: () => {}, log: () => {} });
+  const checkBacks = createCheckBacks({ dataDir: dir, now: () => T0, alive: () => true, busy: () => false, line: () => undefined, start: async () => {}, failed: () => {}, log: () => {} });
   const origin = { kind: "user", request: "watch CI" } as const;
   const made = [["scout", "t1", "look at the build", T0 + 3 * HOUR], ["scout", "t2", "send the recap", T0 + HOUR], ["other", "t3", "not this bot's", T0 + HOUR]] as const;
   for (const [botId, threadId, note, dueAt] of made) expect(checkBacks.create({ botId, threadId, note, dueAt, zone: "UTC", origin }).ok).toBe(true);

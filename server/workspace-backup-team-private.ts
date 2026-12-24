@@ -180,6 +180,8 @@ export function stripTeamPrivate(snapshot: { messages: string; runtime: string }
     for (const table of ["messages", "thread_state", "chat_followups", "notification_log", THREAD_PURGES_TABLE]) deleteWhereIn(db, table, "thread_id", threads);
     // A tool's saved answer, kept only so a retried call repeats it: nothing says whose chat it came from.
     if (hasTable(db, "command_receipts")) db.exec("DELETE FROM command_receipts");
+    // Todos are the person's own list, not the team's.
+    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'todo%'").all()) db.exec(`DELETE FROM ${String(name)}`);
     if (!hasTable(db, "memory_files")) return;
     const indexed = db.prepare("SELECT DISTINCT bot_id AS id FROM memory_files").all().map((row) => String(row.id));
     deleteWhereIn(db, "memory_files", "bot_id", indexed.filter((id) => memberLayer(id) || privacy.bots.has(id)));

@@ -2,7 +2,7 @@ import type { CloudAccountState } from "../../electron/cloud-account.mjs";
 import { teamPlan } from "../../electron/cloud-team-plan.mjs";
 import type { LocaleKey } from "@/locales";
 import { cloudPlanView } from "./cloud-plan";
-import type { Action } from "@/state/store";
+import type { Action } from "@/state/actions";
 import { readMembership } from "./membership";
 import { isOwnerOrAdmin, readSessionState, type SessionState } from "./session";
 import { scrollWithin } from "./scroll-within";

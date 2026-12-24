@@ -5,7 +5,7 @@ vi.mock("./api", () => ({ api: vi.fn() }));
 import { api } from "./api";
 import { FORK_PANEL_PAGES_PER_UPDATE, loadForkPanel, reduceForkPanel, runForkEffect } from "./fork-panel";
 import { loadFullThread, MESSAGE_PAGE_SIZE, threadPagesNewestFirst } from "./message-history";
-import { initialState, type Action, type AppState, type Message } from "./store";
+import { initialState, type AppState, type Message } from "./store"; import type { Action } from "./actions";
 
 const apiMock = vi.mocked(api);
 const message = (index: number) => ({ id: `m${index}`, at: index, role: "user", kind: "text", text: `m${index}` }) as never as Message;

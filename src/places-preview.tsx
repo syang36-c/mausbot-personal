@@ -17,7 +17,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { loadLocale } from "@/lib/i18n";
 import { setAdvancedMode } from "@/lib/interface-mode";
 import { applySkinChoice } from "@/lib/skins";
-import { initialState, reducer, StoreContext, type Action, type AppState, type Bot, type Message } from "@/state/store";
+import { initialState, reducer, StoreContext, type AppState, type Bot, type Message } from "@/state/store"; import type { Action } from "@/state/actions";
 import "./styles.css";
 
 const params = new URLSearchParams(location.search);

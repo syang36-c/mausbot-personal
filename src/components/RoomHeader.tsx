@@ -30,6 +30,7 @@ import { Select } from "./Select";
 import { GroupTaskPicker } from "./TaskPicker";
 import { ThreadPresenceFaces } from "./TeamPresence";
 import { RoomAudienceMark } from "./TeamPrivateChatsLine";
+import { CornerMark } from "./StatusMark";
 
 export function DefaultResponderSelect({ group, members }: { group: Group; members: Bot[] }) {
   const jevOn = useStoreSelector((state) => jevRoomRoutingOn(state.config));
@@ -122,7 +123,7 @@ function memberMauses(group: Group, members: Bot[], placeOf: (entry: RoomQueueEn
               <PlaceIcon place={effective} size={9} strokeWidth={2.5} aria-hidden="true" />
             </span>
           ) : (
-            <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full border border-app bg-accent" />
+            <CornerMark mark="working" className="-top-0.5 bottom-auto" />
           )
         )}
       </span>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, Loader2, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { CLOUD_LINK_SETTINGS, openBot, openNotificationTarget, StoreProvider } from "@/state/store";
+import { CLOUD_LINK_SETTINGS, openBot, StoreProvider } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import { nextShortcutBot, shortcutBots, shownBotIds } from "@/lib/sidebar-shortcut-order";
@@ -34,7 +34,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { ExternalAgentCenterView } from "@/components/ExternalAgentCenterView";
 import { AgentAtelierPage } from "@/components/herdr/AgentAtelierPage";
 import { UniversalFilePreviewHost } from "@/components/herdr/UniversalFilePreview";
-import { clearWorkspaceSelection, closeAgentAtelier, useAgentAtelierOpen, useSelectedExternalAgentId, useSelectedWorkspaceSpaceId } from "@/lib/external-agents-store";
+import { clearWorkspaceSelection, closeAgentAtelier, useAgentAtelierOpen, useSelectedExternalAgentId, useSelectedWorkspaceSpaceId, agentMark, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { ChatView } from "@/components/ChatView";
 import { HandoffExchangeHost } from "@/components/HandoffExchange";
 import { useRoomFeed } from "@/components/room-feed/use-room-feed";
@@ -44,7 +44,7 @@ import { anySidePanel, botPanelFloats, panelsMovingSidebar, sidebarFoldsForPanel
 import { preloadConnectedApps } from "@/lib/connected-apps";
 import {
   ActivityPanel, AnnouncementsPage, BotSettingsDialog, CloudAddDialog, ComputerPanel, FilesView, InboxPanel, InspectorPanel, KbPage, KeyboardShortcutsModal, LocalVmWorkspace,
-  PluginsPanel, preloadScreens, PublishedAppsPage, RemoteAgentSettingsPanel, SkillBurgersPage, SkillsFinderPage, RemoteDesktopPanel, RoomPanel, SettingsModal, TeamFilesPage, TeamMapPage, TriggersPage,
+  PluginsPanel, preloadScreens, PublishedAppsPage, RemoteAgentSettingsPanel, SkillBurgersPage, SkillsFinderPage, RemoteDesktopPanel, RoomPanel, SettingsModal, TeamFilesPage, TeamMapPage, TodosPage, TriggersPage,
 } from "@/components/lazy-screens";
 import {
   CloudEngineSignIn, CloudIntent, CloudWelcome, ForkPanel, GroupView, MemberApps, NoEngines, RoomFeedView, TeamWelcome, WebPanelPage,
@@ -56,7 +56,7 @@ import { closeFilePreview, previewHoldsChatSide, useFilePreview } from "@/lib/fi
 import { WorkspaceBackupRecovery } from "@/components/WorkspaceBackupRecovery";
 import { NotificationRail, NotificationsPanel } from "@/components/NotificationsPanel";
 import { useNotificationFeed } from "@/lib/notification-preferences";
-import { UpdateBanner } from "@/components/UpdateBanner";
+import { UpdateBanner } from "@/components/UpdateBanner"; import { SidebarlessNotice } from "@/components/todos/TodoNotice";
 import { CliLoginCard } from "@/components/CliLoginCard";
 import { ExtensionLoginCard } from "@/components/ExtensionLoginCard";
 import { AppGrantNotice } from "@/components/AppGrantPrompt";
@@ -70,7 +70,7 @@ import { useTeamChats } from "@/state/team-chats";
 import { needsYouVersion, useTeamPeopleLoader } from "@/state/team-people";
 import { newChatBot } from "@/state/new-chat";
 import { useTeamPresence } from "@/state/team-presence";
-import { closeInbox, inboxVersion, useInboxLoader, useInboxPanel, useInboxReady } from "@/state/inbox";
+import { closeInbox, inboxVersion, useInboxLoader, useInboxPanel, useInboxReady, useInboxView } from "@/state/inbox";
 import { PlacesRail } from "@/components/PlacesRail";
 import { RailFootRelay } from "@/components/RailFoot";
 import { NewLocalFromMenu } from "@/components/PlaceAddSheet";
@@ -87,7 +87,7 @@ import { WelcomeKeeper } from "@/components/cloud-welcome/WelcomeKeeper";
 import { cloudFirstRun, cloudWelcomeVisible, useCloudWelcome } from "@/lib/cloud-welcome";
 import { engineReady } from "@/components/EngineLibrary";
 import { CommandPalette } from "@/components/CommandPalette";
-import { ReminderPopup } from "@/components/ReminderPopup";
+import { ReminderPopup as TodoReminderPopup } from "@/components/todos/ReminderPopup";
 import { ProjectSessionDialogHost } from "@/components/herdr/NewProjectSessionDialog";
 import { t } from "@/lib/i18n";
 import { botCycleStep, isFocusComposerShortcut, isMacPlatform, isThreadsPaneToggle, navigationBlocked, shouldOpenKeyboardShortcuts } from "@/lib/keyboard-shortcuts";
@@ -95,7 +95,10 @@ import { isStartFreshShortcut, startFreshRefusal } from "@/lib/start-fresh";
 import { useThreadCycleKeys } from "@/components/thread-cycle";
 import { usePanelKeys } from "@/hooks/use-panel-keys";
 import { effectiveLanguage, useLanguageChoice, usePageLanguage } from "@/lib/language-preference";
-import { botUnreadCount, showBrowserUnread } from "@/lib/bot-unread";
+import { showBrowserUnread } from "@/lib/bot-unread";
+import { botMark, roomMark } from "@/lib/sidebar-attention";
+import { reportsLeft, useSharedTodos } from "@/lib/todos";
+import { forYouCount } from "@/components/inbox/inbox-view";
 import { phonePairingSettingsAction, takePhonePairingRequest } from "@/lib/phone-pairing"; import { useConnectLink } from "@/lib/use-connect-link";
 import { isSettingsPage } from "@/components/settings/settings-pages";
 import { useBotListDrawer } from "@/hooks/use-bot-list-drawer";
@@ -193,9 +196,12 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const showThreads = useShowThreads();
   const { capabilities } = useDesktopCapabilities();
   const captionChrome = useCaptionChrome();
-  const unreadCount =
-    bots.filter((bot) => !bot.hidden && !isPlaceId(bot.id)).reduce((sum, bot) => sum + botUnreadCount(bot), 0) +
-    groups.filter((group) => group.unread).length;
+  const inboxView = useInboxView(), { todos } = useSharedTodos(), { agents: externalAgents } = useExternalAgentsStore();
+  // What needs the person, wherever it is: the window's own mark on the taskbar.
+  const needsCount =
+    Math.max(forYouCount(inboxView),
+      bots.filter((bot) => !bot.hidden && !isPlaceId(bot.id) && botMark(bot) === "needs").length + groups.filter((group) => roomMark(group, bots) === "needs").length)
+    + reportsLeft(todos) + externalAgents.filter((agent) => agentMark(agent) === "needs").length;
   const remoteClient = window.ogb?.remoteClient?.active === true;
   const twoSidePanelsFit = useMediaQuery(TWO_SIDE_PANELS_FIT, true);
   const sidebarAndPanelFit = useMediaQuery(SIDEBAR_AND_PANEL_FIT, true);
@@ -510,9 +516,9 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   usePanelKeys({ notifications: notificationTray, uncover: drawerOpen ? closeDrawer : hideDrawer });
   useReadShownChatOnFocus(appSettingsOpen);
   useEffect(() => {
-    if (window.ogb?.setUnreadCount) window.ogb.setUnreadCount(unreadCount);
-    else showBrowserUnread(unreadCount);
-  }, [unreadCount]);
+    if (window.ogb?.setUnreadCount) window.ogb.setUnreadCount(needsCount);
+    else showBrowserUnread(needsCount);
+  }, [needsCount]);
 
   useEffect(() => {
     if (!connected) return;
@@ -610,7 +616,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   // The sidebar is on screen, so its update button is too. In Simple that button is the one; the top bar leaves its own out.
   const sidebarShown = !immersiveStage && (sidebarInline || drawerOpen);
   const strips = <>
-    <UpdateBanner sidebarIndicator={framed || sidebarShown} />
+    <UpdateBanner sidebarIndicator={framed || sidebarShown} />{immersiveStage && <SidebarlessNotice />}
     <CloudAsleepStrip />
     <LiveConnectionStrip stage={desktopAdvanced ? liveStage : undefined} desktopAdvanced={desktopAdvanced} connected={connected} hydrated={hydrated === true} />
     <CloudSendStrip cloudHome={config?.cloudHome === true} />
@@ -665,7 +671,9 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         data-look={framed ? "window" : undefined} className={framed ? cn("relative flex min-w-0 flex-1 flex-col overflow-hidden bg-app", paneVisible ? "rounded-tr-[12px]" : "rounded-t-[12px] rounded-bl-[12px]") : "contents"}>
       {framed && strips}
       <div className={framed ? "relative flex min-h-0 flex-1 overflow-x-clip" : "contents"}>
-      {activeView === "team-map" ? (
+      {activeView === "todos" ? (
+        <TodosPage />
+      ) : activeView === "team-map" ? (
         <TeamMapPage />
       ) : activeView === "files" ? (
         <FilesView />
@@ -784,10 +792,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       )}
       {/* After the modals: same z-50 tier, so DOM order keeps the palette on top. */}
       <CommandPalette onOpenChange={setPaletteOpen} />
-      <ReminderPopup onOpen={(target) => {
-        if (appSettingsOpen) dispatch({ type: "toggleAppSettings", open: false });
-        openNotificationTarget(dispatch, target, store.state(), showThreads);
-      }} />
+      <TodoReminderPopup />
       {/* Blink resolves -webkit-app-region in DOM order, so this no-drag twin after the headers cuts the drawer button back out. */}
       {!immersiveStage && <span
         aria-hidden

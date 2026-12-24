@@ -175,22 +175,6 @@ describe("notification feed preference", () => {
   });
 });
 
-describe("finished-work notifications preference", () => {
-  it("defaults on and persists changes", async () => {
-    let preference = await import("./notification-preferences");
-    expect(preference.finishedNotificationsEnabled()).toBe(true);
-    preference.setFinishedNotifications(false);
-    expect(local.getItem(preference.FINISHED_NOTIFICATIONS_KEY)).toBe("0");
-    expect(preference.useFinishedNotifications()).toBe(false);
-    vi.resetModules();
-    preference = await import("./notification-preferences");
-    expect(preference.finishedNotificationsEnabled()).toBe(false);
-    preference.setFinishedNotifications(true);
-    expect(local.getItem(preference.FINISHED_NOTIFICATIONS_KEY)).toBe("1");
-    expect(preference.finishedNotificationsEnabled()).toBe(true);
-  });
-});
-
 describe("notification tray pin (email 1a1a4fb0)", () => {
   it("defaults off and survives a renderer reload", async () => {
     let preference = await import("./notification-preferences");
@@ -206,21 +190,15 @@ describe("notification tray pin (email 1a1a4fb0)", () => {
   });
 });
 
-describe("scheduled report notifications preference", () => {
-  it("follows the finished switch until set, then keeps its own choice", async () => {
-    let preference = await import("./notification-preferences");
-    expect(preference.reportNotificationsEnabled()).toBe(true);
-    preference.setFinishedNotifications(false);
-    expect(preference.reportNotificationsEnabled()).toBe(false);
-    preference.setReportNotifications(true);
-    expect(local.getItem(preference.REPORT_NOTIFICATIONS_KEY)).toBe("1");
-    expect(preference.useReportNotifications()).toBe(true);
+describe("the desktop's sound switch", () => {
+  it("is told at start and on every change", async () => {
+    const told: boolean[] = [];
     vi.resetModules();
-    preference = await import("./notification-preferences");
-    expect(preference.finishedNotificationsEnabled()).toBe(false);
-    expect(preference.reportNotificationsEnabled()).toBe(true);
-    preference.setReportNotifications(false);
-    preference.setFinishedNotifications(true);
-    expect(preference.reportNotificationsEnabled()).toBe(false);
+    vi.stubGlobal("window", { ogb: { desktopNotifications: { todoSounds: (on: boolean) => told.push(on) } }, addEventListener() {}, removeEventListener() {} });
+    await import("./notify");
+    const { setNotificationSounds } = await import("./notification-preferences");
+    setNotificationSounds(false);
+    expect(told).toEqual([true, false]);
+    vi.unstubAllGlobals();
   });
 });

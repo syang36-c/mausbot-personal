@@ -6,7 +6,7 @@ vi.mock("@/state/thread-navigation", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/state/thread-navigation")>(), openBot: fixture.openBot,
 }));
 
-import type { Action, Bot } from "@/state/store";
+import type { Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 import { setTeamChats } from "@/state/team-chats";
 import { setTeamPeople, type TeamPeople } from "@/state/team-people";
 import { botLimitReason, closeBotLimit, createdPausedBot } from "./bot-limit";

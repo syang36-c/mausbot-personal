@@ -23,13 +23,29 @@ const QUIET = /^[\s*_`"'.!-]*nothing new[\s*_`"'.!-]*$/i;
 /** The answer the app's own checks give when nothing matters, which bots also put into automation instructions: alone
  * on the last line it means the same as NOTHING NEW. */
 const QUIET_JSON = /^[\s`]*\{\s*"quiet"\s*:\s*true\s*\}[\s`]*$/;
+/** The last line, when the report is for the person's screen: what they must do, or what is worth their reading. */
+const FOR_THEM = /^[\s*_`]*(TODO|READ)(?:[\s*_`]*[:：](.*)|[\s*_`.]*)$/;
 const NEEDS_INPUT = /^\s*needs input:\s*/i;
 
-export type RunReply = { quiet: true } | { quiet: false; text: string; question?: string };
+export type RunReply = { quiet: true } | { quiet: false; text: string; question?: string; todo?: ReportTodo };
+export interface ReportTodo { kind: "act" | "learn"; title: string }
+
+const firstLine = (text: string) => text.split(/\r?\n/).map((line) => line.replace(/^[\s#>*_-]+|[\s*_]+$/g, "")).find(Boolean) ?? "";
 
 /** What a run's last reply says to the person. Its last line alone being NOTHING NEW or {"quiet": true} keeps it quiet. */
 export function readRunReply(text: string, attached = false): RunReply {
   const lines = text.trim().split(/\r?\n/);
+  const mark = FOR_THEM.exec(lines.at(-1)!);
+  if (mark && lines.length === 1) {
+    const title = mark[2]?.replace(/[*_`]+$/, "").trim();
+    return title ? { quiet: false, text: title, todo: { kind: mark[1] === "READ" ? "learn" : "act", title } } : { quiet: true };
+  }
+  if (mark) {
+    const reply = readRunReply(lines.slice(0, -1).join("\n"), attached);
+    if (reply.quiet) return reply;
+    const title = mark[2]?.replace(/[*_`]+$/, "").trim() || reply.question || firstLine(reply.text);
+    return { ...reply, todo: { kind: mark[1] === "READ" ? "learn" : "act", title } };
+  }
   const last = lines.at(-1) ?? "";
   if (QUIET.test(last) || QUIET_JSON.test(last) || (!text.trim() && !attached)) return { quiet: true };
   const question = needsInputQuestion(text);
@@ -120,8 +136,10 @@ export interface AutomationReportDeps {
   busy(botId: string, threadId: string): boolean;
   /** After a line this conversation's session did not write: it reaches the next turn. The chat is marked unread here. */
   wrote(bot: BotRecord, threadId: string): void;
-  /** `run`: the routine run this notice reports on. */
-  notify(kind: "done" | "question", bot: BotRecord, threadId: string, detail: string, run: RoutineRun): void;
+  /** `run`: the routine run this notice reports on; `todo`: the report goes to `todo` as well. */
+  notify(kind: "done" | "question", bot: BotRecord, threadId: string, detail: string, run: RoutineRun, todo: boolean): void;
+  /** The report asks something of the person. */
+  todo?(bot: BotRecord, threadId: string, run: RoutineRun, text: string, todo: ReportTodo): void;
   /** A run that delivers to the brief completed: its answer is the brief's to read. */
   brief?(run: RoutineRun, turnId?: string): void;
   /** The language a line in this conversation is written in (server/server-lines.ts); absent, English. */
@@ -191,7 +209,7 @@ export function createAutomationReports(deps: AutomationReportDeps) {
   const read = (run: RoutineRun, message: Message | undefined): RunReply => {
     const shown = sentWith(run, message).length > 0 || widgetsOf(run).length > 0;
     const reply = readRunReply(message?.text ?? "", shown);
-    return !reply.quiet && reply.question === undefined && !shown && marks.get(run.id) === "posted" ? { quiet: true } : reply;
+    return !reply.quiet && reply.question === undefined && !reply.todo && !shown && marks.get(run.id) === "posted" ? { quiet: true } : reply;
   };
 
   /** The automation's line before this run's in the chat, written or still waiting ahead of it, says a run failed. */
@@ -367,7 +385,8 @@ export function createAutomationReports(deps: AutomationReportDeps) {
     deps.routines()?.noteReport(run.id, { state: "posted", threadId: target.threadId, messageId: (posted ?? copies[0]!).id });
     deps.wrote(target.bot, target.threadId);
     if (line.kind === "failure" || asks || (!settled.has(run.id) && routineRunNeedsReview(run))) store.patchTask(target.bot.id, target.threadId, { unread: true });
-    if (line.kind === "reply" && !recovered) deps.notify(asks ? "question" : "done", target.bot, target.threadId, `${run.routineName}: ${reply.question ?? (reply.text || widgets[0]?.text)}`, reply.question === undefined ? run : { ...run, pushLine: undefined });
+    if (line.kind === "reply" && !recovered) deps.notify(asks ? "question" : "done", target.bot, target.threadId, `${run.routineName}: ${reply.question ?? (reply.text || widgets[0]?.text)}`, reply.question === undefined ? run : { ...run, pushLine: undefined }, asks || reply.todo !== undefined);
+    if (line.kind === "reply" && !recovered && (asks || reply.todo)) deps.todo?.(target.bot, target.threadId, run, reply.text, reply.todo ?? { kind: "act", title: reply.question! });
     return true;
   };
 
@@ -498,7 +517,11 @@ export function createAutomationReports(deps: AutomationReportDeps) {
           deps.routines()?.noteReport(run.id, { state: "quiet" });
           if (target) settleAsks(run, target.threadId);
         }
-        else if (bot) deps.notify("done", bot, run.threadId, noted.text, noted.question === undefined ? run : { ...run, pushLine: undefined });
+        else if (bot) {
+          const todo = noted.todo ?? (noted.question === undefined ? undefined : { kind: "act" as const, title: noted.question });
+          deps.notify("done", bot, run.threadId, noted.text, noted.question === undefined ? run : { ...run, pushLine: undefined }, todo !== undefined);
+          if (todo) deps.todo?.(bot, run.threadId, run, noted.text, todo);
+        }
         marks.delete(run.id);
       }
     },

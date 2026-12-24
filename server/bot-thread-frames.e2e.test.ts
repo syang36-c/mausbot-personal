@@ -31,7 +31,7 @@ it("sends a thread's change alone to a stream that asked for it, the whole bot t
   };
   try {
     await turn("Reply with one line.");
-    await vi.waitFor(() => expect(botFrames(threads).at(-1)?.bot.tasks[0]).toMatchObject({ busy: false, unread: true }), { timeout: 10_000 });
+    await vi.waitFor(() => expect(botFrames(threads).at(-1)?.bot.tasks[0]).toMatchObject({ busy: false, unread: false }), { timeout: 10_000 });
     const partial = botFrames(threads);
     expect(partial.length).toBeGreaterThanOrEqual(5);
     for (const frame of partial) {
@@ -54,7 +54,7 @@ it("sends a thread's change alone to a stream that asked for it, the whole bot t
 
     // The turn's bookkeeping reaches bots.json a moment later, in one piece.
     const saved = () => storedThread(dataDir, bot.id, threadId);
-    await vi.waitFor(() => expect(saved()).toMatchObject({ usage: { turns: 1 }, unread: true }), { timeout: 5_000, interval: 50 });
+    await vi.waitFor(() => expect(saved()).toMatchObject({ usage: { turns: 1 }, unread: false }), { timeout: 5_000, interval: 50 });
     expect(Object.keys(saved().resumeCursors)).toHaveLength(1);
 
     // With no whole-frame stream open the whole bot is not built, so such a stream cannot resume across the gap: it is told to load again.

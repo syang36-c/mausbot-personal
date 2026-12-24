@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadLocale, setLocale, t } from "@/lib/i18n";
-import type { Action, Bot, Task } from "@/state/store";
+import type { Bot, Task } from "@/state/store"; import type { Action } from "@/state/actions";
 import { newChatThreadId } from "@/state/new-chat";
 
 const feature = vi.hoisted(() => ({ on: true }));

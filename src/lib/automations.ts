@@ -76,10 +76,11 @@ export function automationsFrom(sources: { routines: readonly Routine[]; webhook
   ].filter((automation) => !botIds || botIds.has(automation.botId));
 }
 
-/** An unseen failed or missed run the person can clear: it belongs to an automation in `automations`, and opening that
+/** An unseen failed or missed run, with no good run since, that the person can clear: it belongs to an automation in `automations`, and opening that
  * automation marks it seen. A run whose automation or bot was deleted has nothing to open, so it never asks for attention. */
 export function hasUnseenProblemRun(automations: readonly Automation[]): boolean {
-  return automations.some((automation) => automation.runs.some((run) => isRoutineProblemRun(run) && !run.seenAt));
+  return automations.some((automation) => automation.runs.some((run) => isRoutineProblemRun(run) && !run.seenAt
+    && !automation.runs.some((later) => later.status === "completed" && later.createdAt > run.createdAt)));
 }
 
 export function automationFor(ref: { kind: AutomationKind; id: string }, sources: Parameters<typeof automationsFrom>[0]): Automation | null {

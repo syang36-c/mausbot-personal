@@ -1,7 +1,7 @@
 import { Children, isValidElement, type EffectCallback, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeEdges, setEdgePin } from "@/lib/edge-pull";
-import type { Action, AppState, Bot, Group, Task } from "@/state/store";
+import type { AppState, Bot, Group, Task } from "@/state/store"; import type { Action } from "@/state/actions";
 
 const fixture = vi.hoisted(() => ({
   values: [] as unknown[], index: 0, advanced: false, phone: false, admin: null as boolean | null,

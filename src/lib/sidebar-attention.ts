@@ -1,24 +1,18 @@
-import type { Task } from "@/state/store";
+import type { Bot, Group, Task } from "@/state/store";
 import { botShowsUnread } from "./bot-unread";
-import { t } from "./i18n";
+import { roomThreadAttention, roomThreadWorking } from "./room-threads";
 
 export type SidebarAttentionBot = Pick<Task, "unread" | "busy" | "activity"> & {
   tasks?: ReadonlyArray<Pick<Task, "unread" | "busy" | "activity" | "archivedAt" | "routineRunId" | "openAsks">> | null;
 };
 
-export type SidebarAttentionGroup = {
-  unread?: boolean;
-  busyBotId?: string | null;
-  tasks?: Array<{ busyBotId?: string | null }>;
-};
+/** "needs": something waits on the person, or stopped and nobody else will move it. "working": something is at work. */
+export type Mark = "needs" | "working" | null;
 
-export type SidebarSectionAttention = {
-  unread: number;
-  waiting: number;
-  working: number;
-  /** Rows that are unread or wait on the person, each counted once (a waiting bot is often unread too). */
-  needsYou?: number;
-};
+export const markOf = ({ needs, working }: { needs: boolean; working: boolean }): Mark => (needs ? "needs" : working ? "working" : null);
+
+/** Of several: one that needs the person wins over any at work. */
+export const topMark = (marks: readonly Mark[]): Mark => markOf({ needs: marks.includes("needs"), working: marks.includes("working") });
 
 export function sidebarThreadAttention(task: { activity?: string; busy?: boolean; archivedAt?: unknown; routineRunId?: unknown }) {
   if (task.routineRunId) return null;
@@ -33,34 +27,16 @@ export function sidebarBotAttention(bot: SidebarAttentionBot, compact = false) {
   return { waiting, working };
 }
 
-export function sidebarSectionAttention(
-  bots: SidebarAttentionBot[],
-  groups: SidebarAttentionGroup[],
-): SidebarSectionAttention {
-  const unread = groups.filter((group) => group.unread).length;
-  const working = groups.filter((group) => group.busyBotId || group.tasks?.some((task) => task.busyBotId)).length;
-  const counts = { unread, working, waiting: 0, needsYou: unread };
-  for (const bot of bots) {
-    const status = sidebarBotAttention(bot);
-    const hasUnread = botShowsUnread(bot);
-    if (hasUnread) counts.unread++;
-    if (status.waiting) counts.waiting++;
-    if (hasUnread || status.waiting) counts.needsYou++;
-    if (status.working) counts.working++;
-  }
-  return counts;
+/** The server leaves a plain reply read, so what is unread asks for a look. */
+export function botMark(bot: SidebarAttentionBot, compact = false): Mark {
+  const { waiting, working } = sidebarBotAttention(bot, compact);
+  return markOf({ needs: waiting || botShowsUnread(bot), working: working || Boolean(bot.tasks?.some((task) => task.routineRunId && task.archivedAt === undefined && (task.busy || task.activity === "working"))) });
 }
 
-export function sidebarAttentionLabel(attention: SidebarSectionAttention): string {
-  const parts: string[] = [];
-  if (attention.waiting > 0) {
-    parts.push(t("sidebar.attention.waiting", { count: attention.waiting }));
-  }
-  if (attention.unread > 0) {
-    parts.push(t("sidebar.attention.unread", { count: attention.unread }));
-  }
-  if (attention.working > 0) {
-    parts.push(t("sidebar.attention.working", { count: attention.working }));
-  }
-  return parts.join(", ");
+export function roomMark(group: Group, bots: readonly Pick<Bot, "id" | "activity">[]): Mark {
+  const tasks = group.tasks ?? [{ threadId: group.threadId }];
+  return topMark(tasks.map((task) => {
+    const { waiting, unread } = roomThreadAttention(group, task, bots);
+    return markOf({ needs: waiting || Boolean(unread), working: roomThreadWorking(group, task.threadId) });
+  }));
 }

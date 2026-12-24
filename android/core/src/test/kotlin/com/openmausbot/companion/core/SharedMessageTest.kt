@@ -10,9 +10,13 @@ class SharedMessageTest {
             """
             Summarize this
 
+            <pasted-text index="1">
             A useful excerpt.
+            </pasted-text>
 
+            <pasted-text index="2">
             https://example.com/story
+            </pasted-text>
 
             <attached-image path="/tmp/a&amp;&quot;b.png" name="Summer &amp; sun.png" />
 
@@ -35,6 +39,20 @@ class SharedMessageTest {
                     ),
                 ),
             ),
+        )
+    }
+
+    @Test
+    fun sharedWordsReadOnThePhoneWithoutTheirWrappers() {
+        val message = SharedMessageComposer.compose(
+            instruction = "Note this",
+            text = listOf("Pay on Friday\n\n<b>today</b>"),
+            urls = listOf("https://example.com/story"),
+            attachments = emptyList(),
+        )
+        assertEquals(
+            "Note this\n\nPay on Friday\n\n<b>today</b>\n\nhttps://example.com/story",
+            AttachedMessageContent.parse(message).text,
         )
     }
 

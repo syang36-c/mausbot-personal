@@ -4,17 +4,15 @@ import { basename, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 
 import { DATA_DIR } from "./config.ts";
-import { peerProvenanceAuthor, type WorkOrigin } from "./peer-provenance.ts";
-import type { ResolvedSender, SteerQueueReason } from "../shared/wire.ts";
+import { peerProvenanceAuthor } from "./peer-provenance.ts";
 import type { Message } from "./store.ts";
-import type { UsageTrigger } from "./usage-ledger.ts";
 import { BOT_TEXT_MESSAGE_INDEXES_SQL } from "./message-db-bot-text-indexes.ts";
 import { GOAL_MESSAGE_INDEXES_SQL } from "./message-db-goals.ts";
-import { ensureMemoryIndex } from "./message-db-memory-index.ts"; import { createAttachmentNameIndex, NAME_IN_JSON, STORED_UPLOAD_NAME } from "./message-db-attachment-names.ts";
+import { ensureMemoryIndex } from "./message-db-memory-index.ts"; import { createAttachmentNameIndex, STORED_UPLOAD_NAME } from "./message-db-attachment-names.ts";
 import { cjkSearchText, cjkTokenParts, ensureSearchIndex, ftsPhrase, hasCjk, withoutSearchMarks } from "./cjk-search.ts";
 import { attentionSelect } from "./message-db-attention.ts";
 import { ensureCommandReceipts } from "./message-db-receipts.ts";
-import { ensureNotificationLog } from "./message-db-notification-schema.ts";
+import { ensureNotificationLog } from "./message-db-notification-schema.ts"; import { ensureTodos } from "./message-db-todo-schema.ts";
 import { ensureThreadPurges, pendingThreadPurges, queueThreadPurges } from "./thread-purges.ts";
 import { MessageSearchWorker } from "./message-search-worker.ts"; import { messageWritten } from "./message-writes.ts";
 import { searchMessagesInDatabase, type SearchHit, type SearchScope } from "./message-search-query.ts";
@@ -98,6 +96,7 @@ function open(): DatabaseSync {
   `);
   ensureCommandReceipts(db);
   ensureNotificationLog(db);
+  ensureTodos(db);
   ensureThreadPurges(db);
   ensureRecallIndex(db);
   ensureMemoryIndex(db);
@@ -149,7 +148,7 @@ function db(): DatabaseSync {
 
 /** One prepared statement per SQL text for the life of the open database. A connection db() has since replaced (its file
  * went, or the data folder moved) prepares its own, uncached: a cached one would run on the other database. */
-function preparedOn(database: DatabaseSync, sql: string): StatementSync {
+export function preparedOn(database: DatabaseSync, sql: string): StatementSync {
   if (database !== handle) return database.prepare(sql);
   let statement = statements.get(sql);
   if (!statement) statements.set(sql, statement = database.prepare(sql));
@@ -190,45 +189,14 @@ function transaction<T>(fn: (database: DatabaseSync) => T): T {
   }
 }
 
-export interface FollowupPayload {
-  text: string;
-  prompt?: string;
-  replyToId?: string;
-  sendId?: string;
-  dataContext?: Message["dataContext"];
-  reason?: SteerQueueReason;
-  unattended?: boolean;
-  peerAsk?: Message["peerAsk"];
-  mode?: "chat" | "goal";
-  via?: "api" | "call";
-  callId?: string;
-  fromApp?: Message["fromApp"];
-  pointedRefs?: Message["pointed"];
-  sender?: ResolvedSender;
-  trigger?: UsageTrigger;
-  origin?: WorkOrigin;
-  queuedAt?: number;
-  rowId?: string; mentions?: string[];
-}
-export type FollowupStatus = "pending" | "dispatching" | "interrupted" | "cancelled";
-export interface ChatFollowup {
-  id: string;
-  kind: "bot" | "channel" | "aside";
-  ownerId: string;
-  threadId: string;
-  status: FollowupStatus;
-  payload: FollowupPayload;
-}
-
-/** A 202/cancel/dispatch claim must reach disk (FULL sync) before its result is published. */
-function writeFollowups(write: (connection: DatabaseSync) => void): void {
+/** `fn`'s writes reach disk (FULL sync) before this returns, as a 202, a cancel or a dispatch claim must before its
+ * result is published; every other write here joins it as a savepoint. */
+export function durableTransaction<T>(fn: (database: DatabaseSync) => T): T {
+  if (transactionDepth > 0) throw new Error("durableTransaction cannot be nested");
   const connection = db();
   connection.exec("PRAGMA synchronous = FULL");
-  try {
-    connection.exec("BEGIN IMMEDIATE");
-    try { write(connection); connection.exec("COMMIT"); }
-    catch (error) { attachmentNameIndex.reset(); connection.exec("ROLLBACK"); throw error; }
-  } finally { connection.exec("PRAGMA synchronous = NORMAL"); }
+  try { return transaction(fn); }
+  finally { connection.exec("PRAGMA synchronous = NORMAL"); }
 }
 
 export interface StoredCommandReceipt {
@@ -315,55 +283,6 @@ export function markNotificationLogRead(ids: readonly string[], reader?: string)
 }
 export function clearNotificationLog(ids: readonly string[], reader?: string): void { if (reader === undefined) prepared("DELETE FROM notification_log WHERE id IN (SELECT value FROM json_each(?))").run(JSON.stringify(ids)); else prepared("UPDATE notification_log SET cleared_by = json_insert(coalesce(cleared_by, '[]'), '$[#]', ?1) WHERE id IN (SELECT value FROM json_each(?2)) AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(cleared_by, '[]')) WHERE value = ?1)").run(reader, JSON.stringify(ids)); }
 export function forgetNotificationReader(person: string): void { for (const column of ["read_by", "cleared_by"]) prepared(`UPDATE notification_log SET ${column} = (SELECT json_group_array(value) FROM json_each(${column}) WHERE value <> ?1) WHERE EXISTS (SELECT 1 FROM json_each(coalesce(${column}, '[]')) WHERE value = ?1)`).run(person); }
-
-export function saveChatFollowup(followup: Omit<ChatFollowup, "status">): void {
-  writeFollowups((connection) => preparedOn(connection,
-    "INSERT INTO chat_followups(id, kind, owner_id, thread_id, send_id, status, payload) VALUES (?, ?, ?, ?, ?, 'pending', ?)",
-  ).run(followup.id, followup.kind, followup.ownerId, followup.threadId, followup.payload.sendId ?? null, JSON.stringify(followup.payload)));
-}
-
-/** Rewrites what a line still waiting will say, keeping its place and receipt. */
-export function editChatFollowupPayload(id: string, payload: FollowupPayload): void {
-  writeFollowups((connection) => preparedOn(connection, "UPDATE chat_followups SET payload = ? WHERE id = ? AND status = 'pending'").run(JSON.stringify(payload), id));
-}
-
-/** Cancellation tombstones remain so a retried sendId cannot resurrect a dispatch. */
-export function settleChatFollowups(ids: string[], status: FollowupStatus | null): void {
-  if (!ids.length) return;
-  writeFollowups((connection) => {
-    const statement = preparedOn(connection, status === null
-      ? "DELETE FROM chat_followups WHERE id = ?"
-      : status === "cancelled"
-        ? "UPDATE chat_followups SET status = ?, payload = '{\"text\":\"\"}' WHERE id = ?"
-        : "UPDATE chat_followups SET status = ? WHERE id = ?");
-    for (const id of ids) {
-      if (status === null) statement.run(id);
-      else statement.run(status, id);
-    }
-  });
-}
-
-/** Stored uploads the accepted follow-ups still waiting or interrupted name: their input, which a Clear must leave. */
-export function followupAttachmentNames(): Set<string> {
-  const rows = prepared("SELECT payload FROM chat_followups").all() as Array<{ payload: string }>;
-  return new Set(rows.flatMap((row) => row.payload.match(NAME_IN_JSON) ?? []));
-}
-
-export function chatFollowups(kind?: ChatFollowup["kind"]): ChatFollowup[] {
-  const rows = (kind
-    ? prepared("SELECT * FROM chat_followups WHERE kind = ? ORDER BY rowid").all(kind)
-    : prepared("SELECT * FROM chat_followups ORDER BY rowid").all()) as Array<{
-      id: string; kind: ChatFollowup["kind"]; owner_id: string; thread_id: string; status: FollowupStatus; payload: string;
-    }>;
-  return rows.map((row) => ({ id: row.id, kind: row.kind, ownerId: row.owner_id, threadId: row.thread_id,
-    status: row.status, payload: JSON.parse(row.payload) as FollowupPayload }));
-}
-
-export function cancelledChatFollowup(kind: ChatFollowup["kind"], ownerId: string, threadId: string, sendId: string): boolean {
-  return Boolean(prepared(
-    "SELECT 1 FROM chat_followups WHERE kind = ? AND owner_id = ? AND thread_id = ? AND send_id = ? AND status = 'cancelled'",
-  ).get(kind, ownerId, threadId, sendId));
-}
 
 const rowToMessage = (row: { json: string }): Message => JSON.parse(row.json) as Message;
 
@@ -654,8 +573,8 @@ export function deleteThread(threadId: string): void {
 /** One transaction: every listed thread goes, or none does; `beforeCommit` throwing keeps them all. */
 export function deleteThreads(threadIds: readonly string[], beforeCommit?: () => void): void {
   if (threadIds.length === 0 && !beforeCommit) return;
-  if (beforeCommit) writeFollowups((connection) => queueThreadPurges(connection, threadIds));
-  writeFollowups((connection) => {
+  if (beforeCommit) durableTransaction((connection) => queueThreadPurges(connection, threadIds));
+  durableTransaction((connection) => {
     const statements = [
       preparedOn(connection, "DELETE FROM command_receipts WHERE json_valid(result) AND json_extract(result, '$.threadId') = ? AND json_type(result, '$.messageId') = 'text'"),
       preparedOn(connection, "DELETE FROM thread_purges WHERE thread_id = ?"),
@@ -663,8 +582,14 @@ export function deleteThreads(threadIds: readonly string[], beforeCommit?: () =>
       preparedOn(connection, "DELETE FROM messages WHERE thread_id = ?"),
       preparedOn(connection, "DELETE FROM thread_state WHERE thread_id = ?"),
       preparedOn(connection, "DELETE FROM notification_log WHERE thread_id = ?"),
+      // The change goes to the history without its words, so a phone that already holds them is sent the row again.
+      preparedOn(connection, "INSERT INTO todo_events(op_id, batch_id, kind, todo_id, at, received_at, actor) SELECT lower(hex(randomblob(16))), '', 'source_cleared', id, unixepoch() * 1000, unixepoch() * 1000, 'system' FROM todos WHERE json_extract(source, '$.thread_id') = ?"),
+      preparedOn(connection, "UPDATE todos SET source = json_remove(source, '$.thread_id', '$.message_id', '$.said') WHERE json_extract(source, '$.thread_id') = ?"),
+      preparedOn(connection, "INSERT INTO todo_events(op_id, batch_id, kind, at, received_at, actor) SELECT lower(hex(randomblob(16))), '', 'card_gone', unixepoch() * 1000, unixepoch() * 1000, 'system' FROM todo_meta WHERE key LIKE 'confirm:%' AND json_extract(value, '$.threadId') = ?"),
+      preparedOn(connection, "DELETE FROM todo_meta WHERE key LIKE 'confirm:%' AND json_extract(value, '$.threadId') = ?"),
     ];
     for (const id of threadIds) for (const statement of statements) statement.run(id);
+    preparedOn(connection, "UPDATE todo_meta SET value = (SELECT max(seq) FROM todo_events) WHERE key = 'seq'").run();
     beforeCommit?.();
   }); attachmentNameIndex.threadsDeleted(threadIds); // after the commit: a rolled-back batch's rows stay, and stay indexed
 }

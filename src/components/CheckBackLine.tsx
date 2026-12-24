@@ -6,6 +6,7 @@ import { clockOptions, namesLocale } from "@/lib/clock-time";
 import { intlLocale, t } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
 import { api } from "@/state/store";
+import { useStoreDispatch } from "@/state/store-select";
 
 const WEEK = 6 * 24 * 60 * 60_000;
 
@@ -24,9 +25,22 @@ export function checkBackText(line: Line, now = Date.now()): string {
   switch (line.status) {
     case "pending": return t(line.remind ? "chat.checkBack.remindPending" : "chat.checkBack.pending", { when: checkBackWhen(line.dueAt, now) });
     case "started": return t(line.remind ? "chat.checkBack.reminded" : "chat.checkBack.started", { when: checkBackWhen(line.startedAt ?? line.dueAt, now) });
+    case "moved": return t("chat.checkBack.moved");
     case "failed": return t("chat.checkBack.failed", { when: checkBackWhen(line.dueAt, now) });
     default: return t(line.remind ? "chat.checkBack.remindCancelled" : "chat.checkBack.cancelled");
   }
+}
+
+function OpenTodo({ todoId }: { todoId: string }) {
+  const dispatch = useStoreDispatch();
+  return (
+    <>
+      <span aria-hidden="true">·</span>
+      <button type="button" onClick={() => dispatch({ type: "showTodos", todoId })} className="shrink-0 text-ink-secondary underline-offset-2 hover:underline">
+        {t("todos.ringing.openTodos")}
+      </button>
+    </>
+  );
 }
 
 export function CheckBackLine({ line }: { line: Line }) {
@@ -49,7 +63,8 @@ export function CheckBackLine({ line }: { line: Line }) {
       className={cn("flex min-w-0 items-center gap-1.5 py-0.5 pl-0.5 text-[12px]", line.status === "failed" ? "text-danger" : "text-ink-tertiary")}>
       {line.remind ? <AlarmClock size={12} aria-hidden="true" className="shrink-0" /> : <Clock size={12} aria-hidden="true" className="shrink-0" />}
       <span className="min-w-0 truncate">{checkBackText(line)}{line.remind && line.status === "pending" ? ` · ${line.note}` : ""}</span>
-      {pending && (
+      {line.status === "moved" && line.todoId && <OpenTodo todoId={line.todoId} />}
+      {pending && !line.remind && (
         <>
           <span aria-hidden="true">·</span>
           <button type="button" data-check-back-cancel onClick={() => { void cancel(); }} disabled={cancelling}

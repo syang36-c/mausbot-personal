@@ -76,7 +76,7 @@ it("reports every run into the bot's main thread while fresh executions, approva
     await api("POST", `/api/routine-runs/${completed[0].id}/seen`);
     const promoted = (await currentBot()).tasks.find((task: any) => task.threadId === completed[0].threadId);
     expect(promoted.routineRunId).toBeUndefined();
-    expect(promoted.unread).toBe(true);
+    expect(promoted.unread, "a plain reply leaves the thread read").toBe(false);
     const live = completed[0].threadId as string;
     expect((await currentBot()).mainThreadId, "writing in another thread leaves the main one alone").toBe(originalThread);
     await api("PATCH", `/api/bots/${bot.id}`, { mainThreadChoice: live });

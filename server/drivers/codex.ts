@@ -45,7 +45,7 @@ import { codexSelectedProviderArgs, codexThreadSelection, decodeCodexSelection, 
 import { codexBackgroundProviderArgs, codexBackgroundRoute, runCodexBackgroundRoute, runCodexOneShot } from "./codex-background-text.ts";
 import { augmentedPath } from "../env-path.ts";
 import { classifyError, computeBackoff, interruptibleDelay, RETRY_MAX_ATTEMPTS } from "./retry.ts";
-import { appendNative } from "./native.ts";
+import { classifyRead } from "../tool-reads.ts"; import { appendNative } from "./native.ts";
 import { answersAlone, permissionLaunchCwd, shellRequest } from "./permission-command.ts";
 import { commandSummary, toolDetailPreview } from "../tool-summary.ts";
 import { codexDeveloperInstructions, codexSandboxNote, noteCodexCompaction, syncCodexInstructions } from "./codex-instructions.ts";
@@ -194,6 +194,7 @@ export function codexNativeIncomingLogMessage(
   return withoutInlineImages(message);
 }
 
+const NOT_TOOL_ITEMS = new Set(["userMessage", "hookPrompt", "agentMessage", "plan", "reasoning", "sleep", "imageGeneration", "enteredReviewMode", "exitedReviewMode", "contextCompaction"]); // any Codex type not here is a tool call, and an unknown one reads outside
 export const CodexDriver: ProviderDriver<CodexConfig> = {
   driverKind: DRIVER_KIND,
   metadata: { displayName: "Codex", supportsMultipleInstances: true, signInAccount: "ChatGPT" },
@@ -991,14 +992,14 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
                     ? (runs ?? item.tool ?? item.name ?? "mcp")
                     : item.type === "webSearch"
                       ? "web_search"
-                      : null;
+                      : NOT_TOOL_ITEMS.has(item.type) ? null : String(item.type ?? "unknown");
             if (title) {
               emit({
                 ...base(threadId, turnId),
                 type: "item.started",
                 itemType: "tool",
                 itemId: item.id,
-                title,
+                title, reads: classifyRead({ tool: item.type === "mcpToolCall" ? String(runs ?? item.tool) : item.type, server: item.type === "mcpToolCall" ? String(item.server) : undefined, args: item, cwd: turn.cwd }),
                 summary: item.type === "commandExecution" ? commandSummary({ command: item.command }) : undefined,
                 input: toolDetailPreview(item.type === "commandExecution" ? { command: item.command, cwd: item.cwd } : item.type === "mcpToolCall" ? (runs ? item.arguments?.arguments ?? {} : item.arguments) : item.type === "fileChange" ? item.changes : item.query),
               });
@@ -1030,7 +1031,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
                   alt: typeof item.revisedPrompt === "string" ? item.revisedPrompt : undefined,
                 });
               }
-            } else if (["commandExecution", "fileChange", "mcpToolCall", "webSearch"].includes(item.type)) {
+            } else if (!NOT_TOOL_ITEMS.has(item.type)) {
               emit({
                 ...base(threadId, turnId),
                 type: "item.completed",
@@ -1082,7 +1083,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
             }
             break;
           }
-          case "turn/plan/updated": { const plan = changedPlan(p.plan), itemId = `plan-${newId()}`; if (plan) for (const event of [{ type: "item.started", title: "update_plan", input: toolDetailPreview(plan) }, { type: "item.completed", ok: true }] as const) emit({ ...base(threadId, turnId), itemType: "tool", itemId, ...event }); break; }
+          case "turn/plan/updated": { const plan = changedPlan(p.plan), itemId = `plan-${newId()}`; if (plan) for (const event of [{ type: "item.started", title: "update_plan", input: toolDetailPreview(plan), reads: "none" }, { type: "item.completed", ok: true }] as const) emit({ ...base(threadId, turnId), itemType: "tool", itemId, ...event }); break; }
           case "turn/completed": {
             if (reviewWarning && !timedOutReview) reviewNotice("warning");
             const t = p.turn ?? {};

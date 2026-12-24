@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { closeInbox, currentInboxPanel, setInboxSupport } from "@/state/inbox";
-import { initialState, StoreContext, type Action } from "@/state/store";
+import { initialState, StoreContext } from "@/state/store"; import type { Action } from "@/state/actions";
 import { usePanelKeys } from "./use-panel-keys";
 
 let container: HTMLDivElement, root: Root;

@@ -1,5 +1,5 @@
 import type { ServerFrame } from "../../shared/wire";
-import type { Action } from "./store";
+import type { Action } from "./actions";
 
 type PeripheralUpdate = {
   key: "routines" | "webhooks" | "notifications";

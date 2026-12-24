@@ -35,17 +35,9 @@ It counts as a normal turn for usage. Nobody is asked to approve anything:
 the conversation shows one quiet line ("Will check back Fri 9:00 · Cancel"),
 which becomes "Checked back Fri 9:00" once it runs. Cancel is optional.
 
-For "remind me to call the bank at 4 pm" the bot sets `remind`: at that time no
-turn runs. The person gets a notification with the note as written, at once even
-if the conversation is busy or the bot is paused, and the note lands in the
-conversation as the bot's message once it is free. On the desktop that banner
-shows with the conversation on screen and with finished-reply notifications
-turned off, and stays up until the person dismisses it. The desktop app also
-puts the reminder over the whole screen, above other apps and with its own window
-closed to the tray, until the person answers it with "Got it" or "Open chat"; one
-that came due while the app was not running shows at the next start. A browser page
-shows the same popup over itself. The line reads "Will
-remind you Fri 16:00", then "Reminded you Fri 16:00". A reminder takes no `if`.
+"Remind me to call the bank at 4 pm" is not a check-back: it goes on the person's
+own to-do list (`person_todos`), which rings it with no turn. Reminders set with an
+older version's `check_back` become to-dos at the first start.
 
 - **Who may set one:** a turn the person's own request started in their
   one-to-one chat with the bot, or a check-back's own turn (so it can look again

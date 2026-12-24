@@ -110,8 +110,14 @@ it("forks bot and room conversations through the public API and keeps a fork aft
     expect((await api("POST", `/api/groups/${room.id}/messages`, { text: "Continue the room fork", threadId: roomFork.body.task.threadId })).status).toBe(202);
     await expect.poll(async () => (await messages(roomFork.body.task.threadId)).some((message) => message.role === "bot" && message.kind === "text"), { timeout: 20_000 }).toBe(true);
     const roomState = async () => (await api("GET", "/api/bots?messages=0")).body.groups.find((candidate: { id: string }) => candidate.id === room.id) as
-      { unread: boolean; tasks: Array<{ threadId: string; unread?: boolean }> };
-    await expect.poll(async () => (await roomState()).tasks.find((task) => task.threadId === roomFork.body.task.threadId)?.unread, { timeout: 20_000 }).toBe(true);
+      { unread: boolean; busyBotId?: string | null; tasks: Array<{ threadId: string; unread?: boolean }> };
+    await expect.poll(async () => Boolean((await roomState()).busyBotId), { timeout: 20_000 }).toBe(false);
+    const forkUnread = async () => Boolean((await roomState()).tasks.find((task) => task.threadId === roomFork.body.task.threadId)?.unread);
+    expect(await forkUnread(), "a plain reply leaves the thread read").toBe(false);
+    // The room's own mark lands on its active thread.
+    expect((await api("POST", `/api/groups/${room.id}/tasks/${roomFork.body.task.threadId}?messages=0`)).status).toBe(200);
+    expect((await api("PATCH", `/api/groups/${room.id}`, { unread: true })).status).toBe(200);
+    expect(await forkUnread()).toBe(true);
     expect((await api("POST", `/api/groups/${room.id}/read`, { threadId: roomThreadId })).status).toBe(404);
     expect((await roomState()).unread).toBe(true);
     expect((await api("POST", `/api/groups/${room.id}/tasks/${roomFork.body.task.threadId}?messages=0`)).status).toBe(200);

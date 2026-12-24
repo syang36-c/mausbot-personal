@@ -1,6 +1,6 @@
 import { branchLeafFrom, branchPath } from "../../shared/conversation-branch";
 import { botShowsUnread } from "@/lib/bot-unread";
-import type { Action, AppState, Bot, Group, Message, Task } from "./store";
+import type { AppState, Bot, Group, Message, Task } from "./store"; import type { Action } from "./actions";
 
 export function switchedBot(previous: Bot, snapshot: Bot): Bot {
   return {

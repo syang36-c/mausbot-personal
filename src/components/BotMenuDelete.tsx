@@ -3,7 +3,7 @@ import { Loader2, Trash2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { isTickable } from "@/lib/bulk-select";
-import { currentTaskBot, type Action, type Bot } from "@/state/store";
+import { currentTaskBot, type Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { bulkDeleteBody, bulkDeleteOutcome, deleteThreadsInBulk } from "./BulkSelectBar";
 import { ConfirmDialog } from "./ConfirmDialog";

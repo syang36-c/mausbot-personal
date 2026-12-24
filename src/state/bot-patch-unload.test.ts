@@ -3,7 +3,7 @@ import { act, createElement, type Dispatch } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setRelayLink } from "../lib/relay-server";
-import { initialState, StoreProvider, useStore, type Action, type BotAnnouncement } from "./store";
+import { initialState, StoreProvider, useStore, type BotAnnouncement } from "./store"; import type { Action } from "./actions";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

@@ -1,6 +1,7 @@
-import { BookmarkPlus, Code, Copy, Eye, Pencil, Pin, PinOff, RefreshCw, Reply, Square, Volume2 } from "lucide-react";
+import { BookmarkPlus, Code, Copy, Eye, ListTodo, Pencil, Pin, PinOff, RefreshCw, Reply, Square, Volume2 } from "lucide-react";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
+import { noteTodo } from "@/lib/todo-capture";
 import { useContext } from "react";
 import type { ConfigStatus, Group, Message, useStore } from "@/state/store";
 import { ACTION_ICON, type MessageMenuItem } from "@/components/MessageActions";
@@ -9,10 +10,12 @@ import { openConversationDialog, TEAM_MEMORY_ITEM, TeamMemorySavesContext } from
 
 export type PinAction = { pinned: boolean; onToggle: () => void; hint?: string };
 
-export function replyAndCopy(onReply: () => void, text: string): MessageMenuItem[] {
+export function replyAndCopy(onReply: () => void, text: string, messageId?: string): MessageMenuItem[] {
   return [
     { key: "reply", icon: <Reply {...ACTION_ICON} />, label: t("chat.reply"), onSelect: onReply },
     ...(text.trim() ? [{ key: "copy", icon: <Copy {...ACTION_ICON} />, label: t("chat.copyMessage"), onSelect: () => copyText(text) }] : []),
+    ...(text.trim() && messageId && !messageId.startsWith("optimistic-")
+      ? [{ key: "todo", icon: <ListTodo {...ACTION_ICON} />, label: t("todos.chat.capture"), onSelect: () => void noteTodo(text, `said:${messageId}`) }] : []),
   ];
 }
 

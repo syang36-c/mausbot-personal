@@ -4,8 +4,10 @@
 // OnActivateContents). Main knows which page asked, so the click comes back to that place whatever is on screen by then.
 
 import { execFile as nodeExecFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import nodeFs from "node:fs";
 import { pageOf } from "./place-page.mjs";
+import { COMMANDS } from "./todo-alerts.mjs";
 
 const ID = /^[\w-]{1,128}$/;
 const TEXT_LIMIT = 1024;
@@ -17,6 +19,9 @@ const ICON_WAIT_MS = 1_500;
 /** How long a test waits for the system to say it showed or refused the banner. */
 export const TEST_WAIT_MS = 8_000;
 const REGISTRY_WAIT_MS = 3_000;
+/** How long a page has to say what its server answered, and how long its rows outlive it. */
+const TODO_WAIT_MS = 30_000;
+const TODO_ROWS = 200, TODO_TEXT = 200, TODO_BUTTONS = 5;
 
 /** The system's own notification settings for this app; `?id=` opens its row on macOS 13 and later. */
 export const SETTINGS_URL = Object.freeze({
@@ -68,6 +73,21 @@ export function readWindowsNotificationsOff(execFile = nodeExecFile) {
 const text = (value) => (typeof value === "string" ? value.slice(0, TEXT_LIMIT) : "");
 const originOf = (url) => { try { return new URL(url).origin; } catch { return null; } };
 
+/** Security: a remote page's frame is drawn over the whole screen, so its size and shape are checked whole. */
+function validTodoAlerts(data) {
+  const short = (value) => typeof value === "string" && value.length <= TODO_TEXT;
+  const id = (value) => typeof value === "string" && ID.test(value);
+  const optional = (check, value) => value === undefined || check(value);
+  const list = (value, check) => Array.isArray(value) && value.length <= TODO_ROWS && value.every((item) => item && typeof item === "object" && check(item));
+  return Boolean(data) && typeof data === "object" && short(data.epoch) && Number.isFinite(data.seq) && Number.isFinite(data.older) && typeof data.hideContent === "boolean"
+    && optional((halted) => Number.isFinite(halted?.count) && Number.isFinite(halted.backupAt), data.halted)
+    && list(data.notices, (notice) => short(notice.key) && text(notice.text) === notice.text && optional(short, notice.messageId))
+    && list(data.alerts, (alert) => id(alert.id) && id(alert.todoId) && Number.isInteger(alert.attempt) && Number.isFinite(alert.dueAt)
+      && short(alert.title) && alert.title !== "" && short(alert.when) && optional(short, alert.step) && optional(short, alert.seriesId) && optional(short, alert.occurrenceDate)
+      && ["full", "banner", "alarm"].includes(alert.loud) && id(alert.open?.todoId) && optional(id, alert.open.threadId)
+      && Array.isArray(alert.buttons) && alert.buttons.length <= TODO_BUTTONS && alert.buttons.every((button) => Object.hasOwn(COMMANDS, button?.action) && short(button.label)));
+}
+
 /**
  * @param {{ ipcMain: { handle(channel: string, handler: (event: any, note: any) => unknown): void },
  *   Notification: { new(options: object): any, isSupported(): boolean },
@@ -77,7 +97,6 @@ const originOf = (url) => { try { return new URL(url).origin; } catch { return n
  *   mayNotify: (contents: unknown, url: string) => boolean,
  *   reveal: () => void,
  *   openPlace: (origin: string, profile: string | null) => unknown,
- *   popups: { add(reminder: { id: string, title: string, body: string, answered(open: boolean): void }): void, drop(id: string): void },
  *   localOrigin: () => string,
  *   profile?: () => string | null,
  *   openExternal?: (url: string) => unknown,
@@ -91,8 +110,9 @@ const originOf = (url) => { try { return new URL(url).origin; } catch { return n
  * computer is open (they share one origin), so a banner opens its own, not whichever is on screen when it is clicked. `stateFile`: where the system's last answer is kept.
  */
 export function installDesktopNotifications({
-  ipcMain, Notification, nativeImage, fetch, window, mayNotify, reveal, openPlace, popups, localOrigin, profile = () => null, openExternal = () => false, stateFile = null,
+  ipcMain, Notification, nativeImage, fetch, window, mayNotify, reveal, openPlace, localOrigin, profile = () => null, openExternal = () => false, stateFile = null,
   platform = process.platform, fs = nodeFs, windowsOff = () => readWindowsNotificationsOff(), now = Date.now,
+  todos = null, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   // Electron drops a notification's handlers once nothing holds it, so each is held until it is replaced or dismissed.
   const live = new Map();
@@ -146,14 +166,18 @@ export function installDesktopNotifications({
     if (waiting.asked) void openPlace(place.origin, place.profile);
   };
 
-  /** `id`: the banner's, which goes with the popup's answer. */
-  const popup = (place, target, { id, title, body }) => popups.add({
-    id, title, body,
-    answered(wantsOpen) {
-      for (const [key, banner] of live) if (idOf.get(banner) === id) { live.delete(key); banner.close(); }
-      if (wantsOpen) bring(place, target);
-    },
-  });
+  /** Shows a banner in place of the one at `key`. `id`: the notice it belongs to, null when it has none. */
+  const raise = (key, id, place, target, options) => {
+    const banner = new Notification(options);
+    if (id) idOf.set(banner, id);
+    const replaced = live.get(key);
+    live.set(key, banner);
+    replaced?.close();
+    banner.on("close", () => { if (live.get(key) === banner) live.delete(key); });
+    banner.on("click", () => { if (live.get(key) === banner) live.delete(key); bring(place, target); });
+    watch(banner);
+    banner.show();
+  };
 
   const pictureOf = async (origin, raw) => {
     if (typeof raw !== "string" || !raw) return null;
@@ -170,7 +194,7 @@ export function installDesktopNotifications({
   ipcMain.handle("desktop-notifications:show", async (event, note) => {
     const origin = askingOrigin(event);
     if (!origin || !Notification.isSupported() || !note || typeof note !== "object") return false;
-    const { title, body, tag, id, silent, sticky, popup: wantsPopup, picture, botId, threadId, capture, kbPath } = note;
+    const { title, body, tag, id, silent, sticky, picture, botId, threadId, capture, kbPath } = note;
     // A capture that had no conversation carries what its notice said to the page instead.
     const target = capture && typeof capture === "object" && ID.test(String(capture.id))
       ? { capture: { id: capture.id, title: text(capture.title), body: text(capture.body) } }
@@ -188,16 +212,7 @@ export function installDesktopNotifications({
     // Read while its picture loaded: it has done its work.
     if (known && !loading.delete(loads)) return true;
     // timeoutType is Windows and Linux only (Electron 43); macOS keeps a banner up by the person's own Alerts setting.
-    const shown = new Notification({ title: text(title), body: text(body), silent: silent === true, ...(sticky === true ? { timeoutType: "never" } : {}), ...(image ? { icon: image } : {}) });
-    if (known) idOf.set(shown, id);
-    const replaced = live.get(key);
-    live.set(key, shown);
-    replaced?.close();
-    shown.on("close", () => { if (live.get(key) === shown) live.delete(key); });
-    shown.on("click", () => { if (live.get(key) === shown) live.delete(key); if (known) popups.drop(id); bring(place, click); });
-    watch(shown);
-    shown.show();
-    if (wantsPopup === true && known) popup(place, click, { id, title: text(title), body: text(body) });
+    raise(key, known ? id : null, place, click, { title: text(title), body: text(body), silent: silent === true, ...(sticky === true ? { timeoutType: "never" } : {}), ...(image ? { icon: image } : {}) });
     return true;
   });
 
@@ -238,15 +253,61 @@ export function installDesktopNotifications({
     return true;
   });
 
+  // Another server's todos come through its page, and the answers go back the same way.
+  const asks = new Map(), leaving = new Map(), watched = new WeakSet();
+  const askPage = (origin, key) => (request) => new Promise((resolve, reject) => {
+    if (shownOrigin() !== origin || leaving.has(key)) return reject(new Error("the page is not there"));
+    const requestId = randomUUID();
+    const settle = (error, results) => {
+      clearTimer(timer);
+      asks.delete(requestId);
+      if (error) reject(new Error(error));
+      else resolve({ results });
+    };
+    const timer = setTimer(() => settle("no answer"), TODO_WAIT_MS);
+    asks.set(requestId, { origin, settle });
+    page().send("desktop-notifications:todo-ops", { requestId, request });
+  });
+  const sources = new Map();
+  const left = (key) => {
+    if (leaving.has(key)) return;
+    leaving.set(key, setTimer(() => { leaving.delete(key); sources.delete(key); todos.drop(key); }, TODO_WAIT_MS));
+  };
+  const watchPage = (contents) => {
+    if (watched.has(contents)) return;
+    watched.add(contents);
+    for (const gone of ["did-navigate", "render-process-gone", "destroyed"]) contents.on(gone, () => { for (const [key, from] of sources) if (from === contents) left(key); });
+  };
+
+  ipcMain.handle("desktop-notifications:todo-alerts", (event, data) => {
+    const origin = askingOrigin(event);
+    // This computer's own server tells main itself.
+    if (!todos || !origin || origin === localOrigin() || !validTodoAlerts(data)) return false;
+    const key = `${origin}\n${profile() ?? ""}`;
+    clearTimer(leaving.get(key));
+    leaving.delete(key);
+    sources.set(key, event.sender);
+    watchPage(event.sender);
+    todos.receive({ type: "todo.alerts", data }, { key, request: askPage(origin, key) });
+    return true;
+  });
+
+  ipcMain.handle("desktop-notifications:todo-sounds", (event, on) => {
+    if (askingOrigin(event) && typeof on === "boolean") todos?.sounds(on);
+  });
+
+  ipcMain.handle("desktop-notifications:todo-ops-result", (event, answer) => {
+    const ask = asks.get(answer?.requestId);
+    if (!ask || askingOrigin(event) !== ask.origin) return;
+    if (typeof answer.error === "string" || !Array.isArray(answer.results)) ask.settle(text(answer.error) || "no results");
+    else ask.settle(null, answer.results);
+  });
+
   return {
-    /** A reminder straight from this computer's own server, which needs no page: one out of sight does not reconnect. */
-    receive(message) {
-      if (message?.type !== "reminder") return false;
-      const { id, title, body, botId, threadId } = message.reminder ?? {};
-      if ([id, botId, threadId].every((value) => typeof value === "string" && ID.test(value)) && text(title)) {
-        popup({ origin: localOrigin(), profile: profile() }, { botId, threadId }, { id: `reminder-${id}`, title: text(title), body: text(body) });
-      }
-      return true;
+    /** Opens what a todo popup or banner names, in the place it came from: `key` is the panel's source, none for this computer. */
+    openTodo(target, key) {
+      const [origin, name] = key && key !== "local" ? key.split("\n") : [localOrigin(), profile()];
+      bring({ origin, profile: name || null }, target);
     },
     /** The window finished loading a page: a click that was waiting for this place lands now. */
     arrived() {

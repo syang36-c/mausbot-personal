@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { drainChannelMessages, queueChannelMessage, restoreChannelMessages } from "./channel-queue.ts";
-import { chatFollowups, settleChatFollowups } from "./message-db.ts";
+import { chatFollowups, settleChatFollowups } from "./message-db-followups.ts";
 import { drainSteeredMessages, queueSteeredMessage, restoreSteeredMessages, type SteerStore } from "./steer-queue.ts";
 import type { BotRecord } from "./store.ts";
 

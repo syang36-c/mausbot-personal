@@ -13,7 +13,6 @@ import {
 import { createPortal } from "react-dom";
 import {
   AgentBrandIcon,
-  AgentStatusRing,
   SpaceBadge,
 } from "@/components/herdr/AgentBrandIcon";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -25,7 +24,8 @@ import {
 import { cn } from "@/lib/cn";
 import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
 import {
-  aggregateAgentsStatus,
+  agentMark,
+  agentsMark,
   canMoveAgentToSpace,
   compactSidebarRowTitle,
   compareExternalAgents,
@@ -70,6 +70,7 @@ import {
 import { AgentAge } from "./herdr/SidebarExternalSessions";
 import { rowSelectedSurface } from "./SidebarRowMarkers";
 import { SIMPLE_ROW_FOCUS, watchSidebarSelection } from "./SidebarSimpleTop";
+import { StatusMark } from "./StatusMark";
 
 export { SidebarAtelierTopPill, SidebarWorkspaceModeBar } from "@/components/herdr/SidebarWorkspaceModeBar";
 export { SidebarExternalSessions } from "@/components/herdr/SidebarExternalSessions";
@@ -419,7 +420,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
     const sessions = (isSearchMode ? searchSessionsBySpace.get(space.id) : sessionsBySpace.get(space.id)) ?? [];
     const foldable = sessions.length > 0 && !isSearchMode;
     const expanded = !foldable || !collapsedSpaceIds.has(space.id);
-    const spaceStatus = aggregateAgentsStatus(sessions);
+    const spaceMark = agentsMark(sessions);
     const defaultShown = isSearchMode
       ? sessions
       : visibleSpaceSessions(sessions, isChatView ? selectedAgentId : null, SESSIONS_PER_SPACE);
@@ -513,15 +514,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
             {space.detached && (
               <span className="shrink-0 text-[11px] text-ink-tertiary">{t("externalAgents.herdr.detached")}</span>
             )}
-            {!expanded && spaceStatus.hasActiveRing && (
-              <AgentStatusRing
-                attention={spaceStatus.attention}
-                unreadDone={spaceStatus.unreadDone}
-                size={13}
-                className="shrink-0"
-                label={t(`externalAgents.status.${spaceStatus.attention}`)}
-              />
-            )}
+            {!expanded && <StatusMark mark={spaceMark} size={13} />}
           </button>
 
           <div className="absolute end-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-100">
@@ -595,7 +588,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
         <section aria-label={t("externalAgents.herdr.spaces")} className="flex flex-col gap-1">
           {filteredSpaces.map(space => {
             const active = isChatView && selectedSpaceId === space.id;
-            const status = aggregateAgentsStatus(sessionsBySpace.get(space.id) ?? []);
+            const mark = agentsMark(sessionsBySpace.get(space.id) ?? []);
             return (
               <button key={space.id} type="button" data-sidebar-space-id={space.id}
                 ref={active ? watchSidebarSelection : undefined} aria-current={active ? "page" : undefined}
@@ -604,7 +597,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
                 className={cn("flex scroll-mt-12 scroll-mb-6 flex-col items-center gap-1 rounded-xl py-1", SIMPLE_ROW_FOCUS, active ? rowSelectedSurface : "hover:bg-raised")}>
                 <span className="flex items-center gap-1">
                   <SpaceBadge name={space.name} color={space.color} size="md" />
-                  <AgentStatusRing {...status} />
+                  <StatusMark mark={mark} />
                 </span>
                 <span className="w-full truncate text-[11px] leading-4">{space.name}</span>
               </button>
@@ -643,10 +636,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
               >
                 <Plus size={11} aria-hidden="true" />
               </button>
-              <span
-                className={cn("size-1.5 shrink-0 rounded-full", machineSections.winConnected ? "bg-success" : "bg-ink-tertiary/50")}
-                aria-hidden="true"
-              />
+              {!machineSections.winConnected && <span className="size-1.5 shrink-0 rounded-full bg-ink-tertiary/50" title={t("externalAgents.machine.offline")} />}
             </div>
             {machineSections.winSpaces.map(renderSpaceRow)}
           </div>
@@ -665,10 +655,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
               >
                 <Plus size={11} aria-hidden="true" />
               </button>
-              <span
-                className={cn("size-1.5 shrink-0 rounded-full", machineSections.wslConnected ? "bg-success" : "bg-ink-tertiary/50")}
-                aria-hidden="true"
-              />
+              {!machineSections.wslConnected && <span className="size-1.5 shrink-0 rounded-full bg-ink-tertiary/50" title={t("externalAgents.machine.offline")} />}
             </div>
             {machineSections.wslSpaces.map(renderSpaceRow)}
           </div>
@@ -688,10 +675,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
                 >
                   <Plus size={11} aria-hidden="true" />
                 </button>
-                <span
-                  className={cn("size-1.5 shrink-0 rounded-full", remote.connected ? "bg-success" : "bg-ink-tertiary/50")}
-                  aria-hidden="true"
-                />
+                {!remote.connected && <span className="size-1.5 shrink-0 rounded-full bg-ink-tertiary/50" title={t("externalAgents.machine.offline")} />}
               </div>
               {remote.spaces.map(renderSpaceRow)}
             </div>
@@ -849,8 +833,7 @@ const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, a
 }) {
   const title = compactSidebarRowTitle(agent, spaceName);
   const info = formatAgentDisplay(agent, advanced);
-  const isUnreadDone = Boolean(agent.unreadDone) || agent.attention === "done";
-  const showRing = agent.attention === "working" || agent.attention === "blocked" || agent.attention === "error" || isUnreadDone;
+  const mark = agentMark(agent);
   const canClose = agent.source === "herdr" && Boolean(agent.terminalId);
 
   return (
@@ -873,18 +856,10 @@ const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, a
         )}
       >
         <AgentBrandIcon program={agent.program} source={agent.source} size={14} className="shrink-0" />
-        <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "text-ink/90")}>
+        <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active ? "font-semibold text-ink" : "text-ink/90")}>
           {title}
         </span>
-        {showRing && (
-          <AgentStatusRing
-            attention={agent.attention}
-            unreadDone={isUnreadDone}
-            size={13}
-            className="shrink-0"
-            label={t(`externalAgents.status.${agent.attention === "idle" ? "done" : agent.attention}`)}
-          />
-        )}
+        <StatusMark mark={mark} size={13} label={mark ? t(`externalAgents.status.${agent.attention}`) : undefined} />
         <span className={cn("shrink-0 text-[12px] text-ink-tertiary tabular-nums", canClose && "group-hover:invisible group-focus-within:invisible touch:visible")}>
           <AgentAge updatedAt={agent.updatedAt} />
         </span>

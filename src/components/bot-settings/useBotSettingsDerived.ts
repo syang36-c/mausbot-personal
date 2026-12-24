@@ -10,7 +10,7 @@ import { useBotApartFromTurns } from "@/state/apart-from-turns";
 export type BotPatch = Partial<
   Pick<
     Bot,
-    | "name"
+    "seesTodos" | "name"
     | "title"
     | "description"
     | "soul"

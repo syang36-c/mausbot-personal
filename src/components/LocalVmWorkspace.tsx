@@ -14,7 +14,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { api, type Action, type Bot } from "@/state/store";
+import { api, type Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { useCaptionChrome } from "@/components/DesktopCapabilities";
 import { cn } from "@/lib/cn";

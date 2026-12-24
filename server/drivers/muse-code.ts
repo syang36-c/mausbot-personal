@@ -4,6 +4,7 @@
 // sessions over stdio. The person signs in once with `muse login` (or gives
 // the instance a META_API_KEY), and the models come from Muse itself, so a
 // new Muse model reaches the picker without an app release.
+import { classifyRead, type ToolReads } from "../tool-reads.ts";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -179,6 +180,14 @@ export function museToolStart(item: MuseItem): { title: string; summary?: string
   return { title, ...(summary ? { summary } : {}), ...(input ? { input } : {}) };
 }
 
+/** Undefined while the call has no arguments yet. */
+function museReads(item: MuseItem, cwd: string | undefined): ToolReads | undefined {
+  if (item.kind === "webSearch" || item.kind === "subagent" || item.kind === "workflow") return "outside";
+  const args = parseArgs(item.args), command = item.commandText ?? args?.command ?? args?.cmd;
+  if (!args && command === undefined) return undefined;
+  return classifyRead({ tool: item.kind === "userShell" ? "shell" : item.tool ?? item.kind, args: { ...args, ...(command !== undefined ? { command } : {}) }, cwd });
+}
+
 export function museToolOutput(item: MuseItem): { ok: boolean; output?: string } {
   const ok = item.status === "completed" && item.exitCode === undefined ? true
     : item.status === "completed" && item.exitCode === 0;
@@ -210,6 +219,8 @@ interface ActiveTurn {
   nativeTurnId?: string;
   items: Map<string, MuseItem>;
   streamed: Map<string, string>;
+  /** The turn's workspace, for judging what a call reads. */
+  cwd?: string;
   finished: boolean;
   /** Set once Stop sends turn/interrupt: resolves when the turn has ended, so a later Stop and dispose wait for the same shutdown. */
   stopping?: Promise<void>;
@@ -427,8 +438,12 @@ export const MuseCodeDriver: ProviderDriver<MuseConfig> = {
           } else if (item.kind === "reasoning") {
             if (!seen) emit({ type: "item.started", threadId, turnId: active.turnId, itemId: item.itemId, itemType: "reasoning" });
           } else if (TOOL_KINDS.has(item.kind)) {
-            if (!seen) emit({ type: "item.started", threadId, turnId: active.turnId, itemId: item.itemId, itemType: "tool", ...museToolStart(item) });
+            // Muse fills a call's arguments in later, so every frame is judged again and a stricter level is sent on.
+            const reads = museReads(item, active.cwd), before = seen ? museReads(seen, active.cwd) : undefined;
+            if (!seen) emit({ type: "item.started", threadId, turnId: active.turnId, itemId: item.itemId, itemType: "tool", ...museToolStart(item), ...(reads ? { reads } : {}) });
+            else if (reads && reads !== before && (!before || before === "none" || reads === "outside")) emit({ type: "item.updated", threadId, turnId: active.turnId, itemId: item.itemId, itemType: "tool", ...museToolStart(item), reads });
             if (!isRunning(item.status) && (!seen || isRunning(seen.status))) {
+              if (!reads && !before) emit({ type: "item.updated", threadId, turnId: active.turnId, itemId: item.itemId, itemType: "tool", reads: "outside" });
               emit({ type: "item.completed", threadId, turnId: active.turnId, itemId: item.itemId, itemType: "tool", ...museToolOutput(item) });
             }
           }
@@ -672,7 +687,7 @@ export const MuseCodeDriver: ProviderDriver<MuseConfig> = {
         const state = threadOf(turn.threadId);
         if (state.active && !state.active.finished) throw new Error("Muse Code is still working on this thread.");
         const turnId = newId();
-        const active: ActiveTurn = { turnId, items: new Map(), streamed: new Map(), finished: false };
+        const active: ActiveTurn = { turnId, items: new Map(), streamed: new Map(), cwd: turn.cwd, finished: false };
         state.active = active;
         void runTurn(state, turn, active);
         return { turnId };

@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Action, AppState, Bot, InstanceInfo, Message } from "@/state/store";
+import type { AppState, Bot, InstanceInfo, Message } from "@/state/store"; import type { Action } from "@/state/actions";
 
 const renders = vi.hoisted(() => ({ botText: 0 }));
 vi.mock("./ChatMarkdown", async (importOriginal) => ({

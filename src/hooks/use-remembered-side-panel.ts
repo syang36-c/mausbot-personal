@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { Action, AppState } from "@/state/store";
+import type { AppState } from "@/state/store"; import type { Action } from "@/state/actions";
 import { useAdvancedMode } from "@/lib/interface-mode";
 
 /** Per device: the right-side panel (the bot's screen or the bot info panel) last left open in the chat view. */

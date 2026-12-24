@@ -102,40 +102,14 @@ describe("SidebarSectionHeader", () => {
     expect(html).not.toContain("lucide-layout-template");
   });
 
-  it("renders collapsed attention signals in the heading", () => {
+  it.each([["needs", "Waiting for you…"], ["working", "Working"]] as const)("renders a collapsed heading's %s mark", (attention, words) => {
     const html = renderToStaticMarkup(
-      createElement(SidebarSectionHeader, {
-        name: "Bot Chats",
-        collapsed: true,
-        attention: { waiting: 1, unread: 2, working: 1 },
-        onToggle: () => {},
-        reorderable: false,
-        dragging: false,
-      }),
+      createElement(SidebarSectionHeader, { name: "Bot Chats", collapsed: true, attention, onToggle: () => {}, reorderable: false, dragging: false }),
     );
 
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain("1 waiting for you");
-    expect(html).toContain("2 unread");
-    expect(html).toContain("1 working");
-  });
-
-  it("retains the accessible attention summary when the heading cannot collapse", () => {
-    const html = renderToStaticMarkup(
-      createElement(SidebarSectionHeader, {
-        name: "Bot Chats",
-        collapsed: false,
-        attention: { waiting: 1, unread: 2, working: 1 },
-        reorderable: false,
-        dragging: false,
-      }),
-    );
-
-    expect(html).not.toContain("<button");
-    expect(html).toContain('class="sr-only"');
-    expect(html).toContain("1 waiting for you");
-    expect(html).toContain("2 unread");
-    expect(html).toContain("1 working");
+    expect(html).toContain(`data-status-mark="${attention}" role="img" aria-label="${words}"`);
+    expect(html.match(/data-status-mark/g)).toHaveLength(1);
   });
 });
 
@@ -253,52 +227,31 @@ describe("SidebarSectionHeader as a Simple-mode line", () => {
     expect(onMove.mock.calls).toEqual([[-1], [1]]);
   });
 
-  it("shows a collapsed line's chevron and attention badges", () => {
-    const html = renderToStaticMarkup(line({ collapsed: true, attention: { waiting: 1, unread: 2, working: 1 } }));
+  it("shows a collapsed line's chevron and its mark", () => {
+    const html = renderToStaticMarkup(line({ collapsed: true, attention: "needs" }));
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('data-section-chevron="closed"');
-    expect(html).toContain("1 waiting for you");
-    expect(html).toContain("2 unread");
-    expect(html).toContain("1 working");
+    expect(html).toContain('aria-label="Waiting for you…"');
     expect(html.indexOf("data-section-chevron")).toBeLessThan(html.indexOf("data-section-trail"));
-    expect(html.indexOf("data-section-trail")).toBeLessThan(html.indexOf("data-section-mark"));
+    expect(html.indexOf("data-section-trail")).toBeLessThan(html.indexOf("data-status-mark"));
   });
 
-  it("marks a collapsed line with a dot for waiting and one for unread, so a wait never hides unread rows", () => {
-    const marks = (attention: { waiting: number; unread: number; working: number }) =>
-      renderToStaticMarkup(line({ collapsed: true, attention })).match(/data-section-mark="(\w+)"/g) ?? [];
-    expect(marks({ waiting: 1, unread: 3, working: 1 })).toEqual(['data-section-mark="waiting"', 'data-section-mark="unread"']);
-    expect(marks({ waiting: 1, unread: 0, working: 1 })).toEqual(['data-section-mark="waiting"']);
-    expect(marks({ waiting: 0, unread: 2, working: 1 })).toEqual(['data-section-mark="unread"']);
-    expect(marks({ waiting: 0, unread: 0, working: 3 })).toEqual(['data-section-mark="working"']);
-    expect(marks({ waiting: 0, unread: 0, working: 0 })).toEqual([]);
-    expect(renderToStaticMarkup(line({ collapsed: false, attention: { waiting: 1, unread: 0, working: 0 } }))).not.toContain("data-section-mark");
+  it("marks a collapsed line with the one mark it is given, and an open line with none", () => {
+    const marks = (props: Parameters<typeof line>[0]) => renderToStaticMarkup(line(props)).match(/data-status-mark="(\w+)"/g) ?? [];
+    expect(marks({ collapsed: true, attention: "needs" })).toEqual(['data-status-mark="needs"']);
+    expect(marks({ collapsed: true, attention: "working" })).toEqual(['data-status-mark="working"']);
+    expect(marks({ collapsed: true, attention: null })).toEqual([]);
+    expect(marks({ collapsed: false, attention: "needs" })).toEqual([]);
   });
 
-  it("shows how many rows inside need the person, in the count's own type, beside the dots", () => {
-    const needs = (attention: { waiting: number; unread: number; working: number; needsYou?: number }) =>
-      /data-section-needs=""[^>]*>(\d+)</.exec(renderToStaticMarkup(line({ collapsed: true, attention })))?.[1];
-    expect(needs({ waiting: 1, unread: 3, working: 0 })).toBe("4");
-    expect(needs({ waiting: 0, unread: 12, working: 0 })).toBe("12");
-    // A waiting bot that is also unread is one row.
-    expect(needs({ waiting: 1, unread: 3, working: 0, needsYou: 3 })).toBe("3");
-    expect(needs({ waiting: 0, unread: 0, working: 2 })).toBeUndefined();
-    const html = renderToStaticMarkup(line({ collapsed: true, attention: { waiting: 0, unread: 12, working: 0 } }));
-    expect(html).toContain("text-[12px] leading-4 tabular-nums text-ink-tertiary");
-    expect(html).toContain('title="12 unread"');
-    expect(html).not.toContain("text-[9px]");
-    expect(renderToStaticMarkup(line({ collapsed: false, attention: { waiting: 0, unread: 2, working: 0 } }))).not.toContain("data-section-needs");
-    expect(renderToStaticMarkup(line({ collapsed: true, alert: true, attention: { waiting: 1, unread: 2, working: 0 } }))).not.toContain("data-section-needs");
+  it("draws the working ring still when motion is reduced", () => {
+    const html = renderToStaticMarkup(line({ collapsed: true, attention: "working" }));
+    expect(html).toMatch(/animate-spin[^"]*motion-reduce:animate-none/);
   });
 
-  it("draws the working pulse still when motion is reduced", () => {
-    const html = renderToStaticMarkup(line({ collapsed: true, attention: { waiting: 0, unread: 0, working: 1 } }));
-    expect(html).toMatch(/animate-pulse[^"]*motion-reduce:animate-none/);
-  });
-
-  it("lets a routine alert stand alone instead of a second dot", () => {
-    const html = renderToStaticMarkup(line({ collapsed: true, alert: true, attention: { waiting: 1, unread: 0, working: 0 } }));
-    expect(html).toContain('data-testid="section-alert"');
-    expect(html).not.toContain("data-section-mark");
+  it("lets a routine alert stand alone as the one needs mark", () => {
+    const html = renderToStaticMarkup(line({ collapsed: true, alert: true, attention: "working" }));
+    expect(html.match(/data-status-mark="\w+"/g)).toEqual(['data-status-mark="needs"']);
+    expect(html).toContain('aria-label="needs you"');
   });
 });

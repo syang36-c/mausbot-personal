@@ -11,13 +11,17 @@ const leaseBodySchema = z.object({
 export interface SharedComputerControlRouteDeps {
   enabled(): boolean;
   computerRefusal(): string | null | undefined;
-  control: Pick<SharedComputerControl, "acquire" | "release" | "renew">;
+  control: Pick<SharedComputerControl, "acquire" | "release" | "renew" | "inUse">;
 }
 
 /** Coordinates local bot screen leases with lent remote screen actions so they do not use the screen at once. */
 export function createSharedComputerControlRoutes(deps: SharedComputerControlRouteDeps): RouteHandler {
   const { enabled, computerRefusal, control } = deps;
   return async ({ req, res, path, method, auth, json, readBody }) => {
+    // Asked by the desktop app before it covers the screen a bot may be clicking on, whether or not anything is lent.
+    if (method === "GET" && path === "/api/desktop/shared-computer-control") {
+      return auth.kind === "loopback" ? json(res, 200, { inUse: control.inUse() }) : json(res, 403, { error: "Local desktop only" });
+    }
     if (method !== "POST" || path !== "/api/desktop/shared-computer-control" || !enabled()) return PASS;
     if (auth.kind !== "loopback") return json(res, 403, { error: "Local desktop only" });
     const body = await readBody(req, 1024);

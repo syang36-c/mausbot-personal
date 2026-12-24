@@ -87,9 +87,9 @@ describe("the brief", () => {
     expect(shown).toContain(ENGLISH_BRIEF.waitingCount(3));
   });
 
-  it("offers the night's ideas as plain text on the first open of the day, without a notification", async () => {
+  it("shows the night's ideas as plain text on the first open of the day, without opening or notifying", async () => {
     const s = setup({ ideas: ["Make the Friday report a routine", "<b>Save</b> the draft checklist as a skill"] });
-    expect((await s.brief.active("desktop", "UTC")).open).toEqual({ botId: s.chief.id, threadId: s.thread() });
+    expect((await s.brief.active("desktop", "UTC")).open).toBeUndefined();
     const root = s.card()!.widget!.root;
     expect(s.shown()).toContain('"value":"Ideas"');
     expect(s.shown()).toContain("Make the Friday report a routine");
@@ -265,9 +265,9 @@ describe("the brief", () => {
     expect(actions).toEqual(expect.arrayContaining([["Draft a reply to Ada", "draft_reply"], ["Dismiss Ada's email", "dismiss_row"], ["Open in Gmail", "open_url"]]));
     const prep = s.rows().find((message) => message.widget?.root.title === "Prep: Standup")!;
     expect(prep.serverCard).toBe(true);
-    expect(s.notified).toEqual(["Prep ready: Standup, Today, 9:00 AM to 9:30 AM", "Your brief: 1 needs you"]);
+    expect(s.notified, "the prep card itself does not notify").toEqual(["Your brief: 1 needs you"]);
     await s.brief.refresh();
-    expect(s.notified).toHaveLength(2);
+    expect(s.notified).toHaveLength(1);
   });
 
   it("opens a Gmail email in the connected Gmail account, not the browser's first one", async () => {

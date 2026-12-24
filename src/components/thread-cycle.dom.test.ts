@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { closeAgentAtelier, openAgentAtelier } from "@/lib/external-agents-store";
-import { initialState, StoreContext, type Action, type AppState, type Bot, type Task } from "@/state/store";
+import { initialState, StoreContext, type AppState, type Bot, type Task } from "@/state/store"; import type { Action } from "@/state/actions";
 import { useThreadCycleKeys } from "./thread-cycle";
 
 let container: HTMLDivElement, root: Root;

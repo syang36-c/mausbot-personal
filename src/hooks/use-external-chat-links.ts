@@ -3,7 +3,7 @@ import { openChatLink } from "@/components/ThreadRefs";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { takeThreadLinkFromLocation } from "@/lib/thread-refs";
 import type { NotificationOpenTarget } from "@/lib/notify";
-import { openNotificationTarget, type Action, type AppState } from "@/state/store";
+import { openNotificationTarget, type AppState } from "@/state/store"; import type { Action } from "@/state/actions";
 
 type ExternalLinkSource = AppState | { hydrated?: boolean; read: () => AppState };
 const readState = (source: ExternalLinkSource): AppState => ("read" in source ? source.read() : source);

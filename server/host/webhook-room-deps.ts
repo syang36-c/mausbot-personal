@@ -84,7 +84,6 @@ export function createWebhookRoomPost(deps: WebhookRoomDeps): Pick<WebhookManage
                 attachment.kind === "audio" && attachment.text ? { ...attachment, text: redactSecretsInText(attachment.text) } : attachment) }
             : {}),
         });
-        store.patchGroup(group.id, { unread: true });
         return threadId;
       },
     }, trigger, payload),

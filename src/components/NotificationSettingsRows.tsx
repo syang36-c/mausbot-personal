@@ -3,14 +3,10 @@ import { productName } from "@/lib/brand";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
 import {
-  setFinishedNotifications,
   setNotificationFeed,
   setNotificationSounds,
-  setReportNotifications,
-  useFinishedNotifications,
   useNotificationFeed,
   useNotificationSounds,
-  useReportNotifications,
 } from "@/lib/notification-preferences";
 import {
   allowNotifications, openNotificationSettings, sendTestNotification, useNotificationStatus,
@@ -22,8 +18,6 @@ export function NotificationRows({ simple = false, advanced = false }: { simple?
   return (
     <div data-settings-block="notification-status" className="contents">
       <NotificationStatusRow />
-      <DeviceNotificationsRow simple={simple} />
-      <div data-settings-block="report-notifications" className="contents"><ReportNotificationsRow simple={simple} /></div>
       <NotificationSoundsRow simple={simple} />
       {advanced && <NotificationFeedRow simple={simple} />}
     </div>
@@ -79,10 +73,6 @@ function NotificationStatusRow() {
   if (!words) return null;
   const control = statusControl(status, settingsOpened);
   const settingsLabel = t(status.system === "mac" ? "settings.notificationStatus.openSystemSettings" : "settings.notificationStatus.openSettings");
-  const allow = async () => {
-    const permission = await allowNotifications();
-    if (permission === "granted") setFinishedNotifications(true);
-  };
   return (
     <SettingRow title={t(words.title, { app })} subtitle={words.line && t(words.line, { app })} className={TEXT_BEFORE_BUTTON}
       message={detail && <span data-notification-detail="" className="select-text break-words">{detail}</span>}>
@@ -94,38 +84,8 @@ function NotificationStatusRow() {
           onClick={() => void sendTestNotification(note).then(() => setSettingsOpened(false))}>{t("settings.notificationStatus.test")}</button>
       )}
       {control === "allow" && (
-        <button type="button" className="ui-button" disabled={testing} onClick={() => void allow()}>{t("settings.notificationStatus.allow")}</button>
+        <button type="button" className="ui-button" disabled={testing} onClick={() => void allowNotifications()}>{t("settings.notificationStatus.allow")}</button>
       )}
-    </SettingRow>
-  );
-}
-
-export function DeviceNotificationsRow({ simple = false }: { simple?: boolean }) {
-  const { status } = useNotificationStatus();
-  const enabled = useFinishedNotifications();
-  if (typeof Notification === "undefined") return null;
-  const allowed = status?.kind === "on";
-  return (
-    <SettingRow title={t("settings.deviceNotifications.show")} subtitle={t(simple ? "settings.simple.deviceNotifications" : "settings.deviceNotifications.subtitle")}>
-      <Switch checked={allowed && enabled} disabled={!allowed} aria-label={t("settings.deviceNotifications.show")} onClick={() => setFinishedNotifications(!enabled)} />
-    </SettingRow>
-  );
-}
-
-/** Scheduled routine reports, apart from chat replies; it can be changed once the browser lets this app notify. */
-export function ReportNotificationsRow({ simple = false }: { simple?: boolean }) {
-  const { status } = useNotificationStatus();
-  const enabled = useReportNotifications();
-  if (typeof Notification === "undefined") return null;
-  const allowed = status?.kind === "on";
-  return (
-    <SettingRow title={t("settings.reportNotifications.title")} subtitle={t(simple ? "settings.simple.reportNotifications" : "settings.reportNotifications.subtitle")}>
-      <Switch
-        checked={allowed && enabled}
-        disabled={!allowed}
-        aria-label={t("settings.reportNotifications.show")}
-        onClick={() => setReportNotifications(!enabled)}
-      />
     </SettingRow>
   );
 }

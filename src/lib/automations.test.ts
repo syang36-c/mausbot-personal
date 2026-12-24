@@ -5,8 +5,7 @@ import type { Routine, RoutineRun } from "@/lib/routines";
 import type { WebhookTrigger } from "@/lib/webhooks";
 import {
   automationSentence, automationsFrom, automationStatus, doesPhrase, lastReceived, lastWhen, nextWhen, orderAutomations, plainWhen, runAwaitingAnswer, runLine, scriptRunText, scriptUsesText, sourcePhrase, statusLine, statusWord,
-  webhookCalls, type Automation,
-} from "./automations";
+  webhookCalls, type Automation, hasUnseenProblemRun } from "./automations";
 import type { WebhookAttempt } from "@/lib/webhooks";
 
 const NOW = new Date(2026, 9, 17, 12, 0).getTime(); // Saturday Oct 17 2026, noon local
@@ -106,6 +105,13 @@ describe("times in plain words", () => {
       expect(plainWhen({ type: "cron", expression: "30 8 * * 1", timeZone: "UTC" })).toBe("Toda segunda-feira às 08:30 · UTC");
     });
   });
+});
+
+it("asks for attention over a failure only until a later run goes well", () => {
+  const failed = run("failed", at(-1, 9));
+  expect(hasUnseenProblemRun([automation([failed])])).toBe(true);
+  expect(hasUnseenProblemRun([automation([run("completed", at(0, 9)), failed])])).toBe(false);
+  expect(hasUnseenProblemRun([automation([run("failed", at(0, 9)), run("completed", at(-1, 9))])])).toBe(true);
 });
 
 describe("status: Working, Paused, Needs you", () => {

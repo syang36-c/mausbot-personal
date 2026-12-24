@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerFrame } from "../../shared/wire";
-import type { Action, AppState, BotAnnouncement, Message } from "./store";
+import type { AppState, BotAnnouncement, Message } from "./store"; import type { Action } from "./actions";
 import { botShowsUnread } from "@/lib/bot-unread";
 import { openTaskRow } from "./thread-navigation";
 import { LAST_CONVERSATION_KEY } from "@/lib/last-conversation";
@@ -24,6 +24,7 @@ class FixtureNotification {
   static shown: FixtureNotification[] = [];
   onclick: (() => void) | null = null;
   constructor(readonly title: string) { FixtureNotification.shown.push(this); }
+  close() {}
 }
 
 // Scout was left on "left-behind" (an unread routine reply); the person last wrote in "main-chat"; "finished" is the notification's.
@@ -444,5 +445,21 @@ describe("launching the app on a bot", () => {
     expect(state.selectedId).toBe("scout");
     expect(sent().some((request) => request.startsWith("/api/bots/scout/tasks/"))).toBe(false);
     expect(scoutNow().threadId).toBe("left-behind");
+  });
+});
+
+describe("opening what a todo popup names", () => {
+  it("selects the bot that owns the chat, and opens the todos page without one", async () => {
+    const { openNotificationTarget } = await import("./thread-navigation");
+    const opened = (target: Parameters<typeof openNotificationTarget>[1]) => {
+      const actions: Action[] = [];
+      openNotificationTarget((action) => actions.push(action), target, { bots: [{ ...scout, threadId: "t-1", tasks: [] }], groups: [] }, false);
+      return actions;
+    };
+    expect(opened({ threadId: "t-1", todoId: "todo-1" })).toContainEqual({ type: "revealThread", threadId: "t-1" });
+    expect(opened({ threadId: "t-1", todoId: "todo-1" })).toContainEqual(expect.objectContaining({ id: "scout" }));
+    expect(opened({ threadId: "t-1", messageId: "m-1", todoId: "todo-1" }).at(-1)).toEqual({ type: "focusMessage", threadId: "t-1", messageId: "m-1" });
+    expect(opened({ todoId: "todo-1" })).toEqual([{ type: "showTodos", todoId: "todo-1" }]);
+    expect(opened({})).toEqual([{ type: "showTodos" }]);
   });
 });

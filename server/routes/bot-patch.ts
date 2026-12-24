@@ -397,6 +397,10 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
         }
         patch.memoryEnabled = body.memoryEnabled;
       }
+      if (body.seesTodos !== undefined) {
+        if (typeof body.seesTodos !== "boolean") return json(res, 400, { error: "seesTodos must be true or false" });
+        patch.seesTodos = body.seesTodos;
+      }
       // null drops the per-tool grants; {} means no tools.
       if (body.connectorTools !== undefined) {
         if (body.connectorTools === null) {

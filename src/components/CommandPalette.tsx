@@ -1,7 +1,7 @@
 import { groupDisplayName } from "@/lib/group-name";
 import { t } from "@/lib/i18n";
 import { memo, useEffect, useRef, useState, type ComponentProps } from "react";
-import { GitBranch, MessageSquare, Search, Sparkles, SunMoon, Users } from "lucide-react";
+import { GitBranch, MessageSquare, Plus, Search, Sparkles, SquareCheck, SunMoon, Users, type LucideIcon } from "lucide-react";
 import { BotAvatar } from "./Avatar";
 import { api, openBot } from "@/state/store";
 import { useBotsApartFromTurns, useGroupsApartFromTurns, type BotApartFromTurns, type GroupApartFromTurns } from "@/state/apart-from-turns";
@@ -18,12 +18,21 @@ import { imeComposing } from "@/lib/send-key";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { readColorScheme } from "@/lib/color-scheme";
 import { applySkinChoice, THEME_SKINS } from "@/lib/skins";
+import { useTodos } from "@/lib/todos";
+import { randomUuid } from "@/lib/random-uuid";
+import type { LocaleKey } from "@/locales";
+import { saidOf, todoFields } from "./todos/TodoQuickAdd";
+import { localDay, todoWhen, type Todo } from "./todos/TodoRescheduleMenu";
 
 type PaletteEntry =
   | { kind: "bot"; bot: BotApartFromTurns }
   | { kind: "room"; group: GroupApartFromTurns }
   | { kind: "skills" }
   | { kind: "theme" }
+  | { kind: "todos" }
+  | { kind: "newTodo" }
+  | { kind: "addTodo" }
+  | { kind: "todo"; todo: Todo }
   | { kind: "message"; hit: SearchHit };
 
 const OPEN_EVENT = "omb:open-command-palette";
@@ -39,16 +48,37 @@ function ModalSurface({ onClose, ...props }: ComponentProps<"div"> & { onClose: 
   return <div ref={ref} tabIndex={-1} {...props} />;
 }
 
+type Feed = ReturnType<typeof useTodos>;
+
+/** Mounted with the open palette, so the todos are read only then. */
+function TodoFeed({ onFeed }: { onFeed: (feed: Feed) => void }) {
+  const feed = useTodos();
+  useEffect(() => onFeed(feed), [feed.todos, feed.refused]);
+  return null;
+}
+
 export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
   const store = useStoreRef(), dispatch = store.dispatch, allBots = useBotsApartFromTurns(), groups = useGroupsApartFromTurns();
   useActiveLocale();
   const showThreads = useShowThreads(), toolCalls = useToolCalls();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [messageHits, setMessageHits] = useState<SearchHit[]>([]);
+  /** Null until the message search for these words has answered. */
+  const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [cursor, setCursor] = useState(0);
   const selectedRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [feed, setFeed] = useState<Feed | null>(null);
+  /** Why the typed words were not saved as a todo. */
+  const [unsaved, setUnsaved] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // Counts openings and closings, so a late answer knows whether its palette is still up.
+  const opening = useRef(0);
+  // Enter pressed while messages are still being searched: decided when they answer.
+  const waiting = useRef(false);
+  const decide = useRef(() => {});
+  // An answer can be lost after the todo was saved: the same words sent again are the same todo.
+  const draft = useRef({ words: "", id: "" });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -72,9 +102,11 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
   }, [open]);
 
   useEffect(() => {
+    opening.current++;
+    setSaving(false);
     if (!open) return;
     setQuery("");
-    setMessageHits([]);
+    setHits(null);
     setCursor(0);
   }, [open]);
 
@@ -85,16 +117,13 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
   const q = query.trim().toLowerCase();
 
   useEffect(() => {
-    if (!open || !q) {
-      setMessageHits([]);
-      return;
-    }
-    setMessageHits([]);
+    setHits(null);
+    if (!open || !q) return;
     let alive = true;
     const timer = setTimeout(() => {
       api(`/api/search?q=${encodeURIComponent(q)}&limit=12${toolCalls ? "" : "&activity=0"}`)
-        .then((result: { hits?: SearchHit[] }) => alive && setMessageHits(result.hits ?? []))
-        .catch(() => alive && setMessageHits([]));
+        .then((result: { hits?: SearchHit[] }) => alive && setHits(result.hits ?? []))
+        .catch(() => alive && setHits([]));
     }, 150);
     return () => {
       alive = false;
@@ -102,29 +131,89 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
     };
   }, [open, q, toolCalls]);
 
-  useEffect(() => setCursor(0), [q]);
+  useEffect(() => {
+    setCursor(0);
+    setUnsaved(null);
+    waiting.current = false;
+  }, [q, open]);
+
+  useEffect(() => {
+    if (!hits || !waiting.current) return;
+    waiting.current = false;
+    decide.current();
+  }, [hits]);
 
   useEffect(() => {
     selectedRef.current?.scrollIntoView({ block: "nearest" });
-  }, [cursor, messageHits]);
+  }, [cursor, hits]);
 
   if (!open) return null;
 
   const bots = rankByName(allBots.filter((b) => !b.hidden), q);
   const rooms = rankByName(groups.map((group) => ({ ...group, name: groupDisplayName(group) })), q);
-  const skillsCommand = t("sidebar.nav.skills").toLowerCase().includes(q) || "skills".includes(q);
-  const themeCommand = t("palette.toggleTheme").toLowerCase().includes(q);
+  const words = query.trim();
+  const zone = feed?.todos?.personZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const today = localDay(Date.now(), zone);
+  const fields = words && !feed?.refused ? todoFields(words, zone, today) : null;
+  const twin = (todo: Todo) => todo.title === fields?.title;
+  const found = fields
+    ? ([...(feed?.todos?.byId.values() ?? [])] as Todo[])
+        .filter((todo) => todo.state === "open" && todo.deletedAt === null && (twin(todo) || todo.title.toLowerCase().includes(q)))
+        .sort((a, b) => Number(twin(b)) - Number(twin(a)))
+        .slice(0, 5)
+    : [];
+  const command = (kind: "skills" | "theme" | "todos" | "newTodo", icon: LucideIcon, label: string, also = "") => ({ kind, icon, label, also });
+  const commands = [
+    command("skills", Sparkles, t("sidebar.nav.skills"), "skills"),
+    command("theme", SunMoon, t("palette.toggleTheme")),
+    ...(feed?.refused ? [] : [command("todos", SquareCheck, t("todos.title")), command("newTodo", Plus, t("palette.newTodo"))]),
+  ].filter(({ label, also }) => label.toLowerCase().includes(q) || (also && also.includes(q)));
+  const messageHits = (q && hits) || [];
   const entries: PaletteEntry[] = [
     ...bots.map((bot): PaletteEntry => ({ kind: "bot", bot })),
     ...rooms.map((group): PaletteEntry => ({ kind: "room", group })),
-    ...(skillsCommand ? [{ kind: "skills" } as const] : []),
-    ...(themeCommand ? [{ kind: "theme" } as const] : []),
-    ...(q ? messageHits.map((hit): PaletteEntry => ({ kind: "message", hit })) : []),
+    ...found.map((todo): PaletteEntry => ({ kind: "todo", todo })),
+    ...commands.map(({ kind }): PaletteEntry => ({ kind })),
+    ...messageHits.map((hit): PaletteEntry => ({ kind: "message", hit })),
+    // Always last: it never takes the place of something found.
+    ...(fields ? [{ kind: "addTodo" } as const] : []),
   ];
   const selected = entries.length ? Math.min(cursor, entries.length - 1) : 0;
 
+  const addTodo = async () => {
+    if (!feed || !fields || saving) return;
+    setSaving(true);
+    if (draft.current.words !== words) draft.current = { words, id: randomUuid() };
+    const { id } = draft.current;
+    const mine = opening.current;
+    setUnsaved(null);
+    let why: string | null = null;
+    try {
+      const result = await feed.submit({ kind: "create", target: { id }, fields });
+      if (result.status === "rejected") why = `${t("todos.notSaved")}: ${t(`todos.refused.${result.code}` as LocaleKey)}`;
+    } catch {
+      why = t("todos.notSaved");
+    }
+    if (!why && draft.current.id === id) draft.current = { words: "", id: "" };
+    if (opening.current !== mine) {
+      if (why) dispatch({ type: "error", message: `${why}: ${words}` });
+      return;
+    }
+    setSaving(false);
+    if (why) setUnsaved(why);
+    else setOpen(false);
+  };
+
   const activate = async (entry: PaletteEntry) => {
-    if (entry.kind === "message") {
+    // Stays open until saved, so the words are not lost.
+    if (entry.kind === "addTodo") return addTodo();
+    if (entry.kind === "todo") {
+      dispatch({ type: "showTodos", todoId: entry.todo.id });
+    } else if (entry.kind === "todos") {
+      dispatch({ type: "showTodos" });
+    } else if (entry.kind === "newTodo") {
+      dispatch({ type: "showTodos", add: true });
+    } else if (entry.kind === "message") {
       const hit = entry.hit;
       try {
         await landOnSearchHit(hit, store.state(), dispatch);
@@ -143,6 +232,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
     }
     setOpen(false);
   };
+  decide.current = () => { const entry = entries[selected]; if (entry) void activate(entry); };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (imeComposing(e.nativeEvent)) { e.stopPropagation(); return; }
@@ -158,15 +248,16 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
       setCursor(entries.length ? (selected - 1 + entries.length) % entries.length : 0);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const entry = entries[selected];
-      if (entry) void activate(entry);
+      // Recording reached without choosing it must not beat a message that is still on its way.
+      if (q && !hits && !cursor && entries[selected]?.kind === "addTodo") waiting.current = true;
+      else decide.current();
     }
   };
 
   const roomOffset = bots.length;
-  const skillsOffset = bots.length + rooms.length;
-  const themeOffset = skillsOffset + (skillsCommand ? 1 : 0);
-  const messageOffset = themeOffset + (themeCommand ? 1 : 0);
+  const todoOffset = roomOffset + rooms.length;
+  const commandOffset = todoOffset + found.length;
+  const messageOffset = commandOffset + commands.length;
 
   const row = (key: string, index: number, onPick: () => void, children: React.ReactNode, twoLine = false) => (
     <button
@@ -192,6 +283,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
       onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}
       onKeyDown={onKeyDown}
     >
+      <TodoFeed onFeed={setFeed} />
       <ModalSurface
         onClose={() => setOpen(false)}
         role="dialog" data-look="dialog"
@@ -205,6 +297,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            readOnly={saving}
             aria-label={t("commandPalette.searchLabel")}
             placeholder={t("commandPalette.searchPlaceholder")}
             className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-secondary focus:outline-none"
@@ -254,38 +347,47 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
               </>,
             ),
           )}
-          {(skillsCommand || themeCommand) && (
+          {found.length > 0 && (
+            <div className="px-3 pb-1 pt-2 text-[12px] font-medium text-ink-tertiary">
+              {t("todos.title")}
+            </div>
+          )}
+          {found.map((todo, i) => {
+            const date = todo.planDate ?? todo.dueDate;
+            return row(
+              `todo:${todo.id}`,
+              todoOffset + i,
+              () => void activate({ kind: "todo", todo }),
+              <>
+                <SquareCheck size={16} className="mx-[3px] shrink-0 text-ink-secondary" />
+                <span className="truncate text-[14px] text-ink">{todo.title}</span>
+                {twin(todo) && <span className="min-w-0 truncate text-[13px] text-ink-secondary">{t("todos.sameName")}</span>}
+                {date && <span className="ms-auto shrink-0 text-[13px] text-ink-secondary">{todoWhen(date, todo.planDate ? todo.planTime : todo.dueTime, today)}</span>}
+              </>,
+            );
+          })}
+          {commands.length > 0 && (
             <div className="px-3 pb-1 pt-2 text-[12px] font-medium text-ink-tertiary">
               {t("palette.commands")}
             </div>
           )}
-          {skillsCommand &&
+          {commands.map(({ kind, icon: Icon, label }, i) =>
             row(
-              "command:skills",
-              skillsOffset,
-              () => void activate({ kind: "skills" }),
+              `command:${kind}`,
+              commandOffset + i,
+              () => void activate({ kind }),
               <>
-                <Sparkles size={16} className="mx-[3px] shrink-0 text-ink-secondary" />
-                <span className="truncate text-[14px] text-ink">{t("sidebar.nav.skills")}</span>
+                <Icon size={16} className="mx-[3px] shrink-0 text-ink-secondary" />
+                <span className="truncate text-[14px] text-ink">{label}</span>
               </>,
-            )}
-          {themeCommand &&
-            row(
-              "command:theme",
-              themeOffset,
-              () => void activate({ kind: "theme" }),
-              <>
-                <SunMoon size={16} className="mx-[3px] shrink-0 text-ink-secondary" />
-                <span className="truncate text-[14px] text-ink">{t("palette.toggleTheme")}</span>
-              </>,
-            )}
-          {q && messageHits.length > 0 && (
+            ),
+          )}
+          {messageHits.length > 0 && (
             <div className="px-3 pb-1 pt-2 text-[12px] font-medium text-ink-tertiary">
               {t("palette.messages")}
             </div>
           )}
-          {q &&
-            messageHits.map((hit, i) => {
+          {messageHits.map((hit, i) => {
               const before = hit.snippet.slice(0, hit.matchStart);
               const match = hit.snippet.slice(hit.matchStart, hit.matchStart + hit.matchLength);
               const after = hit.snippet.slice(hit.matchStart + hit.matchLength);
@@ -311,6 +413,18 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
                 true,
               );
             })}
+          {fields &&
+            row(
+              "todo:add",
+              messageOffset + messageHits.length,
+              () => void activate({ kind: "addTodo" }),
+              <>
+                <Plus size={16} className="mx-[3px] shrink-0 text-ink-secondary" />
+                <span className="truncate text-[14px] text-ink">{t("palette.addTodo", { title: String(fields!.title) })}</span>
+                <span className="ms-auto shrink-0 text-[13px] text-ink-secondary">{saidOf(fields!, today)}</span>
+              </>,
+            )}
+          {unsaved && <p role="alert" className="px-3 py-1 text-[13px] text-ink">{unsaved}</p>}
         </div>
       </ModalSurface>
     </div>

@@ -12,7 +12,7 @@ import type { PlacedBot } from "@/lib/place-rows";
 import { newBotInOtherPlace, newBotOnOwnPlace, openOwnPlace, usePlacesTogetherPart, type OwnPlace, type PlacesTogetherState } from "@/lib/places-together";
 import { ipcErrorText } from "@/lib/cloud-send";
 import { askServerSetup } from "@/lib/server-setup-request";
-import type { Action, Bot } from "@/state/store";
+import type { Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 import { PlaceGroupHeader } from "./PlaceGroupHeader";
 import type { BotRowProps } from "./Sidebar";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";

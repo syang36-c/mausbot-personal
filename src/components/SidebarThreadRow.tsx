@@ -2,7 +2,7 @@ import { useSharedClock } from "@/lib/shared-clock";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { Archive, ArchiveRestore, BellOff, Brain, Check, CheckCheck, ChevronRight, CircleCheck, CircleDashed, Clock, Clock3, ExternalLink, FolderInput, Link2, Link2Off, Loader2, Monitor, MoreHorizontal, Pin, PinOff, RefreshCw, Star, TextCursorInput, Trash2 } from "lucide-react";
-import type { Action, AppState, Bot, BotProject, InstanceInfo, Task } from "@/state/store";
+import type { AppState, Bot, BotProject, InstanceInfo, Task } from "@/state/store"; import type { Action } from "@/state/actions";
 import { botModelDescription, threadOwnModel, ThreadModelMark } from "./BotModelBadge";
 import { api } from "@/state/store";
 import type { RoutineRun } from "@/lib/routines";
@@ -35,6 +35,8 @@ import { openBotSettings } from "./bot-panel/panel-link";
 import { ShareRowItems } from "./conversation-share/ShareRowItems";
 import { SubagentBadge } from "./SubagentBadge";
 import { readAheadIntent } from "@/state/use-thread-prefetch";
+import { markOf } from "@/lib/sidebar-attention";
+import { StatusMark } from "./StatusMark";
 
 export { isSnoozed, orderedThreadList };
 
@@ -421,8 +423,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow({ task, ownerId, 
   </> : <>
     {ownModel && <ThreadModelMark model={ownModel} />}
     {pin}
-    {waiting ? (placed ? null : <span className="shrink-0 text-[12px] font-medium leading-4 text-warning">{t("task.waiting")}</span>) : teammate ? <Clock3 size={11} className="shrink-0 text-ink-secondary" aria-label={t("task.waitingOnTeammate")} /> : working && !panel ? <><SubagentBadge messages={subagentMessages ?? []} threadId={task.threadId} /><Loader2 size={11} className="shrink-0 animate-spin text-success" aria-label={activityLabel ?? t("chat.activity.working")} /></> : task.queued ? <span className="shrink-0 text-[10px] text-ink-secondary">{t("task.queued")}</span> : closed && !panel ? <CircleCheck size={12} role="img" data-thread-done="" className="shrink-0 text-ink-tertiary" aria-label={t("task.closed")} /> : null}
-    {task.unread && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-label={t("task.unread")} />}
+    {waiting ? (placed ? null : <span className="shrink-0 text-[12px] font-medium leading-4 text-ink">{t("task.waiting")}</span>) : teammate ? <Clock3 size={11} className="shrink-0 text-ink-secondary" aria-label={t("task.waitingOnTeammate")} /> : working && !panel ? <><SubagentBadge messages={subagentMessages ?? []} threadId={task.threadId} /><Loader2 size={11} className="shrink-0 animate-spin text-success" aria-label={activityLabel ?? t("chat.activity.working")} /></> : task.queued ? <span className="shrink-0 text-[10px] text-ink-secondary">{t("task.queued")}</span> : closed && !panel ? <CircleCheck size={12} role="img" data-thread-done="" className="shrink-0 text-ink-tertiary" aria-label={t("task.closed")} /> : null}
+    <StatusMark mark={markOf({ needs: waiting || Boolean(task.unread), working: working && Boolean(panel) })} label="" />
   </>;
   const heading = <span className={cn("flex min-w-0 flex-1 items-baseline gap-1.5", panel && !placed && "max-md:pe-6 touch:pe-6", pane && "items-center leading-5", pane && !selectMode && (updatedLabel ? "touch:pe-6" : "pe-6"))}>
     <span dir="auto" title={pane || previewAsTitle ? rowTitle : undefined} className={cn("min-w-0 flex-1 max-w-max truncate",
@@ -483,7 +485,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow({ task, ownerId, 
               : previewLoading && <span aria-hidden="true" className="h-2 w-2/3 rounded bg-ink/[0.06]" />}
             {archived && paneDetail !== t("task.archived") && <Archive size={12} role="img" aria-label={t("task.archived")} className="shrink-0" />}
             {snoozed && paneDetail !== t("task.snoozed") && <BellOff size={12} role="img" aria-label={t("task.snoozed")} className="shrink-0" />}
-            {task.unread && <span className="ms-auto size-2 shrink-0 rounded-full bg-accent" aria-label={t("task.unread")} />}
+            {(waiting || task.unread) && <StatusMark mark="needs" label="" className="ms-auto" />}
           </span>}
         </span> : placed ? <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-baseline gap-2 pe-6">
@@ -506,7 +508,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow({ task, ownerId, 
         </span> : panel ? <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           {heading}
           {preview && <span dir="auto" className="min-w-0 truncate text-[13px] font-normal text-ink-secondary">{preview}</span>}
-          {isWorking(task) && <span data-thread-working="" className="flex items-center gap-1 text-[12px] font-normal text-success">
+          {working && <span data-thread-working="" className="flex items-center gap-1 text-[12px] font-normal text-success">
             {t("chat.activity.working")}{task.turnStartedAt ? <><span aria-hidden="true">·</span><WorkingTimer since={task.turnStartedAt} /></> : null}
             <SubagentBadge messages={subagentMessages ?? []} threadId={task.threadId} />
           </span>}

@@ -6,9 +6,9 @@ import { t } from "@/lib/i18n";
 import { plainPreviewText } from "@/lib/plain-preview";
 import { cardQuestions } from "../QuestionCard";
 import { accessRequestWords } from "../bot-access/access-card";
-import { senderLabel, subjectOf, textOf } from "./inbox-view";
+import { senderLabel, subjectOf, textOf, wordsAsk } from "./inbox-view";
 
-/** How a line is answered: by what it waits on the person for, else a reply to news that waits on one, or nothing but Done. */
+/** How a line is answered: by what it waits on the person for, else a reply to a question in words or news that waits on one, or nothing but Done. */
 export type InboxAnswerKind = PersonWaitKind | "reply" | "none";
 
 /** The line as the chat shows it, so it answers here with the very card it asks with in the chat. */
@@ -23,6 +23,7 @@ export function answerKindOf(row: InboxRow): InboxAnswerKind {
   if (row.kind === "ask") {
     const wait = personWait(asMessage(row));
     if (wait) return wait.kind;
+    if (wordsAsk(row)) return "reply";
   }
   return row.tab === "info" && row.replies === true ? "reply" : "none";
 }

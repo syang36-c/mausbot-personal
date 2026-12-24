@@ -2,7 +2,7 @@
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { BotEditorStore, initialState, type Action, type AppState } from "@/state/store";
+import { BotEditorStore, initialState, type AppState } from "@/state/store"; import type { Action } from "@/state/actions";
 import { SettingsModal } from "./SettingsModal";
 import { NewBotDialog } from "./NewBotDialog";
 import { t } from "@/lib/i18n";

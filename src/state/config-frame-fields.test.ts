@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Action, AppState, ConfigStatus } from "./store";
+import type { AppState, ConfigStatus } from "./store"; import type { Action } from "./actions";
 
 class FixtureEventSource {
   static opened: FixtureEventSource[] = [];

@@ -3,14 +3,20 @@
 // OMB_TEST_DESKTOP_OWNER_TOKEN (with OMB_DESKTOP_PARENT=1): the test's owner capability.
 // OMB_TEST_DESKTOP_PAGES_ACCESS: the published pages' access the app hands over for a signed-in MausBot account, as JSON.
 // OMB_TEST_DESKTOP_TAILNET_SHARE: the share on the tailnet the app asks its server for, as JSON.
+// OMB_TEST_DESKTOP_LEGACY_POPUPS: the old reminder popups the app hands over once, as a JSON array.
+// OMB_TEST_DESKTOP_SENT: a file that gets every message the server posts to the app, one JSON line each.
 // OMB_TEST_DESKTOP_CUA_CONNECTION: a file holding the app's driver record; the app hands it to its own server, and again
 // each time the file changes, as the real app does each time its driver changes.
-import { readFileSync, unwatchFile, watchFile } from "node:fs";
+import { appendFileSync, readFileSync, unwatchFile, watchFile } from "node:fs";
 
 const token = process.env.OMB_TEST_DESKTOP_OWNER_TOKEN;
 const pages = process.env.OMB_TEST_DESKTOP_PAGES_ACCESS;
 const cuaFile = process.env.OMB_TEST_DESKTOP_CUA_CONNECTION;
 const tailnetShare = process.env.OMB_TEST_DESKTOP_TAILNET_SHARE;
+const sent = process.env.OMB_TEST_DESKTOP_SENT;
+const popups = process.env.OMB_TEST_DESKTOP_LEGACY_POPUPS;
+delete process.env.OMB_TEST_DESKTOP_LEGACY_POPUPS;
+delete process.env.OMB_TEST_DESKTOP_SENT;
 delete process.env.OMB_TEST_DESKTOP_TAILNET_SHARE;
 delete process.env.OMB_TEST_DESKTOP_OWNER_TOKEN;
 delete process.env.OMB_TEST_DESKTOP_PAGES_ACCESS;
@@ -49,11 +55,14 @@ if (token || cuaFile) {
           if (pages) queued.push({ type: "openmausbot:included-pages", access: JSON.parse(pages) });
           if (cuaFile) queued.push(cuaGrant());
           if (tailnetShare) queued.push({ type: "openmausbot:tailnet-share", share: JSON.parse(tailnetShare) });
+          if (popups) queued.push({ type: "todo.legacy_popups", reminders: JSON.parse(popups) });
           const present = [...listeners];
           for (const data of queued) for (const hear of present) hear({ data });
         });
       },
-      postMessage() {},
+      postMessage(message) {
+        if (sent) appendFileSync(sent, `${JSON.stringify(message)}\n`);
+      },
     },
   });
 }

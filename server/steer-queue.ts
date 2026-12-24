@@ -1,7 +1,7 @@
 // Mid-turn sends wait here off the transcript (else they become the active leaf mid-turn) and survive Stop: stop-then-steer is the feature.
 
 import { newId } from "./contracts.ts";
-import { chatFollowups, saveChatFollowup, settleChatFollowups, type FollowupPayload } from "./message-db.ts";
+import { chatFollowups, saveChatFollowup, settleChatFollowups, type FollowupPayload } from "./message-db-followups.ts";
 import { drainCoalesceHead } from "./admission.ts";
 import { fitsTurnImages } from "./turn-images.ts";
 import { spokenLineFields } from "./live-call-record.ts";
@@ -40,7 +40,7 @@ interface QueueEntry {
     callId?: string;
     fromApp?: Message["fromApp"];
     /** What the person pointed at or commented on, as the transcript row shows it. */
-    pointedRefs?: Message["pointed"];
+    pointedRefs?: Message["pointed"]; attachedPage?: true;
     reaction?: string;
     relay?: Message["relay"];
     /** The person's row already in the transcript, steered into a turn that was stopped before it read it: it runs as
@@ -135,7 +135,7 @@ export function queueSteeredMessage(
   botId: string,
   threadId: string,
   text: string,
-  options: { prompt?: string; replyToId?: string; sendId?: string; blockedBy?: "images"; dataContext?: Message["dataContext"]; reason?: SteerQueueReason; unattended?: boolean; peerAsk?: Message["peerAsk"]; origin?: WorkOrigin; sender?: ResolvedSender; trigger?: UsageTrigger; callId?: string; via?: "call"; reaction?: string; fromApp?: Message["fromApp"]; pointedRefs?: Message["pointed"]; relay?: Message["relay"]; rowId?: string; first?: boolean; queuedAt?: number; mentions?: string[]; aheadOfOthers?: string } = {},
+  options: { prompt?: string; replyToId?: string; sendId?: string; blockedBy?: "images"; dataContext?: Message["dataContext"]; reason?: SteerQueueReason; unattended?: boolean; peerAsk?: Message["peerAsk"]; origin?: WorkOrigin; sender?: ResolvedSender; trigger?: UsageTrigger; callId?: string; via?: "call"; reaction?: string; fromApp?: Message["fromApp"]; pointedRefs?: Message["pointed"]; attachedPage?: true; relay?: Message["relay"]; rowId?: string; first?: boolean; queuedAt?: number; mentions?: string[]; aheadOfOthers?: string } = {},
 ): QueuedSteer {
   const id = newId();
   const entry = queues.get(threadId) ?? { botId, items: [] };
@@ -157,7 +157,7 @@ export function queueSteeredMessage(
     queuedAt: options.queuedAt ?? Date.now(),
     ...spokenLineFields(options.via, options.callId),
     ...(options.fromApp ? { fromApp: options.fromApp } : {}),
-    ...(options.pointedRefs?.length ? { pointedRefs: options.pointedRefs } : {}),
+    ...(options.pointedRefs?.length ? { pointedRefs: options.pointedRefs } : {}), ...(options.attachedPage ? { attachedPage: true as const } : {}),
     ...(options.reaction ? { reaction: options.reaction } : {}),
     ...(options.relay ? { relay: options.relay } : {}),
     ...(options.rowId ? { rowId: options.rowId } : {}),
@@ -252,7 +252,7 @@ export function drainSteeredMessages(
           sender: item.sender,
           ...spokenLineFields(item.via, item.callId),
           ...(item.fromApp ? { fromApp: item.fromApp } : {}),
-          ...(item.pointedRefs?.length ? { pointed: item.pointedRefs } : {}),
+          ...(item.pointedRefs?.length ? { pointed: item.pointedRefs } : {}), ...(item.attachedPage ? { attachedPage: true as const } : {}),
           ...(item.relay ? { relay: item.relay } : {}),
           ...(item.reaction ? { reaction: item.reaction } : {}),
         }),

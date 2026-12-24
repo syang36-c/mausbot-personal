@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppStore } from "@/state/app-store";
-import { initialState, reducer, type Action, type AppState, type Bot, type Group } from "@/state/store";
+import { initialState, reducer, type AppState, type Bot, type Group } from "@/state/store"; import type { Action } from "@/state/actions";
 import { StoreSourceContext, type StoreSource } from "@/state/store-context";
 import { ThreadRefsProvider, useThreadRefs, type ThreadRefsValue } from "./ThreadRefs";
 

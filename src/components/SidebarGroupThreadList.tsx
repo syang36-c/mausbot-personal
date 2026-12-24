@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type Dispatch } from "react";
-import type { Action, Group } from "@/state/store";
+import type { Group } from "@/state/store"; import type { Action } from "@/state/actions";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { activeLocale, t } from "@/lib/i18n";
 import { roomThreadAttention, roomThreadWorking } from "@/lib/room-threads";

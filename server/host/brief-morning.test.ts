@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { NeedsYouItem } from "../../shared/today.ts";
 import type { CalendarEvent } from "../connected-reads.ts";
 import type { RoutineRun } from "../routines.ts";
 import { Store } from "../store.ts";
@@ -26,10 +27,12 @@ function setup(options: { zone: string; start: string; morning?: string; overnig
   const hooks: { pushed?: () => void } = {};
   const sinces: number[] = [];
   const runs: RoutineRun[] = [];
+  const needs: NeedsYouItem[] = [];
+  const signedOut: NeedsYouItem = { kind: "signed-out", id: "sign-in", at: 0, instanceId: "claude", botIds: [] };
   let first = true;
   const brief = createBrief({
     store, dataDir: dir, now: () => now, hosted: false, watching: () => true, mainThread: () => store.bot(chief.id)!.threadId, threadBusy: () => false,
-    notify: (_bot, _thread, detail) => { pushed.push(detail); hooks.pushed?.(); }, runs: () => runs, needsYou: () => [], engineName: () => "Claude",
+    notify: (_bot, _thread, detail) => { pushed.push(detail); hooks.pushed?.(); }, runs: () => runs, needsYou: () => needs, engineName: () => "Claude",
     hostTimeZone: () => undefined, language: () => undefined, session: () => null, address: () => "me@x.test", addressOf: () => undefined,
     failRun: () => {}, keep: () => {}, items: () => null,
     morning: {
@@ -44,7 +47,7 @@ function setup(options: { zone: string; start: string; morning?: string; overnig
     attendees: [{ email: "me@x.test", self: true, organizer: true }, { email: "ada@x.test", name: "Ada", self: false, organizer: false }],
   });
   const tick = async () => { brief.tick(); await settle(); await settle(); };
-  return { brief, store, chief, pushed, hooks, sinces, runs, cards, meeting, tick, now: () => now, set: (iso: string) => { now = Date.parse(iso); }, advance: (ms: number) => { now += ms; } };
+  return { brief, store, chief, pushed, hooks, sinces, runs, needs, signedOut, cards, meeting, tick, now: () => now, set: (iso: string) => { now = Date.parse(iso); }, advance: (ms: number) => { now += ms; } };
 }
 
 describe("the morning brief", () => {
@@ -76,6 +79,7 @@ describe("the morning brief", () => {
     const before = s.cards().length;
     await s.tick();
     expect(s.pushed).toEqual([]);
+    s.needs.push(s.signedOut);
     s.advance(MINUTE);
     await s.tick();
     expect(clock(s.now(), "America/New_York")).toBe("08:00");
@@ -87,10 +91,18 @@ describe("the morning brief", () => {
     expect(s.pushed).toHaveLength(1);
     // The next morning's push says what is in it.
     s.set("2026-10-23T12:00:00Z");
+    s.needs.length = 0;
     await s.brief.report({ routine: {} as never, at: s.now(), meetings: [s.meeting(Date.parse("2026-10-23T15:00:00Z"))], clashes: [] });
+    s.needs.push(s.signedOut);
     await s.tick();
     expect(s.pushed).toHaveLength(2);
     expect(s.pushed[1]).toMatch(/^Your brief: .*1 meeting/);
+    // A morning with meetings but nothing that needs the person is not pushed.
+    s.set("2026-10-24T12:00:00Z");
+    s.needs.length = 0;
+    await s.brief.report({ routine: {} as never, at: s.now(), meetings: [s.meeting(Date.parse("2026-10-24T15:00:00Z"))], clashes: [] });
+    await s.tick();
+    expect(s.pushed).toHaveLength(2);
   });
 
   it("is pushed once even when another edit of the brief comes while it is being posted", async () => {
@@ -98,6 +110,7 @@ describe("the morning brief", () => {
     await s.brief.active("desktop", "UTC", "en");
     await s.brief.report({ routine: {} as never, at: s.now(), meetings: [s.meeting(Date.parse("2026-10-22T10:00:00Z"))], clashes: [] });
     s.hooks.pushed = () => { s.hooks.pushed = undefined; void s.brief.refresh(); };
+    s.needs.push(s.signedOut);
     s.advance(MINUTE);
     await s.tick();
     await s.tick();
@@ -109,6 +122,7 @@ describe("the morning brief", () => {
     const s = setup({ zone: "Europe/Berlin", start: "2026-10-21T20:00:00Z", overnight: "While you slept, I sorted 23 emails, drafted 2 replies and prepped 1 meeting." });
     await s.brief.active("desktop", "Europe/Berlin", "en");
     const away = s.now();
+    s.needs.push(s.signedOut);
     s.set("2026-10-22T06:00:00Z");
     await s.tick();
     expect(clock(s.now(), "Europe/Berlin")).toBe("08:00");
@@ -134,6 +148,7 @@ describe("the morning brief", () => {
     await s.brief.active("desktop", "UTC", "en");
     await s.brief.report({ routine: {} as never, at: s.now(), meetings: [s.meeting(Date.parse("2026-10-22T10:00:00Z"))], clashes: [] });
     s.runs.push({ id: "w1", routineId: "watch", routineName: "Keep an eye on my day", target: "bot", botId: s.chief.id, runOn: "maus", scheduledFor: s.now(), status: "running", manual: false, createdAt: s.now(), deliver: "brief" });
+    s.needs.push(s.signedOut);
     await s.tick();
     expect(s.pushed).toEqual([]);
     s.advance(19 * MINUTE);

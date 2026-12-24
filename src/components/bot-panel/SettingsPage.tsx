@@ -46,6 +46,7 @@ import { buttonCls, Card, NavRow, PageIntro, RowIcon, rowCls, RowText, Segmented
 import { PopupSection, SettingPopup } from "./SettingPopup";
 import { SoulChanges } from "./SoulChanges";
 import { sameFields, useStoreActions, useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { TodoAccess } from "../bot-settings/PermissionsSection";
 
 type Derived = ReturnType<typeof useBotSettingsDerived>;
 type BotActions = ReturnType<typeof useBotActions>;
@@ -235,6 +236,7 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
                 <div data-panel-row="thread-approval" className="flex"><ApprovalChip choice={exception} /></div>
               </PopupSection>
             )}
+            <TodoAccess bot={bot} patch={derived.patch} />
             {choosesVisibility && (
               <PopupSection data-popup-section="visibility" title={t("botSettings.visibility.title")}><VisibilitySection bot={bot} /></PopupSection>
             )}

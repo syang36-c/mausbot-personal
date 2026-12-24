@@ -3,7 +3,7 @@ import { createElement, type Dispatch } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { StoreProvider, useStore, type Action, type AppState, type Bot, type Group, type Message } from "./store";
+import { StoreProvider, useStore, type AppState, type Bot, type Group, type Message } from "./store"; import type { Action } from "./actions";
 import { newChatThreadId } from "./new-chat";
 
 class FixtureEventSource {

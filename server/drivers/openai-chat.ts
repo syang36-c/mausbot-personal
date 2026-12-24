@@ -1,4 +1,4 @@
-import { RuntimeNoticeError, runtimeErrorText } from "./runtime-notice-error.ts";
+import { classifyRead } from "../tool-reads.ts"; import { RuntimeNoticeError, runtimeErrorText } from "./runtime-notice-error.ts";
 import { createChatReplay, keepRecent, type DeliveredUserMessage } from "./openai-chat-replay.ts";
 import type { DriverCreateInput, ModelCatalog, ProviderInstance, ProviderSnapshot, RuntimeEvent, RuntimeEventListener, SendTurnInput, TextGenerationOptions } from "../contracts.ts";
 import { newEventId, newId } from "../contracts.ts";
@@ -795,13 +795,13 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
             if (fatal) throw fatal;
             if (repeats?.stopped) { stopReason = "incomplete_action"; throw new ChatProtocolError(repeats.stopped); }
           };
-          const activeTools = tools;
+          const activeTools = tools; const readsOf = (name: string, args: Record<string, unknown>) => { const view = activeTools.view(name, args); return classifyRead({ tool: view.permissionTool ?? name, args: view.input, cwd: turn.cwd }); };
           await dispatchToolBatch(completion.toolCalls, {
             tools: activeTools, signal: abort.signal, safeText, preview,
             isFullAccess: () => (turn.approvalModeNow?.() ?? turn.approvalMode) === "full",
             isFloored: (shown, summary) => Boolean(approval.floored({ full: (turn.approvalModeNow?.() ?? turn.approvalMode) === "full", threadId: turn.threadId, botId: turn.botId, shown, summary })),
             isRepeatRefused: (name, rawArgs) => Boolean(repeats?.refuses(name, rawArgs)),
-            onStart: (item) => emit({ ...base(turn.threadId, turnId), type: "item.started", itemType: "tool", itemId: item.call.id, title: item.title, ...(item.inputPreview ? { input: item.inputPreview } : {}) }),
+            onStart: (item) => emit({ ...base(turn.threadId, turnId), type: "item.started", itemType: "tool", itemId: item.call.id, title: item.title, ...(item.inputPreview ? { input: item.inputPreview } : {}), reads: readsOf(item.call.function.name, item.args) }),
             onImages: normalizeImages,
             onComplete: (item, result, fatal) => recordOutcome(item.call, item.title, result, false, false, fatal),
           }, async (call) => {
@@ -816,7 +816,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
                 if (!questionAllowed || !allowsTool(scope, { kind: "native", name: ASK_USER_TOOL })) throw new Error("Tool selection excludes this tool");
                 const questions = parseAskQuestions(args);
                 abort.signal.throwIfAborted();
-                emit({ ...base(turn.threadId, turnId), type: "item.started", itemType: "tool", itemId: call.id, title: call.function.name, ...(inputPreview ? { input: inputPreview } : {}) });
+                emit({ ...base(turn.threadId, turnId), type: "item.started", itemType: "tool", itemId: call.id, title: call.function.name, ...(inputPreview ? { input: inputPreview } : {}), reads: "none" });
                 started = true;
                 if (!questions) {
                   denials.push(ASK_USER_TOOL);
@@ -839,7 +839,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
                   ? await approval.askWithSource(shown.permissionTool ?? shown.title, shownPreview ?? "This tool has no arguments.", shown.grant) : undefined;
                 const allowed = !floored && (full || !shown.ask || asked?.allowed === true);
                 abort.signal.throwIfAborted();
-                emit({ ...base(turn.threadId, turnId), type: "item.started", itemType: "tool", itemId: call.id, title: shown.title, ...(shownPreview ? { input: shownPreview } : {}) });
+                emit({ ...base(turn.threadId, turnId), type: "item.started", itemType: "tool", itemId: call.id, title: shown.title, ...(shownPreview ? { input: shownPreview } : {}), reads: readsOf(call.function.name, args) });
                 started = true;
                 if (allowed) {
                   result = normalizeImages(await activeTools.execute(call.function.name, args, abort.signal));
@@ -858,7 +858,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
                 ? "Tool interrupted; an operation already dispatched may have taken effect. Verify its state before retrying."
                 : safeText(asError(error).message).slice(0, 2_000) };
             }
-            if (!started) emit({ ...base(turn.threadId, turnId), type: "item.started", itemType: "tool", itemId: call.id, title: call.function.name });
+            if (!started) emit({ ...base(turn.threadId, turnId), type: "item.started", itemType: "tool", itemId: call.id, title: call.function.name, reads: classifyRead({ tool: call.function.name, cwd: turn.cwd }) });
             recordOutcome(call, title, result, skipRepeatCount, gateRefused, fatal);
           });
           if (screenshotParts.length) messages.push({ role: "user", content: screenshotParts });

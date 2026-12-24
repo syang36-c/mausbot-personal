@@ -4,7 +4,7 @@ import { t } from "@/lib/i18n";
 import type { MentionPeer } from "@/lib/mentions";
 import { toolPlace, type EffectivePlace } from "@/lib/place";
 import { userBubbleStyle } from "@/lib/user-bubble-tone";
-import type { Action, AppState, Bot, ConfigStatus, Message } from "@/state/store";
+import type { AppState, Bot, ConfigStatus, Message } from "@/state/store"; import type { Action } from "@/state/actions";
 import { useStoreRef } from "@/state/store-ref";
 import { openRoomThread } from "@/state/thread-navigation";
 import { CheckBackLine } from "./CheckBackLine";

@@ -69,7 +69,7 @@ export function InboxRowItem({ row, now, onOpen, onAction, inCard = false, curre
               <span data-inbox-from className="min-w-0 shrink truncate font-medium text-ink-secondary">{sender}</span>
               {place && <span data-inbox-place className="min-w-0 flex-1 truncate">{place}</span>}
             </span>
-            <span data-inbox-subject className={cn("block truncate text-[13px] font-normal", unreadish ? "text-ink" : "text-ink-tertiary")}>{headline}</span>
+            <span data-inbox-subject className={cn("text-[13px] font-normal", row.tab === "needs-you" ? "line-clamp-3 break-words" : "block truncate", unreadish ? "text-ink" : "text-ink-tertiary")}>{headline}</span>
             {choices && (
               <span data-inbox-choices className="flex min-w-0 items-center gap-1.5 text-[12px] font-normal text-ink-secondary">
                 <Split size={12} aria-hidden="true" className="shrink-0 rotate-180 text-warning" />

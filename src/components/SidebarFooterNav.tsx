@@ -1,5 +1,5 @@
 import { AppWindow, BookOpen, Blocks, FolderOpen, FolderTree, Globe, Hamburger, Rocket, Sparkles, UsersRound, Zap } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 
 import { useAppTriggers } from "@/lib/app-triggers";
 import { automationsFrom, hasUnseenProblemRun } from "@/lib/automations";
@@ -8,8 +8,6 @@ import { useCloudFilesReady } from "@/lib/cloud-files";
 import { openAgentAtelier } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { closeInbox } from "@/state/inbox";
-import { isOwnerOrAdmin, type SessionState } from "@/lib/session";
-import { readSharedSessionState } from "@/lib/shared-session";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useFeature } from "@/lib/use-feature";
 import { SIDEBAR_INLINE, useMediaQuery } from "@/lib/use-media-query";
@@ -17,7 +15,9 @@ import { useWebPanels } from "@/lib/web-panel-preferences";
 import { useSidebarToolsLayout, type SidebarDensity } from "@/lib/sidebar-preferences";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
+import { useKbAllowed } from "./kb/KbEntry";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
+import { TodoEntry } from "./todos/TodoEntry";
 import { UpdateIndicator } from "./UpdateIndicator";
 
 
@@ -66,7 +66,7 @@ function NavRow({
       {attention && (
         <span
           data-testid="routines-attention"
-          className={cn("size-2 shrink-0 rounded-full bg-danger", iconsOnly && (rail ? "absolute right-1 top-1" : "absolute right-2 top-2"))}
+          className={cn("size-2 shrink-0 rounded-full bg-success", iconsOnly && (rail ? "absolute right-1 top-1" : "absolute right-2 top-2"))}
         />
       )}
     </button>
@@ -167,13 +167,9 @@ export function SidebarFooterNav({
     icon={(active) => <FolderOpen size={iconSize} className={tone(active)} />}
     onClick={() => dispatch({ type: "showFiles" })}
   />;
-  const [session, setSession] = useState<SessionState | null>(null);
-  useEffect(() => {
-    let active = true;
-    void readSharedSessionState().then((state) => { if (active) setSession(state); });
-    return () => { active = false; };
-  }, []);
-  const kbRow = Boolean(window.ogb) && isOwnerOrAdmin(session) && <NavRow
+  const kbAllowed = useKbAllowed();
+  // Advanced has it among the top icons.
+  const kbRow = (!advanced || iconsOnly) && kbAllowed && <NavRow
     id="kb"
     label={t("sidebar.nav.kb")}
     {...presentation}
@@ -193,7 +189,7 @@ export function SidebarFooterNav({
     icon={(active) => <Blocks size={iconSize} className={tone(active)} />}
     onClick={() => dispatch({ type: "togglePlugins", open: true })}
   />;
-  if (rail) return <nav data-tour="tools" aria-label={t("sidebar.tools")} className="flex flex-col items-center gap-0.5">{appsRow}</nav>;
+  if (rail) return <nav data-tour="tools" aria-label={t("sidebar.tools")} className="flex flex-col items-center gap-0.5"><TodoEntry className="flex size-9 shrink-0 items-center justify-center rounded-xl text-ink-secondary hover:bg-ink/[0.04] hover:text-ink" iconSize={16} />{appsRow}</nav>;
 
   const rows = (
     <>

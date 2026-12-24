@@ -2,7 +2,7 @@
 // to answer words it never saw.
 
 import { newId } from "./contracts.ts";
-import { chatFollowups, editChatFollowupPayload, saveChatFollowup, settleChatFollowups } from "./message-db.ts";
+import { chatFollowups, editChatFollowupPayload, saveChatFollowup, settleChatFollowups } from "./message-db-followups.ts";
 import { drainCoalesceHead, DRAIN_COALESCE_MAX_ITEMS } from "./admission.ts";
 import { fitsTurnImages } from "./turn-images.ts";
 import type { BotQueuedMessages, ResolvedSender } from "../shared/wire.ts";

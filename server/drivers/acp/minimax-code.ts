@@ -17,7 +17,8 @@ import { join } from "node:path";
 import type { ModelCatalog, ProviderErrorCode } from "../../contracts.ts";
 import { userHome } from "../../env-path.ts";
 import type { DeviceSignIn } from "../device-auth.ts";
-import { createAcpDriver, type AccountErrorCode, type AcpConfig, type AcpSupport } from "./core.ts";
+import { createAcpDriver, type AccountErrorCode, type AcpConfig } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 import { discoverAcpModels, type AcpDiscoveryOptions } from "./custom-model-catalog.ts";
 
 /** Leaves the session on the model the person picked in MiniMax Code itself. */

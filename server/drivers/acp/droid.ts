@@ -11,7 +11,8 @@ import { execCliProbe } from "../../cli-probe-cache.ts";
 import { userHome } from "../../env-path.ts";
 import { decodeInjectId, hostApiKey, localHost, mergeLocalInject } from "../local-inject.ts";
 import { localConfigs } from "./local-config.ts";
-import { createAcpDriver, type AcpConfig, type AcpSupport } from "./core.ts";
+import { createAcpDriver, type AcpConfig } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 import { parseDroidHelpModels } from "./droid-catalog.ts";
 
 // FACTORY_HOME_OVERRIDE replaces the HOME the CLI resolves, not the data root: paths are

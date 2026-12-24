@@ -1,7 +1,7 @@
 import type { Dispatch } from "react";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { reorderNamesIfMoved } from "../../shared/bot-order";
-import { api, ApiError, type Action, type AppState, type Bot } from "@/state/store";
+import { api, ApiError, type AppState, type Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 
 const failure = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 

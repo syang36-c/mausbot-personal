@@ -19,7 +19,7 @@ import { placeFrame } from "./live-events";
 import { t } from "./i18n";
 import { openOtherPlaceBot, ownServerName } from "./places-together";
 import { api } from "@/state/api";
-import type { Action, Bot } from "@/state/store";
+import type { Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 
 export { isPlaceId };
 

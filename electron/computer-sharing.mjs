@@ -263,6 +263,7 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, lo
   const actedFor = acting.acted, forgetHeld = acting.forgetHeld, forgetActing = acting.forget;
   const actingOn = env => status.get(env.id)?.connected ? [...acting.values()].filter(entry => entry.env === env.id) : [];
   let closed = false;
+  let screenCalls = 0, screenCallAt = -Infinity;
   let maintainerOff = false;
   const executing = lentJobs(envId => supportsParallel.has(envId)), inLane = jobLanes();
   const changed = () => { if (!closed) try { onChange(summary()); } catch {} };
@@ -574,6 +575,7 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, lo
                   if (waits) throw new Error(waits);
                   if (!hostControl) throw new Error("The local computer control gate is unavailable");
                   control = await hostControl(job.id, jobSignal);
+                  screenCalls++;
                   jobSignal.throwIfAborted();
                 }
                 result = await inLane(job.operation, jobSignal, () => executeSharedOperation(effectiveGrant, job.operation, jobSignal, async () => {
@@ -591,6 +593,7 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, lo
                 const stopped = leased.stop();
                 if (control) presence.acted(job.operation.tool_name, job.operation.arguments);
                 await stopped;
+                if (control) { screenCalls--; screenCallAt = now(); }
                 await control?.release().catch(() => {});
                 // A stopped or replaced run must not name its bot again after stop() cleared it.
                 executing.end(job.id); if (by) { if (!closed && !signal.aborted && running.get(env.id) === live) actedFor(env.id, by); else forgetHeld(env.id, by); } changed();
@@ -894,6 +897,8 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, lo
     lendingToCloud: () => [...running.keys()].some(id => Boolean(records[id]?.cloud)),
     /** A server is using this computer now: a job running on it, or its browsing going through this computer. */
     busy: () => summary().busy !== null,
+    /** A lent bot is working this screen: a call is running, or one ended moments ago. */
+    operatingScreen: () => screenCalls > 0 || now() - screenCallAt < ACTING_MS,
     saveCloud,
     /** The move's project folders, lent to the home it went to (My Cloud unless `place` names a server of the person's own)
      * with editing on top of the rest. It throws while lending there can't take them yet (paused, or not signed in there),

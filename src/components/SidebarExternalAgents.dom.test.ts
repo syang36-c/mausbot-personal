@@ -18,7 +18,7 @@ vi.mock("@/state/api", async (importOriginal) => ({
 vi.mock("@/state/store-select", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/state/store-select")>(),
   useStoreDispatch: () => fixture.dispatch,
-  useStoreSelector: (select: (state: unknown) => unknown) => select({ activeView: "chat" }),
+  useStoreSelector: (select: (state: unknown) => unknown) => select({ activeView: "chat", bots: [], groups: [] }),
 }));
 import { SpawnExternalAgentDialog } from "./herdr/SpawnExternalAgentDialog";
 import { createSidebarSpaceResolver, SidebarExternalAgents, SidebarExternalSessions, SidebarWorkspaceModeBar } from "./SidebarExternalAgents";
@@ -237,7 +237,7 @@ describe("a space's agent row", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     await act(async () => toggle.click());
     expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).toBeNull();
-    expect(spaceRow().querySelector('[role="img"][aria-label="运行中"]')).not.toBeNull();
+    expect(spaceRow().querySelector('[data-status-mark="working"][role="img"][aria-label="工作中"]')).not.toBeNull();
     expect(JSON.parse(localStorage.getItem("omb.sidebar.collapsedSpaces") ?? "[]")).toEqual([space.id]);
   });
 

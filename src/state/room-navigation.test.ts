@@ -3,7 +3,7 @@ import { createElement, type Dispatch } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Action, AppState, Group, Message } from "./store";
+import type { AppState, Group, Message } from "./store"; import type { Action } from "./actions";
 
 class FixtureEventSource {
   static opened: FixtureEventSource[] = [];

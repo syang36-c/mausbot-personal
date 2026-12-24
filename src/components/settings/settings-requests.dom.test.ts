@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { forgetSharedSession } from "@/lib/session-reuse";
 import { readSharedSessionState } from "@/lib/shared-session";
-import type { Action, AppState } from "@/state/store";
+import type { AppState } from "@/state/store"; import type { Action } from "@/state/actions";
 
 class FixtureEventSource {
   static opened: FixtureEventSource[] = [];

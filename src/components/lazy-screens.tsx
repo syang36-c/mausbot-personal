@@ -97,6 +97,7 @@ export const SkillBurgersPage = lazyScreen("SkillBurgersPage", async () => (awai
 export const SkillsFinderPage = lazyScreen("SkillsFinderPage", async () => (await import("./skills-finder/SkillsFinderPage")).SkillsFinderPage);
 export const AnnouncementsPage = lazyScreen("AnnouncementsPage", async () => (await import("./announcements/AnnouncementsPage")).AnnouncementsPage);
 export const KbPage = lazyScreen("KbPage", async () => (await import("./kb/KbPage")).KbPage);
+export const TodosPage = lazyScreen("TodosPage", async () => (await import("./todos/TodosPage")).TodosPage);
 export const InboxPanel = lazyScreen("InboxPanel", async () => (await import("./inbox/InboxPanel")).InboxPanel);
 export const TeamDialog = lazyScreen("TeamDialog", async () => (await import("./TeamDialog")).TeamDialog);
 export const TeamSettingsDialog = lazyScreen("TeamSettingsDialog", async () => (await import("./TeamSettingsDialog")).TeamSettingsDialog);

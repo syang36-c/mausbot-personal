@@ -6,7 +6,7 @@ import { isPlacedBot, oneListOn, type PlacedBot } from "@/lib/place-rows";
 import { arrangeOneList, usePlacesTogetherPart, type ArrangedBot, type BotHome, type PlacesTogetherState } from "@/lib/places-together";
 import { t } from "@/lib/i18n";
 import { placesListed } from "@/lib/place-list";
-import { api, type Action, type Bot } from "@/state/store";
+import { api, type Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 
 /** What a drag of the one list does with each bot: this page's server keeps the place of its own bots on the home
  * place's page (`server`); main keeps the other place's (`kept`); a bot of the home place on the other page is drawn

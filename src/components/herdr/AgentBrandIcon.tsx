@@ -1,7 +1,7 @@
 import { useId, type CSSProperties } from "react";
 import { Terminal } from "lucide-react";
 import { cn } from "@/lib/cn";
-import type { ExternalAgentAttention, ExternalAgentSource } from "../../../shared/external-agents";
+import type { ExternalAgentSource } from "../../../shared/external-agents";
 
 export type AgentBrandKind = "claude" | "agy" | "codex" | "gemini" | "cursor" | "terminal";
 
@@ -287,66 +287,6 @@ export function SpaceBadge({ name, color, size = "sm", className }: SpaceBadgePr
       )}
     >
       {glyph}
-    </span>
-  );
-}
-
-export interface AgentStatusRingProps {
-  attention: ExternalAgentAttention;
-  unreadDone?: boolean;
-  size?: number;
-  className?: string;
-  label?: string;
-}
-
-/** Live status ring for agent rows, tabs, and pane headers (`working`, `blocked`, `unreadDone`, `idle`). */
-export function AgentStatusRing({
-  attention,
-  unreadDone = false,
-  size = 13,
-  className,
-  label,
-}: AgentStatusRingProps) {
-  const a11y = label
-    ? ({ role: "img", "aria-label": label } as const)
-    : ({ "aria-hidden": true } as const);
-
-  return (
-    <span className={cn("inline-flex shrink-0 items-center gap-1.5", className)} {...a11y}>
-      {unreadDone && attention !== "working" && attention !== "blocked" && (
-        <span className="size-1.5 shrink-0 rounded-full bg-accent" />
-      )}
-      {attention === "working" ? (
-        <svg
-          width={size}
-          height={size}
-          viewBox="0 0 16 16"
-          fill="none"
-          className="shrink-0 animate-spin text-success motion-reduce:animate-none"
-        >
-          <circle cx="8" cy="8" r="5.5" stroke="currentColor" strokeOpacity="0.24" strokeWidth="2.2" />
-          <path
-            d="M13.5 8a5.5 5.5 0 0 0-5.5-5.5"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          />
-        </svg>
-      ) : attention === "blocked" ? (
-        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className="shrink-0 text-warning">
-          <circle cx="8" cy="8" r="5.5" stroke="currentColor" strokeWidth="2" />
-          <circle cx="8" cy="8" r="2.2" fill="currentColor" />
-        </svg>
-      ) : attention === "error" ? (
-        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className="shrink-0 text-danger">
-          <circle cx="8" cy="8" r="5.5" stroke="currentColor" strokeWidth="2" />
-          <circle cx="8" cy="8" r="2" fill="currentColor" />
-        </svg>
-      ) : (
-        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className="shrink-0 text-ink-tertiary">
-          <circle cx="8" cy="8" r="5.25" stroke="currentColor" strokeOpacity="0.65" strokeWidth="1.75" />
-        </svg>
-      )}
     </span>
   );
 }

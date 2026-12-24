@@ -4,7 +4,7 @@ import { parseAppLink } from "../../electron/app-link.mjs";
 import { openLocalApp } from "@/lib/local-apps";
 import type { MentionPeer } from "@/lib/mentions";
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react";
-import { botOpensTo, openBot, openThread, type Action, type AppState, type Bot, type Group, type ThreadTarget } from "@/state/store";
+import { botOpensTo, openBot, openThread, type AppState, type Bot, type Group, type ThreadTarget } from "@/state/store"; import type { Action } from "@/state/actions";
 import { useStoreSelector } from "@/state/store-select";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { useStoreRef } from "@/state/store-ref";

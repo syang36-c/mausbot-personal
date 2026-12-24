@@ -35,6 +35,7 @@ import { piTurnMessage } from "./pi-prompt.ts";
 import { readPiPromptImages } from "./pi-rpc.ts";
 import { piMessageUsage, PiRunUsage, type TurnUsage } from "./pi-usage.ts";
 import { piWarmProcesses } from "./pi-warm.ts";
+import { classifyRead } from "../tool-reads.ts";
 import { appendNative } from "./native.ts";
 import { RuntimeNoticeError, runtimeErrorText } from "./runtime-notice-error.ts";
 import { PRESTART_IDLE_MS } from "./session-idle.ts";
@@ -343,6 +344,7 @@ export const PiDriver: ProviderDriver<PiConfig> = {
               title: piToolTitle(evt.toolName, evt.args),
               summary: commandSummary(evt.args),
               input: toolDetailPreview(evt.args),
+              reads: classifyRead({ tool: String(evt.toolName ?? ""), args: evt.args, cwd: turn.cwd }),
             });
             return;
           }

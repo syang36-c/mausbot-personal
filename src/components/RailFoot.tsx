@@ -56,7 +56,6 @@ function FootButtons({ view }: { view: FootView }) {
       </button>}
       <button type="button" data-sidebar-shortcut="announcements" aria-label={newsLabel} title={newsLabel} onClick={() => railAct("announcements")} className={buttonClass()}>
         <Megaphone size={16} aria-hidden="true" />
-        {unread && <span aria-hidden="true" data-shortcut-dot="" className="absolute end-0.5 top-0.5 size-2 rounded-full bg-danger ring-2 ring-(--rail-surface)" />}
       </button>
       <SidebarPopoverMenu
         items={help}

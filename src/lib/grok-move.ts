@@ -1,7 +1,7 @@
 import { t } from "@/lib/i18n";
 import { deleteMemoryDoc, fetchMemoryDoc, MEMORY_INDEX, saveMemoryDoc } from "@/lib/memory";
 import { addTemplate } from "@/lib/template-add";
-import { api, type Action, type Bot } from "@/state/store";
+import { api, type Bot } from "@/state/store"; import type { Action } from "@/state/actions";
 import type { LocaleKey } from "@/locales";
 import { takeImportName } from "../../shared/import-name";
 import { GROK_HANDOVER_FILE, GROK_HISTORY_REASONS, GrokImportError, grokMovePlan, mergeGrokBots, parseGrokExportWithConflicts, withGrokHandover, type GrokAssetsAnswer, type GrokBot, type GrokHandover, type GrokHistoryReason, type GrokMergeConflict, type GrokMovePlan } from "../../shared/grok-import";

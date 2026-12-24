@@ -18,6 +18,7 @@ import { ThreadRenameField } from "./ThreadRenameField";
 import { PersonFace } from "../TeamOwner";
 import { ThreadRefText } from "../ThreadRefs";
 import { localizedTaskTitle } from "@/lib/task-title";
+import { StatusMark } from "../StatusMark";
 
 export interface FeedRowData {
   threadId: string;
@@ -176,8 +177,7 @@ export const RoomFeedRow = memo(function RoomFeedRow({ row, groupId, bots, you, 
           {row.archived ? <span className="min-w-0 truncate text-[12px] leading-4 text-ink-tertiary">{t("task.archived")}</span>
             : work ? <span data-feed-work={work.kind} className={cn("min-w-0 truncate text-[12px] leading-4", WORK_INK[work.kind])}>{work.label}</span>
               : row.closedBy && <span data-feed-closed="" className="min-w-0 truncate text-[12px] leading-4 text-ink-tertiary">{t("task.closed")}</span>}
-          {markLabel && <span aria-hidden="true" data-feed-mark={row.mark} title={markLabel}
-            className={cn("size-2 shrink-0 self-center rounded-full", row.mark === "waiting" ? "bg-warning" : "bg-accent")} />}
+          {row.mark && <span data-feed-mark={row.mark} className="self-center"><StatusMark mark="needs" label="" /></span>}
         </div>
         {renaming && titled !== undefined ? <ThreadRenameField title={titled} onDone={rename} className="mt-1 w-full" /> : (<>
           {heading && <div dir="auto" data-feed-title="" className="mt-0.5 truncate text-[15px] font-semibold leading-[22px] text-ink">{heading}</div>}

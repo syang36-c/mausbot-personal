@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { initialState, type Action, type AppState, type Bot, type Message } from "./state/store";
+import { initialState, type AppState, type Bot, type Message } from "./state/store"; import type { Action } from "./state/actions";
 
 const text: Message = { id: "m1", role: "user", kind: "text", text: "hello", at: 1 };
 const fresh: Message = {
