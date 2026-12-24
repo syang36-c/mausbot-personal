@@ -77,7 +77,8 @@ export function createCardWindow({ BrowserWindow, screen, ipcMain, guard, file, 
     const show = (wanted || asked) && kept.where !== "app" && available();
     if (!show) { win.hide(); return; }
     win.setBounds(bounds());
-    win.setAlwaysOnTop(kept.pinned, "floating");
+    // Windows takes a shown window off the top when it is told again to be there and another program is in front.
+    if (win.isAlwaysOnTop() !== kept.pinned) win.setAlwaysOnTop(kept.pinned, "floating");
     if (!win.isVisible()) win.showInactive();
   }
 

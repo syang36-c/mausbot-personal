@@ -39,7 +39,7 @@ function setup(t, { available = () => true } = {}) {
     }
     isDestroyed() { return this.gone; } destroy() { this.gone = true; this.emit("closed"); } isVisible() { return this.shown; }
     show() { this.shown = true; } showInactive() { this.shown = true; } hide() { this.shown = false; } focus() {}
-    setAlwaysOnTop(on) { this.top = on; } getBounds() { return { ...this.bounds }; } setBounds(bounds) { this.bounds = { ...bounds }; } loadURL(url) { this.url = url; return Promise.resolve(); }
+    /** As Windows does for a window already shown on top while another program is in front. */ setAlwaysOnTop(on) { this.top = on && !(this.top && this.shown); } isAlwaysOnTop() { return Boolean(this.top); } getBounds() { return { ...this.bounds }; } setBounds(bounds) { this.bounds = { ...bounds }; } loadURL(url) { this.url = url; return Promise.resolve(); }
   }
   const make = () => createCardWindow({
     BrowserWindow: FakeWindow, ipcMain: { handle: (channel, handler) => { handlers[channel] = handler; } }, guard: (_channel, handler) => handler, file: path.join(dir, "card.json"),
@@ -102,6 +102,14 @@ test("asked for, an empty card comes up too, until it is folded away", (t) => {
   assert.equal(win.shown, false);
   s.handlers["cards:open"]({}, {});
   assert.deepEqual([win.shown, win.bounds.width], [true, CARD_SIZE.width]);
+});
+
+test("placed again while it shows, it stays on top", (t) => {
+  const s = setup(t), cards = s.make();
+  cards.start();
+  s.say("wanted", true);
+  cards.refresh();
+  assert.equal(s.windows[0].top, true);
 });
 
 test("away from this computer there is no card, and a page's odd words change nothing", (t) => {
