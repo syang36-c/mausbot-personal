@@ -2,7 +2,7 @@
 // there, or as a panel in the app.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ArrowUp, ArrowUpRight, BookMarked, CalendarPlus, Check, ChevronLeft, ChevronRight, Clock, MessageCircle, Minus, PanelRight, Pin, Sparkles, Trash2, Undo2 } from "lucide-react";
+import { ArrowUp, ArrowUpRight, Check, ChevronLeft, ChevronRight, MessageCircle, Minus, PanelRight, Pin, Sparkles, Undo2 } from "lucide-react";
 
 import type { CardGrip, CardWindowBridge } from "../../../shared/cards";
 import type { TodoReportBlock } from "../../../shared/todo";
@@ -310,10 +310,10 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
           <nav className="pc-acts" aria-label={t("cards.actions")}>
             {card ? <>
               <button type="button" className="pc-main" data-quiet={asking ? "" : undefined} onClick={() => done(item)}><Check size={16} aria-hidden />{t("cards.done")}</button>
-              <button type="button" title={t("cards.later")} aria-haspopup="menu" aria-expanded={menu === "later"} onClick={() => setMenu(menu === "later" ? null : "later")}><Clock size={16} aria-hidden />{t("cards.later")}</button>
-              <button type="button" title={t("cards.todo")} aria-haspopup="menu" aria-expanded={menu === "todo"} onClick={() => setMenu(menu === "todo" ? null : "todo")}><CalendarPlus size={16} aria-hidden />{t("cards.todo")}</button>
-              <button type="button" title={t(card.savedAt ? "cards.saved" : "cards.save")} disabled={busy || Boolean(card.savedAt)} onClick={() => during(async () => { await saveToKb(item); await pressCard(item.id, { action: "saved" }); setNote({ text: t("cards.saved.said") }); })}><BookMarked size={16} aria-hidden />{t(card.savedAt ? "cards.saved" : "cards.save")}</button>
-              <button type="button" title={t("cards.delete")} onClick={() => remove(item)}><Trash2 size={16} aria-hidden />{t("common.delete")}</button>
+              <button type="button" title={t("cards.later")} aria-haspopup="menu" aria-expanded={menu === "later"} onClick={() => setMenu(menu === "later" ? null : "later")}>{t("cards.later")}</button>
+              <button type="button" title={t("cards.todo")} aria-haspopup="menu" aria-expanded={menu === "todo"} onClick={() => setMenu(menu === "todo" ? null : "todo")}>{t("cards.todo")}</button>
+              <button type="button" title={t(card.savedAt ? "cards.saved" : "cards.save")} disabled={busy || Boolean(card.savedAt)} onClick={() => during(async () => { await saveToKb(item); await pressCard(item.id, { action: "saved" }); setNote({ text: t("cards.saved.said") }); })}>{t(card.savedAt ? "cards.saved" : "cards.save")}</button>
+              <button type="button" title={t("cards.delete")} onClick={() => remove(item)}>{t("common.delete")}</button>
               {menu && <Menu key={menu} label={t(menu === "later" ? "cards.later" : "cards.todo")} choices={menu === "later" ? laters(item) : days(item)} onClose={() => setMenu(null)} />}
             </> : <button type="button" className="pc-main" data-quiet={asking ? "" : undefined} onClick={() => openChat(item)}><MessageCircle size={16} aria-hidden />{t("cards.openChat")}</button>}
           </nav>
