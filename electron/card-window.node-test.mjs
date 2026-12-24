@@ -105,3 +105,15 @@ test("away from this computer there is no card, and a page's odd words change no
   cards.refresh();
   assert.equal(s.windows[0].shown, false);
 });
+
+test("a screen that gives the size back rounded up does not make the card grow with each drag", (t) => {
+  const s = setup(t);
+  s.make().start();
+  const [win] = s.windows;
+  win.getBounds = () => ({ ...win.bounds, width: win.bounds.width + 1, height: win.bounds.height + 1 });
+  s.say("wanted", true);
+  for (const x of [-40, 0, -40]) { s.say("grab", "move"); s.point(x, 0); s.say("pull"); s.say("drop"); }
+  assert.deepEqual(s.saved().size, CARD_SIZE);
+  s.say("grab", "rb"); s.point(-40 + 30, 20); s.say("pull"); s.say("drop");
+  assert.deepEqual(s.saved().size, { width: CARD_SIZE.width + 30, height: CARD_SIZE.height + 20 });
+});

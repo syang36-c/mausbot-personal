@@ -63,12 +63,13 @@ export function createCardWindow({ BrowserWindow, screen, ipcMain, guard, file, 
     for (const contents of [live() ? win.webContents : null, page()]) if (contents && !contents.isDestroyed()) contents.send(channel, value);
   };
 
+  const sized = () => (kept.where === "stack" ? STACK_SIZE : kept.size);
+
   function bounds() {
     const areas = screen.getAllDisplays().map((display) => display.workArea), { x, y, width } = screen.getPrimaryDisplay().workArea;
-    const size = kept.where === "stack" ? STACK_SIZE : kept.size;
     // The first time, at the right of the screen; folded, the stack stands where the card's corner was.
     const first = { x: x + width - kept.size.width - 24, y: y + 48 }, card = kept.card ?? first;
-    return onScreen(kept.where === "stack" ? kept.stack ?? { x: card.x + kept.size.width - STACK_SIZE.width, y: card.y } : card, size, areas);
+    return onScreen(kept.where === "stack" ? kept.stack ?? { x: card.x + kept.size.width - STACK_SIZE.width, y: card.y } : card, sized(), areas);
   }
 
   function settle() {
@@ -119,14 +120,17 @@ export function createCardWindow({ BrowserWindow, screen, ipcMain, guard, file, 
         if (wanted && waiting) { const at = waiting; waiting = null; open(at); }
       } else if (channel === "card-window:set") set(value);
       else if (channel === "card-window:open") open(value);
-      else if (channel === "card-window:grab" && GRIPS.has(value)) hold = { grip: value, from: target.getBounds(), at: screen.getCursorScreenPoint() };
+      // On a screen scaled by a fraction Windows gives the size back rounded up, so a size read back grows with each drag.
+      else if (channel === "card-window:grab" && GRIPS.has(value)) hold = { grip: value, from: { ...target.getBounds(), ...sized() }, at: screen.getCursorScreenPoint() };
       else if (channel === "card-window:pull" && hold) {
         const now = screen.getCursorScreenPoint();
-        target.setBounds(pulled(hold.from, hold.grip, now.x - hold.at.x, now.y - hold.at.y));
+        hold.to = pulled(hold.from, hold.grip, now.x - hold.at.x, now.y - hold.at.y);
+        target.setBounds(hold.to);
       } else if (channel === "card-window:drop" && hold) {
-        const { from } = hold, { x, y, width, height } = target.getBounds();
+        const { to } = hold;
         hold = null;
-        if (x === from.x && y === from.y && width === from.width && height === from.height) return;
+        if (!to) return;
+        const { x, y, width, height } = to;
         if (kept.where === "stack") kept.stack = { x, y };
         else Object.assign(kept, { card: { x, y }, size: { width, height } }, { stack: null });
         save();
