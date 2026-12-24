@@ -1451,6 +1451,8 @@ class CompanionClient(
         return Request.Builder()
             .url(url)
             .method(method, requestBody)
+            // This app shuts itself at bedtime; the computer turns away one that does not (companion/src/sleep-hours.ts).
+            .header("X-OpenMausBot-Bedtime", "1")
             .apply { token?.let { header("Authorization", "Bearer $it") } }
             .build()
     }

@@ -25,6 +25,7 @@ import { createJsonScrubber } from "./json-scrub.ts";
 import { acceptsGzip, gzipCandidate, sendTunnelJson, varyOnEncoding } from "./tunnel-gzip.ts";
 import { forwardWebSession, forwardWebSessionUpgrade, webSessionPeer, type WebSessionTarget } from "./session-route.ts";
 import { CompanionViewerRelay, requestTarget } from "./viewer-relay.ts";
+import { allowedAtNight, asleep, untilBedtime } from "./sleep-hours.ts";
 import { createSseScrubber, isJson, scrub } from "./wire.ts";
 
 export interface ProxyOptions {
@@ -52,6 +53,8 @@ export interface ProxyOptions {
   /** Register one authenticated, live event stream. The tracker can terminate
    * it synchronously on revoke; the returned disposer is called exactly once. */
   connected?: (deviceId: string, disconnect: () => void) => () => void;
+  /** The clock the owner's bedtime goes by; without one there is no bedtime. */
+  bedtimeClock?: () => number;
   headersTimeoutMs?: number;
   /** Tests only: a lower whole-body ceiling, so a reply past it need not be tens of MiB. */
   wholeJsonBodyBytes?: number;
@@ -67,6 +70,8 @@ export interface ProxyOptions {
 export type ProxyListener = "lan" | "origin";
 
 const PAIR_AGAIN = { error: "Pair this phone again from Remote access on the computer." } as const;
+// A 503, never a 401: a phone told 401 believes it was unpaired.
+const BEDTIME = { status: 503, error: "该睡觉了，早上 8:00（北京时间）再用。 · Time to sleep. Open again at 8:00 Beijing time." } as const;
 const PAIRING_SESSION_PATHS = new Set(["POST /api/pair", "GET /api/health"]);
 
 const RELEASE_VERSION = /^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9A-Za-z.-]{1,64})?(\+[0-9A-Za-z.-]{1,64})?$/;
@@ -406,6 +411,16 @@ export function createProxyHandler(options: ProxyOptions) {
       if (!open.size) remote.delete(id);
     });
   };
+  /** Refuses at night; a connection let in by day is cut when night comes. */
+  const shutForNight = (connection: ServerResponse | Duplex): boolean => {
+    const now = options.bedtimeClock?.();
+    if (now === undefined) return false;
+    if (asleep(now)) return true;
+    const cut = setTimeout(() => connection.destroy(), untilBedtime(now));
+    cut.unref();
+    connection.once("close", () => clearTimeout(cut));
+    return false;
+  };
   const capabilityStreams = new Map<string, Set<() => void>>();
   /** Each device's open `/api/events` streams, each writing the endpoint event in the form its route may carry. */
   const eventStreams = new Map<string, Set<() => void>>();
@@ -433,6 +448,7 @@ export function createProxyHandler(options: ProxyOptions) {
     }
 
     if (listener === "lan" && (method !== "GET" || path !== "/api/health")) return sendJson(res, 426, PAIR_AGAIN);
+    if (!allowedAtNight(method, path, req.headers) && shutForNight(res)) return sendJson(res, BEDTIME.status, { error: BEDTIME.error });
     const token = bearerToken(req.headers.authorization);
     const device = options.authenticate(token);
     const e2e = e2eContextOf(req.socket);
@@ -850,6 +866,10 @@ export function createProxyHandler(options: ProxyOptions) {
     }
     if (listener === "lan") {
       socket.end("HTTP/1.1 426 Upgrade Required\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      return;
+    }
+    if (shutForNight(socket)) {
+      socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
       return;
     }
     const token = bearerToken(req.headers.authorization);
