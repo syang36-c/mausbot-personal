@@ -52,6 +52,12 @@ it("reads a closing TODO line as something for the person to do, and leaves it o
   expect(readRunReply("Three TODO comments were removed.")).toEqual({ quiet: false, text: "Three TODO comments were removed." });
 });
 
+it("reads the choices written after a TODO line, and leaves any other bracket in its words", () => {
+  expect(readRunReply("Report.\nTODO: 这篇留不留【留｜弃】")).toMatchObject({ todo: { kind: "act", title: "这篇留不留", choices: ["留", "弃"] } });
+  expect(readRunReply("TODO: Keep it? [Keep | Drop]")).toEqual({ quiet: false, text: "Keep it?", todo: { kind: "act", title: "Keep it?", choices: ["Keep", "Drop"] } });
+  for (const title of ["Reply to [Acme]", "Pick [one |]", "[a | b]"]) expect(readRunReply(`Report.\nTODO: ${title}`)).toMatchObject({ todo: { kind: "act", title } });
+});
+
 it("takes a whole reply that is one marked line as the to-do itself", () => {
   expect(readRunReply("READ: x")).toEqual({ quiet: false, text: "x", todo: { kind: "learn", title: "x" } });
 });

@@ -70,7 +70,7 @@ import { useTeamChats } from "@/state/team-chats";
 import { needsYouVersion, useTeamPeopleLoader } from "@/state/team-people";
 import { newChatBot } from "@/state/new-chat";
 import { useTeamPresence } from "@/state/team-presence";
-import { closeInbox, inboxVersion, useInboxLoader, useInboxPanel, useInboxReady, useInboxView } from "@/state/inbox";
+import { useCardsBridge } from "@/state/cards"; import { closeInbox, inboxVersion, useInboxLoader, useInboxPanel, useInboxReady, useInboxView } from "@/state/inbox";
 import { PlacesRail } from "@/components/PlacesRail";
 import { RailFootRelay } from "@/components/RailFoot";
 import { NewLocalFromMenu } from "@/components/PlaceAddSheet";
@@ -118,7 +118,7 @@ import { useAiSwitchKeeper } from "@/lib/ai-switch";
 import { useSessionEnded } from "@/lib/session-ended";
 import { PairPage } from "./pair/PairPage";
 import { AppPreviewPanel } from "@/components/published-apps/AppPreviewPanel";
-import { FilePreviewPanel } from "@/components/FilePreviewPanel";
+import { FilePreviewPanel } from "@/components/FilePreviewPanel"; import { CardPanel } from "@/components/cards/CardPanel";
 import { refreshPublishedApps } from "@/lib/own-published-apps";
 import { serverFetch } from "@/lib/relay-server";
 import { replaceUrl } from "@/lib/replace-url";
@@ -189,7 +189,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   useInboxLoader(`${inboxVersion(bots) ?? ""}|${needsYou}`);
   useEffect(() => { refreshPublishedApps(); }, []);
   const inboxReady = useInboxReady();
-  const inboxPanel = useInboxPanel();
+  const inboxPanel = useInboxPanel(); useCardsBridge();
   const inboxShown = inboxPanel.open && inboxReady;
   // A Switch AI pick lands once its stopped turn's chat is idle, wherever the person is by then.
   useAiSwitchKeeper({ bots, dispatch });
@@ -772,6 +772,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       {!remoteClient && !forkPanel && inspectorOpen && bot && !isPlaceId(bot.id) && <InspectorPanel key={bot.threadId} bot={bot} />}
       {!remoteClient && activityOpen && bot && !isPlaceId(bot.id) && <ActivityPanel key={`activity:${bot.id}`} bot={bot} overlay={extraActivity && floatSecondary} />}
       {inboxShown && <InboxPanel overlay={sidePanels.wide && !twoSidePanelsFit} />}
+      <CardPanel />
       {notificationTray && <NotificationsPanel overlay={extraNotifications && floatSecondary} />}
       {notificationTray && !framed && !immersiveStage && <NotificationRail />}
       </div>

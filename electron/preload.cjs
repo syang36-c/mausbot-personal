@@ -904,6 +904,14 @@ const bridge = {
     },
     shown: language => { ipcRenderer.send("desktop-language:shown", String(language)); },
   },
+  /** Where the pending cards are, and opening them (shared/cards.ts CardsBridge). */
+  cards: {
+    place: () => ipcRenderer.invoke("cards:place"),
+    onPlace: (cb) => { const listener = (_event, place) => cb(place); ipcRenderer.on("cards:place", listener); return () => { ipcRenderer.removeListener("cards:place", listener); }; },
+    set: (change) => { void ipcRenderer.invoke("cards:set", change); },
+    open: (target) => { void ipcRenderer.invoke("cards:open", target); },
+    onOpen: (cb) => { const listener = (_event, target) => cb(target); ipcRenderer.on("cards:open", listener); return () => { ipcRenderer.removeListener("cards:open", listener); }; },
+  },
   /** Point and ask's captures made while this window is in front; the callback says whether its message box took one. */
   pointCaptures: (cb) => { if (!isLocalPage) return () => {};
     const handler = (_event, kind, value) => { const answer = Promise.resolve().then(() => cb({ kind, value })).catch(() => false); if (kind === "capture" || kind === "recording") void answer.then((taken) => ipcRenderer.send("point:taken", value?.id, taken === true)); };

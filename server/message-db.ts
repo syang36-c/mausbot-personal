@@ -12,7 +12,7 @@ import { ensureMemoryIndex } from "./message-db-memory-index.ts"; import { creat
 import { cjkSearchText, cjkTokenParts, ensureSearchIndex, ftsPhrase, hasCjk, withoutSearchMarks } from "./cjk-search.ts";
 import { attentionSelect } from "./message-db-attention.ts";
 import { ensureCommandReceipts } from "./message-db-receipts.ts";
-import { ensureNotificationLog } from "./message-db-notification-schema.ts"; import { ensureTodos } from "./message-db-todo-schema.ts";
+import { ensureNotificationLog } from "./message-db-notification-schema.ts"; import { ensureTodos } from "./message-db-todo-schema.ts"; import { ensureCards } from "./message-db-card-schema.ts";
 import { ensureThreadPurges, pendingThreadPurges, queueThreadPurges } from "./thread-purges.ts";
 import { MessageSearchWorker } from "./message-search-worker.ts"; import { messageWritten } from "./message-writes.ts";
 import { searchMessagesInDatabase, type SearchHit, type SearchScope } from "./message-search-query.ts";
@@ -96,7 +96,7 @@ function open(): DatabaseSync {
   `);
   ensureCommandReceipts(db);
   ensureNotificationLog(db);
-  ensureTodos(db);
+  ensureTodos(db); ensureCards(db);
   ensureThreadPurges(db);
   ensureRecallIndex(db);
   ensureMemoryIndex(db);

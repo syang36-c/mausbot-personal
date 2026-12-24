@@ -34,6 +34,8 @@ export interface CatalogProfile {
   mausbot?: boolean;
   /** This turn may use the person's own to-do list: person_todos is mounted. Absent means off. */
   personTodos?: boolean;
+  /** A turn the person asked for: leave_card is mounted. Absent means off. */
+  leaveCard?: boolean;
   /** A direct chat whose bot may pick where it works (Works on is not Off and no team computer is its own): select_computer
    * is mounted, and the harness refuses a pick on any turn but a person's own message. */
   computerSelection?: boolean;
@@ -75,6 +77,7 @@ export function catalogProfileFromEnv(env: NodeJS.ProcessEnv): CatalogProfile {
     localVm: env.OMB_LOCAL_VM !== "0",
     room: env.OMB_ROOM === "1",
     personTodos: env.OMB_PERSON_TODOS === "1",
+    leaveCard: env.OMB_LEAVE_CARD === "1",
     imageGeneration: env.OMB_IMAGE_GENERATION === "1",
     videoGeneration: env.OMB_VIDEO_GENERATION === "1",
     meetings: env.OMB_MEETINGS === "1",

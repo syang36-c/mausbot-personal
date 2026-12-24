@@ -29,6 +29,7 @@ writeFileSync(calls, JSON.stringify({
   "记下附件里的事": [add("记下附件里的事", { title: "附件里的事" })],
   "记个周报": [add("记个周报", { title: "周报", when: "Fri 2027-03-05 17:00" })],
   "周报每周都要交": [add("周报每周都要交", { title: "周报", repeat: "FREQ=WEEKLY", list: "工作", note: "发给老王" })],
+  "看看这两份合同": [{ server: "agents", name: "leave_card", as: "mcp__agents__leave_card", input: { title: "签哪一份合同", detail: "**A** 便宜，B 快。", choices: ["A", "B"] } }],
   "撤销一下": [todo({ said: "撤销一下", undo: true })],
   "定个回头看": [{ server: "agents", name: "check_back", input: { when: "in 1 minute", note: "hold" } }],
   "转给同事": [{ server: "agents", name: "coordinate_bots", input: { bot_ids: ["Mira"], message: "hold", request_key: "hand" } }],
@@ -114,6 +115,18 @@ describe("person_todos", () => {
     expect(turn.given).toContain("The person has no open to-dos.");
     expect(await api("POST", "/api/internal/todos", { said: "hold", items: [{ title: "x" }] }, turn.env.OMB_COMMS_TOKEN)).toMatchObject({ status: 403, body: { error: expect.stringContaining("Only the person's own message") } });
     await turn.end();
+  }, 60_000);
+
+  it("lets any model leave what its reply needs them to decide as a card, not a to-do", async () => {
+    const scout = bot;
+    await fresh("Keeper");
+    expect(await wired()).toMatchObject({ todoWrites: "none" });
+    await say("看看这两份合同");
+    expect(await todos()).toEqual([]);
+    expect((await api("GET", "/api/cards")).body.cards).toMatchObject([{ kind: "act", from: "Keeper", threadId: bot.threadId, title: "签哪一份合同", choices: ["A", "B"] }]);
+    const guest = await pair("Guest", ["client"]);
+    expect((await api("GET", "/api/cards", undefined, guest)).status).toBe(403);
+    bot = scout;
   }, 60_000);
 
   it("saves once from the person's own turn, with a card", async () => {

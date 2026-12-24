@@ -283,6 +283,37 @@ it("asks the person in the main chat when a run needs them, and their answer the
   expect((await s.messages(s.main)).findLast((message) => message.role === "bot" && message.kind === "text")?.text).toBe("Sent.");
 }, 120_000);
 
+it("leaves a card for each item of a report, one for a question, and closes the question when they answer in the chat", async () => {
+  const s = await server();
+  const cards = async () => await s.api("GET", "/api/cards");
+  s.script([
+    { key: "learn", match: [s.header("Daily picks")], reply: "**1. Opus: same price**\nWhat for: code\n\n**2. Skills: attack**\nWhat for: wait\n\nREAD: two picks" },
+    { key: "ask", match: [s.header("Acme replies")], reply: "I drafted a reply.\nNEEDS INPUT: Should I send it?" },
+    { key: "answer", match: ["Yes, send it."], reply: "Sent." },
+  ]);
+  const learn = await s.runNow(await s.routine("Daily picks"));
+  await s.settled(learn);
+  await s.reported(learn, "posted");
+  const [line] = await s.lines();
+  const first = await cards();
+  expect(first.cards).toMatchObject([
+    { kind: "learn", from: "Daily picks", title: "Opus: same price", botId: s.bot.id, threadId: s.main, messageId: line.id },
+    { kind: "learn", from: "Daily picks", title: "Skills: attack", messageId: line.id },
+  ]);
+  const pressed = await s.api("POST", `/api/cards/${first.cards[0].id}`, { action: "done" });
+  expect(pressed.reports).toEqual({ [line.id]: { total: 2, left: 1 } });
+  await s.api("POST", `/api/cards/${first.cards[1].id}`, { action: "later" }, 400);
+  await s.api("POST", "/api/cards/gone", { action: "done" }, 404);
+
+  const ask = await s.runNow(await s.routine("Acme replies"));
+  await s.settled(ask);
+  await s.reported(ask, "posted");
+  expect((await cards()).cards.map((card: any) => [card.kind, card.title])).toEqual([["act", "Should I send it?"], ["learn", "Skills: attack"]]);
+  await s.cli("send", "--bot", s.bot.id, "--task", s.main, "--text", "Yes, send it.");
+  await s.cli("wait", "--bot", s.bot.id, "--task", s.main, "--timeout", "20");
+  expect((await cards()).cards.map((card: any) => card.title)).toEqual(["Skills: attack"]);
+}, 120_000);
+
 it("puts the main chat under To review when a run ends on a question, even one past the 2,000 characters a run stores", async () => {
   const s = await server();
   const long = "Read the Acme thread and the invoice. ".repeat(80).trim();

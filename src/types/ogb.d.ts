@@ -145,7 +145,11 @@ const __APP_VERSION__: string;
   interface Window {
     /** The Point and ask input's own bridge (electron/point-preload.cjs). */
     pointCard?: import("../../shared/point-and-ask").PointCardBridge;
+    /** The card window's own bridge (electron/card-preload.cjs). */
+    cardWindow?: import("../../shared/cards").CardWindowBridge;
     ogb?: {
+      /** Where the pending cards are (absent on a remote page). */
+      cards?: import("../../shared/cards").CardsBridge;
       platform: NodeJS.Platform;
       /** Point and ask's captures made while this app's own window is in front (absent on a remote page). */
       pointCaptures?: import("../../shared/point-and-ask").PointCapturesBridge;

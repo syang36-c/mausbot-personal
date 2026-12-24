@@ -11,7 +11,7 @@ import { createRegistryRecovery } from "./registry-recovery.mjs";
 import { startCua, stopCua, registerCuaIpc, requestComputerUse, setCuaStateListener, grantLocalComputer } from "./cua.mjs";
 import { createAndroidDeviceController } from "./android-device.mjs";
 import { finishSpeech, speechBusy, speechMicStatus, startSpeech, stopSpeech } from "./speech.mjs";
-import { installTalk, isTalkPanel, pointAtMenu } from "./talk-main.mjs";
+import { installTalk, isTalkPanel, pointAtMenu } from "./talk-main.mjs"; import { createCardWindow } from "./card-window.mjs";
 import { createKbToast, installKbCapture } from "./kb-capture.mjs"; import { createReminderOverlay } from "./reminder-overlay.mjs"; import { createTodoAlertsPanel } from "./todo-alerts.mjs"; import { createPresenting } from "./presenting.mjs";
 import { openBlankTerminal } from "./terminal-launch.mjs";
 import { disableWaylandColorManager, linuxDisablesGpu, SOFTWARE_RENDERING_ARG } from "./linux-gpu.mjs";
@@ -302,7 +302,7 @@ const serverSupervisor = createServerSupervisor({
   stop: stopUtilityServer, keepTrying: () => !registryRecovery.stopFor(runningDataDir)?.needsPerson,
   onReady(proc) {
     serverProc = proc;
-    serverReady = true; todoAlerts.desktop();
+    serverReady = true; todoAlerts.desktop(); cardWindow?.start();
     setLocalOrigin(rendererOrigin());
     slog(`server ready pid=${proc.pid} port=${SERVER_PORT}`); launchRecord.serverReady(); legacyPopups = handOverLegacyPopups({ file: path.join(app.getPath("userData"), "reminder-popups.json"), localOrigin: rendererOrigin, profile: () => cleanWorkspace.profile() ?? (path.resolve(runningDataDir) === path.resolve(desktopDataDir()) ? null : undefined), send: message => proc.postMessage(message), panel: todoAlerts });
     void readCloudOfferBrand();
@@ -2103,7 +2103,7 @@ ipcMain.handle("desktop:relaunch", localOnly("desktop:relaunch", (event) => {
   return true;
 }));
 
-const talk = installTalk({ ipcMain, localOnly, localOrHome, BrowserWindow, appleSpeech: nativeActions.appleSpeech, windowsSpeech: nativeActions.windowsSpeech,
+let cardWindow = null; const talk = installTalk({ ipcMain, localOnly, localOrHome, BrowserWindow, appleSpeech: nativeActions.appleSpeech, windowsSpeech: nativeActions.windowsSpeech,
   speech: { start: startSpeech, stop: stopSpeech, finish: finishSpeech, busy: speechBusy, micStatus: speechMicStatus }, userData: app.getPath("userData"), language: () => nativeText.prefs.language() ?? "", packaged: app.isPackaged, devUrl: DEV_URL, nativeImage, iconPath: APP_ICON, openLink: queueChatLink, reveal: revealForLink, log: slog, t: nativeT, privacySettings, openExternal: url => void shell.openExternal(url), systemPreferences });
 
 ipcMain.handle("companion:state", localOnly("companion:state", () => desktopCompanionState()));
@@ -2353,7 +2353,7 @@ const oneHome = installOneHome({ ipcMain, clean: cleanWorkspace, dataDir: deskto
 const homePlaces = createHomePlaces({ store: jsonFile(path.join(app.getPath("userData"), "home-place.json")), environments: () => environmentsState, persist: persistEnvironments, makeId: randomUUID, homeOrigin: myCloud, homeName: name => cloudLook.homeName(name), synced: state => teamLinks.changed(state), log: slog });
 const homeWindow = createHomeWindow({ clean: cleanWorkspace, journal: oneHome.journal, frozen: oneHome.marker, account: () => (app.isPackaged && !desktopRemoteAccess ? cloudAccount : null), restored: cloudAccountRestored,
   window: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null), ensureWindow: () => { if (!mainWindow || mainWindow.isDestroyed()) createWindow({ deferNavigation: true }); },
-  localOrigin: rendererOrigin, cookieFetch: (...args) => session.defaultSession.fetch(...args), power: cloudPower, splash: () => startupScreen, lastInput: oneHome.lastInput, rehomed: () => talk.homeChanged(), log: slog, t: nativeT,
+  localOrigin: rendererOrigin, cookieFetch: (...args) => session.defaultSession.fetch(...args), power: cloudPower, splash: () => startupScreen, lastInput: oneHome.lastInput, rehomed: () => { talk.homeChanged(); cardWindow?.refresh(); }, log: slog, t: nativeT,
   hosts: () => session.defaultSession, readyStore: jsonFile(path.join(app.getPath("userData"), "cloud-ready.json")), ownMove: () => ownHome?.underWay() ?? null, useHere: async () => (await ownHome?.useHere()) ?? false,
   remembered: homePlaces.remembered, remember: homePlaces.remember, left: homePlaces.left, drop: homePlaces.drop,
   publish: view => { placeSwitch.waking(view?.screen === "waking"); if (placePageIsLocal()) placePage().send("home:state-changed", view); },
@@ -2715,6 +2715,11 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
     },
     onLanguage: language => { if (nativeText.set(language)) { applyNativeLanguage(); talk.relabel(); } }, onShown: (language, sender) => { if (isPlacePage(sender) && nativeText.follow(language)) { applyNativeLanguage(); talk.relabel(); } },
     page: event => senderIsLocal(event) ? "local" : cloudPageAsking(event) ?? (workspaceSenderAllowed(event, placePage(), environmentsState, rendererOrigin()) ? "server" : null) });
+  const atHome = () => !desktopRemoteAccess && (homeWindow.current().kind === "computer" || Boolean(homeWindow.profile()));
+  cardWindow = createCardWindow({ BrowserWindow, screen, ipcMain, guard: localWorkspaceOnly, file: path.join(app.getPath("userData"), "card-window.json"), origin: rendererOrigin, available: atHome, log: slog,
+    page: () => { const page = placePage(); return page?.mainFrame.url.startsWith(`${rendererOrigin()}/`) ? page : null; },
+    reveal: () => { if (!desktopTray?.show()) activateExistingWindow(appWindows()); }, openLink: queueChatLink, openExternal: (url) => void shell.openExternal(externalLinkUrl(url)).catch(() => {}) });
+  if (serverReady) cardWindow.start();
   talk.start({ globalShortcut, screen, prefs: desktopPrefs, remote: () => Boolean(desktopRemoteAccess), away: () => homeWindow.current().kind !== "computer" && !homeWindow.profile(), starting: () => !serverReady, localRequest: localServerRequest, dataDir: () => runningDataDir, origin: rendererOrigin, menuChanged: refreshApplicationMenu });
   if (process.platform === "win32") { kbToast = createKbToast({ BrowserWindow, screen }); kbCapture = installKbCapture({ globalShortcut, clipboard, prefs: desktopPrefs, localServerRequest, toast: text => kbToast.show(text), t: nativeT, log: slog }); }
   // Before the window, so the harness has the CUA descriptor on first render.
@@ -2852,7 +2857,7 @@ process.once("SIGINT", requestSignalQuit);
 process.once("SIGTERM", requestSignalQuit);
 
 app.on("before-quit", (e) => {
-  talk.close(); todoAlerts.close(); reminderOverlay.close(); kbCapture?.close(); kbToast?.close(); browserPanes.closeAll();
+  talk.close(); cardWindow?.destroy(); todoAlerts.close(); reminderOverlay.close(); kbCapture?.close(); kbToast?.close(); browserPanes.closeAll();
   desktopShutdownStarted = true;
   startupScreen?.dispose();
   companyBackupSchedule?.close();

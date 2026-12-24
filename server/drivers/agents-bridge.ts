@@ -35,6 +35,7 @@ export type BridgeRoute = { name: string; arguments: Json } | { answer: BridgeAn
 export const BRIDGE_HOT_TOOL_NAMES: ReadonlySet<string> = new Set([
   "create_options_card",
   "person_todos",
+  "leave_card",
   "tool_result_read",
   "list_room_targets",
   "coordinate_bots",

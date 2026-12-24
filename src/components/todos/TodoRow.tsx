@@ -38,7 +38,7 @@ export interface RowDrag {
   onDragEnd: () => void;
 }
 
-export function TodoRow({ todo, today, now, next, repeats, checked, tail, strong, second, note, missed, indent, selected, open, fading, tabIndex, failed, disabled, drag, menu, onToggle, onPick, onChat, onClick }: {
+export function TodoRow({ todo, today, now, next, repeats, checked, tail, strong, second, note, missed, indent, selected, open, fading, tabIndex, failed, disabled, drag, menu, onToggle, onPick, onChat, onCard, onClick }: {
   todo: Todo;
   today: string;
   now: string;
@@ -69,6 +69,8 @@ export function TodoRow({ todo, today, now, next, repeats, checked, tail, strong
   onPick: (pick: Pick) => void;
   /** Opens the chat it came from. */
   onChat?: () => void;
+  /** Opens the cards its report became, in place of the chat. */
+  onCard?: () => void;
   onClick: (event: MouseEvent) => void;
 }) {
   return (
@@ -102,9 +104,9 @@ export function TodoRow({ todo, today, now, next, repeats, checked, tail, strong
           )}
         </div>
         <div className="flex h-8 shrink-0 items-center gap-1 touch:h-11">
-          {onChat && (
-            <button type="button" data-todo-chat tabIndex={-1} onClick={onChat} className="me-2 flex h-8 items-center gap-1.5 rounded-full border border-hairline px-3 text-[13px] font-medium text-ink hover:bg-ink/[0.06] touch:h-11">
-              <MessageCircle size={14} aria-hidden />{t("todos.openChat")}
+          {(onCard ?? onChat) && (
+            <button type="button" data-todo-chat tabIndex={-1} onClick={onCard ?? onChat} className="me-2 flex h-8 items-center gap-1.5 rounded-full border border-hairline px-3 text-[13px] font-medium text-ink hover:bg-ink/[0.06] touch:h-11">
+              <MessageCircle size={14} aria-hidden />{t(onCard ? "cards.openCard" : "todos.openChat")}
             </button>
           )}
           {todo.insist && !!tail && <BellRing size={14} role="img" aria-label={t("todos.insist")} className="shrink-0 text-ink-secondary" />}

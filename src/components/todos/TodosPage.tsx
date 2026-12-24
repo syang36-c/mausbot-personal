@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { openCards, useCards } from "@/state/cards";
 import { ChevronRight, Ellipsis, Search, X } from "lucide-react";
 
 import { groupTodos, type TodoLine } from "../../../shared/todo-views";
@@ -302,6 +303,12 @@ export function TodosPage() {
     else setNotice(text);
   };
 
+  const cards = useCards()?.cards;
+  /** The cards of the report this to-do is about, while any is left. */
+  const cardOf = (todo: Todo) => {
+    const automationId = todo.sourceKey?.match(/^report:(.+):[^:]+$/)?.[1];
+    return automationId && cards?.some((card) => card.automationId === automationId) ? () => openCards({ automationId }) : undefined;
+  };
   const openChat = (todo: Todo) => openNotificationTarget(dispatch, { threadId: todo.source!.thread_id!, messageId: todo.source!.message_id }, state, threadsShown);
   const menuOf = (todo: Todo): SidebarMenuItem[] => {
     const item = (key: string, label: LocaleKey, onSelect: () => void, more?: Partial<SidebarMenuItem>) => ({ key, label: t(label), onSelect, ...more });
@@ -596,7 +603,7 @@ export function TodosPage() {
         note={[rule && ruleText(rule), !indented && parentTitle, lists.find((list) => list.id === todo.listId)?.name].filter(Boolean).join(" · ") || undefined}
         indent={indented}
         selected={selected.has(todo.id)} drag={!offline && movable.includes(todo) ? sortDrag(todo) : undefined} open={detail?.id === todo.id} tabIndex={todo.id === tabbed ? 0 : -1} failed={failures.get(todo.id)} menu={menuOf(todo)}
-        disabled={offline} fading={fading && lingering.has(todo.id)} onToggle={() => void toggle(todo)} onPick={(pick) => void reschedule(todo, pick)} onChat={todo.source?.thread_id ? () => openChat(todo) : undefined}
+        disabled={offline} fading={fading && lingering.has(todo.id)} onToggle={() => void toggle(todo)} onPick={(pick) => void reschedule(todo, pick)} onChat={todo.source?.thread_id ? () => openChat(todo) : undefined} onCard={cardOf(todo)}
         onClick={(event: MouseEvent) => {
           if ((event.target as Element).closest("button,input,[role=menu]")) return;
           if (event.ctrlKey || event.metaKey || event.shiftKey) pickRow(todo.id, event.shiftKey);

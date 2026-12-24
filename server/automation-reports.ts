@@ -28,9 +28,16 @@ const FOR_THEM = /^[\s*_`]*(TODO|READ)(?:[\s*_`]*[:：](.*)|[\s*_`.]*)$/;
 const NEEDS_INPUT = /^\s*needs input:\s*/i;
 
 export type RunReply = { quiet: true } | { quiet: false; text: string; question?: string; todo?: ReportTodo };
-export interface ReportTodo { kind: "act" | "learn"; title: string }
+export interface ReportTodo { kind: "act" | "learn"; title: string; /** What they pick from, when a pick is all it takes. */ choices?: string[] }
 
 const firstLine = (text: string) => text.split(/\r?\n/).map((line) => line.replace(/^[\s#>*_-]+|[\s*_]+$/g, "")).find(Boolean) ?? "";
+
+/** "Keep this paper? [Keep | Drop]": what they must do, and the choices written after it. */
+function forThem(mark: string, words: string): ReportTodo {
+  const kind = mark === "READ" ? "learn" : "act", [, title = "", list] = /^(.*\S)\s*[[【]([^[\]【】]*)[\]】]$/.exec(words) ?? [];
+  const choices = list?.split(/[|｜]/).map((choice) => choice.trim()).filter(Boolean) ?? [];
+  return choices.length > 1 ? { kind, title, choices } : { kind, title: words };
+}
 
 /** What a run's last reply says to the person. Its last line alone being NOTHING NEW or {"quiet": true} keeps it quiet. */
 export function readRunReply(text: string, attached = false): RunReply {
@@ -38,13 +45,15 @@ export function readRunReply(text: string, attached = false): RunReply {
   const mark = FOR_THEM.exec(lines.at(-1)!);
   if (mark && lines.length === 1) {
     const title = mark[2]?.replace(/[*_`]+$/, "").trim();
-    return title ? { quiet: false, text: title, todo: { kind: mark[1] === "READ" ? "learn" : "act", title } } : { quiet: true };
+    if (!title) return { quiet: true };
+    const todo = forThem(mark[1]!, title);
+    return { quiet: false, text: todo.title, todo };
   }
   if (mark) {
     const reply = readRunReply(lines.slice(0, -1).join("\n"), attached);
     if (reply.quiet) return reply;
     const title = mark[2]?.replace(/[*_`]+$/, "").trim() || reply.question || firstLine(reply.text);
-    return { ...reply, todo: { kind: mark[1] === "READ" ? "learn" : "act", title } };
+    return { ...reply, todo: forThem(mark[1]!, title) };
   }
   const last = lines.at(-1) ?? "";
   if (QUIET.test(last) || QUIET_JSON.test(last) || (!text.trim() && !attached)) return { quiet: true };
@@ -139,7 +148,7 @@ export interface AutomationReportDeps {
   /** `run`: the routine run this notice reports on; `todo`: the report goes to `todo` as well. */
   notify(kind: "done" | "question", bot: BotRecord, threadId: string, detail: string, run: RoutineRun, todo: boolean): void;
   /** The report asks something of the person. */
-  todo?(bot: BotRecord, threadId: string, run: RoutineRun, text: string, todo: ReportTodo): void;
+  todo?(bot: BotRecord, threadId: string, run: RoutineRun, text: string, todo: ReportTodo, posted: { messageId?: string; asks: boolean }): void;
   /** A run that delivers to the brief completed: its answer is the brief's to read. */
   brief?(run: RoutineRun, turnId?: string): void;
   /** The language a line in this conversation is written in (server/server-lines.ts); absent, English. */
@@ -386,7 +395,7 @@ export function createAutomationReports(deps: AutomationReportDeps) {
     deps.wrote(target.bot, target.threadId);
     if (line.kind === "failure" || asks || (!settled.has(run.id) && routineRunNeedsReview(run))) store.patchTask(target.bot.id, target.threadId, { unread: true });
     if (line.kind === "reply" && !recovered) deps.notify(asks ? "question" : "done", target.bot, target.threadId, `${run.routineName}: ${reply.question ?? (reply.text || widgets[0]?.text)}`, reply.question === undefined ? run : { ...run, pushLine: undefined }, asks || reply.todo !== undefined);
-    if (line.kind === "reply" && !recovered && (asks || reply.todo)) deps.todo?.(target.bot, target.threadId, run, reply.text, reply.todo ?? { kind: "act", title: reply.question! });
+    if (line.kind === "reply" && !recovered && (asks || reply.todo)) deps.todo?.(target.bot, target.threadId, run, reply.text, reply.todo ?? { kind: "act", title: reply.question! }, { messageId: posted?.id, asks });
     return true;
   };
 
@@ -520,7 +529,7 @@ export function createAutomationReports(deps: AutomationReportDeps) {
         else if (bot) {
           const todo = noted.todo ?? (noted.question === undefined ? undefined : { kind: "act" as const, title: noted.question });
           deps.notify("done", bot, run.threadId, noted.text, noted.question === undefined ? run : { ...run, pushLine: undefined }, todo !== undefined);
-          if (todo) deps.todo?.(bot, run.threadId, run, noted.text, todo);
+          if (todo) deps.todo?.(bot, run.threadId, run, noted.text, todo, { messageId: said?.id, asks: noted.question !== undefined });
         }
         marks.delete(run.id);
       }

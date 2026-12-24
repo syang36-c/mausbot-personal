@@ -16,7 +16,7 @@ const OWN = new Set(["todowrite", "todoread", "toolsearch", "skill", "update_pla
 /** File tools that stay in the workspace when they name no path. */
 const NEEDS_NO_PATH = new Set(["grep", "glob", "ls", "find", "list_dir", "list_directory", "list_files", "search_files"]);
 /** OpenMausBot's own `agents` tools that answer with this machine's records only. */
-const LOCAL_AGENT_TOOLS = new Set([FIND_TOOL, "person_todos", "check_back", "trigger", "delete_trigger", "wait_until", "list_waits", "cancel_wait", "memory_update", "list_bots", "list_rooms", "list_models", "show_widget", "pin_widget", "unpin_widget", "create_options_card", "attach_file"]);
+const LOCAL_AGENT_TOOLS = new Set([FIND_TOOL, "person_todos", "leave_card", "check_back", "trigger", "delete_trigger", "wait_until", "list_waits", "cancel_wait", "memory_update", "list_bots", "list_rooms", "list_models", "show_widget", "pin_widget", "unpin_widget", "create_options_card", "attach_file"]);
 export const PATH_KEYS = ["path", "file_path", "filePath", "target_file", "file", "uri", "filename", "notebook_path", "Path", "paths", "directory", "dir", "directory_path", "absolute_path", "AbsolutePath", "DirectoryPath", "SearchPath", "SearchDirectory", "TargetFile"];
 
 const NETWORK = new Set(["curl", "wget", "gh", "ssh", "scp", "sftp", "rsync", "ftp", "nc", "ncat", "telnet", "http", "https", "xh", "aria2c", "ping", "dig", "nslookup", "invoke-webrequest", "iwr", "invoke-restmethod", "irm", "start-bitstransfer"]);
