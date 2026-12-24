@@ -1,6 +1,6 @@
 // The pending cards' window: a frameless card that can stand anywhere on the desktop, above the other windows or not,
-// folded to a small stack, or put back in the app as a panel. The page (src/card.tsx) says when there is something to
-// show; where the card is, its size and its pin are kept for the next run. A transparent window has no edges of its own
+// folded to a small stack, or put back in the app as a panel. It shows when the page (src/card.tsx) says there is
+// something to show, or when they ask for it; where the card is, its size and its pin are kept for the next run. A transparent window has no edges of its own
 // to size it by (Electron), so its page takes hold of the card and this side follows the pointer.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -43,7 +43,7 @@ const point = (value) => (Number.isFinite(value?.x) && Number.isFinite(value?.y)
  * `guard(channel, handler)`: only the app's own page may ask. `page()`: that page, told where the cards are.
  * `reveal()`: brings the app's window up. `openLink(link)`: opens a conversation there. */
 export function createCardWindow({ BrowserWindow, screen, ipcMain, guard, file, origin, available, page, reveal, openLink, openExternal, log = () => {} }) {
-  let win = null, wanted = false, hold = null, waiting = null;
+  let win = null, wanted = false, asked = false, hold = null, waiting = null;
   const saved = (() => { try { return JSON.parse(readFileSync(file, "utf8")) ?? {}; } catch { return {}; } })();
   const kept = {
     where: WHERE.has(saved.where) ? saved.where : "card", pinned: saved.pinned !== false,
@@ -74,7 +74,7 @@ export function createCardWindow({ BrowserWindow, screen, ipcMain, guard, file, 
 
   function settle() {
     if (!live()) return;
-    const show = wanted && kept.where !== "app" && available();
+    const show = (wanted || asked) && kept.where !== "app" && available();
     if (!show) { win.hide(); return; }
     win.setBounds(bounds());
     win.setAlwaysOnTop(kept.pinned, "floating");
@@ -82,7 +82,7 @@ export function createCardWindow({ BrowserWindow, screen, ipcMain, guard, file, 
   }
 
   function set(change) {
-    if (WHERE.has(change?.where)) kept.where = change.where;
+    if (WHERE.has(change?.where)) { kept.where = change.where; asked = false; }
     if (typeof change?.pinned === "boolean") kept.pinned = change.pinned;
     save();
     tell("cards:place", place());
@@ -95,8 +95,11 @@ export function createCardWindow({ BrowserWindow, screen, ipcMain, guard, file, 
     if (kept.where === "stack") set({ where: "card" });
     if (kept.where === "app") page()?.send("cards:open", at);
     else if (live()) {
-      // A page still loading, or with nothing shown yet, is told once it has something.
-      if (wanted) { win.webContents.send("cards:open", at); win.show(); win.focus(); } else waiting = at;
+      asked = true;
+      // A page still loading, or with nothing to show yet, is told once it has something.
+      if (wanted) win.webContents.send("cards:open", at); else waiting = at;
+      settle();
+      if (win.isVisible()) { win.show(); win.focus(); }
     }
   }
 

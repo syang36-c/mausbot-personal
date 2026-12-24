@@ -129,7 +129,7 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   useEffect(() => { if (!note) return; const timer = setTimeout(() => setNote(null), 7_000); return () => clearTimeout(timer); }, [note]);
   useEffect(() => {
     if (!target || !read) return;
-    const to = read.find((one) => (target.cardId ? one.id === target.cardId : target.messageId ? one.card?.messageId === target.messageId : one.card?.automationId === target.automationId));
+    const to = read.find((one) => (target.cardId ? one.id === target.cardId : target.messageId ? one.card?.messageId === target.messageId : target.automationId && one.card?.automationId === target.automationId));
     if (to) setCurrent(to.id);
     reachedCardTarget();
   }, [target, read]);

@@ -18,6 +18,7 @@ import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-se
 import { useKbAllowed } from "./kb/KbEntry";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { TodoEntry } from "./todos/TodoEntry";
+import { CardsEntry } from "./cards/CardsEntry";
 import { UpdateIndicator } from "./UpdateIndicator";
 
 
@@ -189,7 +190,7 @@ export function SidebarFooterNav({
     icon={(active) => <Blocks size={iconSize} className={tone(active)} />}
     onClick={() => dispatch({ type: "togglePlugins", open: true })}
   />;
-  if (rail) return <nav data-tour="tools" aria-label={t("sidebar.tools")} className="flex flex-col items-center gap-0.5"><TodoEntry className="flex size-9 shrink-0 items-center justify-center rounded-xl text-ink-secondary hover:bg-ink/[0.04] hover:text-ink" iconSize={16} />{appsRow}</nav>;
+  if (rail) return <nav data-tour="tools" aria-label={t("sidebar.tools")} className="flex flex-col items-center gap-0.5"><TodoEntry className="flex size-9 shrink-0 items-center justify-center rounded-xl text-ink-secondary hover:bg-ink/[0.04] hover:text-ink" iconSize={16} /><CardsEntry className="flex size-9 shrink-0 items-center justify-center rounded-xl text-ink-secondary hover:bg-ink/[0.04] hover:text-ink" iconSize={16} />{appsRow}</nav>;
 
   const rows = (
     <>

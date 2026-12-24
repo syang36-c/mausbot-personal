@@ -90,6 +90,20 @@ test("it folds to a stack, opens again at its size, and goes into the app and ba
   assert.equal(s.saved().where, "card");
 });
 
+test("asked for, an empty card comes up too, until it is folded away", (t) => {
+  const s = setup(t);
+  s.make().start();
+  const [win] = s.windows;
+  s.handlers["cards:open"]({}, {});
+  assert.equal(win.shown, true);
+  s.say("wanted", false);
+  assert.equal(win.shown, true);
+  s.say("set", { where: "stack" });
+  assert.equal(win.shown, false);
+  s.handlers["cards:open"]({}, {});
+  assert.deepEqual([win.shown, win.bounds.width], [true, CARD_SIZE.width]);
+});
+
 test("away from this computer there is no card, and a page's odd words change nothing", (t) => {
   let here = true;
   const s = setup(t, { available: () => here });
