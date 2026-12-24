@@ -1329,7 +1329,6 @@
   "composer.placeholder.approval": "Beantworte die Freigabe oben, um fortzufahren",
   "composer.placeholder.attaching": "Dateien werden angehängt…",
   "composer.placeholder.listening": "Höre zu…",
-  "composer.placeholder.steer": "{name} arbeitet — {key} schickt das in den laufenden Zug",
   "composer.placeholder.queueGroup": "{name} arbeitet — {key} stellt deine Nachricht in die Warteschlange",
   "composer.placeholder.queue": "{name} arbeitet — wird gesendet, wenn dieser Zug endet",
   "composer.placeholder.goal": "Beschreib, was {name} gemeinsam fertigstellen soll",

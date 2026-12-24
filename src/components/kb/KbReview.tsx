@@ -48,7 +48,7 @@ export function KbReview({ pages, onOpen, version = 0 }: { pages: readonly KbPag
     setActions((prev) => ({ ...prev, [key]: "sending" }));
     try {
       await call();
-      setActions(({ [key]: _, ...rest }) => rest);
+      setActions((prev) => { const rest = { ...prev }; delete rest[key]; return rest; });
     } catch (error) {
       setActions((prev) => ({ ...prev, [key]: { error: errorText(error) } }));
     }
