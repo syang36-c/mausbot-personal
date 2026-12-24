@@ -25,8 +25,8 @@ A server change reaches the phone after a commit and `scripts/win-install.sh`; a
 
 ## Route
 
-Main: phone → Tailscale → the companion's `:8810`. The tailnet has a single DERP region, a self-hosted relay in Shanghai on the owner's VPS; the phone address is set by hand to the desktop's tailnet name. Over the relay the round trip is about 110–175 ms and throughput about 80–100 KB/s, so the phone keeps what it downloads small (`/api/bots?soul=0&messages=1`, `/screen?limit=40`) and shows its local roster snapshot before the link is up.
+Away from home: phone → `OMB_COMPANION_HOSTED_URL` (Caddy on the owner's Shanghai VPS, only `/v1/e2e` and `/api/health` pass) → ssh reverse tunnels to `:8810` and `:8812`. At home the phone also reaches `:8810` over Wi-Fi directly. The phone does not run Tailscale, so the hosted route is its only one outside the home network and a dead tunnel cuts it off. Past the phone everything is E2E ciphertext, so the VPS never sees requests.
 
-Backup: phone → `OMB_COMPANION_HOSTED_URL` (Caddy on the same VPS, only `/v1/e2e` and `/api/health` pass) → ssh reverse tunnels to `:8810` and `:8812`. At home the phone also reaches `:8810` over Wi-Fi directly. Past the phone everything is E2E ciphertext or tailnet-encrypted, so the VPS never sees requests.
+The phone keeps what it downloads small (`/api/bots?soul=0&messages=1`, `/screen?limit=40`) and shows its local roster snapshot before the link is up.
 
 The host names, ports, and Windows task behind it are in docs/phone-route.local.md, which lives only on the owner's machine (gitignored).

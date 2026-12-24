@@ -200,9 +200,11 @@ class CompanionClient(
         .writeTimeout(UPLOAD_IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
-    fun resetTransport() {
+    suspend fun resetTransport() {
         tunnel?.reset()
-        baseClient.connectionPool.evictAll()
+        val pool = baseClient.connectionPool
+        // Closing a TLS socket writes to it, which Android refuses on the main thread.
+        if (pool.idleConnectionCount() > 0) withContext(Dispatchers.IO) { pool.evictAll() }
     }
 
     /** False only when the encrypted link missed a ping; a plain-HTTP pairing has no ping and relies on its read timeouts. */

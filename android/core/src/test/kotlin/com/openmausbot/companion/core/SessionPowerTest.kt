@@ -128,6 +128,7 @@ class SessionPowerTest {
                 }
             },
         )
+        session.awaitRestored()
         session.connect()
         runCurrent()
         assertEquals(1, opens)

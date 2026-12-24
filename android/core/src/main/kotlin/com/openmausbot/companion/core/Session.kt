@@ -709,7 +709,7 @@ class Session(
         }
     }
 
-    private fun resetAndReconnectLocked(activeClient: CompanionClient) {
+    private suspend fun resetAndReconnectLocked(activeClient: CompanionClient) {
         activeClient.resetTransport()
         reconnectDelaySeconds = 0
         reconnectWakeup.trySend(Unit)
