@@ -59,7 +59,7 @@ const IMAGE_TAG = /<attached-image\b[^\n]*\/>/g;
 const FILE_TAG = /<attached-file\b[^\n]*\/>/g;
 const PASTED = /<pasted-text\b[^>]*>(?:[\s\S]*<\/pasted-text>|[\s\S]*$)/g;
 const QUOTED = /<!--omb-citation-v1:[\w-]+-->\n> Quoted message:(?:\n>[^\n]*)*/g;
-const typedWords = (text: string) => [PASTED, QUOTED, IMAGE_TAG, FILE_TAG].reduce((left, mark) => left.replace(mark, ""), text).trim();
+export const typedWords = (text: string) => [PASTED, QUOTED, IMAGE_TAG, FILE_TAG].reduce((left, mark) => left.replace(mark, ""), text).trim();
 
 /** The to-dos of the saved card the line replies to. */
 function replied(lines: readonly Message[], line: Message | undefined): { replied?: string[] } {

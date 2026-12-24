@@ -2,13 +2,13 @@
 import { z } from "zod";
 
 import type { TodoTurn } from "./todo-tool.ts";
-import { reportBlocks } from "../todo/reports.ts";
+import { cardBlocks } from "../todo/reports.ts";
 import type { createCards } from "../cards/store.ts";
 import { ownerOrAdmin } from "../request-auth.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 
 const changeSchema = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.enum(["done", "todo", "reopen", "saved"]) }),
+  z.strictObject({ action: z.enum(["done", "todo", "deleted", "reopen", "saved"]) }),
   z.strictObject({ action: z.literal("later"), until: z.int().positive() }),
 ]);
 
@@ -43,7 +43,7 @@ export function createCardToolRoutes(deps: { cards: Pick<ReturnType<typeof creat
     if (!turn) return json(res, 403, { error: "No card was left: this is not a turn of the person's own. Say it in your reply." });
     if (!card.success) return json(res, 400, { error: `No card was left. ${card.error.issues[0]!.path.join(".")}: ${card.error.issues[0]!.message}` });
     const { title, detail, choices } = card.data;
-    deps.cards.add({ key: `turn:${turn.turnId}:${title}`, kind: "act", from: turn.botName, botId: turn.botId, threadId: turn.threadId }, [{ title, blocks: reportBlocks(detail ?? ""), choices }], choices !== undefined);
+    deps.cards.add({ key: `turn:${turn.turnId}:${title}`, kind: "act", from: turn.botName, botId: turn.botId, threadId: turn.threadId }, [{ title, blocks: cardBlocks(detail ?? ""), choices }], choices !== undefined);
     return json(res, 200, { text: "The card waits for them. Still say it in your reply." });
   };
 }

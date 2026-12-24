@@ -1,8 +1,8 @@
 // The cards in messages.db: made when a report or a bot's reply leaves the person something, changed only by them.
-import { LEARN_DAYS, type CardChange, type CardKind, type CardsView, type PendingCard } from "../../shared/cards.ts";
+import { LEARN_DAYS, openChoice, type CardChange, type CardKind, type CardsView, type PendingCard } from "../../shared/cards.ts";
 import type { TodoReportBlock } from "../../shared/todo.ts";
 import { durableTransaction } from "../message-db.ts";
-import { reportBlocks } from "../todo/reports.ts";
+import { cardBlocks } from "../todo/reports.ts";
 
 const DAY = 86_400_000;
 
@@ -17,7 +17,7 @@ const TOLD = /^(.{4,60}?)(?:：|: )\s*(.{30,})$/s;
 /** A report's items: one for each numbered heading when it has several, else the whole report under `title`. Words
  * before the first item go with it; a heading with no number is part of the item it stands in. */
 export function reportItems(note: string, title: string): CardText[] {
-  const blocks = reportBlocks(note);
+  const blocks = cardBlocks(note);
   const starts = blocks.flatMap((block, at) => (block.kind === "heading" && NUMBERED.test(words(block)) ? [at] : []));
   if (starts.length < 2) return [{ title, blocks }];
   return starts.map((start, at) => {
@@ -28,6 +28,12 @@ export function reportItems(note: string, title: string): CardText[] {
     };
   });
 }
+
+/** "Keep: <for what>" is answered by words that start as it does, any other choice by itself. */
+const answers = (said: string, choice: string): boolean => {
+  const open = openChoice(choice);
+  return open === null ? said === choice : said.length > open.length && said.startsWith(open);
+};
 
 type Row = Record<string, string | number | null>;
 const cardOf = (row: Row): PendingCard => ({
@@ -53,7 +59,7 @@ export function createCards(deps: { now: () => number; newId: () => string; chan
       reports: Object.fromEntries((db.prepare(`SELECT message_id, count(*) AS total, sum(${live}) AS open FROM cards WHERE message_id IS NOT NULL GROUP BY message_id`).all(since()) as Row[])
         .map((row) => [String(row.message_id), { total: Number(row.total), left: Number(row.open) }])),
     })),
-    /** `asks`: a question the bot waits on, so the person's next words in that chat answer it. */
+    /** `asks`: a question the bot waits on, so one of its answers written in that chat closes it. */
     add(source: CardSource, items: CardText[], asks = false): void {
       const at = deps.now();
       const added = durableTransaction((db) => {
@@ -66,15 +72,19 @@ export function createCards(deps: { now: () => number; newId: () => string; chan
     },
     change(id: string, change: CardChange): boolean {
       switch (change.action) {
-        case "done": case "todo": return write("UPDATE cards SET state = ?, closed_at = ? WHERE id = ?", change.action, deps.now(), id);
+        case "done": case "todo": case "deleted": return write("UPDATE cards SET state = ?, closed_at = ? WHERE id = ?", change.action, deps.now(), id);
         case "reopen": return write("UPDATE cards SET state = 'open', closed_at = NULL, show_at = NULL WHERE id = ?", id);
         case "later": return write("UPDATE cards SET show_at = ? WHERE id = ? AND state = 'open'", change.until, id);
         case "saved": return write("UPDATE cards SET saved_at = ? WHERE id = ?", deps.now(), id);
       }
     },
-    /** They wrote in the chat: the newest question there is what they are answering. */
-    answered(threadId: string): void {
-      write("UPDATE cards SET state = 'done', closed_at = ? WHERE no = (SELECT no FROM cards WHERE thread_id = ? AND asks = 1 AND state = 'open' ORDER BY no DESC LIMIT 1)", deps.now(), threadId);
+    /** They wrote `words` in the chat: the newest question there that they answer is settled. Anything else, a question
+     * about it or about another card, leaves it for Done. False when a question there is left waiting. */
+    answered(threadId: string, words: string): boolean {
+      const asked = durableTransaction((db) => db.prepare("SELECT id, choices FROM cards WHERE thread_id = ? AND asks = 1 AND state = 'open' ORDER BY no DESC").all(threadId) as Array<{ id: string; choices: string }>);
+      const hit = asked.find((card) => (JSON.parse(card.choices) as string[]).some((choice) => answers(words.trim(), choice)));
+      if (hit) write("UPDATE cards SET state = 'done', closed_at = ? WHERE id = ?", deps.now(), hit.id);
+      return Boolean(hit) || !asked.length;
     },
     /** The chat was deleted, and what was said in it goes too. */
     forget(threadId: string): void { write("DELETE FROM cards WHERE thread_id = ?", threadId); },

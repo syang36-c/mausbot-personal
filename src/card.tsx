@@ -1,6 +1,7 @@
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { CardDeck } from "./components/cards/CardDeck";
+import { UniversalFilePreviewHost } from "./components/herdr/UniversalFilePreview";
 import { PageBoundary } from "./components/PageBoundary";
 import { bootstrapBrand } from "./lib/brand";
 import { loadPageLanguage } from "./lib/language-preference";
@@ -23,7 +24,7 @@ function CardWindow() {
     const stop = openLiveEvents({ onFrame: (frame) => publishLiveFrame(frame as ServerFrame), onSnapshotRequired: async () => { publishMissedFrames(); return true; } });
     return () => { window.removeEventListener("storage", look); dark.removeEventListener("change", look); stop(); };
   }, []);
-  return <CardDeck window={bridge} />;
+  return <><CardDeck window={bridge} /><UniversalFilePreviewHost /></>;
 }
 
 if (bridge) {

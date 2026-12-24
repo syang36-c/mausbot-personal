@@ -7,7 +7,7 @@ import { closeMessageDb, prepared } from "../message-db.ts";
 import { Store } from "../store.ts";
 import { createTodoAlerts } from "./alerts.ts";
 import { createTodos } from "./apply.ts";
-import { createTodoReports, reportBlocks } from "./reports.ts";
+import { cardBlocks, createTodoReports, reportBlocks } from "./reports.ts";
 import { createTodoSchedule } from "./schedule.ts";
 
 const zoneBefore = process.env.TZ;
@@ -104,5 +104,6 @@ it("lays a whole report out: bold first lines as headings, web links kept, table
     { kind: "text", parts: [{ text: "发件人：" }, { text: "王老师" }, { text: "\n主题：" }, { text: "周五开会", href: "https://a.b" }] },
     { kind: "item", parts: [{ text: "本地" }] },
   ]);
+  expect(cardBlocks("[本地](file:///c:/a.exe)")).toEqual([{ kind: "text", parts: [{ text: "本地", href: "file:///c:/a.exe" }] }]);
   expect(reportBlocks("")).toEqual([]);
 });

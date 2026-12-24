@@ -3,15 +3,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { InboxView } from "../../../shared/inbox";
-import type { PendingCard } from "../../../shared/cards";
+import { openChoice, type PendingCard } from "../../../shared/cards";
 import type { TodoReportBlock } from "../../../shared/todo";
 import { composeMessage } from "@/lib/composer-attachments";
 import { citationAttachment } from "@/lib/citations";
 import { listenLiveFrames } from "@/lib/live-events";
+import { turnNowPhrases } from "@/lib/live-activity";
+import { choiceIsSelected, modelChoices, modelSelectionForPick } from "@/lib/model-choices";
+import { modelOptionLabel } from "@/lib/model-label";
+import { configuredModelInstances, engineDisplayName } from "@/lib/engine-rail";
 import { pointFrame, type PointLine, type PointReply } from "@/lib/point-chat";
 import { randomUuid } from "@/lib/random-uuid";
 import { t } from "@/lib/i18n";
 import { api } from "@/state/api";
+import type { InstanceInfo, Message, ModelSelection } from "@/state/store";
 import { useCards, waitsNow } from "@/state/cards";
 import { answerKindOf, headlineOf } from "../inbox/inbox-answer";
 import { answerThread, choiceResponse, choicesOf, senderLabel, textOf } from "../inbox/inbox-view";
@@ -38,7 +43,7 @@ export const plainText = (item: Pick<DeckItem, "blocks">): string => item.blocks
 
 /** "Keep: <for what>" is an answer they have to finish. */
 const pickOf = (label: string): DeckItem["picks"][number] => {
-  const [, fill] = /^(.+?)[<＜〈][^<>＜＞〈〉]*[>＞〉]$/.exec(label) ?? [];
+  const fill = openChoice(label);
   return fill ? { label: `${fill.replace(/[\s:：]+$/, "")}…`, fill } : { label };
 };
 const fromCard = (card: PendingCard): DeckItem => ({
@@ -83,7 +88,7 @@ export function useDeckItems(): DeckItem[] | null {
   return useMemo(() => view && [...asks, ...view.cards.filter((card) => waitsNow(card, Math.max(now, Date.now()))).map(fromCard)], [view, asks, now]);
 }
 
-export interface Talk { lines: PointLine[]; reply: PointReply }
+export interface Talk { lines: PointLine[]; reply: PointReply; /** When they last wrote, and the last step the bot said it took since. */ since: number; step?: string }
 const QUIET: PointReply = { state: "idle", streaming: "" };
 
 const quoted = (item: DeckItem) => citationAttachment(
@@ -98,29 +103,71 @@ export function useTalks() {
   const [talks, setTalks] = useState<Record<string, Talk>>({});
   /** By conversation: the card its live lines belong to. */
   const about = useRef(new Map<string, string>());
-  const change = (id: string, next: (talk: Talk) => Talk) => setTalks((all) => { const was = all[id] ?? { lines: [], reply: QUIET }, is = next(was); return is === was ? all : { ...all, [id]: is }; });
+  const change = (id: string, next: (talk: Talk) => Talk) => setTalks((all) => { const was = all[id] ?? { lines: [], reply: QUIET, since: 0 }, is = next(was); return is === was ? all : { ...all, [id]: is }; });
   useEffect(() => listenLiveFrames({ onFrame: (frame) => {
     const threadId = frame.kind === "runtime" ? frame.event.threadId : frame.kind === "message" || frame.kind === "message.patch" ? frame.threadId : undefined;
     const id = threadId && about.current.get(threadId);
     if (!id) return;
+    const row = frame.kind === "message" || frame.kind === "message.patch" ? frame.message : undefined;
+    // A finished step stays up until the next one: they come seconds apart and are often over at once.
+    const step = row?.kind === "activity" && row.tool ? turnNowPhrases(null, { ...row, tool: { ...row.tool, ok: undefined } } as Message)?.phrases[0] : undefined;
+    if (step) change(id, (talk) => ({ ...talk, step }));
     change(id, (talk) => {
       const next = pointFrame(talk.lines, talk.reply, frame as Parameters<typeof pointFrame>[2], threadId);
-      return next.lines === talk.lines && next.reply === talk.reply ? talk : next;
+      return next.lines === talk.lines && next.reply === talk.reply ? talk : { ...talk, ...next };
     });
   } }), []);
   const say = async (item: DeckItem, words: string): Promise<void> => {
     const sendId = randomUuid(), fresh = about.current.get(item.threadId) !== item.id;
     about.current.set(item.threadId, item.id);
-    change(item.id, (talk) => ({ lines: [...talk.lines, { id: sendId, role: "user", text: words }], reply: { state: "working", streaming: "" } }));
+    change(item.id, (talk) => ({ lines: [...talk.lines, { id: sendId, role: "user", text: words }], reply: { state: "working", streaming: "" }, since: Date.now() }));
     try {
       await post(item.botId, { text: composeMessage(words, fresh ? [quoted(item)] : []), threadId: item.threadId, sendId });
     } catch (error) {
       about.current.delete(item.threadId);
-      change(item.id, (talk) => ({ lines: talk.lines.filter((line) => line.id !== sendId), reply: QUIET }));
+      change(item.id, (talk) => ({ ...talk, lines: talk.lines.filter((line) => line.id !== sendId), reply: QUIET }));
       throw error;
     }
   };
   return { talks, say };
+}
+
+export interface TalkModel { name: string; value: string; groups: Array<{ label: string; options: Array<{ value: string; label: string }> }>; pick: (value: string) => Promise<void> }
+type Models = { modelSelection: ModelSelection; tasks?: Array<{ threadId: string; modelSelection?: ModelSelection }> };
+
+/** The model that answers in a conversation, and the ones to pick instead: the conversation's own, as in its chat. */
+export function useTalkModel(botId: string, threadId: string): TalkModel | null {
+  const [read, setRead] = useState<{ threadId: string; instances: InstanceInfo[]; selection: ModelSelection } | null>(null);
+  const own = (bot: Models) => bot.tasks?.find((task) => task.threadId === threadId)?.modelSelection ?? bot.modelSelection;
+  useEffect(() => {
+    if (!botId) return;
+    let live = true;
+    void Promise.all([api<{ instances: InstanceInfo[] }>("/api/instances"), api<{ bot: Models }>(`/api/bots/${encodeURIComponent(botId)}?messages=0`)])
+      .then(([{ instances }, { bot }]) => { if (live) setRead({ threadId, instances, selection: own(bot) }); }, () => {});
+    // Picked in the app or on the phone, it changes here too.
+    const stop = listenLiveFrames({ onFrame: (frame) => { if (frame.kind === "bot" && frame.bot.id === botId) setRead((was) => was && { ...was, selection: own(frame.bot as Models) }); }, onMissedFrames: () => {} });
+    return () => { live = false; stop(); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [botId, threadId]);
+  return useMemo(() => {
+    if (!read || read.threadId !== threadId) return null;
+    const { instances, selection } = read;
+    const listed = configuredModelInstances(instances, selection.instanceId).filter((one) => !one.policy && one.snapshot.state === "available" && one.snapshot.authenticated !== false)
+      .map((instance) => ({ instance, choices: modelChoices(instance, instance.models.options).filter((one) => !one.orgBlocked && one.needsCliUpdate === undefined) }));
+    const groups = listed.filter(({ choices }) => choices.length).map(({ instance, choices }) => ({ label: engineDisplayName(instance), options: choices.map((one) => ({ value: JSON.stringify([instance.instanceId, one.id]), label: modelOptionLabel(one) })) }));
+    const now = listed.find(({ instance }) => instance.instanceId === selection.instanceId)?.choices.find((one) => choiceIsSelected(one, selection));
+    return {
+      name: now ? modelOptionLabel(now) : selection.model, value: now ? JSON.stringify([selection.instanceId, now.id]) : "", groups,
+      pick: async (value) => {
+        const [instanceId, id] = JSON.parse(value) as [string, string];
+        const { instance, choices } = listed.find((one) => one.instance.instanceId === instanceId)!, choice = choices.find((one) => one.id === id)!;
+        const modelSelection = { ...modelSelectionForPick(selection, instance, choice.nativeModel ?? choice.id), ...(choice.variant && { variant: choice.variant }) };
+        const { bot } = await api<{ bot: Models }>(`/api/bots/${encodeURIComponent(botId)}/tasks/${encodeURIComponent(threadId)}`, { method: "PATCH", body: JSON.stringify({ modelSelection }) });
+        setRead((was) => was && { ...was, selection: own(bot) });
+      },
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [read, botId, threadId]);
 }
 
 /** Answers a question or an approval where it was asked. */

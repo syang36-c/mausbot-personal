@@ -75,18 +75,23 @@ it("takes each press, and undo brings the card back", () => {
   expect(titles()).toEqual(["skills.sh：供应链攻击"]);
   expect(cards.view().reports.m1).toEqual({ total: 2, left: 1 });
   cards.change("c1", { action: "reopen" });
+  cards.change("c1", { action: "deleted" });
+  expect(titles()).toEqual(["skills.sh：供应链攻击"]);
+  cards.change("c1", { action: "reopen" });
   cards.change("c1", { action: "saved" });
   expect(cards.view().cards[0]).toMatchObject({ id: "c1", state: "open", savedAt: at });
   expect(cards.change("gone", { action: "done" })).toBe(false);
 });
 
-it("closes only the newest question when they write in its chat, and drops a deleted chat's cards", () => {
+it("closes a question only when they write one of its answers in its chat, and drops a deleted chat's cards", () => {
   const act = { ...source, kind: "act" as const };
   cards.add({ ...act, key: "q1" }, [{ title: "旧问题", blocks: [] }], true);
-  cards.add({ ...act, key: "q2" }, [{ title: "新问题", blocks: [], choices: ["留", "弃"] }], true);
+  cards.add({ ...act, key: "q2" }, [{ title: "新问题", blocks: [], choices: ["留：<用途>", "弃"] }], true);
   cards.add({ ...act, key: "do" }, [{ title: "要做的事", blocks: [] }]);
-  cards.answered("elsewhere");
-  cards.answered("t1");
+  expect(cards.answered("elsewhere", "弃")).toBe(true);
+  for (const words of ["这个什么情况", "弃用是什么意思", "留："]) expect(cards.answered("t1", words)).toBe(false);
+  expect(titles()).toEqual(["旧问题", "新问题", "要做的事"].sort((a, b) => titles().indexOf(a) - titles().indexOf(b)));
+  expect(cards.answered("t1", "留：用在 autolab")).toBe(true);
   expect(titles()).toEqual(["旧问题", "要做的事"]);
   cards.forget("t1");
   expect(cards.view()).toEqual({ cards: [], reports: {} });

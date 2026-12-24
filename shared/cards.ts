@@ -3,7 +3,7 @@
 import type { TodoReportBlock } from "./todo.ts";
 
 export type CardKind = /** Something to learn; it folds away after `LEARN_DAYS`. */ "learn" | /** Something to decide or do; it stays until handled. */ "act";
-export type CardState = "open" | "done" | "todo";
+export type CardState = "open" | "done" | "todo" | "deleted";
 
 export interface PendingCard {
   id: string;
@@ -37,6 +37,9 @@ export interface CardsView {
 
 export const LEARN_DAYS = 7;
 
+/** The start of an answer they have to finish ("Keep: <for what>" gives "Keep: "), null for one that is whole. */
+export const openChoice = (choice: string): string | null => /^(.+?)[<＜〈][^<>＜＞〈〉]*[>＞〉]$/.exec(choice)?.[1] ?? null;
+
 /** Where the cards are on the desktop: a window of their own, folded to a small stack, or a panel in the app. */
 export interface CardsPlace { where: "card" | "stack" | "app"; /** Above every other window. */ pinned: boolean }
 /** What to open the cards at. */
@@ -63,5 +66,5 @@ export interface CardWindowBridge extends CardsBridge {
 }
 
 export type CardChange =
-  | { action: "done" | "todo" | "reopen" | "saved" }
+  | { action: "done" | "todo" | "deleted" | "reopen" | "saved" }
   | { action: "later"; until: number };

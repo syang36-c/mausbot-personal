@@ -19,7 +19,7 @@ export const LEAVE_CARD_TOOL_DEFINITIONS = [
       required: ["title"],
       properties: {
         title: { type: "string", description: "The one thing to decide or do, in their language." },
-        detail: { type: "string", description: "Markdown: all they need for it." },
+        detail: { type: "string", description: "Markdown: all they need for it. Link every page and file it names, a file by its full path (file:///...)." },
         choices: { type: "array", items: { type: "string" }, description: "2 to 4 short answers, when a pick settles it." },
       },
     },
