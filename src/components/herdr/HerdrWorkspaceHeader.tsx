@@ -10,6 +10,7 @@ import { hasDocDraft, useDocDraftIds, type WorkspaceDocItem } from "@/components
 import type { HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { cn } from "@/lib/cn";
 import { agentsMark, openAgentAtelier } from "@/lib/external-agents-store";
+import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
 import { collectHerdrLeafPanes, type HerdrSpace, type HerdrTab } from "../../../shared/herdr-workspace-types";
@@ -188,6 +189,7 @@ export function HerdrWorkspaceHeader({
             const preferred = leaves.find(leaf => leaf.id === zoomedPaneByTab?.[tab.id])
               ?? leaves.find(leaf => leaf.id === focusedPaneByTab?.[tab.id]);
             const leadAgent = agentsById.get(preferred?.agentId ?? "") ?? agentsByTerminal.get(preferred?.terminalId ?? "") ?? tabAgents[0];
+            const dragAgent = activeSpace && leaves.length === 1 && leadAgent?.terminalId ? leadAgent : null;
             const tabTitle = (tab.named && tab.title) || leadAgent?.title || tab.title || "Terminal";
             return (
               <div
@@ -197,7 +199,9 @@ export function HerdrWorkspaceHeader({
                   isTabActive ? "border-edge bg-app font-medium text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
                 )}
               >
-                <button type="button" role="tab" aria-selected={isTabActive} onClick={() => onSelectTerminalTab(leadAgent?.id ?? preferred?.agentId ?? leaves[0]?.agentId)} className="flex min-w-0 items-center gap-1.5 outline-none">
+                <button type="button" role="tab" aria-selected={isTabActive}
+                  draggable={Boolean(dragAgent)} onDragStart={(e) => { if (dragAgent) startHerdrPaneDrag(e, dragAgent); }} onDragEnd={endHerdrPaneDrag}
+                  onClick={() => onSelectTerminalTab(leadAgent?.id ?? preferred?.agentId ?? leaves[0]?.agentId)} className="flex min-w-0 items-center gap-1.5 outline-none">
                   <AgentBrandIcon program={leadAgent?.program} source={leadAgent?.source ?? "herdr"} size={13} className="shrink-0" />
                   <span dir="auto" className="max-w-[150px] truncate">{tabTitle}</span>
                   {leaves.length > 1 && <span className="rounded bg-raised px-1 text-[10px] text-ink-tertiary tabular-nums">{leaves.length}</span>}

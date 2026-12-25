@@ -8,7 +8,7 @@ import { discardDocDraft, HerdrDocumentViewer, hasDocDraft, type WorkspaceDocIte
 import { useStageDocs } from "@/components/herdr/stage-docs";
 import { canRevealOnHostClient, HerdrSideInspector, type HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { HerdrMinimizedDock } from "@/components/herdr/HerdrMinimizedDock";
-import { HerdrSplitStage, herdrStageLayout, type PaneSize } from "@/components/herdr/HerdrSplitStage";
+import { HerdrSplitStage, herdrStageLayout, paneGridKey, type PaneSize } from "@/components/herdr/HerdrSplitStage";
 import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/HerdrWorkspaceHeader";
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
@@ -22,7 +22,7 @@ import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { externalAgentMachineName, isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSpawnResult } from "../../shared/external-agents";
-import { collectHerdrLeafPanes, findHerdrPane, herdrSpaceTerminals, herdrAgentsOutsideTabs, removeHerdrPane, restoreHerdrAgentPane, splitHerdrPane, updateHerdrSplitRatio, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
+import { collectHerdrLeafPanes, findHerdrPane, herdrSpaceTerminals, herdrAgentsOutsideTabs, placeHerdrAgentPane, removeHerdrPane, splitHerdrPane, updateHerdrSplitRatio, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrPaneSide, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
 /** The tab a space shows: the one holding the chosen agent, none for a chosen terminal kept out of every tab (minimized,
  * so it shows on its own), else the space's active tab. */
@@ -206,9 +206,9 @@ export function ExternalAgentCenterView({
   const workbench = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ width: 0, height: 0 });
   const [grids, setGrids] = useState<Record<string, PaneSize>>({});
-  const recordMinimum = useCallback((paneId: string, size: PaneSize) => {
-    setGrids(prev => prev[paneId]?.width === size.width && prev[paneId]?.height === size.height
-      ? prev : { ...prev, [paneId]: size });
+  const recordMinimum = useCallback((key: string, size: PaneSize) => {
+    setGrids(prev => prev[key]?.width === size.width && prev[key]?.height === size.height
+      ? prev : { ...prev, [key]: size });
   }, []);
   useLayoutEffect(() => {
     const node = workbench.current;
@@ -560,16 +560,35 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, activeTab, persistSpaceTabs, zoomedPaneByTab, setTabZoom],
   );
+  const placePane = (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide) => {
+    const target = activeTab && findHerdrPane(activeTab.root, paneId);
+    if (!target || !activeSpace || resolveSpaceForAgent(agent, spaces)?.id !== activeSpace.id) return null;
+    const next = placeHerdrAgentPane(activeSpace.tabs, agent, paneId, side, { paneId: makeLocalId("pane"), splitId: makeLocalId("split") });
+    if (!next) return null;
+    const unmeasured = grids[paneGridKey(target)] ?? { width: 0, height: 0 };
+    const placed = herdrStageLayout(next.tabs.find(tab => tab.id === next.activeTabId)!.root, room,
+      { [agent.terminalId ?? agent.id]: unmeasured, ...grids }, splitDocBeside);
+    return placed.fits && (!splitDocBeside || placed.canPlaceBeside) ? next : null;
+  };
+  const handlePlacePane = (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide) => {
+    const next = placePane(agent, paneId, side);
+    if (!activeSpace || !next) return;
+    noteSelection();
+    setTabZoom(next.activeTabId, undefined);
+    void persistSpaceTabs(activeSpace, next.tabs, next.activeTabId);
+    selectWorkspaceSpace(activeSpace.id, agent.id);
+  };
   useLayoutEffect(() => {
     if (!restoring || !activeSpace || !room.width || !room.height) return;
     const leaves = activeTab ? collectHerdrLeafPanes(activeTab.root) : [];
-    if (leaves.some(leaf => (leaf.terminalId || agentsById.get(leaf.agentId ?? "")?.terminalId) && !grids[leaf.id])) return;
+    if (leaves.some(leaf => (leaf.terminalId || agentsById.get(leaf.agentId ?? "")?.terminalId) && !grids[paneGridKey(leaf)])) return;
     const near = leaves.find(leaf => leaf.id === focusedLeaf?.id && agentId !== restoring.id) ?? leaves.at(-1);
-    const leaf: HerdrLeafPane = { kind: "leaf", id: makeLocalId("pane"), terminalId: restoring.terminalId, agentId: restoring.id, viewMode: "terminal" };
-    const tabId = makeLocalId("tab");
-    const next = near && layout.splits.get(near.id)?.row
-      ? restoreHerdrAgentPane(activeSpace.tabs, activeTab?.id, near.id, leaf, { splitId: makeLocalId("split"), tabId })
-      : { tabs: [...activeSpace.tabs, { id: tabId, title: restoring.title, named: false, root: leaf }], activeTabId: tabId };
+    const roomy = (near ? [near, ...leaves] : []).find(leaf => layout.splits.get(leaf.id)?.row || layout.splits.get(leaf.id)?.col);
+    const paneId = makeLocalId("pane"), tabId = makeLocalId("tab");
+    const leaf: HerdrLeafPane = { kind: "leaf", id: paneId, terminalId: restoring.terminalId, agentId: restoring.id, viewMode: "terminal" };
+    const next = (roomy && placeHerdrAgentPane(activeSpace.tabs, restoring, roomy.id, layout.splits.get(roomy.id)?.row ? "right" : "bottom",
+      { paneId, splitId: makeLocalId("split") }))
+      ?? { tabs: [...activeSpace.tabs, { id: tabId, title: restoring.title, named: false, root: leaf }], activeTabId: tabId };
     setRestoring(null);
     setTabZoom(next.activeTabId, undefined);
     void persistSpaceTabs(activeSpace, next.tabs, next.activeTabId);
@@ -843,6 +862,8 @@ export function ExternalAgentCenterView({
                   onRenamePane={(paneId, aId, title) => void handleRenamePane(paneId, aId, title)}
                   onClosePane={handleClosePane}
                   onMinimizePane={activeTab ? handleMinimizePane : undefined}
+                  canPlacePane={activeTab ? (agent, paneId, side) => Boolean(placePane(agent, paneId, side)) : undefined}
+                  onPlacePane={activeTab ? handlePlacePane : undefined}
                   onToggleViewMode={activeTab ? handleToggleViewMode : undefined}
                   onCommitSplitRatio={(splitId, ratio) => void handleCommitSplitRatio(splitId, ratio)}
                   onSendMessage={(aId, text, opts) => handleSendMessage(aId, text, opts)}

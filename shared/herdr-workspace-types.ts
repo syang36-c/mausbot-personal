@@ -260,6 +260,7 @@ export function splitHerdrPane(
   direction: "row" | "col",
   newLeaf: HerdrLeafPane,
   splitId: string,
+  before = false,
 ): HerdrPaneNode {
   if (root.id === targetPaneId) {
     return {
@@ -267,15 +268,15 @@ export function splitHerdrPane(
       id: splitId,
       direction,
       ratio: 0.5,
-      first: root,
-      second: newLeaf,
+      first: before ? newLeaf : root,
+      second: before ? root : newLeaf,
     };
   }
   if (root.kind === "leaf") return root;
   return {
     ...root,
-    first: splitHerdrPane(root.first, targetPaneId, direction, newLeaf, splitId),
-    second: splitHerdrPane(root.second, targetPaneId, direction, newLeaf, splitId),
+    first: splitHerdrPane(root.first, targetPaneId, direction, newLeaf, splitId, before),
+    second: splitHerdrPane(root.second, targetPaneId, direction, newLeaf, splitId, before),
   };
 }
 
@@ -333,19 +334,27 @@ export function herdrAgentsOutsideTabs<T extends { id: string; terminalId?: stri
   return agents.filter((a) => !leaves.some((l) => l.agentId === a.id || (Boolean(a.terminalId) && l.terminalId === a.terminalId)));
 }
 
-/** `tabs` with `leaf` put to the right of `nearPaneId` (else of the last pane) in the active tab, or in a new tab when there is none. */
-export function restoreHerdrAgentPane(
+export type HerdrPaneSide = "left" | "right" | "top" | "bottom";
+
+/** `tabs` with the agent's pane, taken from its old place if it had one, on that side of `targetPaneId`; null when the target is that pane or in no tab. */
+export function placeHerdrAgentPane(
   tabs: readonly HerdrTab[],
-  activeTabId: string | undefined,
-  nearPaneId: string | null,
-  leaf: HerdrLeafPane,
-  ids: { splitId: string; tabId: string },
-): { tabs: HerdrTab[]; activeTabId: string } {
-  const tab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
-  if (!tab) return { tabs: [{ id: ids.tabId, title: "", root: leaf }], activeTabId: ids.tabId };
-  const near = (nearPaneId && findHerdrPane(tab.root, nearPaneId)?.kind === "leaf" ? nearPaneId : null) ?? collectHerdrLeafPanes(tab.root).at(-1)!.id;
-  const root = splitHerdrPane(tab.root, near, "row", leaf, ids.splitId);
-  return { tabs: tabs.map((t) => (t === tab ? { ...t, root } : t)), activeTabId: tab.id };
+  agent: { id: string; terminalId?: string },
+  targetPaneId: string,
+  side: HerdrPaneSide,
+  ids: { paneId: string; splitId: string },
+): { tabs: HerdrTab[]; activeTabId: string } | null {
+  const detached = detachHerdrAgentPane(tabs, agent.id, agent.terminalId);
+  const rest = detached?.tabs ?? tabs;
+  const target = rest.find((t) => findHerdrPane(t.root, targetPaneId));
+  if (!target) return null;
+  const leaf: HerdrLeafPane = {
+    ...(detached?.leaf ?? { kind: "leaf", terminalId: agent.terminalId, agentId: agent.id, viewMode: "terminal" }),
+    id: ids.paneId,
+  };
+  const direction = side === "left" || side === "right" ? "row" : "col";
+  const root = splitHerdrPane(target.root, targetPaneId, direction, leaf, ids.splitId, side === "left" || side === "top");
+  return { tabs: rest.map((t) => (t === target ? { ...t, root } : t)), activeTabId: target.id };
 }
 
 export function updateHerdrSplitRatio(

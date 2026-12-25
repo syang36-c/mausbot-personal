@@ -421,15 +421,100 @@ it("uses the measured minimum of every leaf even if a smaller pane reports last"
   expect(node.kind === "split" && node.ratio).toBeCloseTo(205 / (1200 - 6), 5);
 });
 
-it("restores a minimized terminal in an unnamed tab when a split cannot fit", async () => {
+it("restores a minimized terminal in an unnamed tab when no pane has room on its right or below", async () => {
+  space.tabs.pop();
+  agents[2]!.space = space.id;
+  await render();
+  reportGrid(350, 300);
+  await click("Restore terminal: other");
+  expect(save).toHaveBeenCalledWith(space, [...space.tabs, expect.objectContaining({
+    named: false, root: expect.objectContaining({ agentId: "other" }),
+  })], expect.any(String));
+});
+
+it("restores a minimized terminal below the focused pane when its right has no room", async () => {
   space.tabs.pop();
   agents[2]!.space = space.id;
   await render();
   reportGrid(350, 206);
   await click("Restore terminal: other");
-  expect(save).toHaveBeenCalledWith(space, [...space.tabs, expect.objectContaining({
-    named: false, root: expect.objectContaining({ agentId: "other" }),
-  })], expect.any(String));
+  expect(save).toHaveBeenCalledExactlyOnceWith(space, [expect.objectContaining({ id: "pair", root: expect.objectContaining({
+    second: expect.objectContaining({ kind: "split", direction: "col", first: leaf("right"), second: expect.objectContaining({ agentId: "other" }) }),
+  }) })], "pair");
+});
+
+it("restores a minimized terminal beside another pane when the focused one is too small", async () => {
+  space.tabs = [{ ...space.tabs[0]!, root: { kind: "split", id: "s", direction: "row", ratio: 0.75, first: leaf("left"), second: leaf("right") } }];
+  agents[2]!.space = space.id;
+  await render();
+  reportGrid(200, 300);
+  await click("Restore terminal: other");
+  expect(save).toHaveBeenCalledExactlyOnceWith(space, [expect.objectContaining({ id: "pair", root: expect.objectContaining({
+    first: expect.objectContaining({ kind: "split", direction: "row", first: leaf("left") }), second: leaf("right"),
+  }) })], "pair");
+});
+
+function drag(from: Element, over: Element, x: number, y: number) {
+  const data = new Map<string, string>();
+  const dataTransfer = { setData: (type: string, value: string) => data.set(type, value), get types() { return [...data.keys()]; } };
+  const fire = (target: Element, type: string) => {
+    const event = Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }), { dataTransfer });
+    act(() => { target.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  fire(from, "dragstart");
+  return { accepted: fire(over, "dragover"), drop: () => fire(over, "drop"), end: () => fire(from, "dragend") };
+}
+const paneOf = (id: string) => host.querySelector(`[data-terminal="${id}"]`)!;
+const snap = () => host.querySelector<HTMLElement>("[data-pane-drop]")?.dataset.paneDrop;
+
+it.each([
+  ["left", 20, 300, "row", true], ["right", 1180, 300, "row", false], ["top", 600, 20, "col", true], ["bottom", 600, 580, "col", false],
+] as const)("snaps a dragged minimized terminal to the %s edge of the pane under it", async (side, x, y, direction, before) => {
+  space.tabs.pop();
+  agents[2]!.space = space.id;
+  await render();
+  const dragging = drag(button("Restore terminal: other"), paneOf("left"), x, y);
+  expect(dragging.accepted).toBe(true);
+  expect(snap()).toBe(side);
+  dragging.drop();
+  expect(snap()).toBeUndefined();
+  const moved = expect.objectContaining({ agentId: "other" });
+  expect(save).toHaveBeenCalledExactlyOnceWith(space, [expect.objectContaining({ id: "pair", root: expect.objectContaining({
+    first: expect.objectContaining({ kind: "split", direction, first: before ? moved : leaf("left"), second: before ? leaf("left") : moved }),
+    second: leaf("right"),
+  }) })], "pair");
+  expect(select).toHaveBeenLastCalledWith(space.id, "other");
+});
+
+it("moves a one-terminal tab into the split by dragging the tab", async () => {
+  await render();
+  const tab = [...host.querySelectorAll('[role="tab"]')].find(b => b.textContent === "other")!;
+  drag(tab, paneOf("right"), 1180, 300).drop();
+  const [, tabs] = save.mock.calls[0]!;
+  expect(tabs).toHaveLength(1);
+  expect(tabs[0]!.root).toMatchObject({ second: { kind: "split", direction: "row", first: leaf("right"), second: { agentId: "other" } } });
+});
+
+it("offers only an edge with room, none for a pane dragged onto itself, and clears the mark when the drag leaves", async () => {
+  await render();
+  reportGrid(350, 206);
+  const tab = [...host.querySelectorAll('[role="tab"]')].find(b => b.textContent === "other")!;
+  const dragging = drag(tab, paneOf("right"), 1180, 250);
+  expect(snap()).toBe("right");
+  act(() => { paneOf("right").dispatchEvent(new MouseEvent("dragleave", { bubbles: true })); });
+  expect(snap()).toBeUndefined();
+  dragging.end();
+  reportGrid(420, 206);
+  const narrow = drag(tab, paneOf("right"), 1180, 250);
+  expect(snap()).toBe("top");
+  narrow.end();
+  reportGrid(420, 300);
+  expect(drag(tab, paneOf("right"), 1180, 250).accepted).toBe(false);
+  await act(async () => stage.onToggleViewMode!("right", "chat"));
+  const header = [...host.querySelectorAll("[draggable=true]")].find(el => el.textContent?.includes("right"))!;
+  expect(drag(header, header, 1180, 250).accepted).toBe(false);
+  expect(save).not.toHaveBeenCalled();
 });
 
 it("restores a sidebar-opened terminal beside the active space tab when it fits", async () => {

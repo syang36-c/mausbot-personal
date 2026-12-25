@@ -53,7 +53,7 @@ interface GitPlaceCacheEntry {
 }
 
 export interface HerdrWorkspaceHostDeps {
-  herdrClient: Pick<HerdrClient, "listAgents" | "listMachines" | "spawn" | "closeAgent" | "endpoint" | "wslMachineName">;
+  herdrClient: Pick<HerdrClient, "listAgents" | "listMachines" | "spawn" | "closeAgent" | "labelAgent" | "endpoint" | "wslMachineName">;
   rpcCall: <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<T>;
   spawnExplorerImpl?: typeof spawnChild;
   gitCacheTtlMs?: number;
@@ -462,12 +462,14 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const machine = parseSpaceMachine(spaceId), targetLocalId = localId(spaceId, machine);
       const byTerm = machineTerminals(machine, await deps.herdrClient.listAgents({ includeShells: true }));
       let updatedRaw: RawDocSpace | undefined;
-      const { version } = await mutateMachineDoc(machine, async (doc, currentVersion) => {
+      let tabsBefore: RawDocTab[] = [];
+      const { doc: saved, version } = await mutateMachineDoc(machine, async (doc, currentVersion) => {
         const groups = await folderSpaces(doc, machine, byTerm);
         const group = [...groups.values()].find(g => g.raw.id === targetLocalId);
         if (!group) throw Object.assign(new Error("Space no longer exists"), { status: 404 });
         if (patch.tabs && patch.version !== currentVersion) throw Object.assign(new Error("Space layout changed"), { status: 409 });
         const existing = group.raw;
+        tabsBefore = existing.tabs;
         const nextTabs = patch.tabs
           ? patch.tabs.map((tab) => {
               const tLocal = localId(tab.id, machine) || randomHexId("tb");
@@ -477,6 +479,14 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         updatedRaw = { ...existing, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}), ...(patch.cwd !== undefined ? { folder: patch.cwd.trim() } : {}), ...(patch.color !== undefined ? { color: patch.color } : {}), tabs: nextTabs };
         return replaceFolder(doc, group, updatedRaw);
       });
+      const terminalsIn = (tabs: RawDocTab[] | undefined) => new Set(parseLayout({ tabs }, machine, byTerm).leaves.map(l => l.terminalId));
+      const before = terminalsIn(tabsBefore), after = terminalsIn(updatedRaw!.tabs);
+      for (const [address, agent] of byTerm) {
+        if (!before.has(address) || after.has(address)) continue;
+        if (agent.space && saved.spaces?.some(s => s.id === localId(agent.space!, machine))) continue;
+        await deps.herdrClient.labelAgent(address, { space: spaceId })
+          .catch(err => console.warn(`herdr spaces: ${address} kept its old space label (${err instanceof Error ? err.message : String(err)})`));
+      }
       const hydrated = await hydrateSpace(updatedRaw!, machine, byTerm);
       if (patch.activeTabId) hydrated.activeTabId = patch.activeTabId;
       return { ...hydrated, version };

@@ -18,9 +18,10 @@ function replayTabs(before: HerdrTab[], after: HerdrTab[], current: HerdrTab[]):
       if (!root || node.kind === "leaf") return;
       const old = findHerdrPane(base!.root, node.id);
       if (old?.kind === "split" && old.ratio !== node.ratio) root = updateHerdrSplitRatio(root, node.id, node.ratio);
-      if (node.second.kind === "leaf" && !findHerdrPane(base!.root, node.second.id) && !findHerdrPane(root, node.second.id)) {
-        const anchor = findHerdrPane(root, node.first.id) ?? collectHerdrLeafPanes(root).at(-1)!;
-        root = splitHerdrPane(root, anchor.id, node.direction, node.second, node.id);
+      for (const [leaf, beside, before] of [[node.first, node.second, true], [node.second, node.first, false]] as const) {
+        if (leaf.kind !== "leaf" || findHerdrPane(base!.root, leaf.id) || findHerdrPane(root, leaf.id)) continue;
+        const anchor = findHerdrPane(root, beside.id) ?? collectHerdrLeafPanes(root).at(-1)!;
+        root = splitHerdrPane(root, anchor.id, node.direction, leaf, node.id, before);
       }
       replay(node.first);
       replay(node.second);

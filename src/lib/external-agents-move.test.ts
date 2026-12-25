@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { canMoveAgentToSpace, moveAgentToSpace, saveWorkspaceSpaceTabs, upsertWorkspaceSpace } from "@/lib/external-agents-store";
 import { api } from "@/state/api";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
-import { collectHerdrLeafPanes, detachHerdrAgentPane, type HerdrLeafPane, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
+import { collectHerdrLeafPanes, detachHerdrAgentPane, placeHerdrAgentPane, type HerdrLeafPane, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
 vi.mock("@/state/api", () => ({ api: vi.fn(async () => ({})) }));
 
@@ -72,6 +72,21 @@ it("replays the local split and removal on top of concurrent tabs", async () => 
   expect(puts()[1]?.tabs.map(t => collectHerdrLeafPanes(t.root).map(l => l.id))).toEqual([["p3", "p5"], ["p4"]]);
   const versions = vi.mocked(api).mock.calls.filter(([, init]) => init?.method === "PUT").map(([, init]) => JSON.parse(String(init!.body)).version);
   expect(versions).toEqual([5, 6]);
+});
+
+it.each([
+  ["another tab", [split, single], "a3", [["p1", "p-new", "p2"], ["p4"]]],
+  ["the same tab", [split], "a2", [["p-new", "p1"], ["p4"]]],
+] as const)("replays a pane moved to the left of another from %s on top of a concurrent tab", async (_from, tabs, moved, expected) => {
+  vi.mocked(api).mockClear();
+  const base = { ...space("wsl/a", "wsl", [...tabs]), version: 5 };
+  const current = { ...base, tabs: [...base.tabs, { id: "remote", title: "phone", root: leaf("p4", "a4") }], version: 6 };
+  const target = moved === "a3" ? "p2" : "p1";
+  const next = placeHerdrAgentPane(base.tabs, agent(moved), target, "left", { paneId: "p-new", splitId: "s-new" })!;
+  vi.mocked(api).mockRejectedValueOnce(Object.assign(new Error("stale"), { status: 409 }))
+    .mockResolvedValueOnce({ spaces: [current], versions: { wsl: 6 } });
+  await saveWorkspaceSpaceTabs(base, next.tabs, next.activeTabId);
+  expect(puts()[1]?.tabs.map(t => collectHerdrLeafPanes(t.root).map(l => l.id))).toEqual(expected);
 });
 
 it("keeps remote panes on their actual machine when moving between spaces", () => {

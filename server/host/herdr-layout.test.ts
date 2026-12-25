@@ -15,7 +15,7 @@ function layout(tabs: Record<string, string[]>) {
   const workspace = createHerdrWorkspaceHost({
     herdrClient: {
       wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }),
-      listAgents: async () => agents, listMachines: async () => [], spawn: vi.fn(), closeAgent,
+      listAgents: async () => agents, listMachines: async () => [], spawn: vi.fn(), labelAgent: vi.fn(), closeAgent,
     },
     rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
       if (method === "doc.get") return { version, value: structuredClone(value) } as T;

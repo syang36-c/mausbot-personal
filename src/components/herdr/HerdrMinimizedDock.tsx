@@ -1,8 +1,9 @@
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
+import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import { AgentBrandIcon } from "./AgentBrandIcon";
 
-/** The sessions minimized out of the split, as a bar of buttons that put each one back. */
+/** The sessions minimized out of the split, as a bar of buttons that put each one back, or where it is dragged. */
 export function HerdrMinimizedDock({ agents, onRestore }: { agents: readonly ExternalAgentRecord[]; onRestore: (agent: ExternalAgentRecord) => void }) {
   if (agents.length === 0) return null;
   return (
@@ -13,6 +14,7 @@ export function HerdrMinimizedDock({ agents, onRestore }: { agents: readonly Ext
         const name = agent.title || agent.program;
         return (
           <button key={agent.id} type="button" onClick={() => onRestore(agent)}
+            draggable onDragStart={(e) => startHerdrPaneDrag(e, agent)} onDragEnd={endHerdrPaneDrag}
             title={t("externalAgents.herdr.restorePane", { name })}
             className="inline-flex h-6 max-w-[16rem] shrink-0 items-center gap-1.5 rounded-md border border-hairline bg-card px-2 text-ink transition-colors hover:bg-raised">
             <AgentBrandIcon program={agent.program} source={agent.source} size={13} className="shrink-0" />

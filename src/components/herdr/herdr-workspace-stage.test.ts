@@ -46,9 +46,9 @@ import {
   findHerdrPane,
   herdrAgentsOutsideTabs,
   pickHerdrSpaceColor,
+  placeHerdrAgentPane,
   removeHerdrPane,
   resolveHerdrSpaceHexColor,
-  restoreHerdrAgentPane,
   splitHerdrPane,
   updateHerdrSplitRatio,
   type HerdrProjectContextResponse,
@@ -374,22 +374,24 @@ describe("minimized panes dock", () => {
     expect(herdrAgentsOutsideTabs([], agents).map((a) => a.id)).toEqual(["herdr:wsl:t1", "herdr:wsl:t2", "herdr:wsl:t9"]);
   });
 
-  it("puts a minimized agent back to the right of the pane named in the space's active tab", () => {
-    const next = restoreHerdrAgentPane(tabs, "tab-b", "p2", back, { splitId: "s9", tabId: "tab-new" });
+  const ids = { paneId: "p-new", splitId: "s9" };
+  const placed = { ...back, id: "p-new" };
+
+  it.each([
+    ["left", "row", placed, p2], ["right", "row", p2, placed], ["top", "col", placed, p2], ["bottom", "col", p2, placed],
+  ] as const)("puts a minimized agent on the %s of the pane it is dropped on", (side, direction, first, second) => {
+    const next = placeHerdrAgentPane(tabs, { id: "herdr:wsl:t9", terminalId: "wsl/t9" }, "p2", side, ids)!;
     expect(next.activeTabId).toBe("tab-b");
     expect(next.tabs[0]).toBe(tabs[0]);
-    expect(next.tabs[1]!.root).toEqual({ kind: "split", id: "s1", direction: "row", ratio: 0.5, first: p1, second: { kind: "split", id: "s9", direction: "row", ratio: 0.5, first: p2, second: back } });
+    expect(next.tabs[1]!.root).toEqual({ kind: "split", id: "s1", direction: "row", ratio: 0.5, first: p1, second: { kind: "split", id: "s9", direction, ratio: 0.5, first, second } });
   });
 
-  it("puts it beside the tab's last pane when the named pane is elsewhere, and in a tab of its own when the space has none", () => {
-    const beside = restoreHerdrAgentPane(tabs, "tab-b", "elsewhere", back, { splitId: "s9", tabId: "tab-new" });
-    expect(collectHerdrLeafPanes(beside.tabs[1]!.root).map((p) => p.id)).toEqual(["p1", "p2", "p9"]);
-    const firstTab = restoreHerdrAgentPane(tabs, "gone", null, back, { splitId: "s9", tabId: "tab-new" });
-    expect(firstTab.activeTabId).toBe("tab-a");
-    expect(firstTab.tabs[0]!.root).toEqual({ kind: "split", id: "s9", direction: "row", ratio: 0.5, first: p1, second: back });
-    expect(restoreHerdrAgentPane([], undefined, null, back, { splitId: "s9", tabId: "tab-new" })).toEqual({
-      tabs: [{ id: "tab-new", title: "", root: back }], activeTabId: "tab-new",
-    });
+  it("moves a pane out of its old place, drops the tab it empties, and leaves a pane dropped on itself alone", () => {
+    const alone: HerdrTab[] = [{ id: "tab-a", title: "a", root: p1 }, { id: "tab-c", title: "c", root: { ...p2, viewMode: "chat" } }];
+    const agent = { id: "herdr:wsl:t2", terminalId: "wsl/t2" };
+    expect(placeHerdrAgentPane(alone, agent, "p1", "left", ids)).toEqual({ activeTabId: "tab-a", tabs: [{ id: "tab-a", title: "a",
+      root: { kind: "split", id: "s9", direction: "row", ratio: 0.5, first: { ...p2, id: "p-new", viewMode: "chat" }, second: p1 } }] });
+    expect(placeHerdrAgentPane(alone, agent, "p2", "left", ids)).toBeNull();
   });
 });
 

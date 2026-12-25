@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   Columns2,
   Maximize2,
@@ -16,6 +16,7 @@ import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView"
 import { SidebarPopoverMenu } from "@/components/SidebarPopoverMenu";
 import { cn } from "@/lib/cn";
 import { agentMark, shortenAgentHomePath } from "@/lib/external-agents-store";
+import { draggedHerdrPane, endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import type { MausColor } from "@/lib/mascot";
 import type {
@@ -26,6 +27,7 @@ import {
   findHerdrPane,
   type HerdrLeafPane,
   type HerdrPaneNode,
+  type HerdrPaneSide,
   type HerdrSpace,
   type HerdrTab,
 } from "../../../shared/herdr-workspace-types";
@@ -34,11 +36,14 @@ const DIVIDER = 6;
 const INSET = 6;
 export type PaneSize = { width: number; height: number };
 
+/** A pane's measured minimum is its terminal's: a pane's id changes when it is saved or moved. */
+export const paneGridKey = (pane: HerdrPaneNode) => (pane.kind === "leaf" && pane.terminalId) || pane.id;
+
 export function herdrStageLayout(root: HerdrPaneNode | undefined, room: PaneSize, grids: Readonly<Record<string, PaneSize>>, beside: boolean, zoomed?: string) {
   const minima = new Map<string, PaneSize>();
   const splits = new Map<string, { row: boolean; col: boolean }>();
   function measure(node: HerdrPaneNode): PaneSize {
-    let size = grids[node.id] ?? { width: 0, height: 0 };
+    let size = grids[paneGridKey(node)] ?? { width: 0, height: 0 };
     if (node.kind === "split") {
       const a = measure(node.first), b = measure(node.second);
       size = node.direction === "row"
@@ -70,13 +75,14 @@ export function herdrStageLayout(root: HerdrPaneNode | undefined, room: PaneSize
     allocate(node.first, { ...size, [axis]: first });
     allocate(node.second, { ...size, [axis]: available - first });
   }
-  if (root && width >= full.width && height >= full.height) allocate(root, { width, height });
-  return { minima, splits, canPlaceBeside };
+  const fits = width >= full.width && height >= full.height;
+  if (root && fits) allocate(root, { width, height });
+  return { minima, splits, canPlaceBeside, fits };
 }
 
 export interface HerdrSplitStageProps {
   layout: ReturnType<typeof herdrStageLayout>;
-  onMinimumSize: (paneId: string, size: PaneSize) => void;
+  onMinimumSize: (gridKey: string, size: PaneSize) => void;
   space: HerdrSpace | null;
   tab: HerdrTab;
   /** The pane shown alone, if any. */
@@ -96,6 +102,9 @@ export interface HerdrSplitStageProps {
   onClosePane: (paneId: string, agentId: string | null) => void;
   /** Absent outside a space: there is no layout to take a pane out of. */
   onMinimizePane?: (paneId: string) => void;
+  /** Whether the dragged agent's pane has room on that side of a pane. Absent, like `onPlacePane`, outside a space's tab. */
+  canPlacePane?: (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide) => boolean;
+  onPlacePane?: (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide) => void;
   /** Absent outside a space, where a pane's view mode is not kept. */
   onToggleViewMode?: (paneId: string, mode: "terminal" | "chat") => void;
   onCommitSplitRatio: (splitId: string, ratio: number) => void;
@@ -120,6 +129,55 @@ function resolveLeafAgent(
   if (leaf.terminalId && agentsByTerminal.has(leaf.terminalId)) return agentsByTerminal.get(leaf.terminalId);
   if (leaf.terminalId && agentsById.has(`herdr:${leaf.terminalId}`)) return agentsById.get(`herdr:${leaf.terminalId}`);
   return undefined;
+}
+
+const DROP_HALF: Record<HerdrPaneSide, string> = {
+  left: "inset-y-0 left-0 w-1/2", right: "inset-y-0 right-0 w-1/2", top: "inset-x-0 top-0 h-1/2", bottom: "inset-x-0 bottom-0 h-1/2",
+};
+
+/** Marks the half of the pane, on the edge nearest the pointer that has room, where a dragged terminal would go. */
+function PaneDropTarget({ paneId, canPlace, onPlace, children }: {
+  paneId: string; canPlace: HerdrSplitStageProps["canPlacePane"]; onPlace: HerdrSplitStageProps["onPlacePane"]; children: ReactNode;
+}) {
+  const [side, setSide] = useState<HerdrPaneSide | null>(null);
+  const sideAt = (e: DragEvent, agent: ExternalAgentRecord) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - box.left) / box.width, y = (e.clientY - box.top) / box.height;
+    const edges: [HerdrPaneSide, number][] = [["left", x], ["right", 1 - x], ["top", y], ["bottom", 1 - y]];
+    return edges.sort((a, b) => a[1] - b[1]).find(([edge]) => canPlace?.(agent, paneId, edge))?.[0] ?? null;
+  };
+  return (
+    <div
+      className="relative flex h-full min-h-0 min-w-0 flex-1"
+      onDragOver={(e) => {
+        const agent = draggedHerdrPane(e);
+        if (!agent) return;
+        const next = sideAt(e, agent);
+        setSide(next);
+        if (!next) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+      }}
+      onDragLeave={(e) => {
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setSide(null);
+      }}
+      onDrop={(e) => {
+        const agent = draggedHerdrPane(e);
+        if (!agent) return;
+        e.preventDefault();
+        setSide(null);
+        endHerdrPaneDrag();
+        const next = sideAt(e, agent);
+        if (next) onPlace?.(agent, paneId, next);
+      }}
+    >
+      {children}
+      {side && (
+        <div data-pane-drop={side} aria-hidden="true"
+          className={cn("pointer-events-none absolute z-20 rounded-xl bg-accent/10 outline outline-2 -outline-offset-2 outline-accent/70", DROP_HALF[side])} />
+      )}
+    </div>
+  );
 }
 
 function LeafPaneView({
@@ -236,7 +294,11 @@ function LeafPaneView({
         focused ? "border-focus ring-1 ring-focus/30" : "border-edge",
       )}
     >
-      <div className="@container flex h-8 shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5 select-none">
+      <div
+        draggable={agent?.source === "herdr" && Boolean(agent.terminalId)}
+        onDragStart={(e) => { if (agent) startHerdrPaneDrag(e, agent); }}
+        onDragEnd={endHerdrPaneDrag}
+        className="@container flex h-8 shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5 select-none">
         <div className="flex min-w-0 items-center gap-1.5">
           <AgentBrandIcon program={fallbackAgent.program} source={fallbackAgent.source} size={14} className="shrink-0" />
           <span dir="auto" className="truncate text-[12px] font-medium text-ink">
@@ -297,9 +359,10 @@ function SplitNodeRenderer(
     const resolvedId = agent?.id ?? node.agentId ?? (node.terminalId ? `herdr:${node.terminalId}` : null);
     const detail = resolvedId ? props.detailsById[resolvedId] : undefined;
     return (
+      <PaneDropTarget paneId={node.id} canPlace={props.canPlacePane} onPlace={props.onPlacePane}>
       <LeafPaneView
         leaf={node}
-        onMinimumSize={size => props.onMinimumSize(node.id, size)}
+        onMinimumSize={size => props.onMinimumSize(paneGridKey(node), size)}
         space={props.space}
         agent={agent}
         detail={detail}
@@ -322,6 +385,7 @@ function SplitNodeRenderer(
         onSendKeys={(keys) => (resolvedId ? props.onSendKeys(resolvedId, keys) : undefined)}
         onInterrupt={() => (resolvedId ? props.onInterrupt(resolvedId) : undefined)}
       />
+      </PaneDropTarget>
     );
   }
 
