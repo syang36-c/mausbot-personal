@@ -717,6 +717,10 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           if (spare) throw error;
           requireAvailable();
           if (retry) { retry.fail(error, stopReason, { setup: true, unsent: true }); return { turnId }; }
+          if (turn.startupRecovery && stopReason === "setup_required") {
+            finishClock(turnId, "not-started");
+            throw new TurnNotStartedError(turnId, error instanceof Error ? error.message : String(error));
+          }
           emit({ ...base(threadId, turnId), type: "turn.started" });
           emit({ ...base(threadId, turnId), type: "runtime.error", message: error instanceof Error ? error.message : String(error), setup: true, unsent: true,
             ...(stopReason === "auth_required" ? { text: noticeFailure("chat.notice.engineSignedOut", { name: support.displayName }).text } : {}) });

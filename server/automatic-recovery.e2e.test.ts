@@ -43,6 +43,7 @@ async function withRecoveryFixture(
           ...(options.gated ? { FAKE_ACP_RPC_FAILURE_GATE: join(dataDir, "startup-release") } : {}),
         },
       };
+      config.instances.antigravity = { driver: "antigravityAgent", displayName: "Not started fixture", config: { cli: join(dataDir, "no-such-agy") } };
       config.instances.secondary = { ...config.instances.opencodeGo, displayName: "Second startup fixture" };
       if (options.codexBackup) config.instances.codex = {
         driver: "codex", config: { cli: fileURLToPath(new URL("./testing/fake-codex-app-server.ts", import.meta.url)) },
@@ -290,6 +291,22 @@ it.each([true, false])("uses the ordered bot list only for proven pre-prompt fai
     expect(messages.filter((message: any) => message.role === "user" && message.text === text)).toHaveLength(1);
     expect(messages.filter((message: any) => message.tool?.name?.startsWith("recovery:"))).toHaveLength(2);
     evidence.push({ after, messages });
+  });
+}, 90_000);
+
+it("hands the work to the backup when the engine's own program does not start", async () => {
+  await withRecoveryFixture({}, async ({ api, control, backupPrompts }) => {
+    const { bot } = await control("new-bot", "--name", "Engine is down");
+    const threadId = bot.activeTaskId;
+    await api("PATCH", `/api/bots/${bot.id}/tasks/${threadId}`, { modelSelection: { instanceId: "antigravity", model: "gemini-4-neon" }, updateBotDefault: true });
+    await control("send", "--bot", bot.id, "--task", threadId, "--text", "ENGINE_DOWN_4K");
+    expect((await control("wait", "--bot", bot.id, "--task", threadId, "--timeout", "30")).status).toBe("settled");
+    expect(backupPrompts()).toHaveLength(1);
+    const after = (await api("GET", "/api/bots")).bots.find((entry: any) => entry.id === bot.id);
+    expect(after.modelSelection).toMatchObject({ instanceId: "antigravity" });
+    expect(after.tasks.find((task: any) => task.threadId === threadId)).toMatchObject({ modelSelection: backup, busy: false });
+    const { messages } = await control("messages", "--bot", bot.id, "--task", threadId, "--limit", "20");
+    expect(messages.filter((message: any) => message.tool?.name?.startsWith("recovery:"))).toHaveLength(1);
   });
 }, 90_000);
 
