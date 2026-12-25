@@ -22,7 +22,10 @@ if [ "${1:-}" = --install ]; then
   # Every exit leaves a result line for the caller, which waits for one.
   trap 'rc=$?; grep -qE "^=== INSTALL (OK|FAILED)" "$LOG" || echo "=== INSTALL FAILED: the installer stopped (exit $rc)"' EXIT
   taskkill.exe /IM OpenMausBot.exe /F /T || true
-  cmd.exe /c "$(wslpath -w "$setup")" /S
+  # Killing the app can take the WSL link this call runs over with it: it then ends with 1 while the setup goes on.
+  # What was installed is judged below, once no setup runs.
+  cmd.exe /c "$(wslpath -w "$setup")" /S || true
+  while tasklist.exe /FO CSV /FI "IMAGENAME eq ${setup##*/}" | grep -qF "${setup##*/}"; do sleep 2; done
   if ! cmp -s "$UNPACKED/server/index.js" "$APP/resources/server/index.js"; then
     echo "=== INSTALL FAILED: the installed server/index.js is not this build's"; exit 1
   fi
