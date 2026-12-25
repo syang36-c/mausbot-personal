@@ -61,8 +61,8 @@ it("goes through the cards one at a time, and Done is sent only when pressed", a
   expect(title()).toBe("Card act");
   await press(t("cards.next"));
   expect(title()).toBe("Card one");
-  expect(face().querySelector(".pc-part h2")!.textContent).toBe("What for");
-  expect(face().querySelector(".pc-part p")!.textContent).toBe("code");
+  expect(face().querySelector(".pc-lead b")!.textContent).toBe("What for: ");
+  expect(face().querySelector(".pc-lead")!.textContent).toBe("What for: code");
   expect(face().querySelector(".pc-src")!.textContent).toBe("example.com");
   expect(posts).toEqual([]);
   await press(t("cards.read"));

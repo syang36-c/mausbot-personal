@@ -46,23 +46,22 @@ const Piece = ({ part }: { part: Part }) => {
   return part.href ? <a href={part.href} target="_blank" rel="noreferrer" title={part.href}>{BARE.test(part.text) ? site(part.text) : text}</a> : text;
 };
 
-/** One line as the full-screen report sets it: its opening "what it is:" is its heading, and a closing bare address
- * stands under it as the source. */
+/** One line: its opening "what it is:" stands bold in it, and a closing bare address stands under it as the source. */
 function Line({ parts, item }: { parts: Part[]; item: boolean }) {
   const last = parts.at(-1)!, source = last.href && BARE.test(last.text) ? last.href : null;
-  const label = parts[0]!.href || parts[0]!.code ? null : /^\s*([^：:。，,\n]{2,12})(?:：|: )\s*/.exec(parts[0]!.text);
+  const label = parts[0]!.href || parts[0]!.code ? null : /^\s*[^：:。，,\n]{2,12}(?:：|: )\s*/.exec(parts[0]!.text);
   const said = (source ? parts.slice(0, -1) : parts).map((part, at, all) => {
     const text = label && !at ? part.text.slice(label[0].length) : part.text;
     return { ...part, text: source && at === all.length - 1 ? text.replace(/\s*·\s*$/, "") : text };
   }).filter((part) => part.text).map((part, at) => <Piece key={at} part={part} />);
   return <>
-    {label ? <div className="pc-part"><h2>{label[1]}</h2><p>{said}</p></div> : said.length > 0 && <p className={cn("pc-lead", item && "pc-item")}>{said}</p>}
+    {(label || said.length > 0) && <p className={cn("pc-lead", item && !label && "pc-item", item && /^\s*[①-⑳]/.test(parts[0]!.text) && "pc-step")}>{label && <b>{label[0]}</b>}{said}</p>}
     {source && <a className="pc-src" href={source} target="_blank" rel="noreferrer" title={source}>{site(source)}<ArrowUpRight size={14} aria-hidden /></a>}
   </>;
 }
 
 const Blocks = ({ blocks }: { blocks: TodoReportBlock[] }) => blocks.map((block, at) => block.kind === "code" ? <pre key={at}>{block.parts.map((part) => part.text).join("")}</pre>
-  : block.kind === "heading" ? <div key={at} className="pc-part"><h2>{block.parts.map((part) => part.text).join("")}</h2></div>
+  : block.kind === "heading" ? <h2 key={at} className="pc-lead"><b>{block.parts.map((part) => part.text).join("")}</b></h2>
   : linesOf(block.parts).map((parts, line) => <Line key={`${at}:${line}`} parts={parts} item={block.kind === "item"} />));
 
 /** A title broken between words, never inside one. */
