@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS cards (
   state         TEXT NOT NULL DEFAULT 'open',
   show_at       INTEGER,
   saved_at      INTEGER,
+  talk_thread_id TEXT,
   created_at    INTEGER NOT NULL,
   closed_at     INTEGER
 );
@@ -28,4 +29,6 @@ CREATE INDEX IF NOT EXISTS cards_open    ON cards(created_at) WHERE state = 'ope
 CREATE INDEX IF NOT EXISTS cards_message ON cards(message_id) WHERE message_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS cards_thread  ON cards(thread_id);
 `);
+  const columns = db.prepare("PRAGMA table_info(cards)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "talk_thread_id")) db.exec("ALTER TABLE cards ADD COLUMN talk_thread_id TEXT");
 }

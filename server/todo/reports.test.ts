@@ -50,6 +50,18 @@ it("rings a report within a minute, keeps one to-do per automation, and an answe
   schedule.stop();
 });
 
+it("ticks a report's to-do once its cards are handled, and opens it again when one is taken back", () => {
+  const todos = createTodos({ store: new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" })), now: Date.now, newId: randomUUID, changed: () => {} });
+  const reports = createTodoReports({ todos, now: Date.now, zone: () => "UTC", newId: randomUUID, log: (line) => { throw new Error(line); } });
+  const states = () => prepared("SELECT state FROM todos ORDER BY no").all().map((row) => row.state);
+  for (const key of ["r1", "r2"]) reports.arrived({ key, title: key, note: "", botId: "b1", botName: "督学官", threadId: "t1" });
+  reports.handled("r1", true);
+  expect(states()).toEqual(["done", "open"]);
+  reports.handled("r1", true);
+  reports.handled("r1", false);
+  expect(states()).toEqual(["open", "open"]);
+});
+
 it("a typed message finishes only the newest open report in its chat, never the brief", async () => {
   const todos = createTodos({ store: new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" })), now: Date.now, newId: randomUUID, changed: () => {} });
   const reports = createTodoReports({ todos, now: Date.now, zone: () => "UTC", newId: randomUUID, log: (line) => { throw new Error(line); } });

@@ -1,20 +1,28 @@
 // The pending cards, one at a time, with the rest of the pile under it: in a window of its own, folded to a small stack
 // there, or as a panel in the app.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ArrowUp, ArrowUpRight, Check, ChevronLeft, ChevronRight, MessageCircle, Minus, PanelRight, Pin, Sparkles, Undo2 } from "lucide-react";
+import { ArrowUp, ArrowUpRight, Check, ChevronLeft, ChevronRight, MessageCircle, Minus, PanelRight, Pin, Sparkles, Square, Undo2 } from "lucide-react";
 
-import type { CardGrip, CardWindowBridge } from "../../../shared/cards";
+import { answersChoice, type CardGrip, type CardWindowBridge } from "../../../shared/cards";
 import type { TodoReportBlock } from "../../../shared/todo";
 import { formatTime } from "@/lib/clock-time";
+import { splitTranscriptCitations } from "@/lib/citations";
 import { cn } from "@/lib/cn";
 import { intlLocale, t } from "@/lib/i18n";
+import { formatProgressSize, turnNowPhrases } from "@/lib/live-activity";
+import { nowSteps } from "@/lib/now-steps";
 import { randomUuid } from "@/lib/random-uuid";
+import { sendsMessage, useSendKey } from "@/lib/send-key";
+import { sendStop } from "@/lib/stop-turn";
 import { submitTodo } from "@/lib/todos";
-import { formatElapsed } from "@/lib/working-time";
+import { api } from "@/state/api";
 import { placeCards, pressCard, reachedCardTarget, useCardsBridge, useCardsPlace, useCardTarget } from "@/state/cards";
+import { useTurnLive } from "@/state/turn-status";
 import { ChatMarkdown } from "../ChatMarkdown";
 import { InlineFileCodeChip, WorkspaceFileContext, WorkspaceLocalFileLink } from "../herdr/UniversalFilePreview";
+import { NowCard } from "../NowCard";
+import { TurnPresence } from "../TurnPresence";
 import { answerAsk, plainText, saveToKb, useDeckItems, useTalkModel, useTalks, type DeckItem, type Talk } from "./deck";
 import "./card.css";
 
@@ -69,11 +77,18 @@ const morning = (days: number, hour = 9) => { const day = new Date(); day.setDat
 const toMonday = () => (8 - new Date().getDay()) % 7 || 7;
 const dateOf = (day: Date) => `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
 
-/** What the bot is doing for them now, and for how long. */
+const saidBy = (message: Talk["messages"][number]) => (message.role === "user" ? splitTranscriptCitations(message.text ?? "").display : message.text ?? "");
+
+/** What the bot is doing for them now, as its chat says it, with its last steps always open under it. */
 function Working({ talk }: { talk: Talk }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1_000); return () => clearInterval(timer); }, []);
-  return <p className="pc-now"><span className="pc-dots" aria-hidden><i /><i /><i /></span><span role="status">{talk.step ?? t("chat.activity.thinking")}</span><time>{formatElapsed(now - talk.since)}</time></p>;
+  const live = useTurnLive(talk.threadId), { status } = live, now = turnNowPhrases(status, talk.messages.at(-1));
+  const steps = nowSteps(talk.messages, status), tail = status?.activity === "command" && "tail" in status ? status.tail : undefined;
+  const teammates = !talk.task?.busy && Boolean(talk.task?.waitingForTeammates);
+  return <div className="pc-now">
+    <TurnPresence avatar={null} visible threadId={talk.threadId} label={teammates ? t("chat.teammatesWorking") : undefined} phrases={teammates ? undefined : now?.phrases} phase={now?.phase} hover={now?.hover}
+      size={status && "bytes" in status ? formatProgressSize(status.bytes) : undefined} quiet={status && "quiet" in status ? status.quiet : undefined} since={talk.task?.turnStartedAt ?? null} stepCount={live.toolSteps} />
+    {(steps.length > 0 || Boolean(tail?.length)) && <NowCard steps={steps} tail={tail} />}
+  </div>;
 }
 
 interface Choice { label: string; hint: string; pick: () => void }
@@ -110,33 +125,43 @@ export interface CardDeckProps {
 export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   useCardsBridge();
   const place = useCardsPlace(), target = useCardTarget();
-  const read = useDeckItems(), { talks, say } = useTalks();
+  const read = useDeckItems();
   /** Handled here and on its way to the server. */
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [current, setCurrent] = useState<string | null>(null);
-  const [kept, setKept] = useState<DeckItem | null>(null);
   const [menu, setMenu] = useState<"later" | "todo" | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
-  const [draft, setDraft] = useState("");
+  /** Words not sent yet, by card. */
+  const [drafts, setDrafts] = useState<Record<string, string>>({}), sendKey = useSendKey();
   /** Sends the answer that waits for Undo now. */
   const answer = useRef<(() => void) | null>(null), [answering, setAnswering] = useState(false);
   const [held, setHeld] = useState(false);
-  const spot = useRef(0), deck = useRef<HTMLElement>(null), face = useRef<HTMLDivElement>(null), fly = useRef<HTMLDivElement>(null), ask = useRef<HTMLInputElement>(null), body = useRef<HTMLDivElement>(null);
+  const spot = useRef(0), deck = useRef<HTMLElement>(null), face = useRef<HTMLDivElement>(null), fly = useRef<HTMLDivElement>(null), ask = useRef<HTMLTextAreaElement>(null), body = useRef<HTMLDivElement>(null);
 
-  const waiting = (read ?? []).filter((item) => !gone.has(item.id));
-  // An answer can close a card on the server while its talk is still being read here.
-  const items = kept && kept.id === current && !gone.has(kept.id) && !waiting.some((item) => item.id === kept.id)
-    ? waiting.toSpliced(Math.min(spot.current, waiting.length), 0, kept) : waiting;
+  /** How far the talk was scrolled down for them; null until they say something, and past it only they scroll. */
+  const reached = useRef<number | null>(null);
+
+  const items = (read ?? []).filter((item) => !gone.has(item.id));
   const found = items.findIndex((item) => item.id === current);
   const at = found >= 0 ? found : Math.min(spot.current, Math.max(items.length - 1, 0));
   const item = items[at];
-  const talk = item && talks[item.id];
-  const card = item?.card, model = useTalkModel(card?.botId ?? "", card?.threadId ?? "");
+  const { talk, say, open } = useTalks(item);
+  const card = item?.card, model = useTalkModel(card?.botId ?? "", card?.talkThreadId ?? card?.threadId ?? "", () => open(item!));
+  const draft = (item && drafts[item.id]) ?? "", setDraft = (id: string, words: string) => setDrafts((all) => ({ ...all, [id]: words }));
+  const needsYou = talk?.task?.activity === "waiting-on-you", busyTalk = Boolean(talk?.task?.busy) && !needsYou, working = busyTalk || (Boolean(talk?.task?.waitingForTeammates) && !needsYou);
+  const said = [...(talk?.messages ?? []).filter((message) => message.kind === "text" && saidBy(message).trim()).map((message) => ({ id: message.id, mine: message.role === "user", text: saidBy(message), queued: undefined })),
+    ...(talk?.sending ?? []).map(({ id, text, queued }) => ({ id, mine: true, text, queued }))];
+  const answered = said.some((line) => line.mine && card?.choices.some((choice) => answersChoice(line.text.trim(), choice)));
   useEffect(() => { spot.current = at; if (item) setCurrent(item.id); }, [at, item]);
-  useEffect(() => { if (item && talk?.lines.length) setKept(item); }, [item, talk]);
-  useEffect(() => { setMenu(null); setDraft(""); if (body.current) body.current.scrollTop = 0; }, [item?.id]);
-  useEffect(() => { if (talk?.lines.length && body.current) body.current.scrollTop = body.current.scrollHeight; }, [talk]);
+  useEffect(() => { setMenu(null); reached.current = null; if (body.current) body.current.scrollTop = 0; }, [item?.id]);
+  // Down to the start of what was said last, never past it, and never again once they scrolled up.
+  useLayoutEffect(() => {
+    const view = body.current, last = view?.querySelector<HTMLElement>(".pc-talk > :nth-last-child(1 of .pc-me, .pc-bot)");
+    if (!view || !last || reached.current === null || view.scrollTop < reached.current - 8) return;
+    view.scrollTop = Math.max(view.scrollTop, last.offsetTop - 12);
+    reached.current = view.scrollTop;
+  }, [talk]);
   useEffect(() => { if (!note) return; const timer = setTimeout(() => setNote(null), 7_000); return () => clearTimeout(timer); }, [note]);
   useEffect(() => {
     if (!target || !read) return;
@@ -145,13 +170,11 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
     reachedCardTarget();
   }, [target, read]);
   const stacked = place.where === "stack";
-  // Emptied just now, the open card says so; a stack with nothing in it goes.
-  const count = items.length, had = useRef(false);
-  if (count) had.current = true;
-  const wanted = read !== null && (count > 0 || (had.current && !stacked));
-  useEffect(() => { shell?.wanted(wanted); if (!count && stacked) had.current = false; }, [shell, wanted, count, stacked]);
+  // Emptied just now, the open card says so while the last one can be taken back, and goes.
+  const count = items.length, wanted = read !== null && (count > 0 || (note !== null && !stacked));
+  useEffect(() => { shell?.wanted(wanted); }, [shell, wanted]);
 
-  const openChat = (one: DeckItem) => (shell ? shell.openChat(one.botId, one.threadId) : onChat?.(one.botId, one.threadId, one.card?.messageId));
+  const openChat = (one: DeckItem, own = one.id === item?.id ? talk?.threadId : undefined) => (shell ? shell.openChat(one.botId, own ?? one.threadId) : onChat?.(one.botId, own ?? one.threadId, own ? undefined : one.card?.messageId));
 
   /** One card leaves and the one under it comes up. */
   const turn = (way: Way, change: () => void) => {
@@ -172,7 +195,7 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
       : big ? [{ transform: "translateY(9px) scale(.965)" }, { transform: "none" }] : [{ transform: `translateX(${way === "next" ? 3 : -3}%)` }, { transform: "none" }],
     { duration: big || way === "back" ? 340 : 200, easing: OUT });
   };
-  const go = (by: number) => { if (count > 1) turn(by > 0 ? "next" : "prev", () => { if (!answer.current) setNote(null); setCurrent(items[(at + by + count) % count]!.id); }); };
+  const go = (by: number) => { if (count > 1) turn(by > 0 ? "next" : "prev", () => { setNote(null); setCurrent(items[(at + by + count) % count]!.id); }); };
   const failed = () => setNote({ text: t("cards.failed") });
   const without = (id: string) => (set: ReadonlySet<string>) => new Set([...set].filter((one) => one !== id));
 
@@ -202,7 +225,11 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
       async () => { took(await submitTodo({ kind: "delete", target: { id } })); await reopen(one)(); });
   };
   const during = (run: () => Promise<unknown>) => { setBusy(true); setNote(null); void run().catch(failed).finally(() => setBusy(false)); };
-  const tell = (one: DeckItem, words: string) => during(async () => { setKept(one); try { await say(one, words); } catch (error) { setDraft(words); throw error; } });
+  const tell = (one: DeckItem, words: string) => {
+    reached.current = body.current?.scrollTop ?? 0;
+    say(one, words).catch(() => { setDrafts((all) => ({ ...all, [one.id]: [words, all[one.id]].filter(Boolean).join("\n") })); failed(); });
+  };
+  const send = (one: DeckItem) => { const words = draft.trim(); if (words && !answering) { setDraft(one.id, ""); tell(one, words); } };
   const hold = (one: DeckItem, words: string) => {
     answer.current?.();
     const end = () => { clearTimeout(timer); answer.current = null; setAnswering(false); setNote(null); };
@@ -211,16 +238,17 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
     setAnswering(true);
     setNote({ text: t("cards.answering", { answer: words }), undo: end });
   };
-  useEffect(() => () => answer.current?.(), []);
+  // Turned to another card, or closed: the answer goes now, for the card it was given on.
+  useEffect(() => () => answer.current?.(), [item?.id]);
   const pick = (one: DeckItem, choice: DeckItem["picks"][number]) => {
     setMenu(null);
-    if (choice.fill) { setDraft(choice.fill); ask.current?.focus(); }
+    if (choice.fill) { setDraft(one.id, choice.fill); ask.current?.focus(); }
     else if (choice.answer) leave(one, "right", t("cards.answered", { answer: choice.label }), () => answerAsk(one, choice.answer!));
     else hold(one, choice.label);
   };
 
   const keys = (event: KeyboardEvent | ReactKeyboardEvent) => {
-    if (menu || (event.target as Element).closest?.("input, textarea")) return;
+    if (menu || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || (event.target as Element).closest?.("input, textarea, select, [role=dialog]")) return;
     if (event.key === "ArrowLeft") go(-1);
     else if (event.key === "ArrowRight") go(1);
   };
@@ -259,17 +287,17 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   }
   const icon = (label: string, press: () => void, child: ReactNode, more: { className?: string; "aria-pressed"?: boolean } = {}) =>
     <button type="button" {...more} className={cn("pc-icon", more.className)} aria-label={label} title={label} onClick={press}>{child}</button>;
-  const asking = Boolean(item?.picks.length && !talk?.lines.length);
+  const asking = Boolean(item?.picks.length && !answered);
   const laters = (one: DeckItem): Choice[] => {
     const hour = new Date(Date.now() + 3_600_000), evening = morning(0, 20);
     return [[t("cards.later.hour"), hour], ...(+evening > Date.now() ? [[t("cards.later.evening"), evening]] : []), [t("cards.tomorrow"), morning(1)], [t("cards.monday"), morning(toMonday())]]
-      .map(([label, until]) => ({ label: label as string, hint: formatTime(+(until as Date)), pick: () => later(one, until as Date) }));
+      .map(([label, until]) => ({ label: label as string, hint: when(+(until as Date)), pick: () => later(one, until as Date) }));
   };
   const days = (one: DeckItem): Choice[] => [[t("cards.today"), morning(0)], [t("cards.tomorrow"), morning(1)], [t("cards.monday"), morning(toMonday())], [t("cards.noDate"), undefined]]
     .map(([label, day]) => ({ label: label as string, hint: day ? new Intl.DateTimeFormat(intlLocale(), { month: "numeric", day: "numeric" }).format(day as Date) : "", pick: () => toTodo(one, label as string, day as Date | undefined) }));
 
   const picks = asking && <div className="pc-picks">{item.picks.map((choice) => <button key={choice.label} type="button" data-fill={choice.fill ? "" : undefined} disabled={busy || answering} onClick={() => pick(item, choice)}>{choice.label}</button>)}</div>;
-  const said = note && <div className="pc-note" role="status"><span>{note.text}</span>{note.undo && <button type="button" onClick={note.undo}><Undo2 size={16} aria-hidden />{t("cards.undo")}</button>}</div>;
+  const told = note && <div className="pc-note" role="status"><span>{note.text}</span>{note.undo && <button type="button" onClick={note.undo}><Undo2 size={16} aria-hidden />{t("cards.undo")}</button>}</div>;
   return (
     <section ref={deck} data-card-deck={shell ? "window" : "panel"} data-held={held ? "" : undefined} aria-label={t("cards.title")} className={cn("pc", shell && "pc-window")} tabIndex={-1} onKeyDown={shell ? undefined : keys}>
       {[3, 2, 1].map((depth) => count > depth && <div key={depth} className="pc-edge" data-depth={depth} data-look={items[(at + depth) % count]!.look} />)}
@@ -289,41 +317,44 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
         {item && <>
           <div className="pc-words"><div ref={body} className="pc-body" dir="auto" tabIndex={0}><WorkspaceFileContext.Provider value={{ enabled: true, threadId: item.threadId }}>
             <Blocks blocks={item.blocks} />
-            {talk && <div className="pc-talk">
-              {talk?.lines.map((line) => (line.role === "user" ? <p key={line.id} className="pc-me">{line.text}</p> : <div key={line.id} className="pc-bot chat-text"><ChatMarkdown text={line.text} /></div>))}
-              {talk?.reply.state === "working" && <>{talk.reply.streaming && <div className="pc-bot chat-text"><ChatMarkdown text={talk.reply.streaming} /></div>}<Working talk={talk} /></>}
-              {talk?.reply.state === "failed" && <p>{t("cards.replyFailed")}</p>}
-              {(talk?.reply.state === "needs-you" || talk?.reply.state === "failed") && <button type="button" className="pc-link" onClick={() => openChat(item)}>{t("cards.openChat")}</button>}
+            {talk && said.length > 0 && <div className="pc-talk">
+              {said.map((line) => (line.mine ? <p key={line.id} className="pc-me">{line.text}{line.queued && <small>{t("cards.queued")}</small>}</p> : <div key={line.id} className="pc-bot chat-text"><ChatMarkdown text={line.text} /></div>))}
+              {talk.streaming && <div className="pc-bot chat-text"><ChatMarkdown text={talk.streaming} /></div>}
+              {(working || talk.sending.some((line) => !line.queued)) && <Working talk={talk} />}
+              {needsYou && <p>{t("cards.needsYou")}</p>}
+              {talk.failed && !working && <p>{t("cards.replyFailed")}</p>}
+              {talk.threadId && <button type="button" className="pc-link" onClick={() => openChat(item)}>{t("cards.openChat")}</button>}
             </div>}
           </WorkspaceFileContext.Provider></div>
           <div className="pc-foot">
-          {card && <form className="pc-ask" onSubmit={(event) => { event.preventDefault(); const words = draft.trim(); if (words && !busy && !answering) { setDraft(""); tell(item, words); } }}>
-            <input ref={ask} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={4_000} placeholder={t("cards.talk")} aria-label={t("cards.talk")} autoComplete="off" />
+          {card && <form className="pc-ask" onSubmit={(event) => { event.preventDefault(); send(item); }}>
+            <textarea ref={ask} rows={1} value={draft} onChange={(event) => setDraft(item.id, event.target.value)} onKeyDown={(event) => { if (sendsMessage(event.nativeEvent, sendKey)) { event.preventDefault(); send(item); } }} placeholder={t("cards.talk")} aria-label={t("cards.talk")} />
             {model && <label className="pc-model" title={`${t("model.simple.model")}: ${model.name}`}><Sparkles size={14} aria-hidden /><span>{model.name}</span>
-              <select aria-label={t("model.simple.model")} value={model.value} disabled={busy || talk?.reply.state === "working"} onChange={(event) => { const { value } = event.target; during(() => model.pick(value)); }}>
+              <select aria-label={t("model.simple.model")} value={model.value} disabled={busy || busyTalk} onChange={(event) => { const { value } = event.target; during(() => model.pick(value)); }}>
                 {!model.value && <option value="" disabled>{model.name}</option>}
                 {model.groups.map((group) => <optgroup key={group.label} label={group.label}>{group.options.map((one) => <option key={one.value} value={one.value}>{one.label}</option>)}</optgroup>)}
               </select></label>}
-            <button type="submit" className="pc-icon" aria-label={t("cards.send")} title={t("cards.send")}><ArrowUp size={16} /></button>
+            {busyTalk && !draft.trim() ? <button type="button" className="pc-icon pc-stop" aria-label={t("cards.stop")} title={t("cards.stop")} onClick={() => void sendStop(api, { type: "interrupt", botId: item.botId, threadId: talk!.threadId }, failed)}><Square size={14} fill="currentColor" /></button>
+              : <button type="submit" className="pc-icon" disabled={!draft.trim() || answering} aria-label={t("cards.send")} title={t("cards.send")}><ArrowUp size={16} /></button>}
           </form>}
           <nav className="pc-acts" aria-label={t("cards.actions")}>
             {card ? <>
-              <button type="button" className="pc-main" data-quiet={asking ? "" : undefined} onClick={() => done(item)}><Check size={16} aria-hidden />{t("cards.done")}</button>
+              <button type="button" className="pc-main" title={t("cards.done.hint")} data-quiet={asking ? "" : undefined} onClick={() => done(item)}><Check size={16} aria-hidden />{t(item.look === "learn" ? "cards.read" : "cards.done")}</button>
               {picks}
               <button type="button" title={t("cards.later")} aria-haspopup="menu" aria-expanded={menu === "later"} onClick={() => setMenu(menu === "later" ? null : "later")}>{t("cards.later")}</button>
               <button type="button" title={t("cards.todo")} aria-haspopup="menu" aria-expanded={menu === "todo"} onClick={() => setMenu(menu === "todo" ? null : "todo")}>{t("cards.todo")}</button>
-              <button type="button" title={t(card.savedAt ? "cards.saved" : "cards.save")} disabled={busy || Boolean(card.savedAt)} onClick={() => during(async () => { await saveToKb(item); await pressCard(item.id, { action: "saved" }); setNote({ text: t("cards.saved.said") }); })}>{t(card.savedAt ? "cards.saved" : "cards.save")}</button>
+              {item.look === "learn" && <button type="button" title={t("cards.save.hint")} disabled={busy || Boolean(card.savedAt)} onClick={() => during(async () => { await saveToKb(item); await pressCard(item.id, { action: "saved" }); setNote({ text: t("cards.saved.said") }); })}>{t(card.savedAt ? "cards.saved" : "cards.save")}</button>}
               <button type="button" title={t("cards.delete")} onClick={() => remove(item)}>{t("common.delete")}</button>
               {menu && <Menu key={menu} label={t(menu === "later" ? "cards.later" : "cards.todo")} choices={menu === "later" ? laters(item) : days(item)} onClose={() => setMenu(null)} />}
             </> : <><button type="button" className="pc-main" data-quiet={asking ? "" : undefined} onClick={() => openChat(item)}><MessageCircle size={16} aria-hidden />{t("cards.openChat")}</button>{picks}</>}
           </nav>
-          {said}
+          {told}
           </div></div>
         </>}
-        {!item && said}
+        {!item && told}
       </div>
       <div ref={fly} />
-      {shell && (["l", "r", "b", "lb", "rb"] as const).map((grip) => <div key={grip} className="pc-grip" data-grip={grip} onPointerDown={grab(grip)} />)}
+      {shell && (["l", "r", "t", "b", "lt", "rt", "lb", "rb"] as const).map((grip) => <div key={grip} className="pc-grip" data-grip={grip} onPointerDown={grab(grip)} />)}
     </section>
   );
 }

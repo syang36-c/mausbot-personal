@@ -14,7 +14,7 @@ export const CARD_MIN = { width: 320 + 2 * CARD_MARGIN, height: 400 + 2 * CARD_M
 export const CARD_SIZE = { width: 420 + 2 * CARD_MARGIN, height: 600 + 2 * CARD_MARGIN };
 export const STACK_SIZE = { width: 88, height: 88 };
 const WHERE = new Set(["card", "stack", "app"]);
-const GRIPS = new Set(["move", "l", "r", "b", "lb", "rb"]);
+const GRIPS = new Set(["move", "l", "r", "t", "b", "lt", "rt", "lb", "rb"]);
 const ID = /^[\w:-]{1,200}$/;
 
 /** `size` at `spot`, moved so that enough of it to take hold of stays on a screen. */
@@ -27,6 +27,13 @@ export function onScreen(spot, size, areas) {
   return { ...best, ...size };
 }
 
+/** Where a card of `size` unfolds from a stack dropped at `spot`: its corner there, all of it on that screen. */
+export function unfolded(spot, size, areas) {
+  const { x, y, width, height } = areas.find((area) => spot.x + STACK_SIZE.width / 2 >= area.x && spot.x + STACK_SIZE.width / 2 < area.x + area.width && spot.y >= area.y - CARD_MARGIN && spot.y < area.y + area.height) ?? areas[0];
+  const within = (value, from, room) => Math.max(from, Math.min(value, from + room));
+  return { x: within(spot.x + STACK_SIZE.width - size.width, x, width - size.width), y: within(spot.y, y, height - size.height) };
+}
+
 /** The bounds a grip dragged by `dx`, `dy` gives a window that had `from`. */
 export function pulled(from, grip, dx, dy) {
   if (grip === "move") return { ...from, x: from.x + dx, y: from.y + dy };
@@ -34,6 +41,7 @@ export function pulled(from, grip, dx, dy) {
   if (grip.startsWith("r")) next.width = Math.max(CARD_MIN.width, from.width + dx);
   if (grip.startsWith("l")) { next.width = Math.max(CARD_MIN.width, from.width - dx); next.x = from.x + from.width - next.width; }
   if (grip.endsWith("b")) next.height = Math.max(CARD_MIN.height, from.height + dy);
+  if (grip.endsWith("t")) { next.height = Math.max(CARD_MIN.height, from.height - dy); next.y = from.y + from.height - next.height; }
   return next;
 }
 
@@ -41,8 +49,8 @@ const point = (value) => (Number.isFinite(value?.x) && Number.isFinite(value?.y)
 
 /** `origin()`: where this computer's own page loads from. `available()`: this computer's own app is at home here.
  * `guard(channel, handler)`: only the app's own page may ask. `page()`: that page, told where the cards are.
- * `reveal()`: brings the app's window up. `openLink(link)`: opens a conversation there. */
-export function createCardWindow({ BrowserWindow, screen, ipcMain, guard, file, origin, available, page, reveal, openLink, openExternal, log = () => {} }) {
+ * `contextMenu(window, params)`: Electron has none of its own. `reveal()`: brings the app's window up. `openLink(link)`: opens a conversation there. */
+export function createCardWindow({ BrowserWindow, screen, ipcMain, guard, file, origin, available, page, reveal, openLink, openExternal, contextMenu, log = () => {} }) {
   let win = null, wanted = false, asked = false, hold = null, waiting = null;
   const saved = (() => { try { return JSON.parse(readFileSync(file, "utf8")) ?? {}; } catch { return {}; } })();
   const kept = {
@@ -113,6 +121,7 @@ export function createCardWindow({ BrowserWindow, screen, ipcMain, guard, file, 
     addTalkPanel(target);
     const web = (link) => { if (/^https?:\/\//i.test(link)) openExternal(link); };
     target.webContents.setWindowOpenHandler(({ url }) => { web(url); return { action: "deny" }; });
+    target.webContents.on("context-menu", (_event, params) => contextMenu(target, params));
     target.webContents.on("will-navigate", (event, url) => { event.preventDefault(); web(url); });
     target.webContents.on("render-process-gone", () => { wanted = false; if (win === target) { target.destroy(); win = null; setTimeout(start, 5_000).unref?.(); } });
     target.on("closed", () => { if (win === target) win = null; });
@@ -120,8 +129,10 @@ export function createCardWindow({ BrowserWindow, screen, ipcMain, guard, file, 
       if (win !== target) return;
       if (channel === "card-window:wanted") {
         wanted = value === true;
+        // Opened while empty, it stayed for their asking; what comes later neither unfolds it nor takes the keyboard.
+        if (wanted) asked = false;
         settle();
-        if (wanted && waiting) { const at = waiting; waiting = null; open(at); }
+        if (wanted && waiting) { target.webContents.send("cards:open", waiting); waiting = null; }
       } else if (channel === "card-window:set") set(value);
       else if (channel === "card-window:open") open(value);
       // On a screen scaled by a fraction Windows gives the size back rounded up, so a size read back grows with each drag.
@@ -135,7 +146,7 @@ export function createCardWindow({ BrowserWindow, screen, ipcMain, guard, file, 
         hold = null;
         if (!to) return;
         const { x, y, width, height } = to;
-        if (kept.where === "stack") kept.stack = { x, y };
+        if (kept.where === "stack") Object.assign(kept, { stack: { x, y }, card: unfolded({ x, y }, kept.size, screen.getAllDisplays().map((display) => display.workArea)) });
         else Object.assign(kept, { card: { x, y }, size: { width, height } }, { stack: null });
         save();
       } else if (channel === "card-window:chat" && ID.test(value?.botId ?? "") && ID.test(value?.threadId ?? "")) {

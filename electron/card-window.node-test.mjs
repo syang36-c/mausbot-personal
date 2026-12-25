@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { CARD_MIN, CARD_SIZE, STACK_SIZE, createCardWindow, onScreen, pulled } from "./card-window.mjs";
+import { CARD_MIN, CARD_SIZE, STACK_SIZE, createCardWindow, onScreen, pulled, unfolded } from "./card-window.mjs";
 
 const AREA = { x: 0, y: 0, width: 1920, height: 1040 };
 
@@ -44,7 +44,7 @@ function setup(t, { available = () => true } = {}) {
   const make = () => createCardWindow({
     BrowserWindow: FakeWindow, ipcMain: { handle: (channel, handler) => { handlers[channel] = handler; } }, guard: (_channel, handler) => handler, file: path.join(dir, "card.json"),
     screen: { getAllDisplays: () => [{ workArea: AREA }], getPrimaryDisplay: () => ({ workArea: AREA }), getCursorScreenPoint: () => cursor, on() {} },
-    origin: () => "http://127.0.0.1:1", available, page: () => ({ isDestroyed: () => false, send: (...args) => calls.page.push(args) }), reveal: () => { calls.reveal++; }, openLink: (link) => calls.links.push(link), openExternal() {},
+    origin: () => "http://127.0.0.1:1", available, page: () => ({ isDestroyed: () => false, send: (...args) => calls.page.push(args) }), reveal: () => { calls.reveal++; }, openLink: (link) => calls.links.push(link), openExternal() {}, contextMenu() {},
   });
   const say = (channel, value) => windows.at(-1).webContents.emit("ipc-message", {}, `card-window:${channel}`, value);
   return { make, windows, handlers, calls, say, point: (x, y) => { cursor = { x, y }; }, saved: () => JSON.parse(readFileSync(path.join(dir, "card.json"), "utf8")) };
@@ -138,4 +138,26 @@ test("a screen that gives the size back rounded up does not make the card grow w
   assert.deepEqual(s.saved().size, CARD_SIZE);
   s.say("grab", "rb"); s.point(-40 + 30, 20); s.say("pull"); s.say("drop");
   assert.deepEqual(s.saved().size, { width: CARD_SIZE.width + 30, height: CARD_SIZE.height + 20 });
+});
+
+test("a card that comes after an empty one was opened neither unfolds the stack nor takes the keyboard, and the window goes with the last", (t) => {
+  const s = setup(t);
+  s.make().start();
+  const [win] = s.windows;
+  let focused = 0;
+  win.focus = () => { focused++; };
+  s.handlers["cards:open"]({}, { cardId: "c1" });
+  assert.equal(win.shown, true);
+  s.say("set", { where: "stack" });
+  focused = 0;
+  s.say("wanted", true);
+  assert.deepEqual([win.bounds.width, focused], [STACK_SIZE.width, 0]);
+  assert.deepEqual(win.sent.at(-1), ["cards:open", { cardId: "c1" }]);
+  s.say("wanted", false);
+  assert.equal(win.shown, false);
+});
+
+test("a stack dragged elsewhere unfolds there, whole on the screen; the top edge sizes it too", () => {
+  assert.deepEqual(unfolded({ x: AREA.x + 10, y: AREA.y + AREA.height - 60 }, CARD_SIZE, [AREA]), { x: AREA.x, y: AREA.y + AREA.height - CARD_SIZE.height });
+  assert.deepEqual(pulled({ x: 0, y: 100, ...CARD_SIZE }, "t", 0, -50), { x: 0, y: 50, width: CARD_SIZE.width, height: CARD_SIZE.height + 50 });
 });

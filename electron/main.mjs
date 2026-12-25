@@ -2718,7 +2718,7 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
   const atHome = () => !desktopRemoteAccess && (homeWindow.current().kind === "computer" || Boolean(homeWindow.profile()));
   cardWindow = createCardWindow({ BrowserWindow, screen, ipcMain, guard: localWorkspaceOnly, file: path.join(app.getPath("userData"), "card-window.json"), origin: rendererOrigin, available: atHome, log: slog,
     page: () => { const page = placePage(); return page?.mainFrame.url.startsWith(`${rendererOrigin()}/`) ? page : null; },
-    reveal: () => { if (!desktopTray?.show()) activateExistingWindow(appWindows()); }, openLink: queueChatLink, openExternal: (url) => void shell.openExternal(externalLinkUrl(url)).catch(() => {}) });
+    reveal: () => { if (!desktopTray?.show()) activateExistingWindow(appWindows()); }, openLink: queueChatLink, contextMenu: showContextMenu, openExternal: (url) => void shell.openExternal(externalLinkUrl(url)).catch(() => {}) });
   if (serverReady) cardWindow.start();
   talk.start({ globalShortcut, screen, prefs: desktopPrefs, remote: () => Boolean(desktopRemoteAccess), away: () => homeWindow.current().kind !== "computer" && !homeWindow.profile(), starting: () => !serverReady, localRequest: localServerRequest, dataDir: () => runningDataDir, origin: rendererOrigin, menuChanged: refreshApplicationMenu });
   if (process.platform === "win32") { kbToast = createKbToast({ BrowserWindow, screen }); kbCapture = installKbCapture({ globalShortcut, clipboard, prefs: desktopPrefs, localServerRequest, toast: text => kbToast.show(text), t: nativeT, log: slog }); }

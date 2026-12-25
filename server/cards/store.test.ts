@@ -3,14 +3,14 @@ import { beforeEach, expect, it } from "vitest";
 
 import { DATA_DIR } from "../config.ts";
 import { closeMessageDb } from "../message-db.ts";
-import { createCards, reportItems } from "./store.ts";
+import { createCards, reportItems, type ReportLeft } from "./store.ts";
 
 const DAY = 86_400_000;
-let at = 0, ids = 0, changes = 0;
-const cards = createCards({ now: () => at, newId: () => `c${++ids}`, changed: () => { changes++; } });
+let at = 0, ids = 0, changes = 0, left: ReportLeft[] = [];
+const cards = createCards({ now: () => at, newId: () => `c${++ids}`, changed: () => { changes++; }, report: (one) => { left.push(one); } });
 beforeEach(() => {
   closeMessageDb(); rmSync(DATA_DIR, { recursive: true, force: true }); mkdirSync(DATA_DIR, { recursive: true });
-  at = 100 * DAY; ids = 0; changes = 0;
+  at = 100 * DAY; ids = 0; changes = 0; left = [];
 });
 
 const DAILY = `今天两条。
@@ -91,8 +91,55 @@ it("closes a question only when they write one of its answers in its chat, and d
   expect(cards.answered("elsewhere", "弃")).toBe(true);
   for (const words of ["这个什么情况", "弃用是什么意思", "留："]) expect(cards.answered("t1", words)).toBe(false);
   expect(titles()).toEqual(["旧问题", "新问题", "要做的事"].sort((a, b) => titles().indexOf(a) - titles().indexOf(b)));
-  expect(cards.answered("t1", "留：用在 autolab")).toBe(true);
+  expect(cards.answered("t1", "留：用在 autolab")).toBe(false);
   expect(titles()).toEqual(["旧问题", "要做的事"]);
   cards.forget("t1");
   expect(cards.view()).toEqual({ cards: [], reports: {} });
+});
+
+it("closes a report's question when its answer is written in the chat, though the report only offered choices", () => {
+  cards.add({ ...source, key: "todo", kind: "act" }, [{ title: "留还是弃", blocks: [], choices: ["留", "弃"] }]);
+  expect(cards.answered("t1", "这篇讲什么")).toBe(false);
+  expect(cards.answered("t1", "弃")).toBe(false);
+  expect(titles()).toEqual([]);
+  expect(cards.answered("t1", "弃")).toBe(true);
+});
+
+it("keeps a card's own conversation, and forgets only that when it is deleted", () => {
+  cards.add(source, reportItems(DAILY, "x"));
+  cards.talkIn("c1", "talk1");
+  expect(cards.view().cards.map((card) => card.talkThreadId)).toEqual(["talk1", undefined]);
+  cards.forget("talk1");
+  expect(cards.card("c1")).toMatchObject({ id: "c1", threadId: "t1" });
+  expect(cards.card("c1")!.talkThreadId).toBeUndefined();
+});
+
+it("says a report is handled once no other card of it waits, and open again after Undo", () => {
+  const daily = { ...source, automationId: "a1" };
+  cards.add(daily, reportItems(DAILY, "x"));
+  cards.change("c1", { action: "done" });
+  cards.change("c2", { action: "deleted" });
+  cards.change("c2", { action: "reopen" });
+  expect(left).toEqual([false, true].map((open) => ({ automationId: "a1", threadId: "t1", messageId: "m1", newest: true, open })));
+  cards.change("c1", { action: "reopen" });
+  expect(left).toHaveLength(2);
+  cards.change("c1", { action: "done" });
+  at += DAY;
+  cards.add({ ...daily, key: "run2", messageId: "m2" }, [{ title: "第二天", blocks: [] }]);
+  cards.change("c2", { action: "done" });
+  expect(left.at(-1)).toMatchObject({ messageId: "m1", newest: false, open: false });
+});
+
+it("counts a card folded away after its week as handled", () => {
+  cards.add({ ...source, automationId: "a1" }, reportItems(DAILY, "x"));
+  cards.change("c1", { action: "later", until: at + 9 * DAY });
+  at += 9 * DAY;
+  cards.change("c1", { action: "done" });
+  expect(left).toMatchObject([{ open: false }]);
+});
+
+it("drops the closing line that asks for an item's number, and keeps a heading's link", () => {
+  const items = reportItems("### 1. [论文甲](https://example.com/p)\n看\n\n### 2. 乙\n合同 500 元，想好了回「同意」再做。\n\n另外两句\n\n想收进知识库回「学 1」，想让我细讲回「讲 1」。", "x");
+  expect(items[0]!.blocks[0]).toEqual({ kind: "text", parts: [{ text: "论文甲", href: "https://example.com/p" }] });
+  expect(items[1]!.blocks.map((block) => block.parts[0]!.text)).toEqual(["合同 500 元，想好了回「同意」再做。", "另外两句"]);
 });

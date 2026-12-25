@@ -24,8 +24,10 @@ export interface PendingCard {
   createdAt: number;
   /** Put off until then. */
   showAt?: number;
-  /** Kept in the knowledge base. */
+  /** Given to the knowledge base's steward. */
   savedAt?: number;
+  /** The card's own conversation, from the first words said about it. */
+  talkThreadId?: string;
 }
 
 export interface CardsView {
@@ -40,6 +42,12 @@ export const LEARN_DAYS = 7;
 /** The start of an answer they have to finish ("Keep: <for what>" gives "Keep: "), null for one that is whole. */
 export const openChoice = (choice: string): string | null => /^(.+?)[<＜〈][^<>＜＞〈〉]*[>＞〉]$/.exec(choice)?.[1] ?? null;
 
+/** `said` gives this choice: "Keep: <for what>" takes words that start as it does, any other the choice itself. */
+export const answersChoice = (said: string, choice: string): boolean => {
+  const open = openChoice(choice);
+  return open === null ? said === choice : said.length > open.length && said.startsWith(open);
+};
+
 /** Where the cards are on the desktop: a window of their own, folded to a small stack, or a panel in the app. */
 export interface CardsPlace { where: "card" | "stack" | "app"; /** Above every other window. */ pinned: boolean }
 /** What to open the cards at. */
@@ -53,7 +61,7 @@ export interface CardsBridge {
   open(target: CardTarget): void;
   onOpen(listener: (target: CardTarget) => void): () => void;
 }
-export type CardGrip = "move" | "l" | "r" | "b" | "lb" | "rb";
+export type CardGrip = "move" | "l" | "r" | "t" | "b" | "lt" | "rt" | "lb" | "rb";
 /** The card window's page: the same, and moving its own window (electron/card-preload.cjs). */
 export interface CardWindowBridge extends CardsBridge {
   /** Whether there is anything to show. */

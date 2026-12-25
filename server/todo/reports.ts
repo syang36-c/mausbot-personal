@@ -76,6 +76,11 @@ export function createTodoReports(deps: { todos: Pick<ReturnType<typeof createTo
       if (held) send("set", held.id, fields, report);
       else send("create", deps.newId(), fields, report, `report:${report.key}:${deps.newId()}`);
     },
+    /** Its cards were all handled, or one was taken back: the automation's newest to-do is ticked or open again. */
+    handled(key: string, done: boolean): void {
+      const latest = durableTransaction((db) => db.prepare("SELECT id, state FROM todos WHERE source_key LIKE ? AND deleted_at IS NULL ORDER BY no DESC LIMIT 1").get(`report:${key}:%`) as { id: string; state: string } | undefined);
+      if (latest?.state === (done ? "open" : "done")) send(done ? "done" : "reopen", latest.id);
+    },
     /** They wrote in the chat: its newest report is what they are answering. Mail waits for its own Done. */
     answered(threadId: string): void {
       const [latest] = open("source_key NOT LIKE 'report:brief:%' AND json_extract(source, '$.thread_id') = ? ORDER BY plan_date DESC, plan_time DESC, no DESC", threadId);

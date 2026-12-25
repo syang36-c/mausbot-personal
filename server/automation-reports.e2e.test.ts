@@ -283,7 +283,7 @@ it("asks the person in the main chat when a run needs them, and their answer the
   expect((await s.messages(s.main)).findLast((message) => message.role === "bot" && message.kind === "text")?.text).toBe("Sent.");
 }, 120_000);
 
-it("leaves a card for each item of a report, one for a question, and closes the question when they answer in the chat", async () => {
+it("leaves a card for each item of a report, one for a question, each talked about in a conversation of its own, and Done settles the report", async () => {
   const s = await server();
   const cards = async () => await s.api("GET", "/api/cards");
   s.script([
@@ -309,9 +309,22 @@ it("leaves a card for each item of a report, one for a question, and closes the 
   await s.settled(ask);
   await s.reported(ask, "posted");
   expect((await cards()).cards.map((card: any) => [card.kind, card.title])).toEqual([["act", "Should I send it?"], ["learn", "Skills: attack"]]);
-  await s.cli("send", "--bot", s.bot.id, "--task", s.main, "--text", "Yes, send it.");
-  await s.cli("wait", "--bot", s.bot.id, "--task", s.main, "--timeout", "20");
-  expect((await cards()).cards.map((card: any) => card.title)).toEqual(["Skills: attack"]);
+
+  const [question, attack] = (await cards()).cards;
+  const { threadId } = await s.api("POST", `/api/cards/${question.id}/talk`);
+  expect(threadId).not.toBe(s.main);
+  expect((await s.api("POST", `/api/cards/${question.id}/talk`)).threadId).toBe(threadId);
+  expect((await s.api("POST", `/api/cards/${attack.id}/talk`)).threadId).not.toBe(threadId);
+  await s.cli("send", "--bot", s.bot.id, "--task", threadId, "--text", "Yes, send it.");
+  await s.cli("wait", "--bot", s.bot.id, "--task", threadId, "--timeout", "20");
+  expect((await s.messages(threadId)).findLast((message) => message.role === "bot" && message.kind === "text")?.text).toBe("Sent.");
+  expect((await s.messages(s.main)).some((message) => message.text === "Sent.")).toBe(false);
+
+  const asking = async () => (await s.messages(s.main)).find((message) => message.id === question.messageId)?.automation?.needsYou;
+  const todo = async () => (await s.api("GET", "/api/todos")).todos.find((one: any) => one.note.includes("Should I send it?"))?.state;
+  expect([(await cards()).cards.length, await asking(), await todo()]).toEqual([2, true, "open"]);
+  await s.api("POST", `/api/cards/${question.id}`, { action: "done" });
+  expect([(await cards()).cards.length, await asking(), await todo()]).toEqual([1, undefined, "done"]);
 }, 120_000);
 
 it("puts the main chat under To review when a run ends on a question, even one past the 2,000 characters a run stores", async () => {

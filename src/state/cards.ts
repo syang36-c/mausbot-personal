@@ -17,12 +17,13 @@ function store<T>(initial: T) {
 }
 
 const list = store<CardsView | null>(null);
-let asked = 0;
+let asked = 0, shown = 0;
 /** A server with no cards (a team's, or an older one) answers with an error, and nothing about cards is drawn. */
 async function read(request: () => Promise<CardsView>): Promise<void> {
   const turn = ++asked;
   const view = await request();
-  if (turn === asked) list.set(view);
+  // An older answer never replaces a newer one, but a press's own list counts even while another read is on its way.
+  if (turn > shown) { shown = turn; list.set(view); }
 }
 const refresh = () => read(() => api<CardsView>("/api/cards")).catch(() => {});
 
