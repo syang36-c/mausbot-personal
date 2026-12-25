@@ -111,7 +111,7 @@ export function EdgePull({ top, botPanel, canOpenBotPanel, captionRoom = 0 }: { 
         onPointerEnter={(event) => { if (event.buttons === 0) armEdge(edge, { x: event.clientX, y: event.clientY }); }}
         onPointerMove={(event) => moveOnEdge(edge, { x: event.clientX, y: event.clientY }, event.buttons)} onPointerLeave={() => disarmEdge(edge)}
         // A touch screen has no cursor to rest on an edge: there the zones would only take taps meant for what is under them.
-        className={cn("fixed z-[45] pointer-coarse:hidden", ZONE[edge], shown && "pointer-events-none")} />;
+        className={cn("fixed z-[45] pointer-coarse:hidden", ZONE[edge], (shown || (edge === "right" && !canOpenBotPanel)) && "pointer-events-none")} />;
     })}
     {edges.map((edge) => <div key={edge} aria-hidden="true" data-edge-line={edge} className={cn(GLOW, LINE[edge], pull.arming === edge ? "opacity-100" : "opacity-0")} />)}
   </>;

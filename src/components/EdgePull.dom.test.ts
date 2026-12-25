@@ -22,12 +22,12 @@ afterEach(async () => {
   closeEdges(); vi.useRealTimers(); vi.unstubAllGlobals();
 });
 
-async function show(props: { botPanel?: boolean; top?: boolean } = {}) {
+async function show(props: { botPanel?: boolean; top?: boolean; canOpenBotPanel?: boolean } = {}) {
   const value = { state: initialState, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
   await act(async () => root.render(createElement(StoreContext.Provider, { value },
     createElement("aside", { "data-sidebar-root": "" }, createElement(KeepOpen, { edge: "left" })),
     createElement("main", { id: "chat" }),
-    createElement(EdgePull, { top: props.top ?? true, botPanel: props.botPanel ?? false, canOpenBotPanel: true }))));
+    createElement(EdgePull, { top: props.top ?? true, botPanel: props.botPanel ?? false, canOpenBotPanel: props.canOpenBotPanel ?? true }))));
 }
 const zone = (edge: string) => container.querySelector<HTMLElement>(`[data-edge-zone="${edge}"]`)!;
 const line = (edge: string) => container.querySelector<HTMLElement>(`[data-edge-line="${edge}"]`)!;
@@ -35,6 +35,14 @@ const rest = async (edge: string) => { await act(async () => { zone(edge).dispat
 const wait = async (ms: number) => { await act(async () => { vi.advanceTimersByTime(ms); }); };
 const moveOnto = async (target: Element) => { await act(async () => { target.dispatchEvent(new PointerEvent("pointermove", { bubbles: true })); }); };
 const press = async (init: KeyboardEventInit) => { await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { cancelable: true, ...init })); }); };
+
+it("leaves the right edge to the page when no bot's chat is on screen", async () => {
+  await show({ canOpenBotPanel: false });
+  expect(zone("right").className).toContain("pointer-events-none");
+  expect(zone("left").className).not.toContain("pointer-events-none");
+  await show();
+  expect(zone("right").className).not.toContain("pointer-events-none");
+});
 
 it("the cursor resting on the left edge shows a faint line, then pulls the sidebar in; it goes a moment after the cursor leaves it", async () => {
   await show();
