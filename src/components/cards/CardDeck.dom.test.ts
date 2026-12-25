@@ -232,6 +232,17 @@ it("deletes a card, and Undo brings it back", async () => {
   expect(title()).toBe("Card two");
 });
 
+it("offers no saving of a page the knowledge base already has, and does when a link leads elsewhere", async () => {
+  const page = { text: "Page", href: "file:///mnt/c/Users/me/kb/wiki/page.md" }, outside = { text: "Paper", href: "https://www.example.com/a" };
+  view = { ...view, cards: [card("kept", { blocks: [{ kind: "text", parts: [page] }] }), card("new", { blocks: [{ kind: "text", parts: [page, outside] }] })] };
+  await again("kept");
+  const offers = () => [...face().querySelectorAll(".pc-acts button")].map((one) => one.textContent).includes(t("cards.save"));
+  await turnTo("Card kept");
+  expect(offers()).toBe(false);
+  await turnTo("Card new");
+  expect(offers()).toBe(true);
+});
+
 it("opens a file its report links to", async () => {
   view = { cards: [card("file", { kind: "act", blocks: [{ kind: "text", parts: [{ text: "a.md", href: "file:///kb/a.md" }] }] })], reports: {} };
   await act(async () => root.render(createElement(CardDeck, { key: "file" })));

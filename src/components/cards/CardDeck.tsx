@@ -23,7 +23,7 @@ import { ChatMarkdown } from "../ChatMarkdown";
 import { InlineFileCodeChip, WorkspaceFileContext, WorkspaceLocalFileLink } from "../herdr/UniversalFilePreview";
 import { NowCard } from "../NowCard";
 import { TurnPresence } from "../TurnPresence";
-import { answerAsk, plainText, saveToKb, useDeckItems, useTalkModel, useTalks, type DeckItem, type Talk } from "./deck";
+import { answerAsk, guessAlreadyKept, plainText, saveToKb, useDeckItems, useTalkModel, useTalks, type DeckItem, type Talk } from "./deck";
 import "./card.css";
 
 /** What is said to a bot cannot be taken back, so an answer waits this long for Undo before it goes. */
@@ -343,7 +343,7 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
               {picks}
               <button type="button" title={t("cards.later")} aria-haspopup="menu" aria-expanded={menu === "later"} onClick={() => setMenu(menu === "later" ? null : "later")}>{t("cards.later")}</button>
               <button type="button" title={t("cards.todo")} aria-haspopup="menu" aria-expanded={menu === "todo"} onClick={() => setMenu(menu === "todo" ? null : "todo")}>{t("cards.todo")}</button>
-              {item.look === "learn" && <button type="button" title={t("cards.save.hint")} disabled={busy || Boolean(card.savedAt)} onClick={() => during(async () => { await saveToKb(item); await pressCard(item.id, { action: "saved" }); setNote({ text: t("cards.saved.said") }); })}>{t(card.savedAt ? "cards.saved" : "cards.save")}</button>}
+              {item.look === "learn" && !guessAlreadyKept(item) && <button type="button" title={t("cards.save.hint")} disabled={busy || Boolean(card.savedAt)} onClick={() => during(async () => { await saveToKb(item); await pressCard(item.id, { action: "saved" }); setNote({ text: t("cards.saved.said") }); })}>{t(card.savedAt ? "cards.saved" : "cards.save")}</button>}
               <button type="button" title={t("cards.delete")} onClick={() => remove(item)}>{t("common.delete")}</button>
               {menu && <Menu key={menu} label={t(menu === "later" ? "cards.later" : "cards.todo")} choices={menu === "later" ? laters(item) : days(item)} onClose={() => setMenu(null)} />}
             </> : <><button type="button" className="pc-main" data-quiet={asking ? "" : undefined} onClick={() => openChat(item)}><MessageCircle size={16} aria-hidden />{t("cards.openChat")}</button>{picks}</>}

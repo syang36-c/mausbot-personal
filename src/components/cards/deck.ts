@@ -228,6 +228,12 @@ export function useTalkModel(botId: string, threadId: string, open: () => Promis
 export const answerAsk = (item: DeckItem, answer: CardResponse) =>
   api(`/api/threads/${encodeURIComponent(item.threadId)}/respond`, { method: "POST", body: JSON.stringify({ requestId: item.requestId, ...answer }) });
 
+/** Whether every page the card links to is already in the knowledge base, told by the folders the pages are in. */
+export const guessAlreadyKept = (item: DeckItem) => {
+  const links = item.blocks.flatMap((block) => block.parts.flatMap((part) => part.href ?? []));
+  return links.length > 0 && links.every((href) => /^file:.*\/kb\/wiki\/[^/]+\.md$/.test(href));
+};
+
 /** Gives the card, with who said it and when, to the knowledge base's steward to file; its links are kept. */
 export const saveToKb = (item: DeckItem) => api(`/api/kb/inbox?name=${encodeURIComponent(`${item.title.replace(/[\\/:*?"<>|\n]+/g, " ").trim().slice(0, 80) || "card"}.md`)}`,
   { method: "POST", headers: { "content-type": "text/markdown" }, body: `# ${item.title}\n\n${item.from} · ${new Date(item.at).toISOString().slice(0, 10)}\n\n${plainText(item)}\n` });
