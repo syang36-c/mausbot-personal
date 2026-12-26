@@ -186,7 +186,8 @@ export function ExternalAgentCenterView({
     () => (activeDocId ? visibleDocs.find((d) => d.id === activeDocId) ?? null : null),
     [visibleDocs, activeDocId],
   );
-  const [chatTerminals, setChatTerminals] = useState(() => new Set<string>());
+  /** Terminals shown the other way than they open: a coordinator opens on its page, any other on its screen. */
+  const [flippedTerminals, setFlippedTerminals] = useState(() => new Set<string>());
   const loneAgent = !activeTab && activeAgent?.source === "herdr" ? activeAgent : null;
   const [loneIds, setLoneIds] = useState({ agentId: "", tab: "", pane: "" });
   if (loneAgent && loneIds.agentId !== loneAgent.id) setLoneIds({ agentId: loneAgent.id, tab: makeLocalId("tab"), pane: makeLocalId("pane") });
@@ -203,8 +204,9 @@ export function ExternalAgentCenterView({
   }, [activeSpace, activeTab, openTab]);
   const syntheticTab = useMemo<HerdrTab | null>(() => openTab && !restoring ? {
     ...openTab, root: mapPaneNodeLeaves(openTab.root, leaf =>
-      leaf.terminalId && chatTerminals.has(leaf.terminalId) ? { ...leaf, viewMode: "chat" } : leaf),
-  } : openTab, [openTab, chatTerminals, restoring]);
+      leaf.terminalId && flippedTerminals.has(leaf.terminalId) !== Boolean(agentsByTerminal.get(leaf.terminalId)?.coordinator)
+        ? { ...leaf, viewMode: "chat" } : leaf),
+  } : openTab, [openTab, flippedTerminals, agentsByTerminal, restoring]);
   const isWorkspaceMode = Boolean(activeSpace || activeAgent?.source === "herdr");
   const workbench = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ width: 0, height: 0 });
@@ -603,14 +605,14 @@ export function ExternalAgentCenterView({
       const pane = openTab && findHerdrPane(openTab.root, paneId);
       const terminal = pane?.kind === "leaf" && pane.terminalId;
       if (!terminal) return;
-      setChatTerminals(prev => {
+      setFlippedTerminals(prev => {
         const next = new Set(prev);
-        if (mode === "chat") next.add(terminal);
+        if ((mode === "chat") !== Boolean(agentsByTerminal.get(terminal)?.coordinator)) next.add(terminal);
         else next.delete(terminal);
         return next;
       });
     },
-    [openTab],
+    [openTab, agentsByTerminal],
   );
   const handleCommitSplitRatio = useCallback(
     async (splitId: string, ratio: number) => {

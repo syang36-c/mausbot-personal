@@ -39,6 +39,7 @@ import {
   type ExternalAgentUpdatedEvent,
   type ExternalDesktopProvidersConfig,
 } from "../../shared/external-agents.ts";
+import { COORDINATOR_ENGINES } from "../../shared/herdr-workspace-types.ts";
 import type {
   HerdrCreateSpaceRequest,
   HerdrCreateWorktreeRequest,
@@ -363,6 +364,7 @@ export function createExternalAgentsRoutes(
       if (path === "/api/external-agents/spaces" && method === "POST") {
         if (!host.createSpace) return json(res, 501, { error: "Spaces unavailable." });
         const body = ((await readBody(req)) ?? {}) as HerdrCreateSpaceRequest;
+        if (body.coordinator !== undefined && !COORDINATOR_ENGINES.includes(body.coordinator)) return json(res, 400, { error: "Unknown coordinator AI." });
         return json(res, 200, { space: await host.createSpace(body) });
       }
       const spaceItemMatch = /^\/api\/external-agents\/spaces\/(.+)$/.exec(path);

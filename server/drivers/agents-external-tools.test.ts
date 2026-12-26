@@ -58,6 +58,19 @@ describe("external_agents Chief MCP tool & internal route", () => {
             canKeys: false,
             canInterrupt: false,
           },
+          {
+            id: "herdr:wsl:t5",
+            source: "herdr",
+            machine: "wsl",
+            program: "claude",
+            title: "Waiting coordinator",
+            attention: "blocked",
+            coordinator: true,
+            updatedAt: "2026-11-26T10:00:00Z",
+            canSend: true,
+            canKeys: true,
+            canInterrupt: true,
+          },
         ],
       })),
       readDetail: vi.fn(async (id: string): Promise<ExternalAgentDetail | null> =>
@@ -130,9 +143,10 @@ describe("external_agents Chief MCP tool & internal route", () => {
 
     const activeList = await invoke("maus", { action: "list" });
     expect(activeList.status).toBe(200);
-    expect(String(activeList.payload.text)).toContain("1 shown (1 inactive historical hidden");
+    expect(String(activeList.payload.text)).toContain("2 shown (1 inactive historical hidden");
     expect(String(activeList.payload.text)).toContain("[herdr:wsl:t2n]");
     expect(String(activeList.payload.text)).toContain("project=OpenMontage");
+    expect(String(activeList.payload.text)).toMatch(/\[herdr:wsl:t5\][^\n]*coordinator of its space[^]*\[herdr:wsl:t2n\]/);
     expect(String(activeList.payload.text)).not.toContain("sp62a26465acceaf5f122ba692590571c1");
 
     const fullList = await invoke("chief", { action: "list", active_only: false });

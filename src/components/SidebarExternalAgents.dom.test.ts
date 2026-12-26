@@ -298,8 +298,9 @@ describe("a space's agent row", () => {
     await act(async () => trigger.click());
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     await act(async () => upsertExternalAgentSnapshot({ ...agent, attention: "working", updatedAt: "2026-12-11T10:05:00Z" }));
-    const close = document.body.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]')!;
-    expect(document.activeElement).toBe(close);
+    const items = document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]');
+    expect(document.activeElement).toBe(items[0]);
+    const close = [...items].at(-1)!;
     await act(async () => close.click());
     expect(document.body.textContent).toContain("关闭正在工作的智能体？");
     expect(fixture.api.mock.calls.some(([path]) => String(path).endsWith("/close"))).toBe(false);
@@ -320,9 +321,37 @@ it("keeps the row and the pane when closing a terminal fails", async () => {
   });
   await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull());
   await act(async () => host.querySelector<HTMLButtonElement>(`[data-sidebar-external-agent="${agent.id}"] ~ [aria-haspopup="menu"]`)!.click());
-  await act(async () => document.body.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]')!.click());
+  await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].at(-1)!.click());
+  await vi.waitFor(() => expect(fixture.api.mock.calls.some(([path]) => String(path).endsWith("/close"))).toBe(true));
   await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull());
   expect(fixture.api.mock.calls.some(([path, init]) => String(path).startsWith("/api/external-agents/spaces/") && init?.method === "PUT")).toBe(false);
+});
+
+it("makes a terminal the coordinator in place of the former one, and leaves both as they were when it cannot be told", async () => {
+  const former = { ...agent, id: "herdr:wsl:t8", terminalId: "wsl/t8", attention: "idle" as const, coordinator: true };
+  const quiet = { ...agent, attention: "idle" as const };
+  let refuse = true;
+  fixture.api.mockImplementation(async (path: string) => {
+    if (path === "/api/external-agents") return { agents: [quiet, former], herdrConnected: true };
+    if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
+    if (path === "/api/external-agents/machines") return { machines: [] };
+    if (path.endsWith("/send") && refuse) throw new Error("waiting for an answer");
+    return null;
+  });
+  await act(async () => root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" })));
+  await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull());
+  const roles = () => fixture.api.mock.calls.filter(([path]) => String(path).endsWith("/label"))
+    .map(([path, init]) => [decodeURIComponent(String(path).split("/")[3]!), JSON.parse(String(init?.body)).labels["herdr.role"]]);
+  const make = async () => {
+    await act(async () => host.querySelector<HTMLButtonElement>(`[data-sidebar-external-agent="${agent.id}"] ~ [aria-haspopup="menu"]`)!.click());
+    await act(async () => document.body.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]')!.click());
+  };
+  await make();
+  await vi.waitFor(() => expect(roles()).toEqual([[agent.id, "coordinator"], [agent.id, ""]]));
+  refuse = false;
+  fixture.api.mockClear();
+  await make();
+  await vi.waitFor(() => expect(roles()).toEqual([[agent.id, "coordinator"], [former.id, ""]]));
 });
 
 it("starts Windows Antigravity in the selected Herdr space", async () => {

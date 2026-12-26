@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { setLocale } from "@/lib/i18n";
 import { initialState, StoreContext, type AppState, type Bot } from "@/state/store";
-import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
+import { COORDINATOR_BRIEF, type ExternalAgentRecord, type ExternalAgentStep } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 import {
   AgentBrandIcon, agentBrandLabel, extractSpaceGlyph,
@@ -147,6 +147,19 @@ describe("UnifiedTranscriptView", () => {
       timestamp: "2026-11-28T01:05:35Z",
     },
   ];
+
+  it("shows another terminal's message as its letter, and hides exit notices and the coordinator's brief", () => {
+    const steps = [
+      COORDINATOR_BRIEF,
+      "已就绪。",
+      `<hc from="t3ab count-docs" terminal="t3ab">66 files\nchecked</hc>`,
+      "<hc>t3s3 wait-docs exited (exit 0).</hc>",
+      "继续",
+    ].map((text, index) => ({ index, role: text === "已就绪。" ? "assistant" as const : "user" as const, summary: text, text }));
+    const blocks = buildUnifiedTranscriptBlocks(steps);
+    expect(blocks.map((block) => block.kind)).toEqual(["letter", "user"]);
+    expect(blocks[0]).toMatchObject({ from: "t3ab count-docs", text: "66 files\nchecked" });
+  });
 
   it("groups user, activity_group, and assistant blocks while preserving timestamps and stripping XML", () => {
     const blocks = buildUnifiedTranscriptBlocks(sampleSteps);

@@ -190,7 +190,7 @@ export function HerdrWorkspaceHeader({
               ?? leaves.find(leaf => leaf.id === focusedPaneByTab?.[tab.id]);
             const leadAgent = agentsById.get(preferred?.agentId ?? "") ?? agentsByTerminal.get(preferred?.terminalId ?? "") ?? tabAgents[0];
             const dragAgent = activeSpace && leaves.length === 1 && leadAgent?.terminalId ? leadAgent : null;
-            const tabTitle = (tab.named && tab.title) || leadAgent?.title || tab.title || "Terminal";
+            const tabTitle = (leadAgent?.coordinator && t("externalAgents.coordinator.name")) || (tab.named && tab.title) || leadAgent?.title || tab.title || "Terminal";
             return (
               <div
                 key={tab.id}

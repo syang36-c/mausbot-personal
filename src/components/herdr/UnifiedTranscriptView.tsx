@@ -2,7 +2,7 @@ import {
   Fragment, useCallback, useEffect, useId, useMemo, useRef, useState,
   type FormEvent, type KeyboardEvent,
 } from "react";
-import { AlertCircle, ArrowUp, ChevronRight, Square } from "lucide-react";
+import { AlertCircle, ArrowUp, ChevronDown, ChevronRight, Square } from "lucide-react";
 import { AttachmentThumbnail, imageGalleryLayout, LazyAttachmentPreviewDialog } from "@/components/AttachmentPreview";
 import { ChatMarkdown } from "@/components/ChatMarkdown";
 import { JumpToLatestButton } from "@/components/JumpToLatestButton";
@@ -24,7 +24,7 @@ import { imeComposing } from "@/lib/send-key";
 import { useColorUserBubbles } from "@/lib/user-bubble-preference";
 import { userBubbleStyle } from "@/lib/user-bubble-tone";
 import { formatTime } from "@/state/store";
-import type { ExternalAgentRecord, ExternalAgentStep, ExternalAgentToolCall } from "../../../shared/external-agents";
+import { COORDINATOR_BRIEF, type ExternalAgentRecord, type ExternalAgentStep, type ExternalAgentToolCall } from "../../../shared/external-agents";
 import { extractBlockedPrompt, type ExternalAgentPromptOption } from "../../../shared/prompt-options";
 import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
 import { openFileReferenceMenu, openFileReferenceOnClick, useWorkspaceFileContext } from "./UniversalFilePreview";
@@ -175,6 +175,7 @@ export function mergeToolCallAndResultDetail(
 export type UnifiedTranscriptBlock =
   | { kind: "user"; index: number; text: string; timestamp?: string; images?: string[] }
   | { kind: "assistant"; index: number; text: string; timestamp?: string }
+  | { kind: "letter"; index: number; from: string; text: string; timestamp?: string }
   | { kind: "activity_group"; startIndex: number; totalCount: number; toolsLabel: string; steps: ActivityItem[] };
 
 interface ActivityItem { index: number; label: string; detail: string; filePath?: string; images?: string[] }
@@ -244,7 +245,9 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
     }
   };
 
+  let gettingReady = false;
   for (const step of steps) {
+    if (gettingReady && step.role !== "user") continue;
     const sourceRaw = String(step.content || step.summary || "").trim();
     if (/^<task-notification>/i.test(sourceRaw)) {
       const group = ensureActivityGroup(step.index);
@@ -263,7 +266,19 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
     const isPureToolCall = step.role === "assistant" && ((!step.content?.trim() && hasToolCalls) || Boolean(toolPrefixMatch));
 
     if (step.role === "user") {
+      const letter = /^<hc(?: from="([^"]*)")?[^>]*>([\s\S]*?)(?:<\/hc>)?$/.exec(rawText);
+      const said = (letter ? letter[2]! : rawText).trim();
+      if (said === COORDINATOR_BRIEF) {
+        gettingReady = blocks.length === 0;
+        continue;
+      }
+      gettingReady = false;
+      if (letter && !letter[1]) continue;
       pendingToolQueue = [];
+      if (letter) {
+        blocks.push({ kind: "letter", index: step.index, from: letter[1]!, text: said, timestamp: step.timestamp });
+        continue;
+      }
       if (rawText || step.images) blocks.push({ kind: "user", index: step.index, text: rawText, timestamp: step.timestamp, ...(step.images ? { images: step.images } : {}) });
       continue;
     }
@@ -501,6 +516,29 @@ function UserMessageRow({
   );
 }
 
+/** A message another terminal sent here with `hc send`. */
+function LetterRow({ block, senderTitle }: {
+  block: Extract<UnifiedTranscriptBlock, { kind: "letter" }>; senderTitle?: (address: string) => string | undefined;
+}) {
+  const [open, setOpen] = useState(false);
+  const [address = "", ...name] = block.from.split(" ");
+  const sender = senderTitle?.(address) || name.join(" ") || address;
+  const clock = formatStepClock(block.timestamp);
+  return (
+    <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}
+      className="flex w-full max-w-(--chat-prose-max) flex-col gap-0.5 rounded-xl border border-hairline/65 bg-raised/30 px-3 py-2 text-start transition-colors duration-[120ms] hover:bg-raised/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none">
+      <span className="flex w-full items-center justify-between gap-2 text-[12px] leading-4 text-ink-tertiary">
+        <span dir="auto" className="truncate font-medium text-ink-secondary">{sender}</span>
+        <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+          {clock}
+          <ChevronDown size={12} aria-hidden="true" className={cn("transition-transform duration-150 motion-reduce:transition-none", open && "rotate-180")} />
+        </span>
+      </span>
+      <span dir="auto" className={cn("w-full whitespace-pre-wrap text-[13px] leading-[18px] text-ink [overflow-wrap:anywhere]", !open && "line-clamp-2")}>{block.text}</span>
+    </button>
+  );
+}
+
 function AssistantMessageRow({ block }: { block: Extract<UnifiedTranscriptBlock, { kind: "assistant" }> }) {
   const clock = formatStepClock(block.timestamp);
   return (
@@ -523,6 +561,8 @@ export interface UnifiedTranscriptViewProps {
   error?: string | null;
   busyAction?: string | null;
   bubbleColor?: MausColor;
+  /** The title of the terminal at an `hc` address, for a message that came from it. */
+  senderTitle?: (address: string) => string | undefined;
   onSendMessage: (text: string, options?: { force?: boolean }) => Promise<void> | void;
   onSendKeys?: (keys: string[]) => Promise<void> | void;
   onInterrupt?: () => Promise<void> | void;
@@ -541,7 +581,7 @@ export function UnifiedTranscriptView(props: UnifiedTranscriptViewProps) {
 }
 
 function ConversationTranscript({
-  agent, steps, screenText, error, busyAction = null, bubbleColor = "chrome",
+  agent, steps, screenText, error, busyAction = null, bubbleColor = "chrome", senderTitle,
   onSendMessage, onSendKeys, onInterrupt, onSwitchToTerminal, onOpenSwarm, hideComposer = false, className,
 }: UnifiedTranscriptViewProps) {
   const advanced = useAdvancedMode();
@@ -675,11 +715,12 @@ function ConversationTranscript({
           {blocks.length > 0 ? (
             blocks.map((block, idx) => {
               if (block.kind === "user") return <UserMessageRow agentId={agent.id} key={`u-${block.index}`} block={block} join={joins[idx] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
+              if (block.kind === "letter") return <LetterRow key={`l-${block.index}`} block={block} senderTitle={senderTitle} />;
               if (block.kind === "assistant") return <AssistantMessageRow key={`a-${block.index}`} block={block} />;
               return <ActivityDisclosure agentId={agent.id} key={`g-${block.startIndex}`} block={block} defaultOpen={false} live={idx === blocks.length - 1 && agent.attention === "working"} onOpenSwarm={onOpenSwarm} />;
             })
           ) : (
-            <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t("externalAgents.noSteps")}</div>
+            <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t(agent.coordinator ? "externalAgents.coordinator.empty" : "externalAgents.noSteps")}</div>
           )}
 
           {agent.attention === "working" && <div className="py-1 ps-1"><WorkingDots /></div>}

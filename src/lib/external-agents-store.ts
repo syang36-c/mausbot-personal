@@ -33,6 +33,7 @@ export const EXTERNAL_ATTENTION_PRIORITY: Record<ExternalAgentAttention, number>
 const UUID_LIKE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function compareExternalAgents(a: ExternalAgentRecord, b: ExternalAgentRecord): number {
+  if (a.coordinator !== b.coordinator) return a.coordinator ? -1 : 1;
   const liveDiff = Number(isLiveExternalAgent(b)) - Number(isLiveExternalAgent(a));
   if (liveDiff !== 0) return liveDiff;
   const attDiff = EXTERNAL_ATTENTION_PRIORITY[a.attention] - EXTERNAL_ATTENTION_PRIORITY[b.attention];
@@ -71,6 +72,7 @@ export function compactSidebarRowTitle(
   agent: ExternalAgentRecord,
   folder: string | null,
 ): string {
+  if (agent.coordinator) return t("externalAgents.coordinator.name");
   const base = cleanExternalAgentTitle(agent);
   const placeholder = /^(\S+) \((?:[\w.-]+\/)?(t\d[0-9a-z]*)\)$/.exec(base);
   const isPlaceholder = placeholder !== null
@@ -116,7 +118,7 @@ export interface AgentDisplayInfo {
 
 /** Humanized display metadata with zero raw wsl/sp... or UUID hashes. */
 export function formatAgentDisplay(agent: ExternalAgentRecord, advanced: boolean): AgentDisplayInfo {
-  const title = cleanExternalAgentTitle(agent);
+  const title = agent.coordinator ? t("externalAgents.coordinator.name") : cleanExternalAgentTitle(agent);
   const folder = projectFolderForAgent(agent);
   const placeLabel =
     agent.source === "agy-desktop"
@@ -264,12 +266,12 @@ function needsLook(agent: Pick<ExternalAgentRecord, "attention">): boolean {
   return agentMark(agent) !== null;
 }
 
-export function visibleSpaceSessions<T extends Pick<ExternalAgentRecord, "id" | "attention">>(
+export function visibleSpaceSessions<T extends Pick<ExternalAgentRecord, "id" | "attention" | "coordinator">>(
   sessions: readonly T[],
   selectedId: string | null,
   limit: number,
 ): T[] {
-  const pinned = (agent: T) => agent.id === selectedId || needsLook(agent);
+  const pinned = (agent: T) => agent.coordinator || agent.id === selectedId || needsLook(agent);
   let room = limit - sessions.filter(pinned).length;
   return sessions.filter((agent) => {
     if (pinned(agent)) return true;

@@ -69,6 +69,8 @@ export interface ExternalAgentRecord {
   /** The Antigravity conversation coordinates a swarm; `/api/external-agents/:id/swarm` reads it. */
   hasSwarm?: boolean;
   tab?: string;
+  /** The terminal that talks requirements with the person and hands the space's work to the others. */
+  coordinator?: boolean;
   cols?: number;
   rows?: number;
   keep?: boolean;
@@ -356,6 +358,9 @@ export interface ExternalAgentUpdatedEvent {
   removedId?: string;
   at: string;
 }
+
+/** What makes an open terminal its space's coordinator, worded as the `coordinator-*` herdr templates open with it. */
+export const COORDINATOR_BRIEF = "Read ~/.config/herdr-core/coordinator.md in full and work by it. Reply in one line that you are ready.";
 
 const RAW_HASH_LABEL_RE =
   /^(?:(?:wsl|win32)[/:])?(?:sp[0-9a-f]{10,}|t[0-9][0-9a-z]{0,5}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;

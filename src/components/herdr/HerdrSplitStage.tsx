@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { StatusMark } from "@/components/StatusMark";
 import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
+import { CoordinatorPage } from "@/components/herdr/CoordinatorPage";
 import { HerdrTerminalPane } from "@/components/herdr/HerdrTerminalPane";
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { SidebarPopoverMenu } from "@/components/SidebarPopoverMenu";
@@ -192,6 +193,7 @@ function LeafPaneView({
   busyAction,
   error,
   bubbleColor,
+  senderTitle,
   onFocus,
   onMinimumSize,
   onSplitRight,
@@ -216,6 +218,7 @@ function LeafPaneView({
   busyAction: string | null;
   error: string | null;
   bubbleColor?: MausColor;
+  senderTitle: (address: string) => string | undefined;
   onFocus: () => void;
   onMinimumSize: (size: PaneSize) => void;
   onSplitRight: (() => void) | undefined;
@@ -286,61 +289,76 @@ function LeafPaneView({
     { label: t("window.minimize"), icon: Minus, run: onMinimize },
     { label: t("externalAgents.closeTerminal"), icon: Trash2, run: onClose, danger: true },
   ];
+  const drag = {
+    draggable: agent?.source === "herdr" && Boolean(agent.terminalId),
+    onDragStart: (e: DragEvent) => { if (agent) startHerdrPaneDrag(e, agent); },
+    onDragEnd: endHerdrPaneDrag,
+  };
+  const controls = (
+    <>
+      <div className="hidden shrink-0 items-center gap-0.5 @[360px]:flex">
+        {actions.map(({ label, icon: Icon, run, danger, pressed }) => run && (
+          <button key={label} type="button" onClick={run} title={label} aria-label={label} aria-pressed={pressed}
+            className={cn("flex size-6 items-center justify-center rounded text-ink-tertiary transition-colors",
+              danger ? "hover:bg-danger/10 hover:text-danger" : "hover:bg-raised hover:text-ink")}>
+            <Icon size={13} aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+      <div className="shrink-0 @[360px]:hidden">
+        <SidebarPopoverMenu ariaLabel={t("externalAgents.pane.actions")} triggerTitle={t("externalAgents.pane.actions")}
+          placement="below" align="end" triggerClassName="ui-icon-button size-6"
+          renderTrigger={() => <MoreHorizontal size={14} aria-hidden="true" />}
+          items={actions.flatMap(({ label, icon: Icon, run }) => run
+            ? [{ key: label, label, icon: <Icon size={13} aria-hidden="true" />, onSelect: run }] : [])} />
+      </div>
+    </>
+  );
+  const transcript = (
+    <UnifiedTranscriptView
+      agent={fallbackAgent}
+      steps={detail?.steps ?? []}
+      screenText={detail?.screenText}
+      error={error}
+      busyAction={busyAction}
+      bubbleColor={bubbleColor}
+      senderTitle={senderTitle}
+      onSendMessage={onSendMessage}
+      onSendKeys={onSendKeys}
+      onInterrupt={onInterrupt}
+      onSwitchToTerminal={canStreamPty && onToggleViewMode ? () => onToggleViewMode("terminal") : undefined}
+      className="min-h-0 flex-1"
+    />
+  );
   return (
     <div
       onMouseDown={onFocus}
       className={cn(
-        "flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border bg-app transition-colors",
-        focused ? "border-focus ring-1 ring-focus/30" : "border-edge",
+        "@container flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border bg-app transition-colors",
+        focused && !agent?.coordinator ? "border-focus ring-1 ring-focus/30" : "border-edge",
       )}
     >
-      <div
-        draggable={agent?.source === "herdr" && Boolean(agent.terminalId)}
-        onDragStart={(e) => { if (agent) startHerdrPaneDrag(e, agent); }}
-        onDragEnd={endHerdrPaneDrag}
-        className="@container flex h-8 shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5 select-none">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <AgentBrandIcon program={fallbackAgent.program} source={fallbackAgent.source} size={14} className="shrink-0" />
-          <span dir="auto" className="truncate text-[12px] font-medium text-ink">
-            {title}
-          </span>
-          {cwd && (
-            <span className="hidden truncate font-mono text-[11px] @[480px]:inline text-ink-tertiary">
-              {shortenAgentHomePath(cwd) ?? cwd}
-            </span>
-          )}
-        </div>
-        <div className="hidden shrink-0 items-center gap-0.5 @[360px]:flex">
-          {actions.map(({ label, icon: Icon, run, danger, pressed }) => run && (
-            <button key={label} type="button" onClick={run} title={label} aria-label={label} aria-pressed={pressed}
-              className={cn("flex size-6 items-center justify-center rounded text-ink-tertiary transition-colors",
-                danger ? "hover:bg-danger/10 hover:text-danger" : "hover:bg-raised hover:text-ink")}>
-              <Icon size={13} aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-        <div className="shrink-0 @[360px]:hidden">
-          <SidebarPopoverMenu ariaLabel={t("externalAgents.pane.actions")} triggerTitle={t("externalAgents.pane.actions")}
-            placement="below" align="end" triggerClassName="ui-icon-button size-6"
-            renderTrigger={() => <MoreHorizontal size={14} aria-hidden="true" />}
-            items={actions.flatMap(({ label, icon: Icon, run }) => run
-              ? [{ key: label, label, icon: <Icon size={13} aria-hidden="true" />, onSelect: run }] : [])} />
-        </div>
-      </div>
-
-      <UnifiedTranscriptView
-        agent={fallbackAgent}
-        steps={detail?.steps ?? []}
-        screenText={detail?.screenText}
-        error={error}
-        busyAction={busyAction}
-        bubbleColor={bubbleColor}
-        onSendMessage={onSendMessage}
-        onSendKeys={onSendKeys}
-        onInterrupt={onInterrupt}
-        onSwitchToTerminal={canStreamPty && onToggleViewMode ? () => onToggleViewMode("terminal") : undefined}
-        className="min-h-0 flex-1"
-      />
+      {agent?.coordinator ? (
+        <CoordinatorPage agent={agent} space={space} drag={drag} controls={controls}>{transcript}</CoordinatorPage>
+      ) : (
+        <>
+          <div {...drag} className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5 select-none">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <AgentBrandIcon program={fallbackAgent.program} source={fallbackAgent.source} size={14} className="shrink-0" />
+              <span dir="auto" className="truncate text-[12px] font-medium text-ink">
+                {title}
+              </span>
+              {cwd && (
+                <span className="hidden truncate font-mono text-[11px] @[480px]:inline text-ink-tertiary">
+                  {shortenAgentHomePath(cwd) ?? cwd}
+                </span>
+              )}
+            </div>
+            {controls}
+          </div>
+          {transcript}
+        </>
+      )}
     </div>
   );
 }
@@ -373,6 +391,7 @@ function SplitNodeRenderer(
         busyAction={resolvedId && props.busyActionAgentId === resolvedId ? "send" : null}
         error={resolvedId && props.actionError?.agentId === resolvedId ? props.actionError.message : null}
         bubbleColor={props.bubbleColor}
+        senderTitle={(address) => props.agentsByTerminal.get(address.includes("/") ? address : `${agent?.terminalId?.includes("/") ? `${agent.terminalId.split("/")[0]}/` : ""}${address}`)?.title}
         onFocus={() => props.onFocusPane(node.id, resolvedId)}
         onSplitRight={options?.row && props.onSplitPane ? () => props.onSplitPane?.(node.id, "row") : undefined}
         onSplitDown={options?.col && props.onSplitPane ? () => props.onSplitPane?.(node.id, "col") : undefined}

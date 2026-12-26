@@ -104,6 +104,40 @@ describe("createHerdrWorkspaceHost", () => {
     expect(value).toEqual({ spaces: [{ id: "sp3", folder: cwd.toLowerCase(), tabs: [] }] });
   });
 
+  it("starts a folder's coordinator from its template once, and keeps the one its space already has", async () => {
+    const cwd = "/home/yangshuo/project/StoraGent";
+    const agents = [sampleAgent({ id: "herdr:wsl:t1", terminalId: "wsl/t1", space: "wsl/sp1", cwd })];
+    let version = 1;
+    let value: unknown = { spaces: [{ id: "sp1", folder: cwd, tabs: [{ id: "tab-t1", root: { type: "block", content: { terminal: "t1" } } }] }] };
+    const spawn = vi.fn(async () => {
+      const agent = sampleAgent({ id: "herdr:wsl:t9", terminalId: "wsl/t9", space: "wsl/sp1", cwd, coordinator: true });
+      agents.push(agent);
+      return { ok: true, terminalId: "wsl/t9", agent };
+    });
+    const host = createHerdrWorkspaceHost({
+      herdrClient: {
+        wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "wsl-local" }),
+        listAgents: async () => agents, listMachines: async () => [], spawn, closeAgent: vi.fn(), labelAgent: vi.fn(),
+      },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.get") return { version, value: structuredClone(value) } as T;
+        if (method === "doc.set") {
+          value = structuredClone(params.value);
+          return { version: ++version } as T;
+        }
+        return { code: 128 } as T;
+      },
+    });
+
+    const first = await host.createSpace({ machine: "wsl", cwd, coordinator: "codex" });
+    expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ template: "coordinator-codex", space: "sp1", cwd }));
+    expect(first.tabs).toHaveLength(2);
+    const again = await host.createSpace({ machine: "wsl", cwd, coordinator: "claude" });
+    expect(spawn).toHaveBeenCalledOnce();
+    expect(again).toMatchObject({ id: "wsl/sp1", version: 2 });
+    expect(again.tabs).toHaveLength(2);
+  });
+
   it("keeps a terminal minimized when its label names a space that was merged away", async () => {
     const cwd = "/home/yangshuo/project/StoraGent";
     const agents = [

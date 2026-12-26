@@ -421,14 +421,21 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const isHomeSpace = !requestedCwdRaw || requestedCwdRaw === "~";
       const resolvedCwd = await resolveMachineCwd(machine, requestedCwdRaw || "~");
       const key = folderKey(machine, resolvedCwd);
-      const [{ doc }, agents] = await Promise.all([readMachineDoc(machine), deps.herdrClient.listAgents({ includeShells: true })]);
+      const [{ doc, version: docVersion }, agents] = await Promise.all([readMachineDoc(machine), deps.herdrClient.listAgents({ includeShells: true })]);
       const byTerm = machineTerminals(machine, agents);
       const existing = (await folderSpaces(doc, machine, byTerm)).get(key);
+      if (request.coordinator && existing && [...byTerm.values()].some(a =>
+        a.coordinator && a.attention !== "finished" && a.space && existing.members.has(localId(a.space, machine)))) {
+        return { ...await hydrateSpace(existing.raw, machine, byTerm), version: docVersion };
+      }
       const rawSpaceId = existing?.raw.id || randomHexId("sp"), rawTabId = randomHexId("tb"), rawPaneId = randomHexId("p");
       const explicitName = request.name?.trim() || (isHomeSpace ? "~" : "");
       const spawnRes = await deps.herdrClient.spawn({
         source: "herdr", machine: machine === "win32" ? "win32" : "wsl", ...(machine !== "win32" && machine !== deps.herdrClient.wslMachineName ? { on: machine } : {}),
-        program: request.program || "shell", ...(request.task ? { task: request.task } : {}), ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
+        ...(request.coordinator
+          ? { program: request.coordinator, template: `coordinator-${request.coordinator}` }
+          : { program: request.program || "shell", ...(request.task ? { task: request.task } : {}) }),
+        ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
         space: rawSpaceId, tab: rawTabId,
       });
       const localTerm = localId(spawnRes.terminalId || "", machine);

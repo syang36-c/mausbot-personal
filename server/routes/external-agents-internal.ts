@@ -87,6 +87,7 @@ function formatAgentRow(agent: ExternalAgentRecord): string {
     `| ${agent.machine}/${agent.program} (${agent.source})`,
     `| status=${agent.attention}${agent.blockedKind ? `:${agent.blockedKind}` : ""}`,
   ];
+  if (agent.coordinator) parts.push("| coordinator of its space");
   if (folder) parts.push(`| project=${folder}`);
   else if (space) parts.push(`| group=${space}`);
   if (agent.cwd) parts.push(`| cwd=${agent.cwd}`);
@@ -133,7 +134,7 @@ export function createExternalAgentsInternalRoutes(deps: ExternalAgentsInternalD
           .slice()
           .sort((a, b) =>
             SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source] ||
-            ATTENTION_ORDER[a.attention] - ATTENTION_ORDER[a.attention] ||
+            ATTENTION_ORDER[a.attention] - ATTENTION_ORDER[b.attention] ||
             b.updatedAt.localeCompare(a.updatedAt),
           );
         const hiddenCount = machineFiltered.length - shown.length;

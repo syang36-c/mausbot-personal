@@ -130,6 +130,9 @@ function parsePowerShellWords(line: string): string[] | null {
   return words;
 }
 
+/** A terminal started as `hc wait` only tells a coordinator that a worker stopped, so it is not listed. */
+const isWaiter = ({ argv }: Pick<HerdrTerminal, "argv">) => argv?.[1] === "wait" && executableStem(argv[0]!) === "hc";
+
 /** Classifies a terminal's active program from OSC 7501 `app` or foreground `argv`. */
 export function classifyHerdrProgram(statusApp: string | null | undefined, argv: ReadonlyArray<string>): string {
   const cleanApp = statusApp?.trim().toLowerCase();
@@ -480,6 +483,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       ...(terminal.parent ? { parent: idFromAddress(terminal.parent) } : {}),
       ...(terminal.labels?.["herdr.space"] ? { space: qualifyWithMachine(terminal.labels["herdr.space"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
       ...(terminal.labels?.["herdr.tab"] ? { tab: qualifyWithMachine(terminal.labels["herdr.tab"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
+      ...(terminal.labels?.["herdr.role"] === "coordinator" ? { coordinator: true } : {}),
       ...(typeof terminal.cols === "number" && terminal.cols > 0 ? { cols: terminal.cols } : {}),
       ...(typeof terminal.rows === "number" && terminal.rows > 0 ? { rows: terminal.rows } : {}),
       ...(typeof terminal.keep === "boolean" ? { keep: terminal.keep } : {}),
@@ -495,6 +499,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const records: ExternalAgentRecord[] = [];
     for (const terminal of terminals) {
       if (!includeFinished && terminal.state === "finished") continue;
+      if (isWaiter(terminal)) continue;
       const projected = toExternalAgentRecord(terminal, terminals);
       if (!includeShells && projected.program === "shell" && !terminal.reported) continue;
       records.push(projected);
@@ -505,10 +510,10 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   function emitChange(info: { changedAddress?: string; removedAddress?: string; docsChanged?: boolean }): void {
     if (listeners.size === 0) return;
     const allTerminals = reducer.allTerminals();
-    const changedTerm = info.changedAddress ? reducer.getTerminal(info.changedAddress) : null;
+    const changed = info.changedAddress ? allTerminals.find((terminal) => terminal.address === info.changedAddress) : undefined;
     const payload: HerdrChangeEvent = {
       agents: filterAndProject(allTerminals),
-      ...(changedTerm ? { changed: toExternalAgentRecord(changedTerm, allTerminals) } : {}),
+      ...(changed && !isWaiter(changed) ? { changed: toExternalAgentRecord(changed, allTerminals) } : {}),
       ...(info.removedAddress ? { removedId: idFromAddress(info.removedAddress) } : {}),
       ...(info.docsChanged ? { docsChanged: true } : {}),
     };
@@ -767,6 +772,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
         "herdr.seen": "0", ...(trimmedName ? { "herdr.title": trimmedName } : {}),
         ...(request.space ? { "herdr.space": stripMachinePrefix(request.space, onMachine) } : {}),
         ...(request.tab ? { "herdr.tab": stripMachinePrefix(request.tab, onMachine) } : {}),
+        ...(request.template?.startsWith("coordinator-") ? { "herdr.role": "coordinator" } : {}),
       };
       const params: Record<string, unknown> = {
         argv, keep: request.keep ?? true, labels, wait: false,

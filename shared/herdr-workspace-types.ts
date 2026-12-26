@@ -65,6 +65,10 @@ export interface HerdrWorkspaceSnapshot {
   versions: Record<string, number>;
 }
 
+/** The AIs a space's coordinator can run on; each has a herdr template `coordinator-<name>`. */
+export const COORDINATOR_ENGINES = ["claude", "codex", "agy"] as const;
+export type CoordinatorEngine = (typeof COORDINATOR_ENGINES)[number];
+
 export interface HerdrCreateSpaceRequest {
   machine?: string;
   name?: string;
@@ -72,6 +76,8 @@ export interface HerdrCreateSpaceRequest {
   color?: HerdrSpaceColor;
   program?: string;
   task?: string;
+  /** Starts the space's coordinator on this AI in place of `program`; a folder whose space has one keeps it. */
+  coordinator?: CoordinatorEngine;
 }
 
 export interface HerdrUpdateSpaceRequest {

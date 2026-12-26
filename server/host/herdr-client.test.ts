@@ -747,8 +747,10 @@ describe("createHerdrClient", () => {
         state: "live",
         turn: 0,
         reported: false,
-        labels: { "herdr.space": "sp-win", "herdr.tab": "tb-win", where: "~ / ~" },
+        labels: { "herdr.space": "sp-win", "herdr.tab": "tb-win", "herdr.role": "coordinator", where: "~ / ~" },
       },
+      { address: "wsl/t2w", argv: ["/home/yangshuo/.local/bin/hc", "wait", "docs", "--timeout", "1800"], state: "live", turn: 0, labels: {} },
+      { address: "wsl/t2x", argv: ["/bin/bash"], foreground: { pid: 5, name: "hc", argv: ["hc", "wait", "docs"], cwd: "/" }, state: "live", turn: 0, labels: {} },
       {
         address: "wsl/t2j",
         argv: ["/bin/bash"],
@@ -798,7 +800,9 @@ describe("createHerdrClient", () => {
 
     await client.start();
     expect(client.isConnected()).toBe(true);
-    expect(client.getAgents()).toHaveLength(3);
+    expect(client.getAgents()).toHaveLength(4);
+    expect(client.getAgents().map((agent) => agent.terminalId)).not.toContain("wsl/t2w");
+    expect(client.getAgent("herdr:win32:t1")).toMatchObject({ coordinator: true });
 
     const agy = client.getAgent("herdr:wsl:t2j");
     expect(agy).toMatchObject({
@@ -839,7 +843,7 @@ describe("createHerdrClient", () => {
     // Prune removes only finished terminals (wsl/t0dead), preserving live ones
     const pruned = await client.pruneFinished();
     expect(pruned).toEqual({ ok: true, removed: ["wsl/t0dead"] });
-    expect(client.getAgents()).toHaveLength(2);
+    expect(client.getAgents()).toHaveLength(3);
 
     // Templates and machine management
     const templates = await client.listTemplates();
