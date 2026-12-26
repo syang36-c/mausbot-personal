@@ -226,20 +226,40 @@ it("keeps a finished conversation's unread marker until its steps have been read
   expect(seen()).toHaveLength(1);
 });
 
-it("keeps a temporary minimized terminal reachable without layout actions", async () => {
+it("gives a minimized terminal opened from the sidebar the layout actions of a tab, saving it only when one is used", async () => {
   space.tabs.pop();
+  agents[2]!.space = space.id;
   await render("other");
-  expect(stage.onSplitPane).toBeUndefined();
-  expect(stage.onToggleViewMode).toBeUndefined();
-  expect(stage.onMinimizePane).toBeUndefined();
-  expect(stage.focusedPaneId).toBe("pane-other");
-  expect(host.querySelector("footer")!.textContent).not.toContain("Ctrl+");
+  const pane = stage.tab.root.id;
+  expect(stage.focusedPaneId).toBe(pane);
+  expect(button("Restore terminal: other")).toBeUndefined();
+  expect(host.querySelector("footer")!.textContent).toContain("Ctrl+Shift+D");
+  await act(async () => stage.onToggleViewMode!(pane, "chat"));
+  expect(stage.tab.root).toMatchObject({ viewMode: "chat" });
+  await act(async () => stage.onToggleViewMode!(pane, "terminal"));
   await openDoc();
   expect(stage.focusedPaneId).toBeNull();
   const tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(b => b.textContent === "other")!;
   act(() => tab.click());
   expect(viewer()).toBeNull();
-  expect(stage.focusedPaneId).toBe("pane-other");
+  expect(stage.focusedPaneId).toBe(pane);
+  expect(save).not.toHaveBeenCalled();
+
+  api.mockResolvedValueOnce({ agent: { ...agents[0], id: "new", terminalId: "wsl/new" } });
+  await act(async () => stage.onSplitPane!(pane, "row"));
+  expect(save).toHaveBeenCalledExactlyOnceWith(space, [space.tabs[0], expect.objectContaining({ id: stage.tab.id, named: false,
+    root: expect.objectContaining({ kind: "split", direction: "row", first: expect.objectContaining({ agentId: "other" }), second: expect.objectContaining({ agentId: "new" }) }),
+  })], stage.tab.id);
+});
+
+it("puts a minimized terminal opened from the sidebar back in the bar without saving the layout", async () => {
+  space.tabs.pop();
+  agents[2]!.space = space.id;
+  await render("other");
+  act(() => stage.onMinimizePane!(stage.tab.root.id));
+  expect(select).toHaveBeenLastCalledWith(space.id, null);
+  await render("");
+  expect(button("Restore terminal: other")).toBeDefined();
   expect(save).not.toHaveBeenCalled();
 });
 
@@ -515,19 +535,6 @@ it("offers only an edge with room, none for a pane dragged onto itself, and clea
   const header = [...host.querySelectorAll("[draggable=true]")].find(el => el.textContent?.includes("right"))!;
   expect(drag(header, header, 1180, 250).accepted).toBe(false);
   expect(save).not.toHaveBeenCalled();
-});
-
-it("restores a sidebar-opened terminal beside the active space tab when it fits", async () => {
-  space.tabs.pop();
-  space.activeTabId = "pair";
-  agents[2]!.space = space.id;
-  await render("other");
-  await click("Restore terminal: other");
-  expect(save).toHaveBeenCalledWith(space, [expect.objectContaining({
-    id: "pair", root: expect.objectContaining({
-      second: expect.objectContaining({ kind: "split", first: leaf("right"), second: expect.objectContaining({ agentId: "other" }) }),
-    }),
-  })], "pair");
 });
 
 it("keeps a later tab selection while a new shell is spawning", async () => {
