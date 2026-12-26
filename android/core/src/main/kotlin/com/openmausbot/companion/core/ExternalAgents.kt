@@ -151,9 +151,32 @@ data class ExternalAgentDetail(
     val agent: ExternalAgent,
     val screenText: String? = null,
     val choices: List<String> = emptyList(),
+    val model: String? = null,
+    /** Percent of the context still free. */
+    val contextLeft: Int? = null,
     val subagents: List<ExternalSubagent> = emptyList(),
     val steps: List<ExternalAgentStep> = emptyList(),
 )
+
+/** One thing a terminal's program takes; [text] is typed as it stands. */
+@Serializable
+data class ExternalAgentCommand(
+    val text: String,
+    val about: String = "",
+    /** builtin | skill */
+    val group: String = "",
+    /** send | fill | confirm */
+    val tap: String = "",
+) {
+    /** [text] without the plugin or folders before a skill's name. */
+    val label: String get() = text.take(1) + text.drop(1).substringAfterLast(':')
+}
+
+@Serializable
+internal data class ExternalAgentCommands(val commands: List<ExternalAgentCommand> = emptyList())
+
+@Serializable
+internal data class StagedFile(val path: String)
 
 /** One `external_agent.updated` event; it carries one of [agent], [agents], [removedId] or [docsChanged]. */
 @Serializable
@@ -220,6 +243,7 @@ object Spaces {
     const val SESSIONS_PER_SPACE = 5
     const val MAX_STEPS = 200
     private const val MIN_CONVERSATION_STEPS = 12
+    private const val RECENT_COMMANDS = 5
 
     private val ATTENTION_ORDER = listOf("blocked", "working", "done", "error", "idle", "finished")
     private val SOURCE_ORDER = listOf("herdr", "agy-desktop", "claude-standalone", "codex-standalone")
@@ -501,6 +525,23 @@ object Spaces {
         val first = older.firstOrNull() ?: return held
         val tailAt = held.indexOfFirst { it.index == before }
         return held.take(tailAt).filter { it.index < first.index } + older + held.drop(tailAt)
+    }
+
+    /** What [draft] looks for in the command list opened when it was [kept]; null once it is more than a command's name. */
+    fun commandQuery(kept: String, draft: String): String? =
+        draft.takeIf { it.startsWith(kept) }?.removePrefix(kept)?.takeIf { it.none(Char::isWhitespace) }?.trimStart('/', '$')
+
+    /** [recent] is newest first. */
+    fun narrowCommands(commands: List<ExternalAgentCommand>, recent: List<String>, query: String): List<ExternalAgentCommand> {
+        val used = recent.mapNotNull { text -> commands.firstOrNull { it.text == text } }.take(RECENT_COMMANDS)
+        fun rank(command: ExternalAgentCommand) = when {
+            command.label.drop(1).startsWith(query, ignoreCase = true) -> 0
+            command.label.contains(query, ignoreCase = true) -> 1
+            command.text.contains(query, ignoreCase = true) -> 2
+            command.about.contains(query, ignoreCase = true) -> 3
+            else -> null
+        }
+        return (used + (commands - used.toSet())).filter { rank(it) != null }.sortedBy(::rank)
     }
 
     fun runningFirst(subagents: List<ExternalSubagent>): List<ExternalSubagent> = subagents.sortedBy { it.state != "running" }

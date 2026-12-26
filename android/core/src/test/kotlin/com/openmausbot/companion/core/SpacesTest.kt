@@ -371,4 +371,45 @@ class SpacesTest {
         val cliAgent = agent("herdr:wsl:t2bp", program = "antigravity", title = "Antigravity CLI · Android App Redesign Plan")
         assertEquals("Android App Redesign Plan", Spaces.title(cliAgent))
     }
+
+    @Test
+    fun `commands narrow by name first and then by what they do`() {
+        val ponytail = "/config:..:..:marketplaces:ponytail:skills:tail-audit"
+        val commands = listOf(
+            ExternalAgentCommand("/compact", "压缩对话，腾出空间", "builtin", "send"),
+            ExternalAgentCommand("/model", "换模型", "builtin", "send"),
+            ExternalAgentCommand("/docs", "Write about a model.", "skill", "fill"),
+            ExternalAgentCommand("/data-model", "Draw tables.", "skill", "fill"),
+            ExternalAgentCommand("\$writing-plans", "TDD plans.", "skill", "fill"),
+            ExternalAgentCommand(ponytail, "Quality audit.", "skill", "fill"),
+        )
+        fun texts(query: String, recent: List<String> = emptyList()) = Spaces.narrowCommands(commands, recent, query).map { it.text }
+
+        assertEquals(commands.map { it.text }, texts(""))
+        assertEquals(listOf("/model", "/data-model", "/docs"), texts("mod"))
+        assertEquals(listOf("/compact"), texts("空间"))
+        assertEquals(listOf("\$writing-plans"), texts("WRITING"))
+        assertEquals(listOf(ponytail), texts("ponytail"), "the whole path is searched")
+        assertEquals(emptyList(), texts("nothing like it"))
+        assertEquals("/tail-audit", commands.last().label)
+        assertEquals("\$writing-plans", commands[4].label)
+    }
+
+    @Test
+    fun `the last five used commands come first`() {
+        val commands = ('a'..'h').map { ExternalAgentCommand("/$it", "", "skill", "fill") }
+        val used = listOf("/h", "/gone", "/b", "/g", "/c", "/f", "/e")
+        assertEquals("hbgcfade".map { "/$it" }, Spaces.narrowCommands(commands, used, "").map { it.text })
+    }
+
+    @Test
+    fun `a draft narrows the list until it is more than a command's name`() {
+        assertEquals("", Spaces.commandQuery("", "/"))
+        assertEquals("mod", Spaces.commandQuery("", "/mod"))
+        assertEquals("writ", Spaces.commandQuery("", "\$writ"))
+        assertEquals("", Spaces.commandQuery("看一下这个", "看一下这个"))
+        assertEquals("压缩", Spaces.commandQuery("看一下这个", "看一下这个压缩"))
+        assertNull(Spaces.commandQuery("", "/model opus"))
+        assertNull(Spaces.commandQuery("看一下这个", "看一下"))
+    }
 }

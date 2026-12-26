@@ -66,7 +66,7 @@ const outsideWorkspace = () =>
 
 function decodePathWithSuffixRemoved(href: string): string {
   // Split before decoding, and decode exactly once, so authorization and opening see the same path.
-  const path = href.split(/[?#]/, 1)[0]!;
+  const path = href.split(/[?#]/, 1)[0]!.replace(/:\d+(?::\d+|-\d+)?$/, "");
   if (!path) throw statusError(400, "path must be a non-empty file link");
   try {
     return decodeURIComponent(path);
@@ -173,7 +173,7 @@ function walkMarkdown(node: MarkdownNode, visit: (node: MarkdownNode) => void): 
   }
 }
 
-/** `plainPaths`: also the paths written as plain text, which the app renders as links too. */
+/** `plainPaths`: also the paths written as plain text or in backticks, which the app renders as links too. */
 function renderedMarkdownTargets(markdown: string, plainPaths = false): string[] {
   const definitions = new Map<string, string>();
   const links: string[] = [];
@@ -186,6 +186,9 @@ function renderedMarkdownTargets(markdown: string, plainPaths = false): string[]
       if (!definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
     } else if ((node.type === "link" || node.type === "image") && node.url) {
       links.push(node.url);
+    } else if (plainPaths && node.type === "inlineCode" && node.value) {
+      // `Main.kt:42` would read as a URL scheme.
+      links.push(/^[\w.-]+:\d/.test(node.value) ? `./${node.value}` : node.value);
     } else if ((node.type === "linkReference" || node.type === "imageReference") && node.identifier) {
       references.push(node.identifier);
     }

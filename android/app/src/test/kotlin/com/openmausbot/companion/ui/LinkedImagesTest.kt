@@ -51,6 +51,7 @@ class LinkedImagesTest {
     private val server = MockWebServer()
     /** Each file request as `path` or `path!` when it asked for a file outside the chat's folder. */
     private val asked = CopyOnWriteArrayList<String>()
+    private val resolved = CopyOnWriteArrayList<String>()
     private lateinit var scene: WiringScene
 
     @After
@@ -62,11 +63,19 @@ class LinkedImagesTest {
     private fun open(messages: List<Message>) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path.orEmpty().endsWith("/fs/resolve")) {
+                    resolved += request.body.readUtf8()
+                    val gone = "gone" in resolved.last()
+                    return MockResponse().setBody("""{"ok":true,"found":${!gone},"isDir":${!gone},"machine":"win32","absolutePath":"C:\\\\bot\\\\shots","hostPath":"x"}""")
+                }
+                if ("/fs/tree" in request.path.orEmpty()) return MockResponse().setBody("""{"entries":[{"name":"run.log","path":"run.log","size":340}]}""")
                 if (!request.path.orEmpty().endsWith("/file")) return MockResponse().setBody("{}")
                 val body = CompanionJson.parseToJsonElement(request.body.readUtf8()).jsonObject
                 val path = body.getValue("path").jsonPrimitive.content
                 val outside = body["allowOutsideWorkspace"]?.jsonPrimitive?.content == "true"
                 asked += if (outside) "$path!" else path
+                if (path == "shots/big.pdf") return MockResponse().setResponseCode(413).setBody("""{"error":"big.pdf is 900 MB"}""")
+                if (path.startsWith("shots/")) return MockResponse().setResponseCode(400).setBody("""{"error":"the link points to a folder, not a file"}""")
                 if (path.startsWith("/elsewhere/") && !outside) {
                     return MockResponse().setResponseCode(403)
                         .setBody("""{"error":"the linked file is outside this conversation's workspace","code":"outside_workspace","canOpenOutside":true}""")
@@ -152,6 +161,33 @@ class LinkedImagesTest {
         compose.waitUntil(10_000) { viewerOpen() }
         assertEquals(listOf("/elsewhere/notes.txt", "/elsewhere/notes.txt!"), asked.toList())
         assertTrue(compose.onAllNodesWithText("仍然打开").fetchSemanticsNodes().isEmpty())
+    }
+
+    private fun tap(text: String) {
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText(text, substring = true).onFirst().performTouchInput { down(topLeft + androidx.compose.ui.geometry.Offset(30f, height / 2f)); up() }
+    }
+
+    @Test
+    fun aFolderInAReplyOpensItsPage() {
+        open(listOf(Message("reply", Message.Role.BOT, Message.Kind.TEXT, 3_000.0, text = "`shots/`")))
+        tap("shots/")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("run.log").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(listOf("""{"rawRef":"shots/","threadId":"first"}"""), resolved.toList())
+    }
+
+    @Test
+    fun aPathInAReplyThatIsNotThereSaysSo() {
+        open(listOf(Message("reply", Message.Role.BOT, Message.Kind.TEXT, 3_000.0, text = "`shots/gone.md`")))
+        tap("shots/gone.md")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("电脑上找不到 gone.md").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun aFileTooLargeToOpenKeepsItsOwnReason() {
+        open(listOf(Message("reply", Message.Role.BOT, Message.Kind.TEXT, 3_000.0, text = "`shots/big.pdf`")))
+        tap("shots/big.pdf")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("big.pdf is 900 MB").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun png(path: String) = ByteArrayOutputStream().also { out ->

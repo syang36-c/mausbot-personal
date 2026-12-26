@@ -75,6 +75,7 @@ import com.openmausbot.companion.core.GitChangesResponse
 import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.ui.AppColors
+import com.openmausbot.companion.ui.AttachmentImportRules
 import com.openmausbot.companion.ui.EmptyState
 import com.openmausbot.companion.ui.FilePreviewItem
 import com.openmausbot.companion.ui.FilePreviewSheet
@@ -995,7 +996,7 @@ private fun BreadcrumbSegment(label: String, active: Boolean, onClick: () -> Uni
 }
 
 @Composable
-private fun FsEntryRow(entry: FsEntry, onClick: () -> Unit) {
+internal fun FsEntryRow(entry: FsEntry, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1037,6 +1038,13 @@ private fun FsEntryRow(entry: FsEntry, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        entry.size?.takeIf { !entry.isDir }?.let { size ->
+            Text(
+                text = AttachmentImportRules.formatBytes(size, LocalAppStrings.current.lang),
+                style = MaterialTheme.typography.labelSmall,
+                color = secondaryTint,
+            )
+        }
         entry.gitStatus?.takeIf { it.isNotBlank() }?.let { status ->
             Text(
                 text = status,

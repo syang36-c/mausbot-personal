@@ -18,15 +18,6 @@ class SpacesSendTest {
     }
 
     @Test
-    fun uploadBlocksSendUntilPathReady() {
-        assertFalse(canSendDraft("run", busy = false, canSend = true, uploadingFile = true))
-        assertTrue(canSendDraft("run\n/tmp/file", busy = false, canSend = true, uploadingFile = false))
-        assertFalse(canSendDraft("  ", busy = false, canSend = true, uploadingFile = false))
-        assertFalse(canSendDraft("run", busy = true, canSend = true, uploadingFile = false))
-        assertFalse(canSendDraft("run", busy = false, canSend = false, uploadingFile = false))
-    }
-
-    @Test
     fun aBlockedPromptTakesTheTypedAnswerWithForce() {
         assertTrue(forcesExternalSend("blocked"))
         assertTrue(forcesExternalSend("working"))

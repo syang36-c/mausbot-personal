@@ -223,7 +223,7 @@ const providersPatchSchema = z.object({
 
 const pasteImageSchema = z.object({
   mimeType: z.string().min(1).max(120),
-  dataBase64: z.string().min(1).max(22_000_000),
+  dataBase64: z.string().min(1).max(35_000_000),
   fileName: z.string().max(240).optional(),
 }).strict();
 
@@ -520,7 +520,7 @@ export function createExternalAgentsRoutes(
             return json(res, 403, { error: "Forbidden cross-origin request." });
           }
           if (!host.pasteImage) return json(res, 501, { error: "Clipboard image staging is unavailable." });
-          const parsed = pasteImageSchema.safeParse((await readBody(req, 24 * 1024 * 1024)) ?? {});
+          const parsed = pasteImageSchema.safeParse((await readBody(req, 36 * 1024 * 1024)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid paste-image request." });
           return json(res, 200, await host.pasteImage(agentId, parsed.data));
         }

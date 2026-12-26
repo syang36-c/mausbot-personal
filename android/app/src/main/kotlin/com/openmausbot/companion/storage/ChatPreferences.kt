@@ -167,6 +167,16 @@ class ChatPreferences(
         }
     }
 
+    /** Newest first. */
+    fun recentCommands(program: String): List<String> =
+        prefs.getString(recentCommandsKey(program), null)?.split('\n').orEmpty()
+
+    /** More are kept than a list shows, as one folder's skills are not in another's list. */
+    fun rememberCommand(program: String, text: String) {
+        val recent = (listOf(text) + recentCommands(program)).distinct().take(20)
+        prefs.edit().putString(recentCommandsKey(program), recent.joinToString("\n")).apply()
+    }
+
     fun threadDraft(threadId: String): String =
         prefs.getString(threadDraftKey(threadId), null).orEmpty()
 
@@ -209,6 +219,9 @@ class ChatPreferences(
 
         private fun threadDraftKey(threadId: String): String =
             "thread.draft.$threadId"
+
+        private fun recentCommandsKey(program: String): String =
+            "terminal.recent-commands.$program"
 
         private fun destinationKey(connectionId: String): String =
             "share.last-destination.$connectionId"

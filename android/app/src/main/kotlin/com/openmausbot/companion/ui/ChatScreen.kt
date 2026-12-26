@@ -4,9 +4,6 @@ import com.openmausbot.companion.core.APIError
 import com.openmausbot.companion.core.UiLanguage
 import android.view.KeyCharacterMap
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -20,7 +17,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -104,6 +100,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -137,7 +134,6 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.openmausbot.companion.R
-import com.openmausbot.companion.core.AttachmentPolicy
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Chat
@@ -166,6 +162,12 @@ import com.openmausbot.companion.core.target
 import com.openmausbot.companion.core.transcriptRows
 import com.openmausbot.companion.core.unreadMessages
 import com.openmausbot.companion.core.visibleTasks
+import com.openmausbot.companion.ui.spaces.FolderPage
+import com.openmausbot.companion.ui.spaces.LinkedFolder
+import com.openmausbot.companion.ui.spaces.cannotOpen
+import com.openmausbot.companion.ui.spaces.folder
+import com.openmausbot.companion.ui.spaces.loadFullFile
+import com.openmausbot.companion.ui.spaces.pathNotFound
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -395,15 +397,13 @@ private fun LoadedChat(
     var preparingAttachments by attachmentDraft.preparing
     var sendingMessage by attachmentDraft.sending
     var attachmentError by attachmentDraft.error
-    // A notification can change owners while the system picker is open.
-    // Its result still belongs to the draft that launched it.
-    var pickerDraft by remember { mutableStateOf(attachmentDraft) }
     // A bot-linked file on its way from the computer, and where it landed.
     var openingFileName by remember(threadId) { mutableStateOf<String?>(null) }
     var fileOpenError by remember(threadId) { mutableStateOf<String?>(null) }
     /** The linked file [fileOpenError] refused for being outside the chat's folder, to open after all. */
     var outsideFile by remember(threadId) { mutableStateOf<Pair<String, Message>?>(null) }
     var filePreview by remember(threadId) { mutableStateOf<FilePreviewItem?>(null) }
+    var openFolder by remember(threadId) { mutableStateOf<LinkedFolder?>(null) }
     var fileDownloadJob by remember(threadId) { mutableStateOf<Job?>(null) }
     val filePreviews = remember(context) { FilePreviews(context) }
     DisposableEffect(filePreviews, threadId) {
@@ -417,53 +417,7 @@ private fun LoadedChat(
     }
     val canAddAttachment = AttachmentImportRules.canAdd(attachments.size, preparingAttachments, sendingMessage)
 
-    suspend fun importInto(target: ChatDraftHolder.Attachments, count: Int, read: suspend (Int, Int) -> PendingMessageAttachment) {
-        if (target.preparing.value || target.sending.value) return
-        val existing = target.items.toList()
-        if (count > AttachmentPolicy.MAXIMUM_ITEMS - existing.size) {
-            target.error.value = AttachmentImportRules.tooMany(lang)
-            return
-        }
-        target.preparing.value = true
-        target.error.value = null
-        try {
-            val imported = mutableListOf<PendingMessageAttachment>()
-            for (index in 0 until count) {
-                val remaining = AttachmentImportRules.remainingBytes(existing + imported)
-                val candidate = withContext(Dispatchers.IO) { read(index, remaining) }
-                AttachmentPolicy.validate(existing + imported + candidate)
-                imported += candidate
-            }
-            target.items += imported
-            haptics.play(HapticCue.SELECT)
-        } catch (error: Exception) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            target.error.value = error.message ?: lang.pick(en = "Couldn't add that attachment.", zh = "无法添加该附件。")
-        } finally {
-            target.preparing.value = false
-        }
-    }
-
-    val pickPhotos = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(AttachmentPolicy.MAXIMUM_ITEMS),
-    ) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        val target = pickerDraft
-        scope.launch {
-            importInto(target, uris.size) { index, remaining ->
-                AttachmentImport.readPhoto(context.contentResolver, uris[index], index, uris.size, remaining, lang)
-            }
-        }
-    }
-    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        val target = pickerDraft
-        scope.launch {
-            importInto(target, uris.size) { index, remaining ->
-                AttachmentImport.readDocument(context.contentResolver, uris[index], remaining, lang)
-            }
-        }
-    }
+    val pickers = rememberAttachmentPickers(attachmentDraft)
 
     /** Every computer-local attachment takes the authenticated message-file route. */
     fun openFile(
@@ -473,6 +427,8 @@ private fun LoadedChat(
         preferredName: String? = null,
         cacheResult: Boolean = false,
         allowOutside: Boolean = false,
+        /** A path written in the message, which may name a folder. */
+        written: Boolean = false,
     ) {
         val requestGeneration = filePreviews.beginRequest()
         val requestedThreadId = threadId
@@ -488,8 +444,20 @@ private fun LoadedChat(
                 cacheResult = cacheResult,
                 allowOutside = allowOutside,
             )
+            val refused = result.exceptionOrNull() as? APIError.Status
+            val named = if (written && refused != null && !refused.canOpenOutside && refused.code != 413) {
+                session.withExternalAgents { fsResolve(path, threadId = requestedThreadId) }.getOrNull()
+            } else null
             if (!filePreviews.isCurrent(requestGeneration)) return@launch
             openingFileName = null
+            if (named != null) {
+                when {
+                    named.isDir -> openFolder = named.folder()
+                    !named.found && named.hostPath != null -> fileOpenError = pathNotFound(path, lang)
+                    else -> fileOpenError = cannotOpen(path, requireNotNull(refused), lang)
+                }
+                return@launch
+            }
             val fetched = result.getOrElse { error ->
                 if ((error as? APIError.Status)?.canOpenOutside == true) {
                     outsideFile = path to message
@@ -523,7 +491,7 @@ private fun LoadedChat(
         when (val target = LocalMessageLink.resolve(url)) {
             is LocalMessageLink.Web -> runCatching { uriHandler.openUri(target.url) }
                 .onFailure { fileOpenError = lang.pick(en = "This link can't be opened on this phone.", zh = "无法在此手机上打开该链接。") }
-            is LocalMessageLink.DesktopFile -> openFile(target.path, message)
+            is LocalMessageLink.DesktopFile -> openFile(target.path, message, written = true)
             null -> fileOpenError = lang.pick(en = "This link can't be opened securely.", zh = "无法安全打开该链接。")
         }
     }
@@ -880,16 +848,8 @@ private fun LoadedChat(
     // there is — including both export formats.
     val onAction: (ChatActionId) -> Unit = { action ->
         when (action) {
-            ChatActionId.PHOTOS -> {
-                pickerDraft = attachmentDraft
-                pickPhotos.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                )
-            }
-            ChatActionId.FILES -> {
-                pickerDraft = attachmentDraft
-                pickFiles.launch(arrayOf("*/*"))
-            }
+            ChatActionId.PHOTOS -> pickers.photos()
+            ChatActionId.FILES -> pickers.files()
             ChatActionId.NEW_TASK -> if (!creatingThread && TaskRules.canCreate(chat)) {
                 creatingThread = true
                 scope.launch {
@@ -1781,6 +1741,8 @@ private fun LoadedChat(
         )
     }
 
+    openFolder?.let { FolderPage(it, onBack = { openFolder = null }, onPreview = { item -> filePreview = item }) }
+
     filePreview?.let { item ->
         FilePreviewSheet(
             item = item,
@@ -1789,6 +1751,7 @@ private fun LoadedChat(
                 scope.launch(Dispatchers.IO) { filePreviews.dismiss(item) }
             },
             filePreviews = filePreviews,
+            onLoadFullBytes = session::loadFullFile,
         )
     }
 }
@@ -2573,7 +2536,7 @@ private fun TabOverviewOverlay(
  * gesture, or the × the + became, puts it away.
  */
 @Composable
-private fun BoxScope.PlusSheet(
+internal fun BoxScope.PlusSheet(
     open: Boolean,
     actions: List<ChatAction>,
     onDismiss: () -> Unit,
@@ -2937,22 +2900,7 @@ private fun Composer(
             )
         }
         if (attachments.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                attachments.forEach { attachment ->
-                    PendingAttachmentChip(
-                        attachment = attachment,
-                        enabled = !inFlight,
-                        onRemove = { onRemoveAttachment(attachment) },
-                        onPreview = { onPreviewAttachment(attachment) },
-                    )
-                }
-            }
+            PendingAttachmentRow(attachments, enabled = !inFlight, onRemove = onRemoveAttachment, onPreview = onPreviewAttachment)
         }
         if (activeMention != null && matchingMentions.isNotEmpty()) {
             MentionPickerHud(
@@ -3023,6 +2971,7 @@ internal fun ConversationComposer(
     plusEnabled: Boolean = true,
     plusLabel: String? = null,
     onVoice: (() -> Unit)? = null,
+    focus: FocusRequester = remember { FocusRequester() },
 ) {
     val draft = draftValue.text
     val voice = onVoice != null
@@ -3107,6 +3056,7 @@ internal fun ConversationComposer(
                 // the rule also asks where it came from.
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRequester(focus)
                     // Arrow keys move the cursor, never the focus: the +,
                     // mic and round action beside the field stay touchable
                     // (and TalkBack-reachable), but a DPAD Left/Right/Up/

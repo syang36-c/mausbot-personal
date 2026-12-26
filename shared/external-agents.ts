@@ -358,6 +358,7 @@ export const DEFAULT_EXTERNAL_DESKTOP_PROVIDERS: ExternalDesktopProvidersConfig 
   claudeDesktop: false,
 };
 
+/** A picture, or any other file when `fileName` names it, up to 25 MB; the reply's `path` is one the terminal's machine can open, kept for a day. */
 export interface ExternalAgentPasteImageRequest {
   mimeType: string;
   dataBase64: string;

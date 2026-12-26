@@ -2,13 +2,35 @@ import { chmodSync, mkdtempSync, statSync, symlinkSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { readDirectHostFileContent, parseFileReferenceInput, resolveWorkspaceFileReference, revealHostPathInExplorer, writeDirectHostFileContent } from "./herdr-fs-resolve.ts";
+import { readDirectHostFileContent, parseFileReferenceInput, resolveWorkspaceFileReference, revealHostPathInExplorer, stageClipboardPasteImage, writeDirectHostFileContent } from "./herdr-fs-resolve.ts";
 
 describe("parseFileReferenceInput", () => {
   it("reads the file out of a line range and a pytest node id", () => {
     expect(parseFileReferenceInput("src/a.tsx:90-92")).toEqual({ cleanPath: "src/a.tsx", line: 90, endLine: 92 });
     expect(parseFileReferenceInput("tests/test_a.py::TestB::test_c")).toEqual({ cleanPath: "tests/test_a.py" });
     expect(parseFileReferenceInput("C:\\Users\\a.md")).toEqual({ cleanPath: "C:\\Users\\a.md" });
+  });
+});
+
+describe("stageClipboardPasteImage", () => {
+  const dir = mkdtempSync(join(tmpdir(), "omb-stage-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const file = (mimeType: string, fileName?: string) => ({ mimeType, dataBase64: Buffer.from("bytes").toString("base64"), ...(fileName ? { fileName } : {}) });
+
+  it.each(["wsl", "win32"] as const)("gives a %s terminal a picture and a document under their own type, the document under its name", async (machine) => {
+    const picture = await stageClipboardPasteImage(machine, file("image/jpeg", "Photo.jpg"), { clipboardTempDir: dir });
+    expect(picture.path).toMatch(/\/paste-\d+-[0-9a-f]{8}\.jpg$/);
+    const pdf = await stageClipboardPasteImage(machine, file("application/pdf", "报告 v2 (终).pdf"), { clipboardTempDir: dir });
+    expect(pdf.path).toMatch(/\/paste-\d+-[0-9a-f]{8}-报告_v2_终_\.pdf$/);
+    const code = await stageClipboardPasteImage(machine, file("application/octet-stream", "Main.kt"), { clipboardTempDir: dir });
+    expect(code.path).toMatch(/-Main\.kt$/);
+    for (const { path } of [picture, pdf, code]) expect(readFileSync(path, "utf8")).toBe("bytes");
+  });
+
+  it("refuses a file without a name, a path for a name and an empty file", async () => {
+    await expect(stageClipboardPasteImage("wsl", file("application/pdf"), { clipboardTempDir: dir })).rejects.toMatchObject({ status: 400 });
+    await expect(stageClipboardPasteImage("wsl", file("application/pdf", "a/b.pdf"), { clipboardTempDir: dir })).rejects.toMatchObject({ status: 400 });
+    await expect(stageClipboardPasteImage("wsl", { ...file("application/pdf", "a.pdf"), dataBase64: "" }, { clipboardTempDir: dir })).rejects.toMatchObject({ status: 400 });
   });
 });
 

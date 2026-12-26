@@ -480,9 +480,14 @@ private val PREVIEWABLE_EXTENSIONS = setOf(
     "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
 )
 
+/** Empty for a path that ends in a slash. */
+private fun linkedFileName(path: String): String =
+    path.substringAfterLast('/').substringAfterLast('\\').replace(LINE_SUFFIX, "")
+
+private val LINE_SUFFIX = Regex(""":\d+(?:[:-]\d+)?$""")
+
 internal fun isPreviewableDesktopFile(path: String): Boolean {
-    val name = path.substringAfterLast('/').substringAfterLast('\\')
-    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    val ext = linkedFileName(path).substringAfterLast('.', "").lowercase(Locale.ROOT)
     return ext in PREVIEWABLE_EXTENSIONS
 }
 
@@ -571,7 +576,7 @@ private fun inline(text: String, tail: Boolean, muted: Color): AnnotatedString {
                         ),
                     ) {
                         append(span.text)
-                        if (resolved is LocalMessageLink.DesktopFile) {
+                        if (resolved is LocalMessageLink.DesktopFile && '.' in linkedFileName(resolved.path)) {
                             appendInlineContent(
                                 id = if (isPreviewableDesktopFile(resolved.path)) INLINE_EYE_ID else INLINE_DOWNLOAD_ID,
                                 alternateText = " ",

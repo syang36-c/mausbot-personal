@@ -7,6 +7,7 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.URI
 import java.net.UnknownHostException
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -47,6 +48,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import com.openmausbot.companion.core.e2e.E2eTunnel
+import okio.BufferedSink
 
 internal data class ConnectionEndpoint(val baseUrl: HttpUrl, val dns: Dns)
 
@@ -468,6 +470,9 @@ class CompanionClient(
             ),
         )
 
+    suspend fun externalCommands(agentId: String): List<ExternalAgentCommand> =
+        send<ExternalAgentCommands>(makeRequest("GET", "/api/external-agents/${segment(agentId)}/commands")).commands
+
     suspend fun externalImage(agentId: String, ref: String, subagent: String? = null): DownloadedFile {
         val raw = performBounded(
             makeRequest(
@@ -515,6 +520,24 @@ class CompanionClient(
             if (force) put("force", true)
         }
         sendUnit(makeRequest("POST", "/api/external-agents/${segment(agentId)}/send", body = body))
+    }
+
+    /** Puts a file where the terminal's own machine reads it; returns its path there. */
+    suspend fun stageForExternal(agentId: String, data: ByteArray, name: String, mime: String): String {
+        val head = jsonBody("mimeType" to mime, "fileName" to name).toString().dropLast(1) + ",\"dataBase64\":\""
+        // Written in pieces: 25 MB of base64 as one JSON string would be held several times over.
+        val body = object : RequestBody() {
+            override fun contentType() = JSON_MEDIA_TYPE
+            override fun contentLength() = head.toByteArray().size + (data.size + 2L) / 3 * 4 + 2
+            override fun writeTo(sink: BufferedSink) {
+                sink.writeUtf8(head)
+                for (at in data.indices step BASE64_PIECE) {
+                    sink.write(Base64.getEncoder().encode(data.copyOfRange(at, minOf(at + BASE64_PIECE, data.size))))
+                }
+                sink.writeUtf8("\"}")
+            }
+        }
+        return send<StagedFile>(makeRequest("POST", "/api/external-agents/${segment(agentId)}/paste-image", rawBody = body), uploadClient).path
     }
 
     suspend fun externalTemplates(): ExternalAgentTemplatesResponse =
@@ -579,6 +602,10 @@ class CompanionClient(
         }
         return send(makeRequest("GET", "/api/external-agents/fs/tree", query = query))
     }
+
+    /** [threadId] looks in that bot chat's own machine and folder. */
+    suspend fun fsResolve(rawRef: String, cwd: String? = null, machine: String? = null, threadId: String? = null): FsResolved =
+        send(makeRequest("POST", "/api/external-agents/fs/resolve", body = jsonBody("rawRef" to rawRef, "cwd" to cwd, "machine" to machine, "threadId" to threadId)))
 
     suspend fun fsFile(path: String, cwd: String? = null, machine: String? = null): FsFileResponse {
         val query = buildList {
@@ -1695,6 +1722,8 @@ class CompanionClient(
         const val ALREADY_DRAINED = "no such queued message"
 
         private const val ACTION_TIMEOUT_SECONDS = 20L
+        /** A multiple of three, so the pieces join into one base64 text. */
+        private const val BASE64_PIECE = 3 * 16_384
         private const val PROBE_WINDOW_MS = 5_000L
         private const val UPLOAD_IO_TIMEOUT_SECONDS = 60L
         private const val DOWNLOAD_READ_TIMEOUT_SECONDS = 60L

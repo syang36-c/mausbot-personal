@@ -565,7 +565,7 @@ export async function resolveWorkspaceFileReference(
   };
 }
 
-const MAX_PASTE_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_PASTE_BYTES = 25 * 1024 * 1024;
 const STAGED_PASTE_TTL_MS = 24 * 60 * 60 * 1000;
 const PASTE_MIME_EXT: Record<string, string> = {
   "image/png": "png",
@@ -598,17 +598,18 @@ export async function stageClipboardPasteImage(
   }
   const mime = String(req.mimeType ?? "").split(";")[0]!.trim().toLowerCase();
   const ext = PASTE_MIME_EXT[mime];
-  if (!ext) throw badRequest("Unsupported image mimeType.");
+  if (!ext && !req.fileName) throw badRequest("Unsupported image mimeType.");
 
   const rawB64 = String(req.dataBase64 ?? "").trim().replace(/^data:image\/[a-z0-9.+-]+;base64,/i, "");
   if (!rawB64 || !/^[A-Za-z0-9+/=\r\n]+$/.test(rawB64)) throw badRequest("Invalid base64 image payload.");
   const decoded = Buffer.from(rawB64, "base64");
-  if (decoded.byteLength === 0) throw badRequest("Empty image payload.");
-  if (decoded.byteLength > MAX_PASTE_IMAGE_BYTES) {
-    throw Object.assign(new Error("Image exceeds the 15 MB paste limit."), { status: 413 });
+  if (decoded.byteLength === 0) throw badRequest("Empty file.");
+  if (decoded.byteLength > MAX_PASTE_BYTES) {
+    throw Object.assign(new Error("The file exceeds the 25 MB limit."), { status: 413 });
   }
 
-  const fileName = `paste-${Date.now()}-${randomBytes(4).toString("hex")}.${ext}`;
+  const ending = ext ? `.${ext}` : `-${req.fileName!.replace(/[^\p{L}\p{N}.-]+/gu, "_").slice(-80)}`;
+  const fileName = `paste-${Date.now()}-${randomBytes(4).toString("hex")}${ending}`;
   if (targetMachine === "wsl") {
     const posixPath = opts.clipboardTempDir
       ? `${opts.clipboardTempDir.replace(/\\/g, "/").replace(/\/+$/, "")}/${fileName}`

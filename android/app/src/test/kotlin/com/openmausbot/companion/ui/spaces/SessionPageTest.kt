@@ -2,30 +2,46 @@ package com.openmausbot.companion.ui.spaces
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.Uri
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.core.app.ActivityOptionsCompat
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.Frame
+import com.openmausbot.companion.core.PendingMessageAttachment
 import com.openmausbot.companion.core.StreamFrame
 import com.openmausbot.companion.storage.AppLanguage
 import com.openmausbot.companion.ui.CompanionTheme
@@ -52,6 +68,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -74,19 +91,27 @@ class SessionPageTest {
         server.shutdown()
     }
 
-    private fun open(image: (HttpUrl) -> MockResponse = { picture() }, screen: (HttpUrl) -> String) {
+    private fun open(
+        image: (HttpUrl) -> MockResponse = { picture() },
+        commands: () -> MockResponse = { MockResponse().setResponseCode(404) },
+        files: (url: HttpUrl, body: String) -> MockResponse = { _, _ -> MockResponse().setResponseCode(404) },
+        picks: List<Uri> = emptyList(),
+        screen: (HttpUrl) -> String,
+    ) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = requireNotNull(request.requestUrl)
                 asked += url
                 if (url.queryParameter("subagent") != null) pageDrawn.await(10, TimeUnit.SECONDS)
                 return when {
+                    "/fs/" in url.encodedPath || url.encodedPath.endsWith("/paste-image") -> files(url, request.body.readUtf8())
                     request.method == "POST" -> {
                         posted += "${url.pathSegments.last()} ${request.body.readUtf8()}"
                         MockResponse().setBody("""{"ok":true}""")
                     }
                     url.encodedPath.endsWith("/screen") -> MockResponse().setBody(screen(url))
                     url.encodedPath.endsWith("/image") -> image(url)
+                    url.encodedPath.endsWith("/commands") -> commands()
                     else -> MockResponse().setBody("{}")
                 }
             }
@@ -98,7 +123,16 @@ class SessionPageTest {
             events = { flow { emit(StreamFrame(Frame.Hello("page:1", false), 1)); awaitCancellation() } },
         )
         compose.setContent {
-            CompositionLocalProvider(LocalCompanion provides scene.environment) {
+            val picker = remember {
+                object : ActivityResultRegistryOwner {
+                    override val activityResultRegistry = object : ActivityResultRegistry() {
+                        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                            dispatchResult(requestCode, picks)
+                        }
+                    }
+                }
+            }
+            CompositionLocalProvider(LocalCompanion provides scene.environment, LocalActivityResultRegistryOwner provides picker) {
                 CompanionTheme(darkTheme = false) {
                     Surface { ExternalSessionScreen(agentId = "ext-1", onBack = {}) }
                 }
@@ -356,8 +390,368 @@ class SessionPageTest {
         assertEquals("interrupt ", posted.last())
     }
 
-    private fun session(steps: String, attention: String = "working", extra: String = "") =
-        """{"agent":{"id":"ext-1","source":"herdr","machine":"wsl","program":"claude","sessionId":"s1","title":"修手机终端页","attention":"$attention","cwd":"/repo","canSend":true,"canKeys":true,"canInterrupt":true}$extra,"steps":[$steps]}"""
+    private val composer get() = compose.onNode(hasSetTextAction())
+    private fun draft() = composer.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+    private fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+    private fun gone(text: String) = compose.waitUntil(15_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
+    private fun waitForPost(count: Int) = compose.waitUntil(5_000) { posted.count { it.startsWith("send") } == count }
+    private fun systemBack() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+    private fun commandList(vararg rows: String) = { MockResponse().setBody("""{"commands":[${rows.joinToString(",")}]}""") }
+    private fun command(text: String, about: String, tap: String) =
+        """{"text":"$text","about":"$about","group":"${if (tap == "fill") "skill" else "builtin"}","tap":"$tap"}"""
+
+    private val claudeCommands = commandList(
+        command("/compact", "压缩对话，腾出空间", "send"),
+        command("/model", "换模型", "send"),
+        command("/clear", "清空对话，从头开始", "confirm"),
+        command("/context", "看上下文用了多少", "send"),
+        command("/writing-plans", "TDD 实施规划", "fill"),
+        command("/ponytail:tail-review", "Review a change of the model.", "fill"),
+    )
+
+    @Test
+    fun typingASlashListsTheCommandsAndNarrowsThem() {
+        open(commands = claudeCommands) { session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", attention = "idle") }
+        waitForText("/ 命令")
+        composer.performTextInput("/")
+        waitForText("/compact")
+        assertTrue(top("/compact") < top("/model") && top("/model") < top("/clear"), "the computer's order")
+        assertTrue(top("换模型") < composer.fetchSemanticsNode().positionInRoot.y)
+        composer.performTextInput("mod")
+        gone("/compact")
+        assertTrue(top("/model") < top("/tail-review"), "a name comes before what another one does")
+
+        systemBack()
+        gone("/model")
+        assertEquals("/mod", draft())
+        composer.performTextInput("e")
+        compose.waitForIdle()
+        compose.onNodeWithText("/model").assertDoesNotExist()
+        assertEquals(1, asked.count { it.encodedPath.endsWith("/commands") })
+    }
+
+    @Test
+    fun aCommandIsSentOrFilledInOrAskedAboutFirst() {
+        open(commands = claudeCommands) { session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", attention = "idle") }
+        waitForText("/ 命令")
+        composer.performTextInput("/mo")
+        waitForText("/model")
+        compose.onNodeWithText("/model").performClick()
+        waitForPost(1)
+        gone("/model")
+        assertEquals("", draft())
+
+        compose.onNodeWithText("/ 命令").performClick()
+        waitForText("/clear")
+        assertTrue(top("/model") < top("/compact"), "the last one used comes first")
+        compose.onNodeWithText("/clear").performClick()
+        waitForText("清空这个对话？")
+        compose.onNodeWithText("取消").performClick()
+        gone("清空这个对话？")
+        compose.onNodeWithText("/ 命令").performClick()
+        waitForText("/clear")
+        compose.onNodeWithText("/clear").performClick()
+        waitForText("清空")
+        compose.onNodeWithText("清空").performClick()
+        waitForPost(2)
+
+        composer.performTextInput("看登录页")
+        compose.onNodeWithText("/ 命令").performClick()
+        waitForText("/clear")
+        assertTrue(top("/clear") < top("/model"), "newest first")
+        compose.onNodeWithText("/writing-plans").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals("/writing-plans 看登录页", draft())
+        composer.assertIsFocused()
+        compose.onNodeWithText("TDD 实施规划").assertDoesNotExist()
+        assertEquals(listOf("""send {"text":"/model"}""", """send {"text":"/clear"}"""), posted.toList())
+    }
+
+    @Test
+    fun whileTheTerminalWorksOnlySkillsCanBePicked() {
+        open(commands = claudeCommands) { session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", extra = ""","model":"Opus 5.6"""") }
+        waitForText("/ 命令")
+        compose.onNodeWithText("它正在忙，发了会排队").assertIsDisplayed()
+        compose.onNodeWithText("Opus 5.6").assertIsNotEnabled()
+        compose.onNodeWithText("/ 命令").performClick()
+        waitForText("它正在忙，停下后再用")
+        compose.onNodeWithText("/model").assertIsNotEnabled()
+        compose.onNodeWithText("/clear").assertIsNotEnabled()
+        compose.onNodeWithText("/writing-plans").performScrollTo().assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals("/writing-plans ", draft())
+
+        composer.performTextReplacement("/model")
+        compose.onNodeWithContentDescription("发送").performClick()
+        waitForPost(1)
+        assertEquals(listOf("""send {"text":"/model","force":true}"""), posted.toList(), "what the person types is not held back")
+    }
+
+    @Test
+    fun aCodexSkillIsWrittenWithADollar() {
+        open(commands = commandList(command("/model", "换模型和思考强度", "send"), command("${'$'}writing-plans", "TDD 实施规划", "fill"))) {
+            session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", attention = "idle", program = "codex")
+        }
+        waitForText("/ 命令")
+        composer.performTextInput("/")
+        composer.performTextInput("writ")
+        waitForText("${'$'}writing-plans")
+        compose.onNodeWithText("${'$'}writing-plans").performClick()
+        compose.waitForIdle()
+        assertEquals("${'$'}writing-plans ", draft())
+        composer.performTextInput("登录页")
+        compose.onNodeWithContentDescription("发送").performClick()
+        waitForPost(1)
+        assertEquals("""send {"text":"${'$'}writing-plans 登录页"}""", posted.single())
+        assertEquals(listOf("${'$'}writing-plans"), scene.chatPreferences.recentCommands("codex"))
+    }
+
+    @Test
+    fun withoutCommandsThereIsNoButtonAndOptionsHideTheList() {
+        var options = false
+        open(commands = claudeCommands) {
+            session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", attention = "idle", extra = if (options) ""","choices":["Opus","Sonnet"]""" else "")
+        }
+        waitForText("/ 命令")
+        composer.performTextInput("/")
+        waitForText("/compact")
+        options = true
+        waitForText("Sonnet")
+        compose.onNodeWithText("/compact").assertDoesNotExist()
+        compose.onNodeWithText("/ 命令").assertDoesNotExist()
+        compose.onNodeWithText("收起命令").assertDoesNotExist()
+    }
+
+    @Test
+    fun aProgramWithoutAListHasNoCommandButton() {
+        open(commands = commandList()) { session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", attention = "idle") }
+        waitForText("Earlier reply")
+        compose.waitUntil(5_000) { asked.any { it.encodedPath.endsWith("/commands") } }
+        composer.performTextInput("/")
+        compose.waitForIdle()
+        compose.onNodeWithText("/ 命令").assertDoesNotExist()
+        compose.onNodeWithText("收起命令").assertDoesNotExist()
+    }
+
+    @Test
+    fun aCommandThatOnlyPrintsShowsTheScreenAndOneWithAMenuDoesNot() {
+        open(commands = claudeCommands) {
+            val sent = posted.lastOrNull { it.startsWith("send") }.orEmpty()
+            session(
+                """{"index":1,"role":"assistant","content":"Earlier reply"}""",
+                attention = "idle",
+                extra = when {
+                    "/model" in sent -> ""","screenText":"Select a model","choices":["Opus","Sonnet"]"""
+                    "/context" in sent -> ""","screenText":"Context Usage 62%""""
+                    else -> ""","screenText":"ready""""
+                },
+            )
+        }
+        waitForText("/ 命令")
+        compose.onNodeWithText("/ 命令").performClick()
+        waitForText("/model")
+        compose.onNodeWithText("/model").performClick()
+        waitForText("Sonnet")
+        compose.mainClock.advanceTimeBy(8_000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Earlier reply").assertIsDisplayed()
+
+        posted.clear()
+        gone("Sonnet")
+        compose.onNodeWithText("/ 命令").performClick()
+        waitForText("/context")
+        compose.onNodeWithText("/context").performScrollTo().performClick()
+        waitForText("Context Usage 62%")
+        compose.onNodeWithText("Earlier reply").assertDoesNotExist()
+    }
+
+    @Test
+    fun theLineUnderTheTitleShowsWhatIsKnownAndActsOnATap() {
+        var known = ""
+        open(commands = claudeCommands) { session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", attention = "idle", extra = known) }
+        fun shows(vararg texts: String) {
+            compose.waitUntil(15_000) { texts.all { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() } }
+            for (part in listOf("Opus 5.6", "还剩 38%") - texts.toSet()) compose.onNodeWithText(part).assertDoesNotExist()
+        }
+        waitForText("/ 命令")
+        shows()
+        known = ""","contextLeft":38"""
+        shows("还剩 38%")
+        known = ""","model":"Opus 5.6""""
+        gone("还剩 38%")
+        shows("Opus 5.6")
+        known = ""","model":"Opus 5.6","contextLeft":38"""
+        shows("Opus 5.6", "还剩 38%")
+
+        compose.onNodeWithText("还剩 38%").performClick()
+        waitForText("压缩对话？")
+        compose.onNodeWithText("压缩").performClick()
+        waitForPost(1)
+        compose.waitForIdle()
+        compose.onNodeWithText("Opus 5.6").performClick()
+        waitForPost(2)
+        assertEquals(listOf("""send {"text":"/compact"}""", """send {"text":"/model"}"""), posted.toList())
+    }
+
+    private fun windowBack() = compose.runOnUiThread {
+        val top = WindowInspector.getGlobalWindowViews().last()
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) top.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK))
+    }
+
+    private fun tapLink(text: String) {
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText(text, substring = true).onFirst().performTouchInput { down(topLeft + Offset(30f, height / 2f)); up() }
+    }
+
+    private val shotsFolder = "/home/me/work/screenshots/"
+
+    @Test
+    fun aFolderInAMessageOpensGoesInAndComesBack() {
+        val resolved = CopyOnWriteArrayList<String>()
+        open(
+            files = { url, body ->
+                when {
+                    url.encodedPath.endsWith("/resolve") -> {
+                        resolved += body
+                        MockResponse().setBody("""{"ok":true,"found":true,"isDir":true,"machine":"wsl","absolutePath":"/home/me/work/screenshots","hostPath":"x"}""")
+                    }
+                    url.encodedPath.endsWith("/tree") && url.queryParameter("path") == "old" ->
+                        MockResponse().setBody("""{"entries":[{"name":"notes.md","path":"old/notes.md","size":12}]}""")
+                    url.encodedPath.endsWith("/tree") -> MockResponse().setBody(
+                        """{"entries":[{"name":"b.png","path":"b.png","size":2048},{"name":"run.log","path":"run.log","size":340},{"name":"old","path":"old","isDir":true}]}""",
+                    )
+                    url.encodedPath.endsWith("/file") -> MockResponse().setBody("""{"path":"old/notes.md","content":"第一行","mimeType":"text/plain","size":12}""")
+                    else -> picture()
+                }
+            },
+        ) { session("""{"index":1,"role":"assistant","content":"`$shotsFolder`"}""", attention = "idle") }
+        tapLink(shotsFolder)
+        waitForText("run.log")
+        assertEquals(listOf("""{"rawRef":"$shotsFolder","cwd":"/repo","machine":"wsl"}"""), resolved.toList())
+        compose.onNodeWithText("screenshots").assertIsDisplayed()
+        compose.onNodeWithText("340 字节").assertIsDisplayed()
+        compose.waitUntil(5_000) { asked.any { it.encodedPath.endsWith("/raw") } }
+        assertEquals("b.png", asked.first { it.encodedPath.endsWith("/raw") }.queryParameter("path"))
+        assertTrue(top("old") < top("run.log"), "folders come first")
+
+        compose.onNodeWithText("old").performClick()
+        waitForText("notes.md")
+        assertEquals("/home/me/work/screenshots" to "old", asked.last { it.encodedPath.endsWith("/tree") }.let { it.queryParameter("cwd") to it.queryParameter("path") })
+        compose.onNodeWithText("notes.md").performClick()
+        compose.waitUntil(5_000) { asked.any { it.encodedPath.endsWith("/file") } }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("第一行", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        windowBack()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("第一行", substring = true).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("notes.md").assertIsDisplayed()
+        windowBack()
+        waitForText("run.log")
+        windowBack()
+        gone("run.log")
+    }
+
+    @Test
+    fun aPathThatIsNotThereOrMayNotBeReadSaysSoAndStays() {
+        var reply = """{"ok":true,"found":false,"machine":"wsl","absolutePath":"/tmp/gone/a.md","hostPath":"x"}"""
+        open(
+            files = { url, _ ->
+                if (url.encodedPath.endsWith("/resolve")) MockResponse().setBody(reply)
+                else MockResponse().setResponseCode(500).setBody("""{"error":"ls: cannot open directory: Permission denied"}""")
+            },
+        ) { session("""{"index":1,"role":"assistant","content":"`/tmp/gone/a.md`"}""", attention = "working") }
+        tapLink("/tmp/gone/a.md")
+        waitForText("电脑上找不到 a.md")
+        val polls = asked.count { it.encodedPath.endsWith("/screen") }
+        compose.waitUntil(15_000) { asked.count { it.encodedPath.endsWith("/screen") } > polls + 1 }
+        compose.onNodeWithText("电脑上找不到 a.md").assertIsDisplayed()
+
+        reply = """{"ok":true,"found":true,"isDir":true,"machine":"wsl","absolutePath":"/tmp/gone","hostPath":"x"}"""
+        compose.onAllNodesWithText("/tmp/gone/a.md", substring = true).onLast().performTouchInput { down(topLeft + Offset(30f, height / 2f)); up() }
+        waitForText("打不开 gone")
+    }
+
+    @Test
+    fun aPictureAndAPdfAreSentAsPathsTheTerminalsOwnMachineReads() {
+        val staged = CopyOnWriteArrayList<String>()
+        var folder = "/tmp/openmausbot-clipboard/"
+        open(
+            files = { _, body ->
+                staged += body
+                val name = if ("application/pdf" in body) "paste-2-a.pdf" else "paste-1.png"
+                MockResponse().setBody("""{"ok":true,"path":"$folder$name"}""")
+            },
+        ) { session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", attention = "idle") }
+        waitForText("Earlier reply")
+        val waiting = scene.environment.chatDrafts.attachments("ext-1").items
+        fun attach() = compose.runOnIdle {
+            waiting += PendingMessageAttachment(data = byteArrayOf(1, 2, 3), name = "Photo.png", mime = "image/png", kind = PendingMessageAttachment.Kind.IMAGE)
+            waiting += PendingMessageAttachment(data = byteArrayOf(4), name = "a.pdf", mime = "application/pdf", kind = PendingMessageAttachment.Kind.FILE)
+        }
+        attach()
+        waitForText("Photo.png")
+        assertEquals("", draft())
+        composer.performTextInput("看一下")
+        assertTrue(posted.isEmpty() && staged.isEmpty(), "nothing goes up before Send")
+        compose.onNodeWithContentDescription("发送").performClick()
+        waitForPost(1)
+        gone("Photo.png")
+        assertEquals("", draft())
+        assertEquals(
+            listOf("""{"mimeType":"image/png","fileName":"Photo.png","dataBase64":"AQID"}""", """{"mimeType":"application/pdf","fileName":"a.pdf","dataBase64":"BA=="}"""),
+            staged.toList(),
+        )
+
+        folder = """C:\\Users\\me\\Temp\\"""
+        attach()
+        waitForText("a.pdf")
+        compose.onNodeWithContentDescription("移除Photo.png").performClick()
+        gone("Photo.png")
+        compose.onNodeWithContentDescription("发送").performClick()
+        waitForPost(2)
+        assertEquals(
+            listOf("""send {"text":"看一下\n/tmp/openmausbot-clipboard/paste-1.png\n/tmp/openmausbot-clipboard/paste-2-a.pdf"}""", """send {"text":"C:\\Users\\me\\Temp\\paste-2-a.pdf"}"""),
+            posted.toList(),
+        )
+    }
+
+    @Test
+    fun aFileThatDoesNotGoUpKeepsTheMessageInTheBox() {
+        open(files = { _, _ -> MockResponse().setResponseCode(413).setBody("""{"error":"The file exceeds the 25 MB limit."}""") }) {
+            session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", attention = "idle")
+        }
+        waitForText("Earlier reply")
+        compose.runOnIdle {
+            scene.environment.chatDrafts.attachments("ext-1").items +=
+                PendingMessageAttachment(data = byteArrayOf(4), name = "a.pdf", mime = "application/pdf", kind = PendingMessageAttachment.Kind.FILE)
+        }
+        composer.performTextInput("看一下")
+        compose.onNodeWithContentDescription("发送").performClick()
+        waitForText("The file exceeds the 25 MB limit.")
+        assertEquals("看一下", draft())
+        compose.onNodeWithText("a.pdf").assertIsDisplayed()
+        assertTrue(posted.isEmpty())
+    }
+
+    @Test
+    fun plusOffersPhotosAndFilesAndPutsThePickInTheBox() {
+        val uri = Uri.parse("content://docs/报告.pdf")
+        shadowOf(compose.activity.contentResolver).registerInputStream(uri, "%PDF".byteInputStream())
+        open(picks = listOf(uri)) { session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", attention = "idle") }
+        waitForText("Earlier reply")
+        compose.onNodeWithContentDescription("更多").performClick()
+        waitForText("相册")
+        compose.onNodeWithText("选择文件").performClick()
+        waitForText("报告.pdf")
+        gone("相册")
+        assertEquals("", draft())
+        compose.onNodeWithContentDescription("更多").performClick()
+        waitForText("相册")
+        systemBack()
+        gone("相册")
+    }
+
+    private fun session(steps: String, attention: String = "working", extra: String = "", program: String = "claude") =
+        """{"agent":{"id":"ext-1","source":"herdr","machine":"wsl","program":"$program","sessionId":"s1","title":"修手机终端页","attention":"$attention","cwd":"/repo","canSend":true,"canKeys":true,"canInterrupt":true}$extra,"steps":[$steps]}"""
 
     private fun picture(url: HttpUrl? = null): MockResponse {
         val colours = mapOf("10-0" to 0xFF3B7DD8, "10-1" to 0xFFD8743B, "10-2" to 0xFF3BB273, "500-0" to 0xFF8B5CF6)

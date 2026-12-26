@@ -609,6 +609,35 @@ class InlineMarkdownTest {
     }
 
     @Test
+    fun `a code span that is one path is a link and keeps its code style`() {
+        val paths = listOf(
+            "/home/yangshuo/project/StoraGent/todo/2026-12-26/hku-connector-features/screenshots/", "/tmp/", "/home/me/notes", "/work/app/Main.kt:42",
+            "~/.claude/CLAUDE.md", "~/project/", "C:/Users/me/a.pdf", """C:\Users\me\shots\""", """C:\src\Main.kt:7""",
+            "src/ui/Main.kt", "src/ui/Main.kt:12-30", "docs/", "./docs/a.md", "../out/图1.png", ".claude/settings.json",
+        )
+        for (path in paths) assertEquals(listOf(InlineSpan(path, setOf(InlineStyle.CODE), path)), InlineMarkdown.parse("`$path`"), path)
+        assertEquals("./README.md", InlineMarkdown.parse("`README.md`").single().link)
+        assertEquals("./Main.kt:42", InlineMarkdown.parse("`Main.kt:42`").single().link)
+        assertEquals("/tmp/shots/", InlineMarkdown.parse("Saved in /tmp/shots/.")[1].link)
+    }
+
+    @Test
+    fun `a code span that only looks like a path stays code`() {
+        val plain = listOf(
+            "npm run x", "feature/new-page", "a/b", "origin/main", "application/json", "image/svg+xml", "/group", "/help", "/api/x", "/api/threads/1/file",
+            "/usr/bin/env -S node", "/bin/ls /tmp/a", "src/*.ts", "src/**/", "process.env", "console.log", "Node.js", "1.2.3", "v0.11.50", "192.168.1.1",
+            "github.com/a/b.md", "github.com/a/", "https://", "@scope/pkg", "-rf", "\$HOME/a.md", "//", "/", "a//b.md", "src/:42", "localhost:3000", "", " ",
+        )
+        for (text in plain) assertTrue(InlineMarkdown.parse("`$text`").all { it.link == null }, text)
+        assertTrue(InlineMarkdown.parse("GET /api/threads/1 and /etc").all { it.link == null })
+    }
+
+    @Test
+    fun `a picture named by a relative path in code is not drawn`() {
+        assertEquals(listOf("/tmp/c.webp"), linkedImagePaths("`shots/a.png` `b.png` `~/d.png` `/tmp/c.webp`"))
+    }
+
+    @Test
     fun `an image reads as a link to its file without the exclamation mark`() {
         assertEquals(
             listOf(InlineSpan("see "), InlineSpan("shot", link = "/tmp/a.png"), InlineSpan("!")),

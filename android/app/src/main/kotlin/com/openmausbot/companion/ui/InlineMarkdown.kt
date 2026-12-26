@@ -20,6 +20,7 @@ internal fun linkedImagePaths(source: String): List<String> = Markdown.blocks(so
         }
     }
     .flatMap(InlineMarkdown::parse)
+    .filterNot { span -> InlineStyle.CODE in span.styles && !InlineMarkdown.isAbsolutePath(span.text) }
     .mapNotNull { span -> span.link?.let(LocalMessageLink::resolve) as? LocalMessageLink.DesktopFile }
     .map { it.path }
     .filter { it.substringAfterLast('.').lowercase(Locale.ROOT) in FilePreviewRules.IMAGE_EXTENSIONS }
@@ -489,7 +490,7 @@ object InlineMarkdown {
         if (from + 1 >= source.length || source[from] != '/' || source[from + 1] == '/') return null
         val end = scanAutolinkEnd(source, from)
         val text = source.substring(from, end)
-        if (!POSIX_PATH_REGEX.matches(text)) return null
+        if (!isPosixPath(text)) return null
         return Autolink(text, text, end - 1)
     }
 
@@ -504,11 +505,25 @@ object InlineMarkdown {
     }
 
     private fun localPathInCodeSpan(text: String): String? = when {
-        WINDOWS_PATH_REGEX.matches(text) -> text
-        POSIX_PATH_REGEX.matches(text) -> text
-        UNC_PATH_REGEX.matches(text) -> text
         text.startsWith("file://", ignoreCase = true) && text.length > 7 && text.none(Char::isWhitespace) -> text
+        text.any { it in "*?<>|\"$" } || " -" in text || " /" in text -> null
+        isAbsolutePath(text) || HOME_PATH_REGEX.matches(text) -> text
+        // `Main.kt:42` would read as a URL scheme.
+        isRelativePath(text) -> if ('/' in text) text else "./$text"
         else -> null
+    }
+
+    internal fun isAbsolutePath(text: String): Boolean =
+        WINDOWS_PATH_REGEX.matches(text) || UNC_PATH_REGEX.matches(text) || isPosixPath(text)
+
+    /** A server's route such as `/api/bots` has the shape of a path, so the first folder or the file's ending must be a known one. */
+    private fun isPosixPath(text: String): Boolean = POSIX_PATH_REGEX.matches(text) &&
+        (text.substring(1).substringBefore('/') in POSIX_ROOTS || isPreviewableDesktopFile(text))
+
+    private fun isRelativePath(text: String): Boolean {
+        if (!RELATIVE_PATH_REGEX.matches(text)) return false
+        if ('/' !in text) return isPreviewableDesktopFile(text) && !PROPERTY_OR_LIBRARY_REGEX.matches(text)
+        return (text.endsWith('/') || isPreviewableDesktopFile(text)) && !WEB_HOST_REGEX.containsMatchIn(text)
     }
 
     private fun scanAutolinkEnd(source: String, from: Int): Int {
@@ -579,8 +594,16 @@ object InlineMarkdown {
     private val AUTOLINK_OPENERS = setOf('(', '[', '{', '"', '\'', '*', '_', '~', '`', '「', '『', '（', '【')
     private val AUTOLINK_STOPS = setOf('、', '。', '，', '．', '：', '；', '！', '？', '「', '」', '『', '』', '（', '）', '【', '】', '・')
     private val AUTOLINK_TRAILING_PUNCTUATION = setOf('?', '!', '.', ',', ':', '*', '_', '~', '"', '\'')
-    private val POSIX_PATH_REGEX = Regex("^/(?:[^\\s/][^/]*/)+[^/]+$")
-    private val WINDOWS_PATH_REGEX = Regex("^[A-Za-z]:\\\\(?:[^\\\\]+\\\\?)+$")
+    private val POSIX_PATH_REGEX = Regex("^/(?:[^\\s/][^/]*/)+[^/]*$")
+    private val POSIX_ROOTS = setOf(
+        "home", "root", "tmp", "mnt", "etc", "var", "opt", "usr", "srv", "media", "workspace", "repo", "Users", "Volumes", "private",
+    )
+    private val HOME_PATH_REGEX = Regex("^~/(?:[^\\s/][^/]*/)*[^/]*$")
+    private val WINDOWS_PATH_REGEX = Regex("""^[A-Za-z]:[\\/][^\\/]+(?:[\\/][^\\/]+)*[\\/]?$""")
+    private val RELATIVE_PATH_REGEX = Regex("""^[\p{L}\p{N}_.][\p{L}\p{N}_.@+~-]*(?:/[\p{L}\p{N}_.@+~-]+)*/?(?:(?<!/):\d+(?:[:-]\d+)?)?$""")
+    /** `process.env`, `console.log`, `Node.js`: these end like a file and are none. */
+    private val PROPERTY_OR_LIBRARY_REGEX = Regex("""^(?:.+\.(?:env|log|properties|r)|[A-Z]\w*\.js)$""")
+    private val WEB_HOST_REGEX = Regex("""^[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|dev|ai|cn)/""")
     private val UNC_PATH_REGEX = Regex("^\\\\\\\\[^\\\\]+(?:\\\\[^\\\\]+)+$")
 
     /**

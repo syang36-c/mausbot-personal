@@ -55,6 +55,18 @@ class ChatPreferencesTest {
     }
 
     @Test
+    fun `the commands last used are kept per program, newest first`() {
+        val name = "chat-recent-commands"
+        val prefs = store(name)
+        listOf("/model", "/compact", "/model").forEach { prefs.rememberCommand("claude", it) }
+        prefs.rememberCommand("codex", "\$tdd")
+
+        assertEquals(listOf("/model", "/compact"), store(name).recentCommands("claude"))
+        assertEquals(listOf("\$tdd"), store(name).recentCommands("codex"))
+        assertEquals(emptyList(), store(name).recentCommands("antigravity"))
+    }
+
+    @Test
     fun `last share destination is remembered per computer`() {
         val name = "chat-share-destination"
         val prefs = store(name)

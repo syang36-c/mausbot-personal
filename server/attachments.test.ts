@@ -623,6 +623,7 @@ describe("shared files", () => {
   it("allows useful document and archive mimes but not executables or active markup", () => {
     expect(extensionForFileMime("text/plain; charset=utf-8")).toBe(".txt");
     expect(extensionForFileMime("application/pdf")).toBe(".pdf");
+    expect(extensionForFileMime("image/jpeg")).toBe(".jpg");
     expect(extensionForFileMime("application/vnd.openxmlformats-officedocument.wordprocessingml.document")).toBe(".docx");
     expect(extensionForFileMime("application/zip")).toBe(".zip");
     expect(extensionForFileMime("application/x-compressed-tar")).toBe(".tgz");

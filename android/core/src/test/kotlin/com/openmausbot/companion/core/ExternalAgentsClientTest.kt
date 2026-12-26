@@ -1,5 +1,6 @@
 package com.openmausbot.companion.core
 
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -166,6 +167,38 @@ class ExternalAgentsClientTest {
             """{"program":"agy","source":"agy-desktop","machine":"win32","task":"Fix login","projectId":"proj-7"}""",
             server.takeRequest().body.readUtf8(),
         )
+    }
+
+    @Test
+    fun `commands come in the computer's order and the screen says the model and what is left`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"commands":[{"text":"/clear","about":"清空对话，从头开始","group":"builtin","tap":"confirm"},{"text":"${'$'}tdd","about":"Tests first.","group":"skill","tap":"fill"}]}"""))
+        server.enqueue(MockResponse().setBody("""{"agent":{"id":"a"},"model":"Opus 5.6","contextLeft":38}"""))
+        server.enqueue(MockResponse().setBody("""{"agent":{"id":"a"}}"""))
+
+        assertEquals(
+            listOf(ExternalAgentCommand("/clear", "清空对话，从头开始", "builtin", "confirm"), ExternalAgentCommand("${'$'}tdd", "Tests first.", "skill", "fill")),
+            client.externalCommands("herdr:wsl:t2ct"),
+        )
+        assertEquals("/api/external-agents/herdr%3Awsl%3At2ct/commands", server.takeRequest().path)
+        assertEquals("Opus 5.6" to 38, client.externalScreen("a").let { it.model to it.contextLeft })
+        assertEquals(null to null, client.externalScreen("a").let { it.model to it.contextLeft })
+    }
+
+    @Test
+    fun `a file for a terminal goes up whole and a path in a message is looked up`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true,"path":"/tmp/openmausbot-clipboard/paste-1-a.pdf","shellText":"x"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"found":true,"isDir":true,"machine":"wsl","absolutePath":"/repo/shots","path":"shots","title":"shots"}"""))
+        val bytes = ByteArray(200_000) { (it * 31).toByte() }
+
+        assertEquals("/tmp/openmausbot-clipboard/paste-1-a.pdf", client.stageForExternal("herdr:wsl:t2ct", bytes, "报告 \"终\".pdf", "application/pdf"))
+        val sent = server.takeRequest()
+        assertEquals("/api/external-agents/herdr%3Awsl%3At2ct/paste-image", sent.path)
+        val body = CompanionJson.decodeFromString<Map<String, String>>(sent.body.readUtf8())
+        assertEquals("application/pdf" to "报告 \"终\".pdf", body["mimeType"] to body["fileName"])
+        assertTrue(bytes.contentEquals(java.util.Base64.getDecoder().decode(body["dataBase64"])))
+
+        assertEquals(FsResolved(found = true, isDir = true, machine = "wsl", absolutePath = "/repo/shots"), client.fsResolve("shots/", cwd = "/repo", machine = "wsl"))
+        assertEquals("""{"rawRef":"shots/","cwd":"/repo","machine":"wsl"}""", server.takeRequest().body.readUtf8())
     }
 
     @Test

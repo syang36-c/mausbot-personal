@@ -1,9 +1,7 @@
 package com.openmausbot.companion.ui
 
 import android.os.SystemClock
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,8 +64,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -83,24 +83,29 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.openmausbot.companion.core.ActivityItem
-import com.openmausbot.companion.core.AttachmentPolicy
 import com.openmausbot.companion.core.DownloadedFile
 import com.openmausbot.companion.core.ExternalAgent
+import com.openmausbot.companion.core.ExternalAgentCommand
 import com.openmausbot.companion.core.ExternalAgentStep
 import com.openmausbot.companion.core.ExternalAgentToolCall
 import com.openmausbot.companion.core.ExternalSubagent
 import com.openmausbot.companion.core.LocalMessageLink
+import com.openmausbot.companion.core.PendingMessageAttachment
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.TranscriptBlock
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.dictation.SpeechDictation
+import com.openmausbot.companion.ui.spaces.FolderPage
+import com.openmausbot.companion.ui.spaces.LinkedFolder
 import com.openmausbot.companion.ui.spaces.RenameTerminalDialog
 import com.openmausbot.companion.ui.spaces.SpacesSnapshot
 import com.openmausbot.companion.ui.spaces.SpacesTabScreen
+import com.openmausbot.companion.ui.spaces.cannotOpen
+import com.openmausbot.companion.ui.spaces.folder
 import com.openmausbot.companion.ui.spaces.loadFullFile
 import com.openmausbot.companion.ui.spaces.loadWorkspaceFilePreview
-import java.io.ByteArrayOutputStream
+import com.openmausbot.companion.ui.spaces.pathNotFound
 import java.time.Instant
 import java.time.format.DateTimeParseException
 import kotlinx.coroutines.CancellationException
@@ -108,7 +113,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -137,7 +141,7 @@ fun SpacesScreen(
 }
 
 @Composable
-private fun ScreenHeader(
+internal fun ScreenHeader(
     title: String,
     onBack: () -> Unit,
     showBackButton: Boolean = true,
@@ -164,7 +168,7 @@ private fun ScreenHeader(
 }
 
 @Composable
-private fun CenteredStatus(failure: String?) {
+internal fun CenteredStatus(failure: String?) {
     Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         if (failure == null) CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
         else Text(failure, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
@@ -172,7 +176,7 @@ private fun CenteredStatus(failure: String?) {
 }
 
 @Composable
-private fun InlineError(message: String, onDismiss: (() -> Unit)? = null) {
+internal fun InlineError(message: String, onDismiss: (() -> Unit)? = null) {
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
         modifier = Modifier.fillMaxWidth(),
@@ -245,7 +249,8 @@ fun ExternalSessionScreen(
     var answeredMs by remember(agentId, connection?.id) { mutableLongStateOf(0L) }
     var seenTurn by remember(agentId, connection?.id) { mutableStateOf<Int?>(null) }
     var failure by remember(agentId) { mutableStateOf<String?>(null) }
-    var uploadNotice by remember(agentId) { mutableStateOf<String?>(null) }
+    /** Why a tapped path did not open; apart from [failure], which the next poll clears. */
+    var linkError by remember(agentId) { mutableStateOf<String?>(null) }
     var showScreen by rememberSaveable(agentId) { mutableStateOf<Boolean?>(null) }
     val drafts = environment.chatDrafts
     val composer = rememberSaveable(agentId, saver = ChatComposerDraft.saver(agentId, drafts)) {
@@ -262,7 +267,10 @@ fun ExternalSessionScreen(
         if (listening) focusManager.clearFocus()
     }
     var busy by remember(agentId) { mutableStateOf(false) }
-    var uploadingFile by remember(agentId) { mutableStateOf(false) }
+    val attachments = drafts.attachments(agentId)
+    val pickers = rememberAttachmentPickers(attachments)
+    var plusOpen by remember(agentId) { mutableStateOf(false) }
+    var openFolder by remember(agentId) { mutableStateOf<LinkedFolder?>(null) }
     var previewItem by remember { mutableStateOf<FilePreviewItem?>(null) }
     var loadingPreview by remember { mutableStateOf(false) }
     var confirmCtrlC by remember(agentId) { mutableStateOf(false) }
@@ -271,12 +279,22 @@ fun ExternalSessionScreen(
     var listingSubagents by remember(agentId) { mutableStateOf(false) }
     var openSubagent by remember(agentId) { mutableStateOf<ExternalSubagent?>(null) }
     val pollWake = remember(agentId) { Channel<Unit>(Channel.CONFLATED) }
+    var commands by remember(agentId, connection?.id) { mutableStateOf(emptyList<ExternalAgentCommand>()) }
+    /** The draft the command list was opened on; null while it is closed. */
+    var commandsOn by remember(agentId) { mutableStateOf<String?>(null) }
+    var asking by remember(agentId) { mutableStateOf<ExternalAgentCommand?>(null) }
+    var printWatch by remember(agentId) { mutableStateOf<PrintWatch?>(null) }
+    val composerFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(liveRepoAgent?.attention, liveRepoAgent?.turn, liveRepoAgent?.updatedAt) {
         if (liveRepoAgent != null) pollWake.trySend(Unit)
     }
 
     val isLive = status is Session.Status.Live
+    LaunchedEffect(agentId, connection?.id, isLive) {
+        if (isLive) session.withExternalAgents { externalCommands(agentId) }.onSuccess { commands = it }
+    }
     LaunchedEffect(agentId, connection?.id, isLive, lifecycleOwner) {
         if (!isLive) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -297,6 +315,10 @@ fun ExternalSessionScreen(
                             failure = null
                             val loaded = feed.detail ?: return@onSuccess
                             environment.spacesRepository?.rememberDetail(connection?.id, agentId, loaded)
+                            printWatch?.printed(loaded)?.let { printed ->
+                                printWatch = null
+                                if (printed) showScreen = true
+                            }
                             val agent = loaded.agent
                             if ((agent.unreadDone || agent.attention == "done") && agent.turn != seenTurn) {
                                 seenTurn = agent.turn
@@ -312,7 +334,7 @@ fun ExternalSessionScreen(
                     throw e
                 }
                 if (wait) {
-                    wokeEarly = withTimeoutOrNull(Spaces.detailPollMs(feed.detail?.agent)) {
+                    wokeEarly = withTimeoutOrNull(if (printWatch != null) POLL_WAKE_MIN_INTERVAL_MS else Spaces.detailPollMs(feed.detail?.agent)) {
                         pollWake.receive()
                         true
                     } ?: false
@@ -335,7 +357,6 @@ fun ExternalSessionScreen(
                 }
             if (shouldClearDraft(sent, composer.text, result)) {
                 composer.onSend()
-                uploadNotice = null
             }
             busy = false
         }
@@ -344,6 +365,51 @@ fun ExternalSessionScreen(
     val current = feed.detail
     val agent = Spaces.sessionAgent(current, liveRepoAgent)
     val screenMode = showScreen ?: (agent?.attention == "blocked" || current?.steps.isNullOrEmpty())
+
+    val working = agent?.attention == "working"
+    val willForce = forcesExternalSend(agent?.attention) || current?.choices.orEmpty().isNotEmpty()
+    val commandsUsable = agent != null && agent.canKeys && agent.canSend && agent.attention != "blocked" &&
+        commands.isNotEmpty() && current?.choices.isNullOrEmpty()
+    val recentCommands = remember(commandsOn != null, agent?.program) {
+        environment.chatPreferences.recentCommands(agent?.program.orEmpty())
+    }
+    val query = commandsOn?.let { Spaces.commandQuery(it, composer.text) }
+    val commandRows = remember(commandsUsable, commands, recentCommands, query) {
+        if (commandsUsable && query != null) Spaces.narrowCommands(commands, recentCommands, query) else emptyList()
+    }
+    BackHandler(enabled = commandRows.isNotEmpty()) { commandsOn = null }
+    BackHandler(enabled = plusOpen) { plusOpen = false }
+
+    fun send(text: String, draft: String? = null, files: List<PendingMessageAttachment> = emptyList()) {
+        val command = commands.firstOrNull { it.text == text.split(' ', '\n').first() }
+        if (command != null) environment.chatPreferences.rememberCommand(agent?.program.orEmpty(), command.text)
+        val before = current?.screenText
+        act({
+            val paths = files.map { stageForExternal(agentId, it.data, it.name, it.mime) }
+            sendToExternal(agentId, (listOf(text) + paths).filter(String::isNotEmpty).joinToString("\n"), force = willForce)
+            attachments.items.removeAll(files)
+            printWatch = if (command?.tap == "send") PrintWatch(before) else null
+        }, draft)
+    }
+
+    fun pick(command: ExternalAgentCommand) {
+        if (busy && command.tap == "send") return
+        dictation.stop()
+        val kept = commandsOn.orEmpty()
+        commandsOn = null
+        composer.onTypedChange(if (command.tap == "fill") "${command.text} $kept" else kept)
+        when (command.tap) {
+            "fill" -> {
+                composerFocus.requestFocus()
+                keyboard?.show()
+            }
+            "send" -> {
+                focusManager.clearFocus()
+                send(command.text)
+            }
+            else -> asking = command
+        }
+    }
 
     fun openToolCallFile(toolCall: ExternalAgentToolCall) {
         val path = toolCall.filePath?.takeIf { it.isNotBlank() } ?: return
@@ -372,24 +438,30 @@ fun ExternalSessionScreen(
         previewItem = FilePreviewItem(file = null, filename = file.filename, contentType = file.contentType, data = file.data)
     }
 
+    suspend fun openPath(path: String) {
+        val named = session.withExternalAgents { fsResolve(path, agent?.cwd, agent?.machine) }.getOrElse {
+            linkError = cannotOpen(path, it, lang)
+            return
+        }
+        when {
+            named.isDir || (named.hostPath == null && !named.found && path.endsWith('/')) -> openFolder = named.folder()
+            !named.found && named.hostPath != null -> linkError = pathNotFound(path, lang)
+            else -> loadWorkspaceFilePreview(session, named.absolutePath, agent?.cwd, named.machine, named.line)
+                .onSuccess { previewItem = it }
+                .onFailure { linkError = cannotOpen(path, it, lang) }
+        }
+    }
+
     fun openMarkdownLink(url: String) {
         when (val resolved = LocalMessageLink.resolve(url)) {
             is LocalMessageLink.Web -> runCatching { uriHandler.openUri(resolved.url) }
             is LocalMessageLink.DesktopFile -> {
                 if (loadingPreview) return
                 loadingPreview = true
+                linkError = null
                 scope.launch {
                     try {
-                        loadWorkspaceFilePreview(
-                            session = session,
-                            path = resolved.path,
-                            cwd = agent?.cwd,
-                            machine = agent?.machine,
-                        ).onSuccess { item ->
-                            previewItem = item
-                        }.onFailure { err ->
-                            failure = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件")
-                        }
+                        openPath(resolved.path)
                     } finally {
                         loadingPreview = false
                     }
@@ -399,294 +471,293 @@ fun ExternalSessionScreen(
         }
     }
 
-    val pickUploadFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            uploadingFile = true
-            uploadNotice = null
-            try {
-                val read = withContext(Dispatchers.IO) {
-                    val resolver = context.contentResolver
-                    val name = runCatching {
-                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                            if (c.moveToFirst()) c.getString(0) else null
-                        }
-                    }.getOrNull()?.takeIf { it.isNotBlank() }
-                        ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-                        ?: "file"
-                    val mime = resolver.getType(uri)?.takeIf { AttachmentPolicy.validMime(it) }
-                        ?: "application/octet-stream"
-                    val limit = AttachmentPolicy.MAXIMUM_FILE_BYTES
-                    resolver.openInputStream(uri)?.use { input ->
-                        val out = ByteArrayOutputStream()
-                        val buf = ByteArray(8_192)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            if (out.size() + n > limit) return@withContext Triple(null as ByteArray?, name, mime)
-                            out.write(buf, 0, n)
-                        }
-                        Triple(out.toByteArray(), name, mime)
-                    } ?: Triple(null, "", mime)
+    Box(modifier = Modifier.fillMaxSize().imePadding()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            val program = agent?.program?.takeIf { it.isNotBlank() }?.let { Spaces.programLabel(it, lang) }
+            ConversationHeader(showBackButton, onBack, name = {
+                ConversationName(
+                    displayName = agent?.let { Spaces.title(it, lang) }.orEmpty(),
+                    onOpen = { renaming = true }.takeIf { agent != null },
+                    onOpenLabel = lang.pick(en = "Rename", zh = "改名"),
+                ) {
+                    ProviderBadge(program, size = 22.dp)
                 }
-                val bytes = read.first
-                val name = read.second
-                val mime = read.third
-                if (bytes == null) {
-                    failure = if (name.isEmpty()) {
-                        lang.pick(en = "Couldn't read that file.", zh = "无法读取该文件。")
-                    } else {
-                        lang.pick(en = "$name is larger than 25 MB.", zh = "$name 超过 25 MB 限制。")
-                    }
-                    return@launch
+            }) {
+                if (loadingPreview) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 }
-                session.withExternalAgents { uploadFile(bytes, name, mime) }
-                    .onSuccess { uploaded ->
-                        val draft = composer.text
-                        composer.onTypedChange(if (draft.isBlank()) uploaded.path else "${draft.trimEnd()}\n${uploaded.path}")
-                        uploadNotice = lang.pick(
-                            en = "Uploaded ${uploaded.name} -> ${uploaded.path}",
-                            zh = "已上传 ${uploaded.name} -> ${uploaded.path}",
-                        )
-                        failure = null
-                    }
-                    .onFailure { err ->
-                        failure = err.message ?: lang.pick(en = "Couldn't upload file.", zh = "文件上传失败。")
-                    }
-            } finally {
-                uploadingFile = false
+                if (current != null && current.steps.isNotEmpty()) {
+                    FilterChip(
+                        selected = screenMode,
+                        onClick = { showScreen = !screenMode },
+                        label = { Text(lang.pick(en = "Screen", zh = "屏幕")) },
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
             }
-        }
-    }
-
-    Column(modifier = Modifier.fillMaxSize().imePadding()) {
-        val program = agent?.program?.takeIf { it.isNotBlank() }?.let { Spaces.programLabel(it, lang) }
-        ConversationHeader(showBackButton, onBack, name = {
-            ConversationName(
-                displayName = agent?.let { Spaces.title(it, lang) }.orEmpty(),
-                onOpen = { renaming = true }.takeIf { agent != null },
-                onOpenLabel = lang.pick(en = "Rename", zh = "改名"),
-            ) {
-                ProviderBadge(program, size = 22.dp)
+            if (current == null || agent == null) {
+                CenteredStatus(failure)
+                return@Column
             }
-        }) {
-            if (loadingPreview) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-            }
-            if (current != null && current.steps.isNotEmpty()) {
-                FilterChip(
-                    selected = screenMode,
-                    onClick = { showScreen = !screenMode },
-                    label = { Text(lang.pick(en = "Screen", zh = "屏幕")) },
-                    modifier = Modifier.padding(start = 8.dp),
-                )
-            }
-        }
-        if (current == null || agent == null) {
-            CenteredStatus(failure)
-            return@Column
-        }
-        failure?.let { InlineError(it) { failure = null } }
-        if ((agent.attention == "blocked" || agent.attention == "error") && !agent.statusMessage.isNullOrBlank()) {
-            Surface(
-                color = if (agent.attention == "blocked") {
-                    AppColors.status.warningContainer.copy(alpha = 0.72f)
-                } else {
-                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
-                },
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    text = agent.statusMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
+            failure?.let { InlineError(it) { failure = null } }
+            linkError?.let { InlineError(it) { linkError = null } }
+            if ((agent.attention == "blocked" || agent.attention == "error") && !agent.statusMessage.isNullOrBlank()) {
+                Surface(
                     color = if (agent.attention == "blocked") {
-                        AppColors.status.onWarningContainer
+                        AppColors.status.warningContainer.copy(alpha = 0.72f)
                     } else {
-                        MaterialTheme.colorScheme.onErrorContainer
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
                     },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = agent.statusMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (agent.attention == "blocked") {
+                            AppColors.status.onWarningContainer
+                        } else {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+                HorizontalDivider()
             }
-            HorizontalDivider()
-        }
-        if (current.subagents.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button) {
+            if (current.model != null || current.contextLeft != null || current.subagents.isNotEmpty()) {
+                fun tap(text: String, then: (ExternalAgentCommand) -> Unit) =
+                    commands.firstOrNull { it.text == text && commandsUsable && !working && !busy }?.let { { then(it) } }
+                TerminalStatusLine(
+                    model = current.model,
+                    contextLeft = current.contextLeft,
+                    subagents = current.subagents,
+                    lang = lang,
+                    onModel = tap("/model") { send(it.text) },
+                    onContext = tap("/compact") { asking = it },
+                    onSubagents = {
                         if (current.subagents.size == 1) openSubagent = current.subagents.single() else listingSubagents = true
-                    }
-                    .heightIn(min = MIN_TOUCH_TARGET)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    Spaces.subagentLine(current.subagents, lang),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
+                    },
                 )
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = secondaryTint)
             }
-        }
-        if (current.choices.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-            ) {
-                current.choices.forEach { choice ->
-                    OutlinedButton(
-                        onClick = {
-                            act({
-                                sendToExternal(agentId, choice, force = true)
-                                answeredMs = SystemClock.elapsedRealtime()
-                            })
-                        },
-                        enabled = !busy && lastPollCompletedMs > answeredMs,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(choice, modifier = Modifier.fillMaxWidth())
+            if (current.choices.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    current.choices.forEach { choice ->
+                        OutlinedButton(
+                            onClick = {
+                                act({
+                                    sendToExternal(agentId, choice, force = true)
+                                    answeredMs = SystemClock.elapsedRealtime()
+                                })
+                            },
+                            enabled = !busy && lastPollCompletedMs > answeredMs,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(choice, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    if (agent.canKeys) {
+                        TextButton(
+                            onClick = {
+                                act({
+                                    sendExternalKeys(agentId, listOf("\u001b"))
+                                    answeredMs = SystemClock.elapsedRealtime()
+                                })
+                            },
+                            enabled = !busy && lastPollCompletedMs > answeredMs,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(lang.pick(en = "Cancel", zh = "取消"))
+                        }
                     }
                 }
-                if (agent.canKeys) {
-                    TextButton(
-                        onClick = {
-                            act({
-                                sendExternalKeys(agentId, listOf("\u001b"))
-                                answeredMs = SystemClock.elapsedRealtime()
-                            })
-                        },
-                        enabled = !busy && lastPollCompletedMs > answeredMs,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(lang.pick(en = "Cancel", zh = "取消"))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (screenMode) {
+                        ScreenText(current.screenText.orEmpty())
+                    } else {
+                        key(agentId) {
+                            StepList(
+                                feed = feed,
+                                images = StepImages(session, current.agent, subagent = null, ::openImage),
+                                program = program,
+                                lang = lang,
+                                working = agent.attention == "working",
+                                activity = agent.statusMessage.takeIf { agent.isCompacting },
+                                onOpenToolFile = ::openToolCallFile,
+                                onOpenLink = ::openMarkdownLink,
+                            )
+                        }
                     }
                 }
-            }
-        }
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (screenMode) {
-                ScreenText(current.screenText.orEmpty())
-            } else {
-                key(agentId) {
-                    StepList(
-                        feed = feed,
-                        images = StepImages(session, current.agent, subagent = null, ::openImage),
-                        program = program,
-                        lang = lang,
-                        working = agent.attention == "working",
-                        activity = agent.statusMessage.takeIf { agent.isCompacting },
-                        onOpenToolFile = ::openToolCallFile,
-                        onOpenLink = ::openMarkdownLink,
-                    )
-                }
-            }
-        }
-        val keysNeeded = agent.attention == "blocked" && current.choices.isEmpty()
-        if (agent.canKeys && screenMode && !keysNeeded) {
-            TextButton(onClick = { keysOpen = !keysOpen }, modifier = Modifier.padding(start = 4.dp)) {
-                Text(if (keysOpen) lang.pick(en = "Hide keys", zh = "收起按键") else lang.pick(en = "Keys", zh = "按键"))
-            }
-        }
-        if (agent.canKeys && screenMode && (keysNeeded || keysOpen)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                TERMINAL_KEYS.forEach { (label, key) ->
-                    OutlinedButton(
-                        onClick = {
-                            if (key == "\u0003") {
-                                confirmCtrlC = true
-                            } else {
-                                act({ sendExternalKeys(agentId, listOf(key)) })
+                val keysNeeded = agent.attention == "blocked" && current.choices.isEmpty()
+                Row(modifier = Modifier.padding(start = 4.dp)) {
+                    if (agent.canKeys && screenMode && !keysNeeded) {
+                        TextButton(onClick = {
+                            keysOpen = !keysOpen
+                            commandsOn = null
+                        }) {
+                            Text(if (keysOpen) lang.pick(en = "Hide keys", zh = "收起按键") else lang.pick(en = "Keys", zh = "按键"))
+                        }
+                    }
+                    if (commandsUsable) {
+                        TextButton(onClick = {
+                            keysOpen = false
+                            commandsOn = when {
+                                commandRows.isNotEmpty() -> null
+                                composer.text.startsWith("/") && Spaces.commandQuery("", composer.text) != null -> ""
+                                else -> composer.text
                             }
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(4.dp),
-                    ) {
-                        Text(label, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }) {
+                            Text(if (commandRows.isEmpty()) lang.pick(en = "/ Commands", zh = "/ 命令") else lang.pick(en = "Hide commands", zh = "收起命令"))
+                        }
                     }
                 }
-            }
-        }
-        val interrupt = if (!busy && agent.canInterrupt && agent.attention == "working") {
-            { act({ interruptExternal(agentId) }) }
-        } else null
-        val willForce = forcesExternalSend(agent.attention) || current.choices.isNotEmpty()
-        uploadNotice?.let { notice ->
-            Text(
-                text = notice,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-            )
-        }
-        val canSend = canSendDraft(composer.text, busy, agent.canSend, uploadingFile)
-        val roundActionChangedMs = remember(canSend, busy) { SystemClock.elapsedRealtime() }
-        if (uploadingFile) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        dictationError?.let {
-            Text(SpeechDictation.localized(it, lang), color = MaterialTheme.colorScheme.error)
-        }
-        Row(
-            Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            if (canSend && interrupt != null) {
-                IconButton(onClick = interrupt) {
-                    Box(
-                        Modifier.size(14.dp)
-                            .background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(2.dp))
-                            .semantics { contentDescription = lang.pick(en = "Interrupt", zh = "中断") },
+                if (agent.canKeys && screenMode && (keysNeeded || keysOpen)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        TERMINAL_KEYS.forEach { (label, key) ->
+                            OutlinedButton(
+                                onClick = {
+                                    if (key == "\u0003") {
+                                        confirmCtrlC = true
+                                    } else {
+                                        act({ sendExternalKeys(agentId, listOf(key)) })
+                                    }
+                                },
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(4.dp),
+                            ) {
+                                Text(label, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+                if (commandRows.isNotEmpty()) {
+                    TerminalCommandList(
+                        commands = commandRows,
+                        working = working,
+                        lang = lang,
+                        onPick = ::pick,
+                        modifier = Modifier.padding(horizontal = 12.dp).heightIn(max = 240.dp),
                     )
                 }
             }
-            ConversationComposer(
-                name = Spaces.title(agent, lang),
-                lang = lang,
-                draftValue = composer.value,
-                onDraftValueChange = composer::onValueChange,
-                enabled = agent.canSend,
-                shiftEnterOnly = sendOnlyWithShiftEnter,
-                placeholder = if (agent.attention == "working") {
-                    lang.pick(en = "Tell it…", zh = "跟它说…")
-                } else if (willForce) {
-                    lang.pick(en = "Answer the prompt…", zh = "回答当前提示…")
-                } else {
-                    lang.pick(en = "Message", zh = "发消息")
-                },
-                plusEnabled = !busy && !uploadingFile && agent.canSend,
-                plusLabel = lang.pick(en = "Attach file", zh = "上传文件"),
-                onTogglePlus = {
-                    dictation.stop()
-                    pickUploadFile.launch(arrayOf("*/*"))
-                },
-                dictationListening = listening,
-                dictationLocked = listening || starting,
-                onToggleDictation = { dictation.toggle(capturing = composer.text) },
-                canSend = canSend,
-                onSend = {
-                    if (!canSend) return@ConversationComposer
-                    dictation.stop()
-                    val sent = composer.text
-                    act({ sendToExternal(agentId, sent.trim(), force = willForce) }, sent)
-                },
-                // Stop takes the place of Send, so the second tap of a double tap must not stop the terminal.
-                onInterrupt = if (canSend) null else interrupt?.let { stop ->
-                    { if (SystemClock.elapsedRealtime() - roundActionChangedMs >= STOP_AFTER_SEND_MS) stop() }
-                },
-            )
+            val interrupt = if (!busy && agent.canInterrupt && working) {
+                { act({ interruptExternal(agentId) }) }
+            } else null
+            var preparing by attachments.preparing
+            var attachmentError by attachments.error
+            val canSend = agent.canSend && !busy && AttachmentImportRules.canSend(composer.text, attachments.items.size, preparing, sending = false)
+            val roundActionChangedMs = remember(canSend, busy) { SystemClock.elapsedRealtime() }
+            attachmentError?.let { InlineError(it) { attachmentError = null } }
+            if (preparing || (busy && attachments.items.isNotEmpty())) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            if (attachments.items.isNotEmpty()) {
+                Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp)) {
+                    PendingAttachmentRow(
+                        attachments.items,
+                        enabled = !busy,
+                        onRemove = { attachments.items.remove(it) },
+                        onPreview = { previewItem = FilePreviewItem(file = null, filename = it.name, contentType = it.mime, data = it.data) },
+                    )
+                }
+            }
+            dictationError?.let {
+                Text(SpeechDictation.localized(it, lang), color = MaterialTheme.colorScheme.error)
+            }
+            Row(
+                Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                if (canSend && interrupt != null) {
+                    IconButton(onClick = interrupt) {
+                        Box(
+                            Modifier.size(14.dp)
+                                .background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(2.dp))
+                                .semantics { contentDescription = lang.pick(en = "Interrupt", zh = "中断") },
+                        )
+                    }
+                }
+                ConversationComposer(
+                    name = Spaces.title(agent, lang),
+                    lang = lang,
+                    draftValue = composer.value,
+                    onDraftValueChange = { next ->
+                        val was = composer.text
+                        composer.onValueChange(next)
+                        val now = next.text
+                        val kept = commandsOn
+                        when {
+                            now == was -> Unit
+                            was.isEmpty() && now.startsWith("/") -> {
+                                commandsOn = ""
+                                keysOpen = false
+                            }
+                            was.startsWith("/") && now.isEmpty() -> commandsOn = null
+                            kept != null && Spaces.commandQuery(kept, now) == null -> commandsOn = null
+                        }
+                    },
+                    enabled = agent.canSend,
+                    shiftEnterOnly = sendOnlyWithShiftEnter,
+                    placeholder = if (working) {
+                        lang.pick(en = "It's busy; this will queue", zh = "它正在忙，发了会排队")
+                    } else if (willForce) {
+                        lang.pick(en = "Answer the prompt…", zh = "回答当前提示…")
+                    } else {
+                        lang.pick(en = "Message", zh = "发消息")
+                    },
+                    plusOpen = plusOpen,
+                    plusEnabled = !busy && agent.canSend,
+                    onTogglePlus = {
+                        dictation.stop()
+                        commandsOn = null
+                        if (!plusOpen) focusManager.clearFocus()
+                        plusOpen = !plusOpen
+                    },
+                    dictationListening = listening,
+                    dictationLocked = listening || starting,
+                    onToggleDictation = { dictation.toggle(capturing = composer.text) },
+                    canSend = canSend,
+                    onSend = {
+                        if (!canSend) return@ConversationComposer
+                        dictation.stop()
+                        val sent = composer.text
+                        commandsOn = null
+                        send(sent.trim(), sent, attachments.items.toList())
+                    },
+                    // Stop takes the place of Send, so the second tap of a double tap must not stop the terminal.
+                    onInterrupt = if (canSend) null else interrupt?.let { stop ->
+                        { if (SystemClock.elapsedRealtime() - roundActionChangedMs >= STOP_AFTER_SEND_MS) stop() }
+                    },
+                    focus = composerFocus,
+                )
+            }
         }
+        PlusSheet(
+            open = plusOpen,
+            actions = ChatActions.attachments(
+                AttachmentImportRules.canAdd(attachments.items.size, attachments.preparing.value, sending = busy),
+                LocalAppStrings.current,
+            ),
+            onDismiss = { plusOpen = false },
+            onAction = {
+                plusOpen = false
+                if (it == ChatActionId.PHOTOS) pickers.photos() else pickers.files()
+            },
+        )
     }
 
     if (renaming && agent != null) {
@@ -694,6 +765,41 @@ fun ExternalSessionScreen(
             title = Spaces.title(agent, lang),
             onDismiss = { renaming = false },
             onRename = { act({ labelExternalAgent(agentId, it) }) },
+        )
+    }
+
+    asking?.let { command ->
+        val clears = command.tap == "confirm"
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = {
+                Text(if (clears) lang.pick(en = "Clear this conversation?", zh = "清空这个对话？") else lang.pick(en = "Compact this conversation?", zh = "压缩对话？"))
+            },
+            text = {
+                Text(
+                    if (clears) {
+                        lang.pick(en = "It won't remember anything said so far.", zh = "之前聊的它就不记得了。")
+                    } else {
+                        lang.pick(en = "It keeps a summary of what was said, to free up space.", zh = "之前聊的会缩成一段摘要，腾出空间。")
+                    },
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        asking = null
+                        send(command.text)
+                    },
+                    enabled = !busy,
+                ) {
+                    Text(if (clears) lang.pick(en = "Clear", zh = "清空") else lang.pick(en = "Compact", zh = "压缩"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { asking = null }) {
+                    Text(lang.pick(en = "Cancel", zh = "取消"))
+                }
+            },
         )
     }
 
@@ -747,13 +853,19 @@ fun ExternalSessionScreen(
                 program = agent?.program?.let { Spaces.programLabel(it, lang) },
                 live = isLive,
                 lang = lang,
-                onBack = { openSubagent = null },
+                linkError = linkError,
+                onBack = {
+                    openSubagent = null
+                    linkError = null
+                },
                 onOpenImage = ::openImage,
                 onOpenToolFile = ::openToolCallFile,
                 onOpenLink = ::openMarkdownLink,
             )
         }
     }
+
+    openFolder?.let { FolderPage(it, onBack = { openFolder = null }, onPreview = { item -> previewItem = item }) }
 
     previewItem?.let { item ->
         FilePreviewSheet(
@@ -1217,6 +1329,7 @@ private fun SubagentPage(
     program: String?,
     live: Boolean,
     lang: UiLanguage,
+    linkError: String?,
     onBack: () -> Unit,
     onOpenImage: (DownloadedFile) -> Unit,
     onOpenToolFile: (ExternalAgentToolCall) -> Unit,
@@ -1251,7 +1364,7 @@ private fun SubagentPage(
                 if (detail == null) {
                     CenteredStatus(failure)
                 } else {
-                    failure?.let { InlineError(it) }
+                    (linkError ?: failure)?.let { InlineError(it) }
                     StepList(
                         feed = feed,
                         images = StepImages(session, detail.agent, subagent.id, onOpenImage),
@@ -1306,9 +1419,6 @@ internal fun shortenRules(screen: String) = screen.replace(Regex("([─━═])\
 
 /** A blocked terminal rejects an unforced send, and the typed text is the answer the prompt waits for. */
 internal fun forcesExternalSend(attention: String?) = attention == "working" || attention == "blocked"
-
-internal fun canSendDraft(draft: String, busy: Boolean, canSend: Boolean, uploadingFile: Boolean) =
-    !busy && !uploadingFile && canSend && draft.isNotBlank()
 
 internal fun shouldClearDraft(sent: String?, current: String, result: Result<Unit>) =
     result.isSuccess && sent == current

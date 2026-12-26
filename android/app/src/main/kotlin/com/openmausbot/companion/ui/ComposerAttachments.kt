@@ -7,17 +7,23 @@ import android.graphics.Matrix
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,12 +32,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,7 +60,9 @@ import java.io.InputStream
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -284,9 +298,93 @@ object AttachmentImport {
     private fun safeName(raw: String): String = sanitizePreviewFilename(raw, "file")
 }
 
+internal class AttachmentPickers(val photos: () -> Unit, val files: () -> Unit)
+
+/** The phone's own pickers, filling [draft]. */
+@Composable
+internal fun rememberAttachmentPickers(draft: ChatDraftHolder.Attachments): AttachmentPickers {
+    val lang = LocalAppStrings.current.lang
+    val resolver = LocalContext.current.contentResolver
+    val haptics = rememberHaptics()
+    val scope = rememberCoroutineScope()
+    // A notification can change owners while the system picker is open.
+    // Its result still belongs to the draft that launched it.
+    var target by remember { mutableStateOf(draft) }
+
+    fun add(uris: List<Uri>, read: (index: Int, remaining: Int) -> PendingMessageAttachment) {
+        val into = target
+        if (uris.isEmpty() || into.preparing.value || into.sending.value) return
+        val existing = into.items.toList()
+        if (uris.size > AttachmentPolicy.MAXIMUM_ITEMS - existing.size) {
+            into.error.value = AttachmentImportRules.tooMany(lang)
+            return
+        }
+        into.preparing.value = true
+        into.error.value = null
+        scope.launch {
+            try {
+                val imported = mutableListOf<PendingMessageAttachment>()
+                for (index in uris.indices) {
+                    val remaining = AttachmentImportRules.remainingBytes(existing + imported)
+                    val candidate = withContext(Dispatchers.IO) { read(index, remaining) }
+                    AttachmentPolicy.validate(existing + imported + candidate)
+                    imported += candidate
+                }
+                into.items += imported
+                haptics.play(HapticCue.SELECT)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                into.error.value = error.message ?: lang.pick(en = "Couldn't add that attachment.", zh = "无法添加该附件。")
+            } finally {
+                into.preparing.value = false
+            }
+        }
+    }
+
+    val photos = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(AttachmentPolicy.MAXIMUM_ITEMS),
+    ) { uris ->
+        add(uris) { index, remaining -> AttachmentImport.readPhoto(resolver, uris[index], index, uris.size, remaining, lang) }
+    }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        add(uris) { index, remaining -> AttachmentImport.readDocument(resolver, uris[index], remaining, lang) }
+    }
+    return AttachmentPickers(
+        photos = {
+            target = draft
+            photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        files = {
+            target = draft
+            files.launch(arrayOf("*/*"))
+        },
+    )
+}
+
+/** What waits above the composer, in a row that scrolls sideways. */
+@Composable
+internal fun PendingAttachmentRow(
+    attachments: List<PendingMessageAttachment>,
+    enabled: Boolean,
+    onRemove: (PendingMessageAttachment) -> Unit,
+    onPreview: (PendingMessageAttachment) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        attachments.forEach { attachment ->
+            PendingAttachmentChip(attachment, enabled, onRemove = { onRemove(attachment) }, onPreview = { onPreview(attachment) })
+        }
+    }
+}
+
 /** One attachment waiting above the composer — `PendingAttachmentChip` in `AttachmentViews.swift`. */
 @Composable
-internal fun PendingAttachmentChip(
+private fun PendingAttachmentChip(
     attachment: PendingMessageAttachment,
     enabled: Boolean,
     onRemove: () -> Unit,

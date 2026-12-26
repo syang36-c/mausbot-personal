@@ -21,6 +21,17 @@ data class FsTreeResponse(
     val truncated: Boolean = false,
 )
 
+/** What a path written in a message names. Without [found] and [hostPath] it is on a machine that was not looked at. */
+@Serializable
+data class FsResolved(
+    val found: Boolean = false,
+    val isDir: Boolean = false,
+    val machine: String = "",
+    val absolutePath: String = "",
+    val hostPath: String? = null,
+    val line: Int? = null,
+)
+
 @Serializable
 data class FsFileResponse(
     val path: String = "",

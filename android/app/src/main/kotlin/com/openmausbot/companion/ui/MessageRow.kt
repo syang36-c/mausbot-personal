@@ -1357,7 +1357,7 @@ internal fun RemoteImage(
                 caption,
                 style = MaterialTheme.typography.labelLarge,
                 color = foreground,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             )

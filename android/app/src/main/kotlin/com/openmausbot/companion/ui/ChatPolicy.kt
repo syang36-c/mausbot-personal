@@ -219,6 +219,11 @@ data class ChatAction(
 )
 
 object ChatActions {
+    fun attachments(enabled: Boolean, strings: AppStrings): List<ChatAction> = listOf(
+        ChatAction(ChatActionId.PHOTOS, strings.plusPhotosTitle, strings.plusPhotosSubtitle, enabled = enabled),
+        ChatAction(ChatActionId.FILES, strings.plusFilesTitle, strings.plusFilesSubtitle, enabled = enabled),
+    )
+
     /**
      * What the + opens, in the Swift's order.
      *
@@ -238,18 +243,7 @@ object ChatActions {
         // Attachments first, for a bot and a room alike — the order of iOS's
         // `plusActions`. [canAddAttachment] is false at the four-item cap and
         // while a send or an import is in flight.
-        out += ChatAction(
-            id = ChatActionId.PHOTOS,
-            title = strings.plusPhotosTitle,
-            subtitle = strings.plusPhotosSubtitle,
-            enabled = canAddAttachment,
-        )
-        out += ChatAction(
-            id = ChatActionId.FILES,
-            title = strings.plusFilesTitle,
-            subtitle = strings.plusFilesSubtitle,
-            enabled = canAddAttachment,
-        )
+        out += attachments(canAddAttachment, strings)
         if (bot != null) {
             out += ChatAction(
                 id = ChatActionId.NEW_TASK,

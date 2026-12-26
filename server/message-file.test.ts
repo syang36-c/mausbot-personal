@@ -92,6 +92,13 @@ describe("message-linked files", () => {
     })[0]).toBe("/current/project");
   });
 
+  it("takes a path in backticks as a link, with or without the line it names, and nothing else in prose or code", () => {
+    const text = "Open `src/Main.kt:42`, `notes.md` and `shots/`.\n\n    build/secret.txt\n\nnot plain/words.md";
+    for (const named of ["src/Main.kt:42", "src/Main.kt", "./src/Main.kt:7", "notes.md", "shots/"]) expect(messageReferencesFile(text, named), named).toBe(true);
+    for (const other of ["Main.kt", "build/secret.txt", "plain/words.md", "../notes.md"]) expect(messageReferencesFile(text, other), other).toBe(false);
+    expect(messageReferencesFile("See `Main.kt:42`", "./Main.kt:42")).toBe(true);
+  });
+
   it("matches Unix, Windows, and UNC links independently of the server OS", () => {
     expect(messageReferencesFile(
       "[Open the notes](file:///Users/milind/Project/release%20notes.md)",

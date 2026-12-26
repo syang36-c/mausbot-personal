@@ -464,7 +464,7 @@ function normalizedMime(mime: string | undefined): string | null {
 
 export function extensionForFileMime(mime: string | undefined): string | null {
   const value = normalizedMime(mime);
-  return value ? FILE_MIMES[value] ?? null : null;
+  return value ? FILE_MIMES[value] ?? IMAGE_MIMES[value] ?? null : null;
 }
 
 /** Separators and encoded separators are rejected, not massaged, so traversal attempts stay visible as bad requests.
