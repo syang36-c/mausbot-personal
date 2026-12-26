@@ -9,7 +9,7 @@ import { StatusMark } from "@/components/StatusMark";
 import { hasDocDraft, useDocDraftIds, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import type { HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { cn } from "@/lib/cn";
-import { agentsMark, openAgentAtelier } from "@/lib/external-agents-store";
+import { agentsMark, compactSidebarRowTitle, openAgentAtelier } from "@/lib/external-agents-store";
 import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
@@ -56,6 +56,8 @@ export function WorkspaceDocTabPills({
 
 export interface HerdrWorkspaceHeaderProps {
   activeSpace: HerdrSpace | null;
+  /** The sidebar already lists the space's terminals, so the strip draws no tabs for them. */
+  terminalsListed: boolean;
   syntheticTab: HerdrTab | null;
   focusedPaneByTab?: Readonly<Record<string, string>>;
   zoomedPaneByTab?: Readonly<Record<string, string>>;
@@ -85,7 +87,7 @@ export interface HerdrWorkspaceHeaderProps {
 }
 
 export function HerdrWorkspaceHeader({
-  activeSpace, syntheticTab, focusedPaneByTab, zoomedPaneByTab, agentsById, agentsByTerminal, visibleDocs, activeDocId, splitDocBeside,
+  activeSpace, terminalsListed, syntheticTab, focusedPaneByTab, zoomedPaneByTab, agentsById, agentsByTerminal, visibleDocs, activeDocId, splitDocBeside,
   spawningPane, effectiveCwd, inspectorMode, hasActiveAgent, adopting, adoptedFlash, onOpenDrawer,
   onSelectTerminalTab, onCloseTerminalTab, onSelectDoc, onCloseDoc, onAddTab, onToggleInspector,
   onAdopt, onRenameSpace, onDeleteSpace, onRevealSpace,
@@ -109,9 +111,10 @@ export function HerdrWorkspaceHeader({
   const tabList = useRef<HTMLDivElement>(null);
   const tabs = activeSpace?.tabs ?? [];
   const showTemporary = syntheticTab && (activeSpace || visibleDocs.length) && !tabs.some(tab => tab.id === syntheticTab.id);
-  const terminalTabs = showTemporary ? [...tabs, syntheticTab] : tabs;
+  const terminalTabs = terminalsListed ? [] : showTemporary ? [...tabs, syntheticTab] : tabs;
   useLayoutEffect(() => {
-    const list = tabList.current!;
+    const list = tabList.current;
+    if (!list) return;
     const reveal = () => {
       const selected = list.querySelectorAll('[role="tab"][aria-selected="true"]');
       selected.item(selected.length - 1)?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -154,7 +157,7 @@ export function HerdrWorkspaceHeader({
         )}
 
         {activeSpace && (
-          <div onContextMenu={handleSpaceContextMenu} title={activeSpace.name} className="group/space flex max-w-[28%] shrink-0 items-center gap-1.5 rounded-md pe-1">
+          <div onContextMenu={handleSpaceContextMenu} title={`${activeSpace.name} · ${activeSpace.machine} · ${activeSpace.cwd}`} className="group/space flex max-w-[28%] shrink-0 items-center gap-1.5 rounded-md pe-1">
             <SpaceBadge name={activeSpace.name} color={activeSpace.color} size="sm" />
             {renamingSpace ? (
               <form onSubmit={(e) => void submitSpaceRename(e)} className="flex min-w-0 items-center">
@@ -179,7 +182,7 @@ export function HerdrWorkspaceHeader({
           </div>
         )}
 
-        <div ref={tabList} role="tablist" aria-label={activeSpace?.name ?? t("externalAgents.mode.workspace")} className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+        {terminalTabs.length + visibleDocs.length > 0 && <div ref={tabList} role="tablist" aria-label={activeSpace?.name ?? t("externalAgents.mode.workspace")} className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
           {terminalTabs.map((tab) => {
             const isTabActive = syntheticTab?.id === tab.id && (!activeDocId || splitDocBeside);
             const leaves = collectHerdrLeafPanes(tab.root);
@@ -190,7 +193,7 @@ export function HerdrWorkspaceHeader({
               ?? leaves.find(leaf => leaf.id === focusedPaneByTab?.[tab.id]);
             const leadAgent = agentsById.get(preferred?.agentId ?? "") ?? agentsByTerminal.get(preferred?.terminalId ?? "") ?? tabAgents[0];
             const dragAgent = activeSpace && leaves.length === 1 && leadAgent?.terminalId ? leadAgent : null;
-            const tabTitle = (leadAgent?.coordinator && t("externalAgents.coordinator.name")) || (tab.named && tab.title) || leadAgent?.title || tab.title || "Terminal";
+            const tabTitle = !leadAgent?.coordinator && tab.named && tab.title || (leadAgent ? compactSidebarRowTitle(leadAgent, activeSpace?.name ?? null) : t("engineSetup.terminal"));
             return (
               <div
                 key={tab.id}
@@ -221,11 +224,11 @@ export function HerdrWorkspaceHeader({
             );
           })}
           <WorkspaceDocTabPills docs={visibleDocs} activeDocId={activeDocId} onSelectDoc={onSelectDoc} onCloseDoc={onCloseDoc} />
-        </div>
+        </div>}
 
         {onAddTab && (
           <button
-            type="button" disabled={spawningPane} onClick={onAddTab} title={t("externalAgents.herdr.newTab")} aria-label={t("externalAgents.herdr.newTab")}
+            type="button" disabled={spawningPane} onClick={onAddTab} title={t("externalAgents.spaceMenu.newTerminal")} aria-label={t("externalAgents.spaceMenu.newTerminal")}
             className="ui-icon-button flex size-7 min-h-0 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors duration-[120ms] hover:bg-raised hover:text-ink active:bg-ink/[0.08] disabled:opacity-50 motion-reduce:transition-none"
           >
             {spawningPane ? <LoaderCircle size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Plus size={14} aria-hidden="true" />}

@@ -16,7 +16,7 @@ import { HerdrTerminalPane } from "@/components/herdr/HerdrTerminalPane";
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { SidebarPopoverMenu } from "@/components/SidebarPopoverMenu";
 import { cn } from "@/lib/cn";
-import { agentMark, shortenAgentHomePath } from "@/lib/external-agents-store";
+import { agentMark, compactSidebarRowTitle, shortenAgentHomePath } from "@/lib/external-agents-store";
 import { draggedHerdrPane, endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import type { MausColor } from "@/lib/mascot";
@@ -239,7 +239,7 @@ function LeafPaneView({
     (leaf.terminalId ? `herdr:${leaf.terminalId}` : "");
   const canStreamPty = Boolean(leaf.terminalId || agent?.terminalId);
   const viewMode = !canStreamPty ? "chat" : (leaf.viewMode ?? "terminal");
-  const title = agent?.title || leaf.terminalId || space?.name || "Terminal";
+  const title = agent ? compactSidebarRowTitle(agent, space?.name ?? null) : t("engineSetup.terminal");
   const cwd = agent?.cwd || space?.cwd || "";
 
   const fallbackAgent: ExternalAgentRecord = agent ?? {
@@ -263,6 +263,7 @@ function LeafPaneView({
         key={fallbackAgent.id}
         onMinimumSize={onMinimumSize}
         agent={fallbackAgent}
+        title={title}
         focused={focused}
         focusRequest={focusRequest}
         onPendingInput={onPendingInput}
@@ -333,6 +334,7 @@ function LeafPaneView({
   return (
     <div
       onMouseDown={onFocus}
+      onFocus={focused ? undefined : onFocus}
       className={cn(
         "@container flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border bg-app transition-colors",
         focused && !agent?.coordinator ? "border-focus ring-1 ring-focus/30" : "border-edge",
@@ -395,7 +397,7 @@ function SplitNodeRenderer(
         onFocus={() => props.onFocusPane(node.id, resolvedId)}
         onSplitRight={options?.row && props.onSplitPane ? () => props.onSplitPane?.(node.id, "row") : undefined}
         onSplitDown={options?.col && props.onSplitPane ? () => props.onSplitPane?.(node.id, "col") : undefined}
-        onToggleZoom={props.tab.root.kind === "split" ? () => props.onToggleZoom(node.id) : undefined}
+        onToggleZoom={props.tab.root.kind === "split" ? () => { props.onFocusPane(node.id, resolvedId); props.onToggleZoom(node.id); } : undefined}
         onRename={(newTitle) => props.onRenamePane(node.id, resolvedId, newTitle)}
         onClose={() => props.onClosePane(node.id, resolvedId)}
         onMinimize={props.onMinimizePane && (node.terminalId || agent?.terminalId) ? () => props.onMinimizePane?.(node.id) : undefined}

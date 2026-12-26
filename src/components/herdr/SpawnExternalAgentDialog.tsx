@@ -212,6 +212,7 @@ export function SpawnExternalAgentDialog({
         const newTab: HerdrTab = {
           id: `tab-${Date.now().toString(36)}`,
           title: created.agent.title || program,
+          named: false,
           root: newLeaf,
         };
         const space = await saveWorkspaceSpaceTabs(existingSpace, [...existingSpace.tabs, newTab], newTab.id);

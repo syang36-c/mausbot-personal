@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { setLocale } from "@/lib/i18n";
 import {
   cleanHarnessStepText,
   cleanStepDisplayText,
   compactSidebarRowTitle,
   formatAgentDisplay,
-  formatRelativeAge,
   getSelectedExternalAgentId,
   groupExternalAgentSteps,
   projectFolderForAgent,
@@ -50,6 +50,12 @@ describe("formatAgentDisplay & selection store", () => {
     expect(compactSidebarRowTitle({ ...baseAgent, program: "claude", title: "Tests", cwd: "/home/u/wiki", space: undefined }, "wiki")).toBe("Tests");
     expect(compactSidebarRowTitle({ ...baseAgent, program: "claude", title: "wiki · Tests", cwd: "/home/u/wiki", space: undefined }, "wiki")).toBe("Tests");
     expect(compactSidebarRowTitle({ ...baseAgent, program: "claude", title: "claude (wsl/t1bx)", terminalId: "wsl/t1bx", space: undefined }, "libTV")).toBe("Claude Code");
+    setLocale("zh");
+    for (const title of ["shell (wsl/t3k5)", "shell", "~ / ~"]) {
+      expect(compactSidebarRowTitle({ ...baseAgent, program: "shell", title, terminalId: "wsl/t3k5", cwd: "/home/u/wiki", space: undefined }, "知识库")).toBe("终端");
+    }
+    expect(compactSidebarRowTitle({ ...baseAgent, program: "shell", title: "跑夜间导出", space: undefined }, "知识库")).toBe("跑夜间导出");
+    setLocale("en");
     expect(
       projectFolderForAgent({
         ...baseAgent,
@@ -100,7 +106,7 @@ describe("formatAgentDisplay & selection store", () => {
     expect(homeShell.title).toBe("Terminal");
   });
 
-  it("strips <USER_REQUEST> / <CONTEXT_SUMMARY> / <SYSTEM_MESSAGE> XML wrappers and formats relative ages", () => {
+  it("strips <USER_REQUEST> / <CONTEXT_SUMMARY> / <SYSTEM_MESSAGE> XML wrappers", () => {
     const wrapped = "<CONTEXT_SUMMARY>old summary</CONTEXT_SUMMARY>\n<USER_REQUEST>\n天环星联与「烬海防线」设定讨论\n</USER_REQUEST>\n<ADDITIONAL_METADATA>meta</ADDITIONAL_METADATA>";
     expect(cleanHarnessStepText(wrapped)).toBe("天环星联与「烬海防线」设定讨论");
 
@@ -126,11 +132,6 @@ describe("formatAgentDisplay & selection store", () => {
       toolsLabel: "Bash, Read, subagent",
     });
     expect(blocks[2]).toEqual({ kind: "assistant", index: 7, text: "前后端都已启动。" });
-
-    const refNow = Date.parse("2026-11-27T12:00:00Z");
-    expect(formatRelativeAge("2026-11-27T11:55:00Z", refNow)).toBe("5m");
-    expect(formatRelativeAge("2026-11-27T06:00:00Z", refNow)).toBe("6h");
-    expect(formatRelativeAge("2026-11-25T12:00:00Z", refNow)).toBe("2d");
 
     expect(trimTerminalScreen("hello\uFFFD\nworld\n   \n\n\n")).toBe("hello\nworld");
     expect(cleanStepDisplayText("a\uFFFD====================b")).toBe("a───b");

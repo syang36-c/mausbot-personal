@@ -7,6 +7,7 @@ import type { HerdrTerminalPaneProps } from "./herdr/HerdrTerminalPane";
 import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import { ExternalAgentCenterView } from "./ExternalAgentCenterView";
+import { restoreWorkspaceAgent, revealWorkspaceAgent, setTerminalsListed, useStagePanes, type StagePanes } from "@/lib/external-agents-store";
 import { publishExternalAgentEvent } from "@/lib/live-events";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -233,7 +234,7 @@ it("gives a minimized terminal opened from the sidebar the layout actions of a t
   const pane = stage.tab.root.id;
   expect(stage.focusedPaneId).toBe(pane);
   expect(button("Restore terminal: other")).toBeUndefined();
-  expect(host.querySelector("footer")!.textContent).toContain("Ctrl+Shift+D");
+  expect(terminals.get("other")!.onSplitRight).toBeDefined();
   await act(async () => stage.onToggleViewMode!(pane, "chat"));
   expect(stage.tab.root).toMatchObject({ viewMode: "chat" });
   await act(async () => stage.onToggleViewMode!(pane, "terminal"));
@@ -286,7 +287,7 @@ it("remembers the focused leaf when another terminal tab is selected", async () 
 it("marks new terminal tabs as unnamed so their titles can follow the agent", async () => {
   await render();
   api.mockResolvedValueOnce({ agent: { ...agents[1], id: "new", terminalId: "wsl/new" } });
-  await click("New terminal tab");
+  await click("New terminal");
   expect(save).toHaveBeenCalledWith(space, [...space.tabs, expect.objectContaining({ named: false })], expect.any(String));
 });
 
@@ -297,7 +298,7 @@ it("keeps only the active tab list scrollable and labels compact actions", async
   const list = host.querySelector('[role="tablist"]')!;
   expect(list.classList.contains("overflow-x-auto")).toBe(true);
   expect(list.parentElement!.classList.contains("overflow-x-auto")).toBe(false);
-  expect(list.contains(button("New terminal tab"))).toBe(false);
+  expect(list.contains(button("New terminal"))).toBe(false);
   expect(scroll.mock.instances.at(-1)).toBe(list.querySelector('[aria-selected="true"]')!.parentElement);
   expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ inline: "nearest" }));
   for (const label of ["Atelier", "Files", "Changes", "Pin to chat"]) {
@@ -345,12 +346,9 @@ it("limits each split direction to the measured terminal grid and header", async
   act(() => pane().onMinimumSize!({ width: 591, height: 292 }));
   expect(pane().onSplitRight).toBeDefined();
   expect(pane().onSplitDown).toBeUndefined();
-  expect(host.querySelector("footer")!.textContent).toContain("Ctrl+Shift+D");
-  expect(host.querySelector("footer")!.textContent).not.toContain("Ctrl+Shift+E");
   act(() => pane().onMinimumSize!({ width: 592, height: 291 }));
   expect(pane().onSplitRight).toBeUndefined();
   expect(pane().onSplitDown).toBeDefined();
-  expect(host.querySelector("footer")!.textContent).toContain("Ctrl+Shift+E");
 });
 
 it("clamps a nested vertical drag to both subtree minima without persisting a resize", async () => {
@@ -366,24 +364,79 @@ it("clamps a nested vertical drag to both subtree minima without persisting a re
   expect(node.kind === "split" && node.ratio).toBeCloseTo(1 - (175 * 2 + 6) / (600 - 6));
 });
 
-it("hides unavailable keyboard hints in single, chat, file and empty stages", async () => {
-  await render("other");
-  const footer = () => host.querySelector("footer")!;
-  expect(footer().textContent).not.toContain("Ctrl+Shift+Z");
-  expect(footer().className).toContain("@container");
+it("draws no status line, and lists no terminal itself while the sidebar does", async () => {
+  space.tabs = [space.tabs[0]!];
+  agents[2]!.space = space.id;
   await render();
-  expect(footer().textContent).toContain("Ctrl+Shift+Z");
+  expect(host.querySelector("footer")).toBeNull();
+  const tabs = () => [...host.querySelectorAll('[role="tab"]')].filter((tab) => tab.textContent!.startsWith("right")).length;
+  expect(tabs()).toBe(1);
+  expect(button("Restore terminal: other")).toBeDefined();
+  act(() => setTerminalsListed(true));
+  expect(tabs()).toBe(0);
+  expect(button("Restore terminal: other")).toBeUndefined();
+  expect(button("New terminal")).toBeDefined();
+  act(() => setTerminalsListed(false));
+  expect(tabs()).toBe(1);
+});
+
+it("restores a minimized terminal beside the pane on screen when its row asks", async () => {
+  space.tabs = [space.tabs[0]!];
+  agents[2]!.space = space.id;
+  await render();
+  act(() => restoreWorkspaceAgent(space.id, "other"));
+  expect(save).toHaveBeenCalledExactlyOnceWith(space, [expect.objectContaining({ id: "pair", root: expect.objectContaining({
+    second: expect.objectContaining({ kind: "split", first: leaf("right"), second: expect.objectContaining({ agentId: "other" }) }),
+  }) })], "pair");
+});
+
+it("tells which terminals are on screen and which has the focus", async () => {
+  let panes: StagePanes | null | undefined;
+  const Probe = () => { panes = useStagePanes(); return null; };
+  const probe = createRoot(document.createElement("div"));
+  act(() => probe.render(createElement(Probe)));
+  await render();
+  expect(panes).toEqual({ shown: ["left", "right"], focused: "right" });
   act(() => stage.onToggleZoom("right"));
-  expect(footer().textContent).toContain("Restore");
+  expect(panes).toEqual({ shown: ["right"], focused: "right" });
   act(() => stage.onToggleZoom("right"));
-  await act(async () => stage.onToggleViewMode!("right", "chat"));
-  expect(footer().textContent).not.toContain("Ctrl+");
-  await act(async () => stage.onToggleViewMode!("right", "terminal"));
   await openDoc();
-  expect(footer().textContent).not.toContain("Ctrl+");
-  space.tabs = [];
-  await render("");
-  expect(footer().textContent).not.toContain("Ctrl+");
+  expect(panes).toEqual({ shown: [], focused: null });
+  await act(async () => viewer()!.querySelector<HTMLButtonElement>("button:has(.lucide-columns-2)")!.click());
+  expect(panes).toEqual({ shown: ["left", "right"], focused: null });
+  act(() => terminals.get("right")!.onFocus());
+  expect(panes).toEqual({ shown: ["left", "right"], focused: "right" });
+  await render("other");
+  act(() => button("other").click());
+  expect(panes).toEqual({ shown: ["other"], focused: "other" });
+  act(() => root.render(null));
+  expect(panes).toBeNull();
+  act(() => probe.unmount());
+});
+
+it("moves the focus to a pane zoomed or entered by keyboard", async () => {
+  await render("left");
+  act(() => terminals.get("right")!.onToggleZoom!());
+  expect(select).toHaveBeenLastCalledWith(space.id, "right");
+  expect(stage.zoomedPaneId).toBe("right");
+  act(() => terminals.get("right")!.onToggleZoom!());
+  await act(async () => stage.onToggleViewMode!("right", "chat"));
+  select.mockClear();
+  act(() => host.querySelector("textarea")!.focus());
+  expect(select).toHaveBeenLastCalledWith(space.id, "right");
+});
+
+it("closes the files covering a phone's stage when a terminal is restored or opened from its row", async () => {
+  vi.spyOn(window, "matchMedia").mockImplementation(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList);
+  space.tabs = [space.tabs[0]!];
+  agents[2]!.space = space.id;
+  await render();
+  for (const show of [() => restoreWorkspaceAgent(space.id, "other"), () => revealWorkspaceAgent(space.id, "right")]) {
+    await click("Files");
+    expect(inspector()).not.toBeNull();
+    act(show);
+    expect(inspector()).toBeNull();
+  }
 });
 
 it("offers chat minimize, terminal close and restore in a pane-width toolbar", async () => {
@@ -541,7 +594,7 @@ it("keeps a later tab selection while a new shell is spawning", async () => {
   await render();
   const spawn = Promise.withResolvers<unknown>();
   api.mockReturnValueOnce(spawn.promise);
-  await click("New terminal tab");
+  await click("New terminal");
   await click("other");
   await render("other");
   await act(async () => spawn.resolve({ agent: { ...agents[0], id: "new", terminalId: "wsl/new" } }));
@@ -568,7 +621,7 @@ it("saves a spawned tab without reopening a workspace after unmount", async () =
   const pending = Promise.withResolvers<void>();
   save.mockReturnValueOnce(pending.promise);
   api.mockResolvedValueOnce({ agent: { ...agents[0], id: "new", terminalId: "wsl/new" } });
-  await click("New terminal tab");
+  await click("New terminal");
   expect(save).toHaveBeenCalledOnce();
   act(() => root.render(null));
   await act(async () => pending.resolve());

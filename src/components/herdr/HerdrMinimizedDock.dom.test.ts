@@ -29,17 +29,17 @@ describe("HerdrMinimizedDock", () => {
   it("shows one labelled button per minimized session and restores the one clicked", () => {
     const onRestore = vi.fn();
     const origin = terminal(1, "Origin 与 SaaS 集成方式", "done");
-    act(() => root.render(createElement(HerdrMinimizedDock, { agents: [origin, terminal(2, "shell")], onRestore })));
+    act(() => root.render(createElement(HerdrMinimizedDock, { agents: [origin, { ...terminal(2, "shell (wsl/t2)"), program: "shell" }], spaceName: "StoraGent", onRestore })));
     const dock = host.querySelector('[aria-label="已最小化"]')!;
     expect(dock.textContent).toContain("已最小化");
     const buttons = [...dock.querySelectorAll("button")];
-    expect(buttons.map((b) => b.title)).toEqual(["恢复终端：Origin 与 SaaS 集成方式", "恢复终端：shell"]);
+    expect(buttons.map((b) => b.title)).toEqual(["恢复终端：Origin 与 SaaS 集成方式", "恢复终端：终端"]);
     act(() => buttons[0]!.click());
     expect(onRestore).toHaveBeenCalledWith(origin);
   });
 
   it("renders nothing when no session is minimized", () => {
-    act(() => root.render(createElement(HerdrMinimizedDock, { agents: [], onRestore: vi.fn() })));
+    act(() => root.render(createElement(HerdrMinimizedDock, { agents: [], spaceName: "", onRestore: vi.fn() })));
     expect(host.innerHTML).toBe("");
   });
 });

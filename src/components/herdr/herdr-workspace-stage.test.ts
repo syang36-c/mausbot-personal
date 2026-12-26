@@ -28,7 +28,7 @@ import {
   openNewProjectSessionDialog,
   closeNewProjectSessionDialog,
   removeExternalAgentOptimistically,
-  visibleSpaceSessions,
+  spaceTerminals,
   removeWorkspaceSpace,
   resolveSpaceForAgent,
   revealWorkspaceAgent,
@@ -273,26 +273,36 @@ describe("15s closed-ID tombstones and 4-pass Space resolution", () => {
   });
 });
 
-describe("visibleSpaceSessions", () => {
-  const row = (id: string, attention: ExternalAgentRecord["attention"]) => ({ id, attention });
+describe("spaceTerminals", () => {
+  const of = (n: number, extra: Partial<ExternalAgentRecord> = {}) => makeAgent({ id: `herdr:wsl:t${n}`, source: "herdr", terminalId: `wsl/t${n}`, attention: "idle", ...extra });
+  const leaf = (n: number): HerdrLeafPane => ({ kind: "leaf", id: `p${n}`, terminalId: `wsl/t${n}`, agentId: `herdr:wsl:t${n}` });
+  const pair = (id: string, a: number, b: number): HerdrTab => ({ id, title: "", root: { kind: "split", id: `s-${id}`, direction: "row", ratio: 0.5, first: leaf(a), second: leaf(b) } });
+  const space: HerdrSpace = { id: "wsl/sp1", machine: "wsl", name: "资料库", cwd: "/p", color: "ansi1", tabs: [pair("A", 5, 2), { id: "B", title: "", root: leaf(7) }, pair("C", 1, 3)] };
+  const listed = (agents: ExternalAgentRecord[], of = space) => spaceTerminals(of, agents, agents).map((row) => [Number(row.agent.id.split(":t")[1]), row.split?.id ?? null, row.minimized]);
 
-  it("shows every session that needs a look, then fills up to the limit with quiet ones in order", () => {
-    const sessions = [row("w1", "working"), row("w2", "working"), row("b", "blocked"), ...Array.from({ length: 9 }, (_, i) => row(`i${i}`, "idle"))];
-    expect(visibleSpaceSessions(sessions, null, 5).map((a) => a.id)).toEqual(["w1", "w2", "b", "i0", "i1"]);
+  it("lists every terminal, shells too, in the space's own order whatever each is doing, with the minimized ones last", () => {
+    const agents = [of(12), of(9, { attention: "working", program: "shell" }), of(3, { attention: "blocked" }), of(1), of(2, { attention: "working" }), of(5), of(7, { program: "shell" })];
+    expect(listed(agents)).toEqual([[5, "A", false], [2, "A", false], [7, null, false], [1, "C", false], [3, "C", false], [9, null, true], [12, null, true]]);
   });
 
-  it("keeps all pinned sessions past the limit and hides only quiet ones", () => {
-    const sessions = [...Array.from({ length: 6 }, (_, i) => row(`w${i}`, "working")), row("i0", "idle"), row("i1", "idle")];
-    expect(visibleSpaceSessions(sessions, null, 5).map((a) => a.id)).toEqual(["w0", "w1", "w2", "w3", "w4", "w5"]);
+  it("puts the coordinator first with the split it is in, and first of all when minimized", () => {
+    const agents = [1, 2, 3, 5, 7].map((n) => of(n, n === 3 ? { coordinator: true } : {}));
+    expect(listed(agents).map(([n]) => n)).toEqual([3, 1, 5, 2, 7]);
+    expect(listed([...agents.filter((a) => !a.coordinator), of(9, { coordinator: true })], { ...space, tabs: space.tabs.slice(0, 2) })[0]).toEqual([9, null, true]);
   });
 
-  it("pins the selected session and an error, but not a finished one, even when they sort among quiet ones", () => {
-    const sessions = [row("e", "error"), ...Array.from({ length: 6 }, (_, i) => row(`i${i}`, "idle")), row("u", "done"), row("sel", "idle")];
-    expect(visibleSpaceSessions(sessions, "sel", 5).map((a) => a.id)).toEqual(["e", "i0", "i1", "i2", "sel"]);
+  it("keeps a row for a pane whose terminal has ended, but not for a minimized one or one just closed", () => {
+    const only = { ...space, tabs: [{ id: "B", title: "导出", named: true, root: leaf(7) }] };
+    expect(spaceTerminals(only, [of(9, { attention: "finished" })], [])).toEqual([
+      { agent: expect.objectContaining({ id: "herdr:wsl:t7", terminalId: "wsl/t7", title: "导出", attention: "finished" }), minimized: false }]);
+    removeExternalAgentOptimistically("herdr:wsl:t7");
+    expect(spaceTerminals(only, [], [])).toEqual([]);
+    clearExternalAgentTombstonesForTests();
   });
 
-  it("returns a short list whole", () => {
-    expect(visibleSpaceSessions([row("i0", "idle"), row("i1", "idle")], null, 5).map((a) => a.id)).toEqual(["i0", "i1"]);
+  it("gives no ended row to a pane whose terminal is live in another space", () => {
+    const moving = { ...space, tabs: [{ id: "B", title: "", root: leaf(7) }] };
+    expect(spaceTerminals(moving, [], [of(7, { attention: "working" })])).toEqual([]);
   });
 });
 

@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useMemo, useState, type FormEvent, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState, type FormEvent, type MouseEvent } from "react";
 import {
   ChevronRight,
   FolderOpen,
+  Minimize2,
   Monitor,
   MoreHorizontal,
   Pencil,
@@ -30,7 +31,6 @@ import {
   agentsMark,
   canMoveAgentToSpace,
   compactSidebarRowTitle,
-  compareExternalAgents,
   formatAgentDisplay,
   isExternalAgentTombstoned,
   moveAgentToSpace,
@@ -38,17 +38,22 @@ import {
   refreshWorkspaceSpaces,
   closeExternalAgent,
   removeWorkspaceSpace,
+  renameExternalAgent,
   resolveSpaceForAgent,
+  restoreWorkspaceAgent,
   revealWorkspaceAgent,
   saveWorkspaceSpaceTabs,
   selectExternalAgent,
   selectWorkspaceSpace,
+  setTerminalsListed,
+  spaceTerminals,
   upsertWorkspaceSpace,
   useExternalAgentsStore,
   useSelectedExternalAgentId,
   useSelectedWorkspaceSpaceId,
-  visibleSpaceSessions,
+  useStagePanes,
   type SidebarWorkspaceMode,
+  type SpaceTerminal,
 } from "@/lib/external-agents-store";
 import { draggedHerdrPane, endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
@@ -65,6 +70,7 @@ import {
 } from "../../shared/external-agents";
 import {
   COORDINATOR_ENGINES,
+  collectHerdrLeafPanes,
   herdrSpaceTerminals,
   detachHerdrAgentPane,
   type CoordinatorEngine,
@@ -72,7 +78,7 @@ import {
   type HerdrSpace,
   type HerdrTab,
 } from "../../shared/herdr-workspace-types";
-import { AgentAge } from "./herdr/SidebarExternalSessions";
+import { AgentAge, AgentRenameRow } from "./herdr/SidebarExternalSessions";
 import { rowSelectedSurface } from "./SidebarRowMarkers";
 import { SIMPLE_ROW_FOCUS, watchSidebarSelection } from "./SidebarSimpleTop";
 import { StatusMark } from "./StatusMark";
@@ -91,7 +97,6 @@ function WslGridMark({ className }: { className?: string }) {
   );
 }
 
-const SESSIONS_PER_SPACE = 5;
 const COLLAPSED_SPACES_STORAGE_KEY = "omb.sidebar.collapsedSpaces";
 
 const COORDINATOR_STORAGE_KEY = "omb.sidebar.coordinatorEngine";
@@ -106,7 +111,7 @@ function coordinatorEngines(): CoordinatorEngine[] {
 type SidebarMenu =
   | { kind: "newSpace"; machine: string; x: number; y: number }
   | { kind: "space"; space: HerdrSpace; x: number; y: number }
-  | { kind: "agent"; agentId: string; x: number; y: number };
+  | { kind: "agent"; spaceId: string; agentId: string; x: number; y: number };
 
 function readCollapsedSpaces(): Set<string> {
   try {
@@ -132,6 +137,8 @@ interface WorkspaceProps {
   density: SidebarDensity;
   query: string;
   mode?: SidebarWorkspaceMode;
+  /** The sidebar stands beside the space view at its full width: not icons, a phone's sheet, or a list floating over it for a moment. */
+  beside?: boolean;
   onOpened?: () => void;
   spaceForAgent?: typeof resolveSpaceForAgent;
 }
@@ -139,11 +146,10 @@ interface WorkspaceProps {
 function useWorkspaceState() {
   return {
     spawnPresets: useState<SpawnDialogPresets | null>(null),
-    closingAgentId: useState<string | null>(null),
-    closingBusy: useState<ExternalAgentRecord | null>(null),
+    closingBusy: useState<ExternalAgentRecord[] | null>(null),
+    renamingAgent: useState<{ id: string; draft: string } | null>(null),
     menu: useState<SidebarMenu | null>(null),
     collapsedSpaceIds: useState(readCollapsedSpaces),
-    showAllSpaceIds: useState<ReadonlySet<string>>(() => new Set()),
     renamingSpaceId: useState<string | null>(null),
     renameDraft: useState<string>(""),
     paneDropSpaceId: useState<string | null>(null),
@@ -157,7 +163,7 @@ export const SidebarExternalAgents = memo(function SidebarExternalAgents(props: 
   return <WorkspaceList {...props} ui={ui} />;
 });
 
-function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceForAgent, ui }: WorkspaceProps & { ui: ReturnType<typeof useWorkspaceState> }) {
+function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent = resolveSpaceForAgent, ui }: WorkspaceProps & { ui: ReturnType<typeof useWorkspaceState> }) {
   const locale = useActiveLocale();
   const advanced = useAdvancedMode();
   const dispatch = useStoreDispatch();
@@ -165,14 +171,15 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
   const { agents, spaces, machines, herdrConnected, available, refresh } = useExternalAgentsStore();
   const selectedAgentId = useSelectedExternalAgentId();
   const selectedSpaceId = useSelectedWorkspaceSpaceId();
+  const stagePanes = useStagePanes();
+  const focusedAgentId = stagePanes ? stagePanes.focused : selectedAgentId;
 
   const {
     spawnPresets: [spawnPresets, setSpawnPresets],
-    closingAgentId: [closingAgentId, setClosingAgentId],
     closingBusy: [closingBusy, setClosingBusy],
+    renamingAgent: [renamingAgent, setRenamingAgent],
     menu: [menu, setMenu],
     collapsedSpaceIds: [collapsedSpaceIds, setCollapsedSpaceIds],
-    showAllSpaceIds: [showAllSpaceIds, setShowAllSpaceIds],
     renamingSpaceId: [renamingSpaceId, setRenamingSpaceId],
     renameDraft: [renameDraft, setRenameDraft],
     paneDropSpaceId: [paneDropSpaceId, setPaneDropSpaceId],
@@ -196,37 +203,32 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
     };
   }, [menu]);
 
-  const sessionsBySpace = useMemo(() => {
-    // A terminal in no space belongs to the projects tab, and a plain shell is a terminal, not a session.
-    const listed = agents.filter((a) => a.source === "herdr" && a.attention !== "finished" && (a.program !== "shell" || a.coordinator)
-      && !isExternalAgentTombstoned(a.id));
+  const terminalsBySpace = useMemo(() => {
     const bySpace = new Map<string, ExternalAgentRecord[]>();
-    for (const agent of listed.sort(compareExternalAgents)) {
-      const space = spaceForAgent(agent, spaces);
-      if (!space) continue;
-      const sessions = bySpace.get(space.id);
-      if (sessions) sessions.push(agent);
-      else bySpace.set(space.id, [agent]);
+    for (const agent of agents) {
+      // A terminal in no space belongs to the projects tab.
+      const space = agent.source === "herdr" && !isExternalAgentTombstoned(agent.id) ? spaceForAgent(agent, spaces) : undefined;
+      if (space) bySpace.set(space.id, [...bySpace.get(space.id) ?? [], agent]);
     }
-    return bySpace;
+    return new Map(spaces.map((space) => [space.id, spaceTerminals(space, bySpace.get(space.id) ?? [], agents)]));
   }, [agents, spaces, spaceForAgent]);
 
-  const searchSessionsBySpace = useMemo(() => {
-    const matches = new Map<string, ExternalAgentRecord[]>();
+  const searchTerminalsBySpace = useMemo(() => {
+    const matches = new Map<string, SpaceTerminal[]>();
     if (!q) return matches;
     for (const space of spaces) {
-      const sessions = sessionsBySpace.get(space.id) ?? [];
+      const terminals = terminalsBySpace.get(space.id) ?? [];
       const spaceMatches = `${space.name} ${space.cwd} ${space.machine} ${space.branch ?? ""}`.toLowerCase().includes(q);
-      const hits = spaceMatches ? sessions : sessions.filter((a) =>
+      const hits = spaceMatches ? terminals : terminals.filter(({ agent: a }) =>
         `${a.title} ${a.cwd ?? ""} ${a.workspace ?? ""} ${a.program} ${a.statusMessage ?? ""}`.toLowerCase().includes(q));
       if (spaceMatches || hits.length > 0) matches.set(space.id, hits);
     }
     return matches;
-  }, [spaces, sessionsBySpace, q]);
+  }, [spaces, terminalsBySpace, q]);
 
   const filteredSpaces = useMemo(
-    () => (q ? spaces.filter((s) => searchSessionsBySpace.has(s.id)) : spaces),
-    [spaces, searchSessionsBySpace, q],
+    () => (q ? spaces.filter((s) => searchTerminalsBySpace.has(s.id)) : spaces),
+    [spaces, searchTerminalsBySpace, q],
   );
 
   const machineSections = useMemo(() => {
@@ -271,11 +273,25 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
     onOpened?.();
   }, [ensureChatView, onOpened]);
 
+  const showError = useCallback((cause: unknown) => dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) }), [dispatch]);
+
+  const commitAgentRename = useCallback((agent: ExternalAgentRecord, draft: string) => {
+    setRenamingAgent(null);
+    void renameExternalAgent(agent, draft).catch(showError);
+  }, [setRenamingAgent, showError]);
+
+  const iconOnly = density === "icons";
+  const listed = beside && !iconOnly && !isSearchMode && available
+    && spaces.some((space) => space.id === selectedSpaceId) && !collapsedSpaceIds.has(selectedSpaceId!);
+  useLayoutEffect(() => {
+    setTerminalsListed(listed);
+    return () => setTerminalsListed(false);
+  }, [listed]);
+
   if (!available && !isSearchMode) return null;
   if (isSearchMode && filteredSpaces.length === 0) return null;
 
-  const iconOnly = density === "icons";
-  const menuAgent = menu?.kind === "agent" ? agents.find((a) => a.id === menu.agentId) ?? null : null;
+  const menuTerminal = menu?.kind === "agent" ? terminalsBySpace.get(menu.spaceId)?.find(({ agent }) => agent.id === menu.agentId) : undefined;
 
   const openSpace = (space: HerdrSpace) => {
     ensureChatView();
@@ -290,14 +306,6 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
       try {
         localStorage.setItem(COLLAPSED_SPACES_STORAGE_KEY, JSON.stringify([...next]));
       } catch { /* ignore */ }
-      return next;
-    });
-  };
-
-  const toggleShowAll = (spaceId: string) => {
-    setShowAllSpaceIds((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(spaceId)) next.add(spaceId);
       return next;
     });
   };
@@ -367,8 +375,8 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
           throw cause;
         }
         const space = spaceForAgent(agent, spaces);
-        const former = (space && sessionsBySpace.get(space.id) || []).filter((a) => a.coordinator && a.id !== agent.id);
-        await Promise.all(former.map((a) => label(a.id, "")));
+        const former = (space && terminalsBySpace.get(space.id) || []).filter(({ agent: a }) => a.coordinator && a.id !== agent.id);
+        await Promise.all(former.map(({ agent: a }) => label(a.id, "")));
       }
     } catch (cause) {
       showError(cause);
@@ -376,29 +384,28 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
     await refresh();
   };
 
-  const requestCloseTerminal = (agent: ExternalAgentRecord) => {
+  /** Closing a terminal whose agent is still at work asks first: its work in progress would be lost. */
+  const requestClose = (targets: ExternalAgentRecord[]) => {
     setMenu(null);
-    if (agent.attention === "working" || agent.attention === "blocked") setClosingBusy(agent);
-    else void handleCloseTerminal(agent);
+    if (targets.some(isBusy)) setClosingBusy(targets);
+    else void closeTerminals(targets);
   };
 
-  const handleCloseTerminal = async (agent: ExternalAgentRecord) => {
-    if (closingAgentId) return;
-    setClosingAgentId(agent.id);
+  const closeTerminals = async (targets: ExternalAgentRecord[]) => {
+    const space = targets[0] && spaceForAgent(targets[0], spaces);
+    const results = await Promise.allSettled(targets.map((agent) => closeExternalAgent(agent.id)));
     try {
-      const ownerSpace = spaceForAgent(agent, spaces);
-      const detached = ownerSpace ? detachHerdrAgentPane(ownerSpace.tabs, agent.id, agent.terminalId) : null;
-      await closeExternalAgent(agent.id);
-      if (ownerSpace && detached) await saveWorkspaceSpaceTabs(ownerSpace, detached.tabs);
+      let tabs = space?.tabs;
+      targets.forEach((agent, i) => {
+        if (tabs && results[i]!.status === "fulfilled") tabs = detachHerdrAgentPane(tabs, agent.id, agent.terminalId)?.tabs ?? tabs;
+      });
+      if (space && tabs && tabs !== space.tabs) await saveWorkspaceSpaceTabs(space, tabs);
       await refresh();
+      for (const result of results) if (result.status === "rejected") throw result.reason;
     } catch (cause) {
       showError(cause);
-    } finally {
-      setClosingAgentId(null);
     }
   };
-
-  const showError = (cause: unknown) => dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) });
 
   const handleSpawnShellInSpace = async (space: HerdrSpace) => {
     setMenu(null);
@@ -426,6 +433,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
         const newTab: HerdrTab = {
           id: `tab-${Date.now().toString(36)}`,
           title: created.agent.title || "Shell",
+          named: false,
           root: newLeaf,
         };
         await saveWorkspaceSpaceTabs(space, [...space.tabs, newTab], newTab.id);
@@ -487,17 +495,17 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
 
   const renderSpaceRow = (space: HerdrSpace) => {
     const active = isChatView && selectedSpaceId === space.id;
-    const sessions = (isSearchMode ? searchSessionsBySpace.get(space.id) : sessionsBySpace.get(space.id)) ?? [];
-    const foldable = sessions.length > 0 && !isSearchMode;
+    const terminals = (isSearchMode ? searchTerminalsBySpace : terminalsBySpace).get(space.id) ?? [];
+    const foldable = terminals.length > 0 && !isSearchMode;
     const expanded = !foldable || !collapsedSpaceIds.has(space.id);
-    const spaceMark = agentsMark(sessions);
-    const defaultShown = isSearchMode
-      ? sessions
-      : visibleSpaceSessions(sessions, isChatView ? selectedAgentId : null, SESSIONS_PER_SPACE);
-    const showAll = showAllSpaceIds.has(space.id);
-    const shown = showAll ? sessions : defaultShown;
-    const hiddenCount = sessions.length - shown.length;
-    const canToggleShowAll = defaultShown.length < sessions.length;
+    const spaceMark = agentsMark(terminals.map(({ agent }) => agent));
+    const focusedBelow = active && expanded && terminals.some(({ agent }) => agent.id === focusedAgentId);
+    const blocks: SpaceTerminal[][] = [];
+    for (const terminal of terminals) {
+      const last = blocks.at(-1);
+      if (terminal.split && last?.[0]!.split === terminal.split) last.push(terminal);
+      else blocks.push([terminal]);
+    }
 
     if (renamingSpaceId === space.id) {
       return (
@@ -559,7 +567,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
           <button
             type="button"
             data-sidebar-space-id={space.id}
-            ref={active && !(expanded && shown.some(agent => agent.id === selectedAgentId)) ? watchSidebarSelection : undefined}
+            ref={active && !focusedBelow ? watchSidebarSelection : undefined}
             onClick={() => (foldable ? toggleSpaceCollapsed(space.id) : openSpace(space))}
             title={space.cwd}
             aria-expanded={foldable ? expanded : undefined}
@@ -567,7 +575,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
             className={cn(
               "relative flex min-h-8 w-full scroll-mt-12 items-center gap-2 rounded-lg ps-5 pe-14 py-1 text-start text-[14px] leading-[18px] transition-colors",
               SIMPLE_ROW_FOCUS,
-              active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
+              active && !focusedBelow ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
             )}
           >
             {foldable && (
@@ -618,23 +626,23 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
           </div>
         </div>
 
-        {expanded && shown.map((agent) => (
-          <SpaceAgentRow key={agent.id} agent={agent} spaceId={space.id} spaceName={space.name}
-            active={isChatView && selectedAgentId === agent.id} advanced={advanced} locale={locale}
-            menuOpen={menu?.kind === "agent" && menu.agentId === agent.id}
-            openAgent={openAgent} setMenu={setMenu} setPaneDropSpaceId={setPaneDropSpaceId} />
-        ))}
-        {expanded && canToggleShowAll && (
-          <button
-            type="button"
-            onClick={() => toggleShowAll(space.id)}
-            className={cn("flex h-7 items-center rounded-lg ps-11 pe-2 text-start text-[12px] text-ink-tertiary transition-colors hover:bg-raised hover:text-ink-secondary", SIMPLE_ROW_FOCUS)}
-          >
-            {hiddenCount > 0
-              ? t("externalAgents.sidebar.showMore", { count: hiddenCount })
-              : t("externalAgents.sidebar.showLess")}
-          </button>
-        )}
+        {expanded && blocks.map((block) => {
+          const rows = block.map(({ agent, minimized }) => renamingAgent?.id === agent.id ? (
+            <AgentRenameRow key={agent.id} agent={agent} draft={renamingAgent.draft} setRenaming={setRenamingAgent} commitRename={commitAgentRename} className="ps-10" />
+          ) : (
+            <SpaceAgentRow key={agent.id} agent={agent} spaceId={space.id} spaceName={space.name} minimized={minimized}
+              active={isChatView && focusedAgentId === agent.id} shown={isChatView && Boolean(stagePanes?.shown.includes(agent.id))} advanced={advanced} locale={locale}
+              menuOpen={menu?.kind === "agent" && menu.agentId === agent.id}
+              openAgent={openAgent} setMenu={setMenu} setPaneDropSpaceId={setPaneDropSpaceId} />
+          ));
+          return block.length === 1 ? rows : (
+            <div key={block[0]!.split!.id} role="group" aria-label={block.map(({ agent }) => compactSidebarRowTitle(agent, space.name)).join(" · ")}
+              className="relative flex flex-col gap-0.5">
+              {rows}
+              <span aria-hidden="true" data-sidebar-split="" className="pointer-events-none absolute inset-y-1.5 start-[29px] w-px bg-ink-tertiary" />
+            </div>
+          );
+        })}
       </div>
     );
   };
@@ -658,7 +666,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
         <section aria-label={t("externalAgents.herdr.spaces")} className="flex flex-col gap-1">
           {filteredSpaces.map(space => {
             const active = isChatView && selectedSpaceId === space.id;
-            const mark = agentsMark(sessionsBySpace.get(space.id) ?? []);
+            const mark = agentsMark((terminalsBySpace.get(space.id) ?? []).map(({ agent }) => agent));
             return (
               <button key={space.id} type="button" data-sidebar-space-id={space.id}
                 ref={active ? watchSidebarSelection : undefined} aria-current={active ? "page" : undefined}
@@ -780,23 +788,23 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
         open={Boolean(closingBusy)}
         tone="danger"
         title={t("externalAgents.pane.closeBusyTitle")}
-        body={t("externalAgents.pane.closeBusyBody", { names: closingBusy ? compactSidebarRowTitle(closingBusy, null) : "" })}
+        body={t("externalAgents.pane.closeBusyBody", { names: (closingBusy ?? []).filter(isBusy).map((agent) => compactSidebarRowTitle(agent, null)).join(", ") })}
         confirmLabel={t("externalAgents.closeTerminal")}
         onCancel={() => setClosingBusy(null)}
         onConfirm={() => {
-          if (closingBusy) void handleCloseTerminal(closingBusy);
+          if (closingBusy) void closeTerminals(closingBusy);
           setClosingBusy(null);
         }}
       />
 
-      {menu && (menu.kind !== "agent" || menuAgent) &&
+      {menu && (menu.kind !== "agent" || menuTerminal) &&
         createPortal(
           <div
             role="menu"
-            aria-label={menu.kind === "newSpace" ? t("externalAgents.herdr.newSpace") : menu.kind === "space" ? menu.space.name : compactSidebarRowTitle(menuAgent!, null)}
+            aria-label={menu.kind === "newSpace" ? t("externalAgents.herdr.newSpace") : menu.kind === "space" ? menu.space.name : compactSidebarRowTitle(menuTerminal!.agent, null)}
             style={{
               left: Math.min(menu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 210),
-              top: Math.min(menu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - (menu.kind === "space" ? 290 : 190)),
+              top: Math.min(menu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - (menu.kind === "space" ? 290 : 210)),
             }}
             onMouseDown={(e) => e.stopPropagation()}
             className="fixed z-[80] min-w-[196px] rounded-xl border border-edge bg-card p-1 text-[13px] text-ink shadow-lg"
@@ -810,28 +818,13 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
                   <span>{t("externalAgents.coordinator.without")}</span>
                 </button>
               </>
-            ) : menu.kind === "agent" ? menuAgent && (
-              <>
-                {normalizeWorkspaceMachineBucket(menuAgent.machine) !== "win32" && (
-                  <>
-                    <button type="button" role="menuitem" autoFocus onClick={() => void setCoordinator(menuAgent, !menuAgent.coordinator)} className={MENU_BUTTON}>
-                      <Signpost size={13} className="text-ink-secondary" aria-hidden="true" />
-                      <span>{t(menuAgent.coordinator ? "externalAgents.coordinator.unset" : "externalAgents.coordinator.set")}</span>
-                    </button>
-                    <div className="my-1 border-t border-hairline/60" />
-                  </>
-                )}
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={closingAgentId === menuAgent.id}
-                  onClick={() => requestCloseTerminal(menuAgent)}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-danger hover:bg-danger/10"
-                >
-                  <Trash2 size={13} aria-hidden="true" />
-                  <span>{t("externalAgents.closeTerminal")}</span>
-                </button>
-              </>
+            ) : menu.kind === "agent" ? menuTerminal && (
+              <TerminalMenu terminal={menuTerminal}
+                onCoordinator={() => void setCoordinator(menuTerminal.agent, !menuTerminal.agent.coordinator)}
+                onRestore={() => { setMenu(null); ensureChatView(); restoreWorkspaceAgent(menu.spaceId, menuTerminal.agent.id); onOpened?.(); }}
+                onRename={() => { setMenu(null); setRenamingAgent({ id: menuTerminal.agent.id, draft: menuTerminal.agent.title }); }}
+                onClose={() => requestClose([menuTerminal.agent])}
+                onCloseSplit={() => requestClose((terminalsBySpace.get(menu.spaceId) ?? []).filter(({ split }) => split === menuTerminal.split).map(({ agent }) => agent))} />
             ) : (
               <>
                 <button type="button" role="menuitem" autoFocus onClick={() => void handleSpawnShellInSpace(menu.space)} className={MENU_BUTTON}>
@@ -863,7 +856,7 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
                     <span>{t("externalAgents.spaceMenu.reveal")}</span>
                   </button>
                 )}
-                {menu.space.machine !== "win32" && !sessionsBySpace.get(menu.space.id)?.some((a) => a.coordinator) && (
+                {menu.space.machine !== "win32" && !terminalsBySpace.get(menu.space.id)?.some(({ agent }) => agent.coordinator) && (
                   <>
                     <div className="my-1 border-t border-hairline/60" />
                     <CoordinatorChoices onPick={pickCoordinator} />
@@ -912,6 +905,54 @@ function WorkspaceList({ density, query, onOpened, spaceForAgent = resolveSpaceF
 }
 
 const MENU_BUTTON = "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start hover:bg-raised";
+const MENU_DANGER = "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-danger hover:bg-danger/10";
+
+const isBusy = ({ attention }: ExternalAgentRecord) => attention === "working" || attention === "blocked";
+
+function TerminalMenu({ terminal: { agent, split, minimized }, onCoordinator, onRestore, onRename, onClose, onCloseSplit }: {
+  terminal: SpaceTerminal; onCoordinator: () => void; onRestore: () => void; onRename: () => void; onClose: () => void; onCloseSplit: () => void;
+}) {
+  const live = agent.attention !== "finished";
+  const coordinates = live && normalizeWorkspaceMachineBucket(agent.machine) !== "win32" && (agent.coordinator || agent.program !== "shell");
+  return (
+    <>
+      {coordinates && (
+        <>
+          <button type="button" role="menuitem" autoFocus onClick={onCoordinator} className={MENU_BUTTON}>
+            <Signpost size={13} className="text-ink-secondary" aria-hidden="true" />
+            <span>{t(agent.coordinator ? "externalAgents.coordinator.unset" : "externalAgents.coordinator.set")}</span>
+          </button>
+          <div className="my-1 border-t border-hairline/60" />
+        </>
+      )}
+      {minimized && (
+        <button type="button" role="menuitem" autoFocus={!coordinates} onClick={onRestore} className={MENU_BUTTON}>
+          <Minimize2 size={13} className="text-ink-secondary" aria-hidden="true" />
+          <span>{t("window.restore")}</span>
+        </button>
+      )}
+      {live && (
+        <>
+          <button type="button" role="menuitem" autoFocus={!coordinates && !minimized} onClick={onRename} className={MENU_BUTTON}>
+            <Pencil size={13} className="text-ink-secondary" aria-hidden="true" />
+            <span>{t("externalAgents.sessions.rename")}</span>
+          </button>
+          <div className="my-1 border-t border-hairline/60" />
+        </>
+      )}
+      <button type="button" role="menuitem" autoFocus={!live} onClick={onClose} className={MENU_DANGER}>
+        <Trash2 size={13} aria-hidden="true" />
+        <span>{t("externalAgents.closeTerminal")}</span>
+      </button>
+      {split && (
+        <button type="button" role="menuitem" onClick={onCloseSplit} className={MENU_DANGER}>
+          <Trash2 size={13} aria-hidden="true" />
+          <span>{t("externalAgents.pane.endAll", { count: collectHerdrLeafPanes(split.root).length })}</span>
+        </button>
+      )}
+    </>
+  );
+}
 
 function CoordinatorChoices({ autoFocus = false, onPick }: { autoFocus?: boolean; onPick: (engine: CoordinatorEngine) => void }) {
   return (
@@ -927,11 +968,15 @@ function CoordinatorChoices({ autoFocus = false, onPick }: { autoFocus?: boolean
   );
 }
 
-const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, active, advanced, menuOpen, openAgent, setMenu, setPaneDropSpaceId }: {
+const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, minimized, active, shown, advanced, menuOpen, openAgent, setMenu, setPaneDropSpaceId }: {
   agent: ExternalAgentRecord;
   spaceId: string;
   spaceName: string;
+  minimized: boolean;
+  /** Its pane has the focus. */
   active: boolean;
+  /** Its pane is on screen. */
+  shown: boolean;
   advanced: boolean;
   locale: string;
   menuOpen: boolean;
@@ -952,24 +997,26 @@ const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, a
         onDragStart={(e) => startHerdrPaneDrag(e, agent)}
         onDragEnd={() => { endHerdrPaneDrag(); setPaneDropSpaceId(null); }}
         data-sidebar-external-agent={agent.id}
+        data-pane-shown={shown ? "" : undefined}
         ref={active ? watchSidebarSelection : undefined}
         aria-current={active ? "page" : undefined}
         onClick={() => openAgent(agent, spaceId)}
-        title={`${info.title}${info.subtitle ? ` — ${info.subtitle}` : ""}`}
+        title={[info.title, minimized && t("externalAgents.herdr.minimized"), info.subtitle].filter(Boolean).join(" — ")}
         className={cn(
-          "flex min-h-8 w-full scroll-mt-12 items-center gap-2 rounded-lg py-1 ps-11 pe-2.5 text-start transition-colors",
+          "flex min-h-8 w-full scroll-mt-12 items-center gap-2 rounded-lg py-1 ps-10 pe-2.5 text-start transition-colors",
           canClose && "touch:pe-8",
           SIMPLE_ROW_FOCUS,
-          active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
+          active ? rowSelectedSurface : shown ? "bg-ink/[0.04] hover:bg-raised" : "hover:bg-raised",
         )}
       >
-        <AgentBrandIcon program={agent.program} source={agent.source} size={14} className="shrink-0" />
-        <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active ? "font-semibold text-ink" : agent.coordinator ? "font-medium text-ink" : "text-ink/90")}>
+        <AgentBrandIcon program={agent.program} source={agent.source} size={14} className={cn("shrink-0", minimized && !active && "opacity-60")} />
+        <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]",
+          active ? "font-semibold text-ink" : minimized ? "text-ink-tertiary" : agent.coordinator || shown ? "font-medium text-ink" : "text-ink/90")}>
           {title}
         </span>
-        <StatusMark mark={mark} size={13} label={mark ? t(`externalAgents.status.${agent.attention}`) : undefined} />
-        <span className={cn("shrink-0 text-[12px] text-ink-tertiary tabular-nums", canClose && "group-hover:invisible group-focus-within:invisible touch:visible")}>
-          <AgentAge updatedAt={agent.updatedAt} />
+        <span className={cn("flex shrink-0", canClose && "group-hover:opacity-0 group-focus-within:opacity-0 touch:opacity-100")}>
+          {mark ? <StatusMark mark={mark} size={13} label={t(`externalAgents.status.${agent.attention}`)} />
+            : <span className="text-[12px] text-ink-tertiary tabular-nums"><AgentAge updatedAt={agent.updatedAt} /></span>}
         </span>
       </button>
 
@@ -979,7 +1026,7 @@ const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, a
           onClick={(e) => {
             e.stopPropagation();
             const rect = e.currentTarget.getBoundingClientRect();
-            setMenu({ kind: "agent", agentId: agent.id, x: rect.left, y: rect.bottom + 4 });
+            setMenu({ kind: "agent", spaceId, agentId: agent.id, x: rect.left, y: rect.bottom + 4 });
           }}
           aria-haspopup="menu"
           aria-expanded={menuOpen}

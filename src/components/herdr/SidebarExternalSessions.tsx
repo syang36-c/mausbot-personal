@@ -6,17 +6,18 @@ import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
 import { StatusMark } from "@/components/StatusMark";
 import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
 import { rowSelectedSurface } from "@/components/SidebarRowMarkers";
+import { stampClock, threadShortAge } from "@/components/SidebarThreadRow";
 import { SIMPLE_ROW_FOCUS, watchSidebarSelection } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
 import { agentMark, agentsMark,
   compactSidebarRowTitle,
   compareExternalAgents,
-  formatRelativeAge,
   isProjectTabAgent,
   resolveSpaceForAgent,
   openNewProjectSessionDialog,
   projectFolderForAgent,
   closeExternalAgent,
+  renameExternalAgent,
   selectWorkspaceSpace,
   shortenAgentHomePath,
   updateExternalDesktopProviders,
@@ -94,7 +95,8 @@ export interface SidebarExternalSessionsProps {
 }
 
 export function AgentAge({ updatedAt }: { updatedAt: string }) {
-  return formatRelativeAge(updatedAt, useSharedClock(30_000));
+  const at = Date.parse(updatedAt);
+  return threadShortAge(at, stampClock(at, useSharedClock(30_000)));
 }
 
 function useProjectState() {
@@ -210,16 +212,9 @@ function ProjectList({
   }, [closeTerminal, setClosingBusy]);
 
   const commitRename = useCallback(async (agent: ExternalAgentRecord, draft: string) => {
-    const title = draft.trim();
     setRenaming(null);
-    if (!title || title === agent.title) return;
-    try {
-      await api(`/api/external-agents/${encodeURIComponent(agent.id)}/label`, { method: "POST", body: JSON.stringify({ title }) });
-      await refresh();
-    } catch (cause) {
-      showError(cause);
-    }
-  }, [refresh, setRenaming, showError]);
+    await renameExternalAgent(agent, draft).catch(showError);
+  }, [setRenaming, showError]);
 
   if (isSearchMode && projects.length === 0) return null;
 
@@ -510,6 +505,32 @@ function ProjectList({
   );
 }
 
+/** A terminal's row while its name is edited: Enter or leaving the field saves it, Escape keeps the old one. */
+export function AgentRenameRow({ agent, draft, setRenaming, commitRename, className }: {
+  agent: ExternalAgentRecord;
+  draft: string;
+  setRenaming: (value: { id: string; draft: string } | null) => void;
+  commitRename: (agent: ExternalAgentRecord, draft: string) => void;
+  className: string;
+}) {
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); commitRename(agent, draft); }} className={cn("flex min-h-8 items-center gap-2 pe-1", className)}>
+      <AgentBrandIcon program={agent.program} source={agent.source} size={14} className="shrink-0" />
+      <input
+        type="text"
+        dir="auto"
+        autoFocus
+        aria-label={t("externalAgents.editTitle")}
+        value={draft}
+        onChange={(e) => setRenaming({ id: agent.id, draft: e.target.value })}
+        onBlur={() => commitRename(agent, draft)}
+        onKeyDown={(e) => { if (e.key === "Escape") setRenaming(null); }}
+        className="ui-field h-7 min-w-0 flex-1 px-1.5 text-[13px]"
+      />
+    </form>
+  );
+}
+
 interface ProjectRowProps {
   agent: ExternalAgentRecord;
   active: boolean;
@@ -556,23 +577,7 @@ const ProjectAgentRow = memo(function ProjectAgentRow({ agent, active, handleOpe
   const bindCwd = agent.cwd ?? cwd;
   const ownTerminal = agent.source === "herdr" && Boolean(agent.terminalId);
   const title = compactSidebarRowTitle(agent, folderName);
-  if (draft !== undefined) {
-    return (
-      <form onSubmit={(e) => { e.preventDefault(); void commitRename(agent, draft); }} className="flex min-h-8 items-center gap-2 ps-2.5 pe-1">
-        <AgentBrandIcon program={agent.program} source={agent.source} size={14} className="shrink-0" />
-        <input
-          type="text"
-          dir="auto"
-          autoFocus
-          value={draft}
-          onChange={(e) => setRenaming({ id: agent.id, draft: e.target.value })}
-          onBlur={() => void commitRename(agent, draft)}
-          onKeyDown={(e) => { if (e.key === "Escape") setRenaming(null); }}
-          className="ui-field h-7 min-w-0 flex-1 px-1.5 text-[13px]"
-        />
-      </form>
-    );
-  }
+  if (draft !== undefined) return <AgentRenameRow agent={agent} draft={draft} setRenaming={setRenaming} commitRename={commitRename} className="ps-2.5" />;
   const items: (RowMenuItem | "divider")[] = [
     ...(ownTerminal ? [{ label: t("externalAgents.sessions.rename"), icon: <Pencil size={13} className="text-ink-secondary" aria-hidden="true" />, onSelect: () => setRenaming({ id: agent.id, draft: agent.title }) }] : []),
     ...(bindCwd ? [{

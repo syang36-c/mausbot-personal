@@ -982,6 +982,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
   const sidePanelOpen = state.computerOpen || state.inspectorOpen || besidePanel;
   const sizing = useSidebarWidth({ simple: !advanced, sidePanelOpen, sidebarRef, widthLimit });
   const collapseToIcons = autoFold && (!sizing.resizing || sizing.maxWidth < SIDEBAR_MIN_WIDTH);
+  const beside = !phone && !collapseToIcons && (focus ? pull.pinned.left : storedDensity === "comfortable");
   const density = phone ? "comfortable" : focus
     ? (pull.open.left || (pull.pinned.left && !collapseToIcons) ? "comfortable" : "icons")
     : temporary ? "comfortable" : collapseToIcons ? "icons" : storedDensity;
@@ -1496,7 +1497,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
             );
           })}
           <SidebarExternalSessions density={density} query={query} mode={sidebarWorkspaceMode} spaceForAgent={spaceForAgent} onOpened={externalOpened} />
-          <SidebarExternalAgents density={density} query={query} mode={sidebarWorkspaceMode} spaceForAgent={spaceForAgent} onOpened={externalOpened} />
+          <SidebarExternalAgents beside={beside} density={density} query={query} mode={sidebarWorkspaceMode} spaceForAgent={spaceForAgent} onOpened={externalOpened} />
           {showNativeBots && <>
             {placeList && <PlaceGroups list={placeList} simple={simple} dispatch={dispatch} row={botRow} Item={BotListItem} />}
             <OtherPlaceLine query={query} icons={density === "icons"} /><PlacedBotMenuHost />

@@ -7,6 +7,7 @@ import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import { setLocale } from "@/lib/i18n";
 import * as external from "@/lib/external-agents-store";
 import { publishExternalAgentEvent } from "@/lib/live-events";
+import * as threadRow from "./SidebarThreadRow";
 import { clearWorkspaceSelection, getSelectedWorkspaceSpaceId, getSidebarWorkspaceMode, setSidebarWorkspaceMode, upsertExternalAgentSnapshot } from "@/lib/external-agents-store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -153,9 +154,9 @@ it("ticks only visible ages including search results and stops with folded rows 
   const display = vi.spyOn(external, "formatAgentDisplay");
   const title = vi.spyOn(external, "compactSidebarRowTitle");
   const store = vi.spyOn(external, "useExternalAgentsStore");
-  const age = vi.spyOn(external, "formatRelativeAge");
+  const age = vi.spyOn(threadRow, "threadShortAge");
   await lists("workspace");
-  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agents: [agent, projectAgent], at: "" }));
+  act(() => publishExternalAgentEvent({ type: "external_agent.updated", agents: [{ ...agent, attention: "idle" }, projectAgent], at: "" }));
   const tick = () => {
     display.mockClear();
     title.mockClear();
@@ -168,14 +169,14 @@ it("ticks only visible ages including search results and stops with folded rows 
     return age.mock.calls.length;
   };
   expect(tick()).toBe(1);
-  expect(host.querySelector("[data-sidebar-external-agent]")?.textContent).toContain("2m");
+  expect(host.querySelector("[data-sidebar-external-agent]")?.textContent).toContain("2 分钟");
   act(() => host.querySelector<HTMLButtonElement>("[data-sidebar-space-id]")!.click());
   expect(tick()).toBe(0);
   await lists("workspace", "", "icons");
   expect(tick()).toBe(0);
   await lists("bots", "claude");
   expect(tick()).toBe(2);
-  expect(host.querySelector("[data-sidebar-external-sessions]")?.textContent).toContain("3m");
+  expect(host.querySelector("[data-sidebar-external-sessions]")?.textContent).toContain("4 分钟");
   await lists("bots");
   expect(tick()).toBe(0);
 });
@@ -239,33 +240,6 @@ describe("a space's agent row", () => {
     expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).toBeNull();
     expect(spaceRow().querySelector('[data-status-mark="working"][role="img"][aria-label="工作中"]')).not.toBeNull();
     expect(JSON.parse(localStorage.getItem("omb.sidebar.collapsedSpaces") ?? "[]")).toEqual([space.id]);
-  });
-
-  it("shows quiet sessions up to five and the rest behind 显示其余 N 项", async () => {
-    const quiet = Array.from({ length: 7 }, (_, i) => ({
-      ...agent, id: `herdr:wsl:q${i}`, terminalId: `wsl/q${i}`, title: `quiet ${i}`, attention: "idle" as const,
-      updatedAt: `2026-12-11T09:0${i}:00Z`,
-    }));
-    const crowded: HerdrSpace = {
-      ...space,
-      tabs: [agent, ...quiet].map((a, i) => ({ id: `tab${i}`, title: "t", root: { kind: "leaf" as const, id: `p${i}`, terminalId: a.terminalId, agentId: a.id } })),
-    };
-    fixture.api.mockImplementation(async (path: string) => {
-      if (path === "/api/external-agents") return { agents: [agent, ...quiet], herdrConnected: true };
-      if (path === "/api/external-agents/spaces") return { spaces: [crowded], versions: {} };
-      if (path === "/api/external-agents/machines") return { machines: [] };
-      return null;
-    });
-    await act(async () => {
-      root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" }));
-    });
-    const rows = () => host.querySelectorAll("[data-sidebar-external-agent]").length;
-    await vi.waitFor(() => expect(rows()).toBe(5));
-    const more = [...host.querySelectorAll("button")].find((b) => b.textContent === "显示其余 3 项")!;
-    expect(more).toBeDefined();
-    await act(async () => more.click());
-    expect(rows()).toBe(8);
-    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "显示更少")).toBe(true);
   });
 
   it("lists a quiet session minimized out of every tab under its space", async () => {
@@ -356,6 +330,7 @@ it("makes a terminal the coordinator in place of the former one, and leaves both
 
 it("starts Windows Antigravity in the selected Herdr space", async () => {
   const target = { ...space, id: "a", machine: "win32", cwd: "C:/repo" };
+  fixture.api.mockImplementation(async (path: string) => path.endsWith("/spawn") ? { agent: { ...agent, id: "herdr:win32:t9", terminalId: "t9" } } : null);
   await act(async () => root.render(createElement(SpawnExternalAgentDialog, {
     machines: [], spaces: [target], presets: { machine: target.machine, space: target.name, cwd: target.cwd, program: "agy" },
     onClose: vi.fn(), onCompleted: vi.fn(),
@@ -363,6 +338,8 @@ it("starts Windows Antigravity in the selected Herdr space", async () => {
   await act(async () => { document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
   const [, init] = fixture.api.mock.calls.find(([path]) => path.endsWith("/spawn"))!;
   expect(JSON.parse(init.body)).toMatchObject({ source: "herdr", program: "agy", space: target.id, cwd: target.cwd });
+  const [, put] = fixture.api.mock.calls.find(([path, init]) => path.endsWith("/spaces/a") && init?.method === "PUT")!;
+  expect(JSON.parse(put.body).tabs.at(-1)).toMatchObject({ named: false, root: { agentId: "herdr:win32:t9" } });
 });
 
 it("keeps both spaces available on the phone until a space is picked", async () => {
@@ -447,4 +424,138 @@ it("tracks the visible selection on widening and resize, falling back to a close
     vi.unstubAllGlobals();
     act(() => { clearWorkspaceSelection(); setSidebarWorkspaceMode("bots"); });
   }
+});
+
+describe("the space's one list of terminals", () => {
+  const leafOf = (n: number) => ({ kind: "leaf" as const, id: `p${n}`, terminalId: `wsl/t${n}`, agentId: `herdr:wsl:t${n}` });
+  const of = (n: number, extra: Partial<ExternalAgentRecord> = {}): ExternalAgentRecord => ({ ...agent, id: `herdr:wsl:t${n}`, terminalId: `wsl/t${n}`, title: `终端 ${n}`, attention: "idle", ...extra });
+  const pair = (id: string, a: number, b: number) => ({ id, title: "", root: { kind: "split" as const, id: `s-${id}`, direction: "row" as const, ratio: 0.5, first: leafOf(a), second: leafOf(b) } });
+  const full: HerdrSpace = { ...space, tabs: [pair("A", 1, 2), pair("B", 3, 4)] };
+  const minimized = of(6, { title: "shell (wsl/t6)", program: "shell" });
+  const saved = () => fixture.api.mock.calls.filter(([path, init]) => String(path).startsWith("/api/external-agents/spaces/") && init?.method === "PUT").map(([, init]) => JSON.parse(init.body).tabs);
+  const row = (n: number) => host.querySelector<HTMLButtonElement>(`[data-sidebar-external-agent="herdr:wsl:t${n}"]`)!;
+  const menuOf = async (n: number) => {
+    await act(async () => row(n).parentElement!.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click());
+    return [...document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
+  };
+  const pick = async (n: number, name: string) => {
+    const item = (await menuOf(n)).find((button) => button.textContent === name)!;
+    await act(async () => item.click());
+  };
+  let agents: ExternalAgentRecord[];
+  const draw = async (props: Partial<Parameters<typeof SidebarExternalAgents>[0]> = {}) => {
+    await act(async () => root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace", beside: true, ...props })));
+    await act(async () => { external.upsertWorkspaceSpace(full); publishExternalAgentEvent({ type: "external_agent.updated", agents, at: "" }); });
+  };
+  beforeEach(() => {
+    agents = [minimized, of(4), of(3, { attention: "working" }), of(2), of(1)];
+    fixture.api.mockReset();
+    fixture.api.mockImplementation(async (path: string) => {
+      if (path === "/api/external-agents") return { agents, herdrConnected: true };
+      if (path === "/api/external-agents/spaces") return { spaces: [full], versions: {} };
+      if (path === "/api/external-agents/machines") return { machines: [] };
+      return null;
+    });
+  });
+  afterEach(() => act(() => { clearWorkspaceSelection(); setSidebarWorkspaceMode("bots"); external.setStagePanes(null); external.clearExternalAgentTombstonesForTests(); }));
+
+  it("joins the terminals side by side, marks every pane on screen and names a nameless shell", async () => {
+    await draw();
+    expect([...host.querySelectorAll("[data-sidebar-external-agent]")].map((el) => el.querySelector(".truncate")!.textContent))
+      .toEqual(["终端 1", "终端 2", "终端 3", "终端 4", "终端"]);
+    expect(host.querySelectorAll("[data-sidebar-split]")).toHaveLength(2);
+    expect(row(1).closest('[role="group"]')).toBe(row(2).closest('[role="group"]'));
+    expect(row(6).closest('[role="group"]')).toBeNull();
+    expect(row(6).title).toContain("已最小化");
+    act(() => { external.selectWorkspaceSpace(full.id, null); external.setStagePanes({ shown: ["herdr:wsl:t3", "herdr:wsl:t4"], focused: "herdr:wsl:t4" }); });
+    expect([...host.querySelectorAll("[data-pane-shown]")]).toEqual([row(3), row(4)]);
+    expect([...host.querySelectorAll('[data-sidebar-external-agent][aria-current="page"]')]).toEqual([row(4)]);
+  });
+
+  it("says the terminals are listed only while their rows stand beside the open space", async () => {
+    let listed: boolean | undefined;
+    const Probe = () => { listed = external.useTerminalsListed(); return null; };
+    const probe = createRoot(document.createElement("div"));
+    act(() => probe.render(createElement(Probe)));
+    await draw();
+    expect(listed).toBe(false);
+    act(() => external.selectWorkspaceSpace(full.id, null));
+    expect(listed).toBe(true);
+    for (const hidden of [{ density: "icons" }, { beside: false }, { mode: "bots" }, { query: "终端" }] as const) {
+      await draw(hidden);
+      expect(listed).toBe(false);
+      await draw();
+      expect(listed).toBe(true);
+    }
+    act(() => host.querySelector<HTMLButtonElement>("[data-sidebar-space-id]")!.click());
+    expect(listed).toBe(false);
+    act(() => probe.unmount());
+  });
+
+  it("marks what the stage reports over the terminal last picked, and no terminal while a document has the focus", async () => {
+    await draw();
+    const current = () => [...host.querySelectorAll('[aria-current="page"]')].filter((el) => el.matches("[data-sidebar-external-agent]"));
+    act(() => external.selectWorkspaceSpace(full.id, "herdr:wsl:t1"));
+    expect(current()).toEqual([row(1)]);
+    act(() => external.setStagePanes({ shown: ["herdr:wsl:t2"], focused: "herdr:wsl:t2" }));
+    expect(current()).toEqual([row(2)]);
+    expect([...host.querySelectorAll("[data-pane-shown]")]).toEqual([row(2)]);
+    act(() => external.setStagePanes({ shown: ["herdr:wsl:t1", "herdr:wsl:t2"], focused: null }));
+    expect(current()).toEqual([]);
+    expect([...host.querySelectorAll("[data-pane-shown]")]).toEqual([row(1), row(2)]);
+    act(() => external.setStagePanes({ shown: [], focused: null }));
+    expect(current()).toEqual([]);
+    expect(host.querySelector("[data-pane-shown]")).toBeNull();
+  });
+
+  it("offers a plain shell no coordinator's part, only a way out of one its agent left behind", async () => {
+    agents = [minimized, of(4), of(3, { program: "shell", coordinator: true }), of(2), of(1)];
+    await draw();
+    const items = await menuOf(6);
+    expect(items.map((item) => item.textContent)).toEqual(["还原", "重命名", "关闭终端"]);
+    expect(document.activeElement).toBe(items[0]);
+    expect((await menuOf(1))[0]!.textContent).toBe("设为总协调者");
+    expect((await menuOf(3))[0]!.textContent).toBe("不再当总协调者");
+  });
+
+  it("saves a terminal opened from the space menu in an unnamed tab, so its title can follow it", async () => {
+    await draw();
+    const known = fixture.api.getMockImplementation()!;
+    fixture.api.mockImplementation(async (path: string) => path.endsWith("/spawn") ? { agent: of(9, { title: "shell (wsl/t9)", program: "shell" }) } : known(path));
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-sidebar-space-group] [aria-haspopup="menu"]')!.click());
+    await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent === "新建终端")!.click());
+    await vi.waitFor(() => expect(saved().at(-1)?.at(-1)).toMatchObject({ named: false, root: { agentId: "herdr:wsl:t9" } }));
+  });
+
+  it("renames a terminal in its row", async () => {
+    await draw();
+    await pick(2, "重命名");
+    const input = host.querySelector<HTMLInputElement>("input")!;
+    expect(input.value).toBe("终端 2");
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "接口核对");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => input.form!.requestSubmit());
+    expect(fixture.api.mock.calls.filter(([path]) => String(path).endsWith("/label")).map(([, init]) => JSON.parse(init.body))).toEqual([{ title: "接口核对" }]);
+    expect(host.querySelector("input")).toBeNull();
+  });
+
+  it("offers a split's own close on its rows, asking first when one of its terminals is working", async () => {
+    await draw();
+    await pick(4, "关闭并排的 2 个终端");
+    expect(document.body.textContent).toContain("「终端 3」仍在工作");
+    const closes = () => fixture.api.mock.calls.map(([path]) => decodeURIComponent(String(path))).filter((path) => path.endsWith("/close"));
+    expect(closes()).toEqual([]);
+    await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button, [role="alertdialog"] button')].find((b) => b.textContent === "关闭终端")!.click());
+    expect(closes()).toEqual(["/api/external-agents/herdr:wsl:t3/close", "/api/external-agents/herdr:wsl:t4/close"]);
+    expect(saved()).toEqual([[full.tabs[0]]]);
+  });
+});
+
+it("writes an age in the app's language, short enough for a row", () => {
+  const now = Date.parse("2026-12-26T12:00:00Z"), ages = [44, 180, 2880].map((minutes) => now - minutes * 60_000);
+  expect(ages.map((at) => threadRow.threadShortAge(at, now))).toEqual(["44 分钟", "3 小时", "2 天"]);
+  setLocale("en");
+  expect(ages.map((at) => threadRow.threadShortAge(at, now))).toEqual(["44m", "3h", "2d"]);
 });

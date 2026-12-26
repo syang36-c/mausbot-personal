@@ -12,7 +12,7 @@ import {
   type ExternalAgentProject, type ExternalAgentSource, type ExternalAgentsListResponse, type ExternalAgentStep,
   type ExternalDesktopProvidersConfig,
 } from "../../shared/external-agents";
-import { collectHerdrLeafPanes, detachHerdrAgentPane, type HerdrLeafPane, type HerdrSpace, type HerdrTab, type HerdrWorkspaceSnapshot } from "../../shared/herdr-workspace-types";
+import { collectHerdrLeafPanes, detachHerdrAgentPane, herdrAgentsOutsideTabs, type HerdrLeafPane, type HerdrSpace, type HerdrTab, type HerdrWorkspaceSnapshot } from "../../shared/herdr-workspace-types";
 
 export const EXTERNAL_SOURCE_PRIORITY: Record<ExternalAgentSource, number> = {
   herdr: 0,
@@ -74,11 +74,12 @@ export function compactSidebarRowTitle(
 ): string {
   if (agent.coordinator) return t("externalAgents.coordinator.name");
   const base = cleanExternalAgentTitle(agent);
+  const shell = humanizeExternalProgram(agent.program) === "Terminal";
   const placeholder = /^(\S+) \((?:[\w.-]+\/)?(t\d[0-9a-z]*)\)$/.exec(base);
   const isPlaceholder = placeholder !== null
     && (placeholder[1]!.toLowerCase() === agent.program?.toLowerCase() || agent.terminalId?.split("/").at(-1) === placeholder[2]);
-  if (isPlaceholder || (folder && base.toLowerCase() === folder.toLowerCase())) {
-    return humanizeExternalProgram(agent.program);
+  if (isPlaceholder || (shell && /^Terminal( · |$)/.test(base)) || (folder && base.toLowerCase() === folder.toLowerCase())) {
+    return shell ? t("engineSetup.terminal") : humanizeExternalProgram(agent.program);
   }
   if (!folder) return base;
   const suffix = ` · ${folder}`;
@@ -92,22 +93,6 @@ export function compactSidebarRowTitle(
   return base;
 }
 
-export function formatRelativeAge(isoDate: string | undefined, nowMs = Date.now()): string {
-  if (!isoDate) return "";
-  const parsed = Date.parse(isoDate);
-  if (!Number.isFinite(parsed)) return "";
-  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1_000));
-  if (diffSec < 60) return "1m";
-  const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d`;
-  const months = Math.floor(days / 30);
-  return `${months}mo`;
-}
-
 export interface AgentDisplayInfo {
   title: string;
   subtitle: string;
@@ -118,7 +103,7 @@ export interface AgentDisplayInfo {
 
 /** Humanized display metadata with zero raw wsl/sp... or UUID hashes. */
 export function formatAgentDisplay(agent: ExternalAgentRecord, advanced: boolean): AgentDisplayInfo {
-  const title = agent.coordinator ? t("externalAgents.coordinator.name") : cleanExternalAgentTitle(agent);
+  const title = compactSidebarRowTitle(agent, null);
   const folder = projectFolderForAgent(agent);
   const placeLabel =
     agent.source === "agy-desktop"
@@ -262,22 +247,44 @@ export function isInWorkspaceSpace(agent: ExternalAgentRecord, spaces: readonly 
 export const agentMark = ({ attention }: Pick<ExternalAgentRecord, "attention">): Mark =>
   markOf({ needs: attention === "blocked" || attention === "error", working: attention === "working" });
 
-function needsLook(agent: Pick<ExternalAgentRecord, "attention">): boolean {
-  return agentMark(agent) !== null;
+export interface SpaceTerminal {
+  agent: ExternalAgentRecord;
+  /** The tab whose split it shares with others. */
+  split?: HerdrTab;
+  minimized: boolean;
 }
 
-export function visibleSpaceSessions<T extends Pick<ExternalAgentRecord, "id" | "attention" | "coordinator">>(
-  sessions: readonly T[],
-  selectedId: string | null,
-  limit: number,
-): T[] {
-  const pinned = (agent: T) => agent.coordinator || agent.id === selectedId || needsLook(agent);
-  let room = limit - sessions.filter(pinned).length;
-  return sessions.filter((agent) => {
-    if (pinned(agent)) return true;
-    room -= 1;
-    return room >= 0;
+/** The space's terminals in its own order: its coordinator first with the split it is in, then tab by tab and pane by
+ * pane, then the minimized ones. A pane whose terminal has ended keeps its row, which is what closes it; one whose
+ * terminal `everyAgent` still has is in another space, and its row is there. */
+export function spaceTerminals(space: HerdrSpace, agents: readonly ExternalAgentRecord[], everyAgent: readonly ExternalAgentRecord[]): SpaceTerminal[] {
+  const listed = new Set<string>();
+  const inLeaf = (leaf: HerdrLeafPane) => (a: ExternalAgentRecord) => a.id === leaf.agentId || (Boolean(leaf.terminalId) && a.terminalId === leaf.terminalId);
+  const byTab = space.tabs.map((tab) => {
+    const leaves = collectHerdrLeafPanes(tab.root);
+    return leaves.flatMap((leaf): SpaceTerminal[] => {
+      const agent = agents.find(inLeaf(leaf))
+        ?? (leaf.agentId && !isExternalAgentTombstoned(leaf.agentId) && !everyAgent.some(inLeaf(leaf)) ? endedTerminal(leaf.agentId, leaf, tab, space) : null);
+      if (!agent || listed.has(agent.id)) return [];
+      listed.add(agent.id);
+      return [{ agent, ...(leaves.length > 1 ? { split: tab } : {}), minimized: false }];
+    });
   });
+  const minimized = herdrAgentsOutsideTabs(space.tabs, agents).filter(isLiveExternalAgent)
+    .sort((a, b) => (a.terminalId ?? a.id).localeCompare(b.terminalId ?? b.id, "en", { numeric: true }))
+    .map((agent): SpaceTerminal[] => [{ agent, minimized: true }]);
+  const lead = (row: SpaceTerminal) => Number(!row.agent.coordinator);
+  return [...byTab, ...minimized].filter((rows) => rows.length > 0)
+    .map((rows) => rows.sort((a, b) => lead(a) - lead(b)))
+    .sort((a, b) => lead(a[0]!) - lead(b[0]!)).flat();
+}
+
+function endedTerminal(id: string, leaf: HerdrLeafPane, tab: HerdrTab, space: HerdrSpace): ExternalAgentRecord {
+  return {
+    id, source: "herdr", machine: space.machine === "win32" ? "win32" : "wsl", program: "shell",
+    title: tab.named && tab.root === leaf ? tab.title : "", attention: "finished", space: space.id, updatedAt: "",
+    ...(leaf.terminalId ? { terminalId: leaf.terminalId } : {}), canSend: false, canKeys: false, canInterrupt: false,
+  };
 }
 
 export const agentsMark = (agents: readonly Pick<ExternalAgentRecord, "attention">[]): Mark => topMark(agents.map(agentMark));
@@ -450,6 +457,53 @@ export function agentRevealed(): void {
   emitSelectionChange();
 }
 
+let agentToRestore: string | null = null;
+
+/** Opens the space and asks its stage to put a minimized terminal back beside the panes on it. */
+export function restoreWorkspaceAgent(spaceId: string, agentId: string): void {
+  agentToRestore = agentId;
+  selectWorkspaceSpace(spaceId, selectedWorkspaceSpaceId === spaceId ? undefined : null);
+  emitSelectionChange();
+}
+
+export function useAgentToRestore(): string | null {
+  return useSyncExternalStore(subscribeSelection, () => agentToRestore, () => null);
+}
+
+export function agentRestored(): void {
+  if (agentToRestore === null) return;
+  agentToRestore = null;
+  emitSelectionChange();
+}
+
+/** The terminals the space view has on screen, by agent id, and the one among them that has the focus. */
+export interface StagePanes { shown: readonly string[]; focused: string | null }
+let stagePanes: StagePanes | null = null;
+
+export function setStagePanes(next: StagePanes | null): void {
+  if (sameJson(stagePanes, next)) return;
+  stagePanes = next;
+  emitSelectionChange();
+}
+
+/** Null while no space view is open. */
+export function useStagePanes(): StagePanes | null {
+  return useSyncExternalStore(subscribeSelection, () => stagePanes, () => null);
+}
+
+let terminalsListed = false;
+
+/** Whether the sidebar lists the open space's terminals; while it does not, the space view draws them as tabs. */
+export function setTerminalsListed(listed: boolean): void {
+  if (terminalsListed === listed) return;
+  terminalsListed = listed;
+  emitSelectionChange();
+}
+
+export function useTerminalsListed(): boolean {
+  return useSyncExternalStore(subscribeSelection, () => terminalsListed, () => false);
+}
+
 export function useSelectedExternalAgentId(): string | null {
   return useSyncExternalStore(subscribeSelection, () => selectedExternalAgentId, () => null);
 }
@@ -611,6 +665,15 @@ export function removeExternalAgentOptimistically(agentId: string): void {
     emitSelectionChange();
   }
   removeAgent(agentId);
+}
+
+/** Names a terminal; an empty or unchanged name saves nothing. */
+export async function renameExternalAgent(agent: ExternalAgentRecord, name: string): Promise<void> {
+  const title = name.trim();
+  if (!title || title === agent.title) return;
+  await api(`/api/external-agents/${encodeURIComponent(agent.id)}/label`, { method: "POST", body: JSON.stringify({ title }) });
+  await fetchSnapshot();
+  await refreshWorkspaceSpaces();
 }
 
 /** Hides the terminal's row at once and closes it. A failed close shows the row again from a fresh read, then rethrows. */

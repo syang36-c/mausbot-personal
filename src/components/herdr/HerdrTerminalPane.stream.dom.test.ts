@@ -94,7 +94,7 @@ const agent: ExternalAgentRecord = {
 let host: HTMLDivElement;
 let root: Root;
 const render = (props: Partial<HerdrTerminalPaneProps> = {}) =>
-  root.render(createElement(HerdrTerminalPane, { agent, focused: true, onFocus: () => {}, ...props }));
+  root.render(createElement(HerdrTerminalPane, { agent, title: agent.title, focused: true, onFocus: () => {}, ...props }));
 const fonts = { load: vi.fn(async () => [] as FontFace[]) };
 const loseContext = vi.fn();
 function probeContext(renderer?: string) {
@@ -152,7 +152,7 @@ it.each([
   const gl = renderer === null ? null : probeContext(renderer);
   const getContext = vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(gl);
   await act(async () => root.render(["first", "second"].map(id =>
-    createElement(Pane, { key: id, agent: { ...agent, id }, focused: id === "first", onFocus: () => {} }))));
+    createElement(Pane, { key: id, title: id, agent: { ...agent, id }, focused: id === "first", onFocus: () => {} }))));
   expect(getContext.mock.calls).toEqual([["webgl2", { failIfMajorPerformanceCaveat: true }]]);
   expect(loseContext).toHaveBeenCalledTimes(gl ? 1 : 0);
   expect(webgl.activate).toHaveBeenCalledTimes(activations);
@@ -366,7 +366,8 @@ it("collapses terminal controls by pane width and keeps restore close minimize a
   expect(host.querySelector("[data-herdr-pane]")!.className).toContain("@container/terminal");
   expect([...host.querySelectorAll("span")].find(el => el.textContent === "/project/test")!.className).toContain("@lg/terminal:inline");
   expect(button("Restore").parentElement!.className).toContain("@sm/terminal:flex");
-  expect(button("Close terminal").title).toContain("Ctrl+Shift+X");
+  expect(["Split right", "Split down", "Restore", "Close terminal"].map((label) => button(label).title.match(/Ctrl.*(?=\))/)?.[0]))
+    .toEqual(["Ctrl+Shift+D", "Ctrl+Shift+E", "Ctrl+Shift+Z", "Ctrl+Shift+X"]);
   const more = button("Pane actions");
   expect(more.parentElement).not.toBe(button("Restore").parentElement);
   act(() => more.click());

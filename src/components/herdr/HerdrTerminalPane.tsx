@@ -26,6 +26,8 @@ import { buildSkinXtermTheme, terminalDisplayColors } from "./xterm-skin-theme";
 
 export interface HerdrTerminalPaneProps {
   agent: ExternalAgentRecord;
+  /** The terminal's name as its space lists it. */
+  title: string;
   focused: boolean;
   focusRequest?: number;
   onPendingInput?: (pending: boolean) => void;
@@ -223,7 +225,7 @@ async function readTerminalClipboard(): Promise<string | Blob> {
 }
 
 export function HerdrTerminalPane({
-  agent, focused, focusRequest, onPendingInput, zoomed = false, canSplit = true, brandIcon, statusIndicator,
+  agent, title, focused, focusRequest, onPendingInput, zoomed = false, canSplit = true, brandIcon, statusIndicator,
   onFocus, onMinimumSize, onSplitRight, onSplitDown, onToggleZoom, onToggleViewMode, onRename, onClosePane, onMinimize,
 }: HerdrTerminalPaneProps) {
   const dispatch = useStoreDispatch();
@@ -766,7 +768,7 @@ export function HerdrTerminalPane({
             </form>
           ) : (
             <>
-              <span className="truncate font-medium text-ink">{agent.title || agent.program}</span>
+              <span dir="auto" title={title} className="truncate font-medium text-ink">{title}</span>
               {agent.cwd && <span className="hidden truncate text-ink-tertiary @lg/terminal:inline">{shortenAgentHomePath(agent.cwd) ?? agent.cwd}</span>}
             </>
           )}

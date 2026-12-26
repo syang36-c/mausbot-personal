@@ -73,7 +73,8 @@ export function threadShortAge(at: number, now: number | undefined): string {
   const minutes = Math.max(0, Math.round((now - at) / 60_000));
   if (minutes < 1) return t("task.updated.justNow");
   const [count, unit] = minutes < 60 ? [minutes, "minute"] : minutes < 1440 ? [Math.round(minutes / 60), "hour"] : [Math.round(minutes / 1440), "day"];
-  return new Intl.NumberFormat(intlLocale(), { style: "unit", unit, unitDisplay: "narrow" }).format(count);
+  // CLDR's zh writes "3小时" and its zh-TW "3 小時"; the app's own copy puts the space in both.
+  return new Intl.NumberFormat(intlLocale(), { style: "unit", unit, unitDisplay: "narrow" }).format(count).replace(/(\d)(?=\p{Script=Han})/u, "$1 ");
 }
 
 function paneTime(at: number, now = Date.now()): string {
