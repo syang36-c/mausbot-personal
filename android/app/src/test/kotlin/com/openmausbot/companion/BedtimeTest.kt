@@ -62,8 +62,8 @@ class BedtimeTest {
     private fun shown() = shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications
         .mapNotNull { it.extras.getCharSequence("android.title")?.toString() }
 
-    private fun notice(kind: String, name: String, routine: Boolean = false) =
-        app.notifications.deliver(NotificationFrame(kind, "b", name, "t-$name", name, "body", routine = routine), 1)
+    private fun notice(kind: String, name: String) =
+        app.notifications.deliver(NotificationFrame(kind, "b", name, "t-$name", name, "body"), 1)
 
     @Test
     fun `at night the app is one page, back leads nowhere else, and morning opens it`() {
@@ -112,11 +112,10 @@ class BedtimeTest {
     }
 
     @Test
-    fun `at night only the reminders the person set come through`() {
+    fun `at night only reminders come through`() {
         setTime("02:00")
         notice("done", "回复")
         notice("approval", "审批")
-        notice("reminder", "报告", routine = true)
         notice("reminder", "闹钟")
         assertEquals(listOf("闹钟"), shown().map { it.filter { c -> c.code in 0x4e00..0x9fff } })
         setTime("08:00")

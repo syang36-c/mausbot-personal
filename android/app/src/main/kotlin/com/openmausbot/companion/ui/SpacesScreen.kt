@@ -7,7 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -61,7 +61,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -73,7 +72,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.openmausbot.companion.R
 import com.openmausbot.companion.core.ActivityItem
 import com.openmausbot.companion.core.AttachmentPolicy
 import com.openmausbot.companion.core.ExternalAgent
@@ -185,12 +183,6 @@ private fun InlineError(message: String, onDismiss: (() -> Unit)? = null) {
     }
 }
 
-private val BLOCKED_CHOICE_KEYS = listOf(
-    "1" to "1",
-    "2" to "2",
-    "3" to "3",
-)
-
 private val TERMINAL_KEYS = listOf(
     "Esc" to "\u001b",
     "Tab" to "\t",
@@ -206,7 +198,7 @@ private val TERMINAL_KEYS = listOf(
  * collapsible thinking, clickable tool-call file refs, and Termius quick keys.
  */
 private sealed interface PendingExternalConfirm {
-    data class Key(val label: String, val key: String) : PendingExternalConfirm
+    data object CtrlC : PendingExternalConfirm
     data object Interrupt : PendingExternalConfirm
 }
 
@@ -243,6 +235,7 @@ fun ExternalSessionScreen(
     var heldSteps by remember(agentId, connection?.id) { mutableStateOf(cachedDetail?.steps.orEmpty()) }
     var needsFull by remember(agentId, connection?.id) { mutableStateOf(heldSteps.isEmpty()) }
     var lastPollCompletedMs by remember(agentId, connection?.id) { mutableLongStateOf(0L) }
+    var answeredMs by remember(agentId, connection?.id) { mutableLongStateOf(0L) }
     var seenTurn by remember(agentId, connection?.id) { mutableStateOf<Int?>(null) }
     var failure by remember(agentId) { mutableStateOf<String?>(null) }
     var uploadNotice by remember(agentId) { mutableStateOf<String?>(null) }
@@ -353,7 +346,7 @@ fun ExternalSessionScreen(
 
     val current = detail
     val agent = Spaces.sessionAgent(current, liveRepoAgent)
-    val screenMode = showScreen ?: current?.steps.isNullOrEmpty()
+    val screenMode = showScreen ?: (agent?.attention == "blocked" || current?.steps.isNullOrEmpty())
 
     fun openToolCallFile(toolCall: ExternalAgentToolCall) {
         val path = toolCall.filePath?.takeIf { it.isNotBlank() } ?: return
@@ -472,22 +465,23 @@ fun ExternalSessionScreen(
                 ProviderBadge(program, size = 22.dp)
             }
         }) {
-            if (program != null) EnginePill(program, program)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
             if (loadingPreview) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            }
+            if (current != null && current.steps.isNotEmpty()) {
+                FilterChip(
+                    selected = screenMode,
+                    onClick = { showScreen = !screenMode },
+                    label = { Text(lang.pick(en = "Screen", zh = "屏幕")) },
+                    modifier = Modifier.padding(start = 8.dp),
+                )
             }
             val spaceCwd = agent?.cwd?.takeIf { it.isNotBlank() }
             if (onOpenSpace != null && spaceCwd != null) {
                 val matchingSpace = remember(repoSnapshot.spaces, agent) {
                     Spaces.spaceFor(agent, repoSnapshot.spaces)
                 }
-                IconButton(
+                TextButton(
                     onClick = {
                         onOpenSpace(
                             Destination.SpaceDetail(
@@ -499,19 +493,8 @@ fun ExternalSessionScreen(
                         )
                     },
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_display),
-                        contentDescription = lang.pick(en = "Open workspace", zh = "打开工作空间"),
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Text(lang.pick(en = "Space", zh = "空间"))
                 }
-            }
-            if (current != null && current.steps.isNotEmpty()) {
-                FilterChip(
-                    selected = screenMode,
-                    onClick = { showScreen = !screenMode },
-                    label = { Text(lang.pick(en = "Screen", zh = "屏幕")) },
-                )
             }
         }
         if (current == null || agent == null) {
@@ -546,6 +529,30 @@ fun ExternalSessionScreen(
             }
             HorizontalDivider()
         }
+        if (agent.attention == "blocked" && current.choices.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                current.choices.forEach { choice ->
+                    OutlinedButton(
+                        onClick = {
+                            act({
+                                sendToExternal(agentId, choice, force = true)
+                                answeredMs = SystemClock.elapsedRealtime()
+                            })
+                        },
+                        enabled = !busy && lastPollCompletedMs > answeredMs,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(choice, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (screenMode) {
                 ScreenText(current.screenText.orEmpty())
@@ -562,36 +569,30 @@ fun ExternalSessionScreen(
                 }
             }
         }
-        if (agent.canKeys) {
-            val shownKeys = remember(agent.attention) {
-                if (agent.attention == "blocked") BLOCKED_CHOICE_KEYS + TERMINAL_KEYS else TERMINAL_KEYS
-            }
+        if (agent.canKeys && screenMode) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                shownKeys.forEach { (label, key) ->
-                    val needsConfirm = key == "\u0003" || (agent.attention == "blocked" && label in listOf("1", "2", "3"))
+                TERMINAL_KEYS.forEach { (label, key) ->
                     OutlinedButton(
                         onClick = {
-                            if (needsConfirm) {
-                                pendingConfirm = PendingExternalConfirm.Key(label, key)
+                            if (key == "\u0003") {
+                                pendingConfirm = PendingExternalConfirm.CtrlC
                             } else {
                                 act({ sendExternalKeys(agentId, listOf(key)) })
                             }
                         },
                         enabled = !busy,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(4.dp),
                     ) {
-                        Text(label, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        Text(label, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }
         }
-        val interrupt = if (!busy && agent.canInterrupt && (agent.attention == "working" || agent.attention == "blocked")) {
+        val interrupt = if (!busy && agent.canInterrupt && agent.attention == "working") {
             { pendingConfirm = PendingExternalConfirm.Interrupt }
         } else null
         val willForce = forcesExternalSend(agent.attention)
@@ -664,9 +665,9 @@ fun ExternalSessionScreen(
             title = {
                 Text(
                     when (confirm) {
-                        is PendingExternalConfirm.Key -> lang.pick(
-                            en = "Send ${confirm.label}?",
-                            zh = "确认发送按键 ${confirm.label}？",
+                        PendingExternalConfirm.CtrlC -> lang.pick(
+                            en = "Send Ctrl+C?",
+                            zh = "确认发送按键 Ctrl+C？",
                         )
                         PendingExternalConfirm.Interrupt -> lang.pick(
                             en = "Stop active session?",
@@ -678,17 +679,10 @@ fun ExternalSessionScreen(
             text = {
                 Text(
                     when (confirm) {
-                        is PendingExternalConfirm.Key -> if (confirm.key == "\u0003") {
-                            lang.pick(
-                                en = "This sends Ctrl+C (SIGINT) to interrupt the running command.",
-                                zh = "将向终端发送 Ctrl+C 以中断当前运行的命令。",
-                            )
-                        } else {
-                            lang.pick(
-                                en = "This sends choice \"${confirm.label}\" to the waiting prompt.",
-                                zh = "将向当前等待确认的提示发送选项「${confirm.label}」。",
-                            )
-                        }
+                        PendingExternalConfirm.CtrlC -> lang.pick(
+                            en = "This sends Ctrl+C (SIGINT) to interrupt the running command.",
+                            zh = "将向终端发送 Ctrl+C 以中断当前运行的命令。",
+                        )
                         PendingExternalConfirm.Interrupt -> lang.pick(
                             en = "This interrupts the running agent task.",
                             zh = "将立即中断当前正在运行的代理任务。",
@@ -701,7 +695,7 @@ fun ExternalSessionScreen(
                     onClick = {
                         pendingConfirm = null
                         when (confirm) {
-                            is PendingExternalConfirm.Key -> act({ sendExternalKeys(agentId, listOf(confirm.key)) })
+                            PendingExternalConfirm.CtrlC -> act({ sendExternalKeys(agentId, listOf("\u0003")) })
                             PendingExternalConfirm.Interrupt -> act({ interruptExternal(agentId) })
                         }
                     },
@@ -1076,11 +1070,14 @@ private fun ScreenText(text: String) {
         }
     }
     SelectionContainer(
-        modifier = Modifier.fillMaxSize().verticalScroll(vertical).horizontalScroll(rememberScrollState()).padding(12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(vertical).padding(12.dp),
     ) {
-        Text(text, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp, softWrap = false)
+        Text(shortenRules(text), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
     }
 }
+
+/** A terminal draws its rules as wide as itself, which here would wrap into several lines each. */
+internal fun shortenRules(screen: String) = screen.replace(Regex("([─━═])\\1{40,}")) { it.value.take(40) }
 
 /** A blocked terminal rejects an unforced send, and the typed text is the answer the prompt waits for. */
 internal fun forcesExternalSend(attention: String?) = attention == "working" || attention == "blocked"

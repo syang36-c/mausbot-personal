@@ -133,6 +133,7 @@ data class ExternalAgentSpawnResult(
 data class ExternalAgentDetail(
     val agent: ExternalAgent,
     val screenText: String? = null,
+    val choices: List<String> = emptyList(),
     val steps: List<ExternalAgentStep> = emptyList(),
 )
 

@@ -1,6 +1,7 @@
 package com.openmausbot.companion.ui
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -31,5 +32,10 @@ class SpacesSendTest {
         assertTrue(forcesExternalSend("working"))
         assertFalse(forcesExternalSend("idle"))
         assertFalse(forcesExternalSend(null))
+    }
+
+    @Test
+    fun aRuleAsWideAsTheTerminalFitsOneLine() {
+        assertEquals("─".repeat(40) + "\n│ a ─── b │", shortenRules("─".repeat(200) + "\n│ a ─── b │"))
     }
 }

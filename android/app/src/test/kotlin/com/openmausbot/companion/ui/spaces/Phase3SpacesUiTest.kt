@@ -3,6 +3,7 @@ package com.openmausbot.companion.ui.spaces
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -10,7 +11,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.ExternalAgentDetail
@@ -24,7 +27,9 @@ import com.openmausbot.companion.ui.CompanionTheme
 import com.openmausbot.companion.ui.ExternalSessionScreen
 import com.openmausbot.companion.ui.LocalCompanion
 import com.openmausbot.companion.ui.WiringScene
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,6 +44,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -280,7 +286,13 @@ class Phase3SpacesUiTest {
             }
         }
         compose.runOnIdle { scene.session.connect() }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("1 step · Read file").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Ctrl+C").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Tab").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Stop").assertDoesNotExist()
+
+        compose.onNodeWithText("Screen").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Ran 1 steps").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Ctrl+C").assertDoesNotExist()
 
         compose.onNodeWithText("Looking into App.kt").assertIsDisplayed()
         compose.onNodeWithText("Approve command?").assertIsDisplayed()
@@ -288,13 +300,10 @@ class Phase3SpacesUiTest {
         assertTrue(compose.onAllNodesWithText("\"messages\"", substring = true).fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithText("Need to inspect App.kt").fetchSemanticsNodes().isEmpty())
 
-        compose.onNodeWithText("1 step · Read file").performClick()
+        compose.onNodeWithText("Ran 1 steps").performClick()
         compose.onNodeWithText("App.kt · L42+").assertIsDisplayed()
         compose.onNodeWithText("Show").performClick()
         compose.onNodeWithText("Need to inspect App.kt").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Stop").assertIsDisplayed()
-        compose.onNodeWithText("Ctrl+C").assertIsDisplayed()
-        compose.onNodeWithText("Tab").assertIsDisplayed()
 
         compose.onNodeWithText("App.kt · L42+").performClick()
         compose.waitUntil(5_000) { sentPaths.any { it.contains("/api/external-agents/fs/file") } }
@@ -302,5 +311,62 @@ class Phase3SpacesUiTest {
 
         scene.session.disconnect()
         server.shutdown()
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h890dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aBlockedPromptOpensOnItsScreenWithEveryOptionAndKeyInView() {
+        val answers = CopyOnWriteArrayList<String>()
+        val rule = "─".repeat(200)
+        val options = listOf("Yes, I trust this folder and everything that is in the folders below it", "No, exit")
+        val server = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.path == "/api/external-agents/ext-1/send") answers += request.body.readUtf8()
+                    return MockResponse().setBody(
+                        if (request.path.orEmpty().startsWith("/api/external-agents/ext-1/screen")) {
+                            """{"agent":{"id":"ext-1","source":"herdr","machine":"wsl","program":"claude","title":"OpenMausBot","attention":"blocked","statusMessage":"trust this folder","cwd":"/repo","canSend":true,"canKeys":true,"canInterrupt":true},"screenText":"$rule\n Trust this folder?\n\n ❯ ${options[0]}\n   ${options[1]}\n\n enter to confirm","choices":["${options[0]}","${options[1]}"],"steps":[{"index":1,"role":"assistant","content":"Earlier reply"}]}"""
+                        } else """{"ok":true}""",
+                    )
+                }
+            }
+            start()
+        }
+        val scene = WiringScene(
+            connection = Connection(id = "blocked", name = "Dev", host = "127.0.0.1", port = server.port),
+            language = AppLanguage.EN,
+            events = { flow { emit(StreamFrame(Frame.Hello("blocked:1", false), 1)); awaitCancellation() } },
+        )
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalCompanion provides scene.environment) {
+                    CompanionTheme(darkTheme = false) {
+                        Surface { ExternalSessionScreen(agentId = "ext-1", onBack = {}, onOpenSpace = {}) }
+                    }
+                }
+            }
+            compose.runOnIdle { scene.session.connect() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(options[1]).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Trust this folder?", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Earlier reply").assertDoesNotExist()
+            (options + listOf("Screen", "Space", "Esc", "Tab", "Ctrl+C", "↑", "↓", "Enter")).forEach { label ->
+                val node = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
+                assertEquals(node.size.width, node.boundsInRoot.width.roundToInt(), label)
+                assertEquals(node.size.height, node.boundsInRoot.height.roundToInt(), label)
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                val text = layouts.single()
+                assertTrue((0 until text.lineCount).all { text.getLineRight(it) <= text.size.width + 1 }, label)
+            }
+            compose.onNodeWithContentDescription("Stop").assertDoesNotExist()
+
+            compose.onNodeWithText(options[1]).performClick()
+            compose.waitUntil(5_000) { answers.isNotEmpty() }
+            assertEquals(listOf("""{"text":"No, exit","force":true}"""), answers.toList())
+        } finally {
+            scene.session.disconnect()
+            server.shutdown()
+        }
     }
 }
