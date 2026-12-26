@@ -33,6 +33,9 @@ const ACTIVE_NUMBERED_RE =
 const INACTIVE_NUMBERED_RE =
   /^\s*(?:[○◯◦]\s*)?(\d{1,2})[.)]\s+(.+?)\s*$/;
 
+/** Claude Code 2.1 ends a multi-select question with an unnumbered row that moves on. */
+const MULTI_SELECT_END_RE = /^\s*([❯›>])?\s+(Submit|Next)\s*$/;
+
 const ACTIVE_CURSOR_RE =
   /^(\s*)(?:([❯›▸▶→>●◉◈])|\[\*\]|\([x*]\))\s+(.+?)\s*$/i;
 const INACTIVE_RADIO_RE =
@@ -152,6 +155,9 @@ function tryExtractNumberedMenu(lines: string[]): ExtractedBlockedPrompt | null 
   }
 
   if (rows.length < 2 || rows[0]!.num !== 1) return null;
+
+  const trailing = MULTI_SELECT_END_RE.exec(lines[anchor + 1] ?? "");
+  if (trailing) rows.push({ lineIndex: anchor + 1, label: trailing[2]!, active: Boolean(trailing[1]) });
 
   const activeIndex = rows.findIndex((row) => row.active);
   const question = extractPrecedingQuestion(lines, rows[0]!.lineIndex);

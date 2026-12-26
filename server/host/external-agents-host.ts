@@ -15,6 +15,7 @@ import {
   type ExternalAgentTemplateInfo, type ExternalAgentTargetBinding, type ExternalAgentUpdatedEvent,
   type ExternalDesktopProvidersConfig, type AgySwarmSnapshot,
 } from "../../shared/external-agents.ts";
+import { extractBlockedPrompt } from "../../shared/prompt-options.ts";
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
@@ -132,6 +133,9 @@ export function bindingForAgent(agent: ExternalAgentRecord): ExternalAgentTarget
 function notFound(message: string): Error {
   return Object.assign(new Error(message), { status: 404 });
 }
+
+/** An option's own words: "2. [ ] Green" is "green". */
+const optionKey = (text: string) => text.trim().replace(/^\d{1,2}[.)]\s+/, "").replace(/^\[.\]\s+/, "").toLowerCase();
 
 function conflict(message: string): Error {
   return Object.assign(new Error(message), { status: 409 });
@@ -670,9 +674,11 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       }
     }
 
+    const choices = agent.attention === "blocked" ? extractBlockedPrompt(herdrDetail.screenText ?? "").options.map((option) => option.label) : [];
     return {
       ...herdrDetail,
       agent,
+      ...(choices.length ? { choices } : {}),
       ...(steps ? { steps } : {}),
     };
   };
@@ -707,6 +713,27 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     }
   };
 
+  /** A cursor menu ignores typed text, and the Enter after it confirms the highlighted row. Null leaves `text` to be typed. */
+  const pickPromptOption = async (id: string, text: string): Promise<ExternalAgentSendResult | null> => {
+    const detail = await herdr.getDetail(id);
+    if (detail?.agent.attention !== "blocked") return null;
+    if (detail.screenText === undefined) throw conflict("读不到这个终端的屏幕，没有发送，请再试一次。");
+    const { options } = extractBlockedPrompt(detail.screenText);
+    const wanted = optionKey(text);
+    const picked = options.find((option) => optionKey(option.label) === wanted) ?? options[Number(wanted) - 1];
+    if (picked?.action.type === "keys") return herdr.sendKeys(id, picked.action.keys);
+    if (picked?.action.type === "send") return herdr.send(id, { text: picked.action.text, force: true });
+    if (!options.some((option) => option.action.type === "keys")) return null;
+    const typing = options.find((option) => /\btype something\b/i.test(option.label));
+    if (typing?.action.type !== "keys") {
+      const listed = options.map((option, index) => (/^\d/.test(option.label) ? option.label : `${index + 1}. ${option.label}`));
+      throw conflict(`这里要选一项：${listed.join(" / ")}。想说别的，先按 Esc 退出这个提示。`);
+    }
+    const toTypingRow = typing.action.keys.slice(0, -1);
+    if (toTypingRow.length) await herdr.sendKeys(id, toTypingRow);
+    return null;
+  };
+
   const send = async (id: string, req: ExternalAgentSendRequest): Promise<ExternalAgentSendResult> => {
     if (!enabled) throw conflict("External agents bridge is disabled.");
     await ensureStarted();
@@ -717,7 +744,8 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       result = await sessions.sendMessage(id, req.text);
     } else {
       try {
-        result = await herdr.send(id, { text: req.text, force: req.force, wait: req.wait });
+        result = (req.force ? await pickPromptOption(id, req.text) : null)
+          ?? await herdr.send(id, { text: req.text, force: req.force, wait: req.wait });
       } catch (error) {
         if (error instanceof HerdrRpcError && error.kind === "blocked") {
           throw conflict(error.message);

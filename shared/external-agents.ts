@@ -83,6 +83,8 @@ export interface ExternalAgentDetail {
   agent: ExternalAgentRecord;
   screenText?: string;
   screenComplete?: boolean;
+  /** What a blocked terminal's prompt offers, as its screen words it; `send` with `force` and one of these picks it. */
+  choices?: string[];
   steps?: ExternalAgentStep[];
 }
 

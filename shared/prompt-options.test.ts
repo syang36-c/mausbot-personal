@@ -123,6 +123,26 @@ describe("extractBlockedPrompt", () => {
     });
   });
 
+  it("offers the row that ends a Claude Code multi-select, and counts from it when the cursor is there", () => {
+    const parsed = extractBlockedPrompt([
+      "  Which colors?",
+      "    1. [ ] Red",
+      "           Red",
+      "    2. [✔] Green",
+      "           Green",
+      "    3. [ ] Type something else",
+      "  ❯    Submit",
+      "  ↑/↓ to navigate · enter to confirm · esc to cancel",
+    ].join("\n"));
+
+    expect(parsed.options.map((option) => [option.label, option.action])).toEqual([
+      ["1. [ ] Red", { type: "keys", keys: ["Up", "Up", "Up", "Enter"] }],
+      ["2. [✔] Green", { type: "keys", keys: ["Up", "Up", "Enter"] }],
+      ["3. [ ] Type something else", { type: "keys", keys: ["Up", "Enter"] }],
+      ["Submit", { type: "keys", keys: ["Enter"] }],
+    ]);
+  });
+
   it("extracts [Y/n] and (y/N) confirmation prompts", () => {
     const screen = [
       "Tool request: rm -rf dist/temp",
