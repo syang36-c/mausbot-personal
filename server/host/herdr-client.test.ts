@@ -507,6 +507,16 @@ describe("createHerdrClient", () => {
     expect(await client.getDetail("herdr:win32:lab:t42")).toMatchObject({ agent: { id: "herdr:win32:lab:t42" } });
   });
 
+  it("presses the phone's raw terminal keys by name, and leaves named ones as they are", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "t1", state: "live", status: { state: "blocked" } }];
+    const client = bridge(fake);
+    await client.start();
+    await client.sendKeys("t1", ["\u001b", "\t", "\u0003", "\u001b[A", "\u001b[B", "\r", "1", "Enter"]);
+    expect(fake.calls.find((call) => call.method === "terminal.keys")!.params.keys).toEqual(["esc", "tab", "ctrl+c", "up", "down", "enter", "1", "Enter"]);
+    await client.close();
+  });
+
   it("keeps the known task when a screen read times out and distinguishes a failed lookup", async () => {
     const fake = new FakeHerdrCore();
     fake.terminals = [{ address: "t1", state: "live", status: { state: "working" } }];

@@ -97,6 +97,11 @@ const PROGRAM_ALIASES: Readonly<Record<string, string>> = {
 const WORKER_TEMPLATES: Readonly<Record<string, string>> = {
   claude: "claude-worker", codex: "codex-worker", agy: "agy-worker", antigravity: "agy-worker",
 };
+/** What a terminal types for a key, as the phone's key row sends it (`sendExternalKeys` in Client.kt), by the name herdr-core presses it by. */
+const KEY_NAMES: Record<string, string> = {
+  "\r": "enter", "\n": "enter", "\t": "tab", "\u001b": "esc", "\u001b[Z": "shift+tab", "\u007f": "backspace", " ": "space", "\u0003": "ctrl+c",
+  "\u001b[A": "up", "\u001b[B": "down", "\u001b[C": "right", "\u001b[D": "left",
+};
 const PS_QUOTES = new Set(["'", "\u2018", "\u2019", "\u201A", "\u201B"]);
 
 function executableStem(raw: string): string {
@@ -707,7 +712,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       return { ok: true, turn: res.turn, started: res.started ?? null, status: res.status ?? null };
     },
     async sendKeys(idOrTerminal: string, keys: string[]): Promise<ExternalAgentKeysResult> {
-      const res = await rpcCall<{ turn: number; status?: string | null }>("terminal.keys", { terminal: inputAddress(idOrTerminal), keys });
+      const res = await rpcCall<{ turn: number; status?: string | null }>("terminal.keys", { terminal: inputAddress(idOrTerminal), keys: keys.map((key) => KEY_NAMES[key] ?? key) });
       return { ok: true, turn: res.turn, status: res.status ?? null };
     },
     async interrupt(idOrTerminal: string, timeoutSec = 10): Promise<ExternalAgentInterruptResult> {
