@@ -4,7 +4,7 @@ import Markdown, { defaultUrlTransform, type Components, type ExtraProps, type O
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { fromMarkdown, type Options as MarkdownParseOptions } from "mdast-util-from-markdown";
-import { Check, Download, Eye, FolderOpen, LoaderCircle, RotateCcw, WrapText } from "lucide-react"; import { CopyFeedbackIcon } from "./CopyFeedbackIcon";
+import { Check, Download, Eye, LoaderCircle, RotateCcw, WrapText } from "lucide-react"; import { CopyFeedbackIcon } from "./CopyFeedbackIcon";
 import { useCopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
@@ -33,7 +33,7 @@ import { useThreadLinkMenu } from "@/components/ThreadLinkMenu";
 import { looksLikeThreadRefUrl, parseThreadRefUrl, resolveThreadRefAddress, remarkThreadRefs } from "../lib/thread-refs";
 import { MarkdownImagePreview, MessageFolderFiles, OutsideWorkspaceFile, saveFailureText, useLocalFileSave, type MessageAttachmentContext } from "./AttachmentPreview";
 import { useMessageFileOutsideWorkspace } from "./outside-workspace-probe";
-import { canRevealHostPath, revealHostPath, revealProblemText } from "@/lib/reveal-host-path";
+import { canRevealHostPath } from "@/lib/reveal-host-path";
 import { ThreadLink, ThreadRefsContext, threadLinkFromProps, type ThreadRefsValue } from "./ThreadRefs";
 import { MarkdownTable } from "./MarkdownTable";
 import { CODE_BUTTON, CODE_SELECTED, CodeBlock, CodePlate, codeHash } from "./CodeBlock";
@@ -41,7 +41,7 @@ export { CodeBlock, HIGHLIGHT_CACHE_MAX, HIGHLIGHT_CACHE_MAX_CHARS, HIGHLIGHT_MA
 import { FilePreviewButton } from "./FilePreviewButton";
 import { SaveIconButton, useHtmlPreview } from "./HtmlFilePreview";
 import { useRevealOriginalMenu } from "./RevealOriginalMenu"; import { isPlaceId } from "@/lib/place-chat";
-import { InlineFileCodeChip, openFileReferencePreview, useWorkspaceFileContext, WorkspaceLocalFileLink } from "./herdr/UniversalFilePreview";
+import { InlineFileCodeChip, openFileReferenceOnClick, useWorkspaceFileContext, WorkspaceLocalFileLink } from "./herdr/UniversalFilePreview";
 
 const mermaidCache = new Map<string, string>();
 const MERMAID_CACHE_MAX = 50;
@@ -389,39 +389,24 @@ function LocalFileLink({ filePath, shownPath, rawRef, location, shownName, name,
   const revealHere = typeof window !== "undefined" && Boolean(window.ogb?.revealInFolder) && !window.ogb?.remoteClient?.active && !isPlaceId(message?.threadId); // a My Cloud path is never one on this computer
   // A text or code file outside the chat's folder keeps Show in folder, so where the desktop app checks, the preview waits for it.
   const inReach = fileOutsideWorkspace === false || !(revealHere && canRevealHostPath(filePath)), preview = useHtmlPreview(filePath, shownName, message, shownPath, inReach, inReach, location);
-  const revealOnClick = fileOutsideWorkspace === true && canRevealHostPath(shownPath) && revealHere;
-  const [revealProblem, setRevealProblem] = useState("");
   if (!message) {
     return <WorkspaceLocalFileLink shownPath={shownPath} rawRef={rawRef} legacyTitle={t("chat.file.legacy")}>{children}</WorkspaceLocalFileLink>;
   }
-  // Only the desktop app probes; elsewhere the hook stays null and the link must stay usable.
-  const probing = revealHere && canRevealHostPath(filePath) && fileOutsideWorkspace === null;
-  const pathAction = async (event: { currentTarget: HTMLElement; ctrlKey?: boolean; metaKey?: boolean }) => {
-    if (event.ctrlKey || event.metaKey || (!name && shownPath.startsWith("~/"))) {
-      void openFileReferencePreview(rawRef, wsCtx);
-      return;
-    }
-    if (preview.opens) {
-      preview.show(event);
-      return;
-    }
-    if (revealOnClick) {
-      setRevealProblem("");
-      const result = await revealHostPath(shownPath);
-      const problem = revealProblemText(result);
-      if (problem) setRevealProblem(problem);
-      return;
-    }
-    void save.save();
+  // A cloud place's file is not on this computer, and only the message can bring it.
+  const onHost = !isPlaceId(message.threadId);
+  const act = (event: { currentTarget: HTMLElement; ctrlKey: boolean; metaKey: boolean }) => {
+    if (onHost) void openFileReferenceOnClick(rawRef, { ...wsCtx, threadId: wsCtx.threadId ?? message.threadId }, event);
+    else if (preview.opens) preview.show(event);
+    else void save.save();
   };
   const label = save.state === "saving"
     ? t("common.saving")
     : save.state === "saved"
       ? t("attach.downloadStarted")
-      : save.state === "failed" && (!revealOnClick || save.canOpenOutside)
+      : save.state === "failed"
         ? t("chat.retry")
         : null;
-  const pathTitle = preview.opens ? preview.label : revealOnClick ? t("attach.showInFolder") : t("chat.file.saveCopy");
+  const pathTitle = onHost ? `${t("fileLink.hint")} · ${shownName}` : preview.opens ? preview.label : t("chat.file.saveCopy");
 
   return (
     <span dir="ltr" className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 [unicode-bidi:isolate]" {...revealMenu.targetProps(isPlaceId(message?.threadId) ? undefined : source)}>
@@ -431,18 +416,14 @@ function LocalFileLink({ filePath, shownPath, rawRef, location, shownName, name,
         : <FilePreviewButton path={filePath} shownPath={shownPath} name={shownName} message={message} />}
       <button
         type="button"
-        onClick={(event) => void pathAction(event)}
-        disabled={!preview.opens && (save.state === "saving" || probing)}
+        onClick={act}
+        disabled={!onHost && !preview.opens && save.state === "saving"}
         title={pathTitle}
         className="inline-flex max-w-full min-w-0 items-center gap-1 break-all [overflow-wrap:anywhere] text-start text-accent underline decoration-accent/40 hover:decoration-accent disabled:cursor-wait"
       >
         <span className="min-w-0 flex-1 break-all [overflow-wrap:anywhere]">{children}</span>
-        {preview.opens ? (
+        {onHost || preview.opens ? (
           <Eye size={12} className="shrink-0" aria-hidden="true" />
-        ) : probing ? (
-          <LoaderCircle size={12} className="shrink-0 animate-spin" aria-hidden="true" />
-        ) : revealOnClick ? (
-          <FolderOpen size={12} className="shrink-0" aria-hidden="true" />
         ) : save.state === "saving" ? (
           <LoaderCircle size={12} className="shrink-0 animate-spin" aria-hidden="true" />
         ) : save.state === "saved" ? (
@@ -453,7 +434,6 @@ function LocalFileLink({ filePath, shownPath, rawRef, location, shownName, name,
           <Download size={12} className="shrink-0" aria-hidden="true" />
         )}
       </button>
-      {revealProblem && <span role="alert" className="text-[12px] text-danger">{revealProblem}</span>}
       {label && (
         <span
           role={save.state === "failed" ? "alert" : "status"}
@@ -462,7 +442,7 @@ function LocalFileLink({ filePath, shownPath, rawRef, location, shownName, name,
           {save.state === "failed" ? saveFailureText(save) : label}
         </span>
       )}
-      {save.state === "failed" && save.outsideWorkspace && (!revealOnClick || save.canOpenOutside) && (
+      {save.state === "failed" && save.outsideWorkspace && (
         <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 text-[12px]">
           <OutsideWorkspaceFile
             filePath={shownPath}

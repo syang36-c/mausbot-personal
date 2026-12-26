@@ -35,7 +35,7 @@ describe("diagram save eligibility", () => {
   });
 });
 import { StoreContext } from "@/state/store-context";
-import { WorkspaceFileContext } from "./herdr/UniversalFilePreview";
+import { WorkspaceFileContext, closeUniversalFilePreview, UniversalFilePreviewHost } from "./herdr/UniversalFilePreview";
 import * as snippets from "@/lib/code-block";
 import { getSnippetFileName, parseFenceInfo } from "@/lib/code-block";
 import { markdownImageName, markdownImageOpenUrl } from "@/lib/markdown-image";
@@ -855,7 +855,7 @@ describe("ChatMarkdown attachments", () => {
       text: "[macOS](file:///Users/milind/report.md) [Windows](C:/Users/Maus/report.md)",
       message: { threadId: "thread-1", messageId: "message-1" },
     }));
-    expect(html).toContain('title="Preview: report.md"');
+    expect(html).toContain('title="Click to preview · Ctrl+Click to open in its app · Right-click for more · report.md"');
     expect(html).not.toContain("/Users/milind/report.md");
     expect(html).not.toContain("C:/Users/Maus/report.md");
   });
@@ -880,7 +880,7 @@ describe("ChatMarkdown attachments", () => {
       }));
       expect(html).toContain('data-github-ref="pull"');
       expect(html).toContain("<span>#7</span>");
-      expect(html).toContain('title="Save a copy"');
+      expect(html).toContain('title="Click to preview · Ctrl+Click to open in its app · Right-click for more · report.zip"');
       expect(save).toHaveBeenCalledWith("/store/delivered-report.zip", "report.zip", message);
       expect(html).not.toContain("/store/delivered-report.zip");
       expect(html).not.toContain("/work/report.zip");
@@ -912,7 +912,7 @@ describe("ChatMarkdown attachments", () => {
         text: "[Report](C:\\Users\\Maus\\.openmausbot\\report.md)\n\n![Chart](C:\\Users\\Maus\\.openmausbot\\chart.png)",
         message: { threadId: "thread-1", messageId: "message-1" },
       }));
-      expect(html).toContain('title="Preview: report.md"');
+      expect(html).toContain('title="Click to preview · Ctrl+Click to open in its app · Right-click for more · report.md"');
       expect(html).not.toContain('href=""');
       expect(html).not.toContain("Image unavailable");
       expect(save.mock.calls[0]?.[0]).toBe("C:\\Users\\Maus\\.openmausbot\\report.md");
@@ -927,7 +927,7 @@ describe("ChatMarkdown attachments", () => {
     const filePath = String.raw`C:\Users\Maus\Downloads\2026 AI视频分析报告.html`;
     for (const text of [`[报告](<${filePath}>)`, "已保存到 `" + filePath + "`", "[报告](file:///C:/Users/Maus/Downloads/2026%20AI%E8%A7%86%E9%A2%91%E5%88%86%E6%9E%90%E6%8A%A5%E5%91%8A.html)"]) {
       const html = renderToStaticMarkup(createElement(ChatMarkdown, { text, message: { threadId: "thread-1", messageId: "message-1" } }));
-      expect(html).toContain('title="Preview page: 2026 AI视频分析报告.html"');
+      expect(html).toContain('title="Click to preview · Ctrl+Click to open in its app · Right-click for more · 2026 AI视频分析报告.html"');
       expect(html).toContain('aria-label="Save a copy of 2026 AI视频分析报告.html"');
       expect(html).not.toContain("%E8");
     }
@@ -937,7 +937,7 @@ describe("ChatMarkdown attachments", () => {
     const html = renderToStaticMarkup(createElement(ChatMarkdown, {
       text: "[Report](file:///Users/maus/100%2541%20report.html)", message: { threadId: "thread-1", messageId: "message-1" },
     }));
-    expect(html).toContain('title="Preview page: 100%41 report.html"');
+    expect(html).toContain('title="Click to preview · Ctrl+Click to open in its app · Right-click for more · 100%41 report.html"');
   });
 
   it("constrains long file paths to max-w-full and applies break-all to prevent bubble overflow", () => {
@@ -957,7 +957,7 @@ describe("ChatMarkdown attachments", () => {
       text: "[Report](/old/100%41.html)", message: { threadId: "thread-1", messageId: "message-1" },
       delivered: { "/old/100A.html": "/store/delivered-100.html" },
     }));
-    expect(html).toContain('title="Preview page: 100%41.html"');
+    expect(html).toContain('title="Click to preview · Ctrl+Click to open in its app · Right-click for more · 100%41.html"');
     expect(html).not.toContain("100A.html");
   });
 
@@ -1087,20 +1087,6 @@ describe("ChatMarkdown attachments", () => {
     };
     const revealInFolder = vi.fn(async () => "shown" as const);
 
-    it("reveals the host path on the first click in the local desktop app when the probe already refused it", () => {
-      vi.stubGlobal("window", { ogb: { revealInFolder, remoteClient: { active: false } } });
-      try {
-        const html = render(false, filePath, true);
-        expect(html).not.toContain("This file is outside this chat&#x27;s working folder, so it can&#x27;t be saved from here");
-        expect(html).not.toContain("the linked file is outside");
-        expect(html).toContain('title="Show in folder"');
-        expect(html).toContain("lucide-folder-open");
-        expect(html).not.toContain("<code");
-      } finally {
-        vi.unstubAllGlobals();
-      }
-    });
-
     it("shows the full path as selectable text to a remote client instead", () => {
       vi.stubGlobal("window", { ogb: { revealInFolder, remoteClient: { active: true } } });
       try {
@@ -1164,33 +1150,6 @@ describe("ChatMarkdown attachments", () => {
           save.mockRestore();
         }
       });
-
-      it("asks the desktop app to show the real folder", async () => {
-        const save = outsideSave();
-        const probe = vi.spyOn(OutsideWorkspaceProbe, "useMessageFileOutsideWorkspace").mockReturnValue(true);
-        const ogb = (window as { ogb?: unknown }).ogb;
-        const reveal = vi.fn(async () => "shown" as const);
-        (window as { ogb?: unknown }).ogb = { revealInFolder: reveal, remoteClient: { active: false } };
-        vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
-          state: "idle", reason: "", outsideWorkspace: false, canOpenOutside: false, retryable: false, folder: null,
-          save: vi.fn(async () => undefined),
-        });
-        const host = document.createElement("div");
-        document.body.append(host);
-        const root = createRoot(host);
-        try {
-          await act(async () => root.render(createElement(ChatMarkdown, { text, message: { threadId: "thread-1", messageId: "message-1" } })));
-          const show = host.querySelector('button[title="Show in folder"]') as HTMLButtonElement;
-          await act(async () => show.click());
-          expect(reveal).toHaveBeenCalledWith(folder);
-        } finally {
-          await act(async () => root.unmount());
-          host.remove();
-          (window as { ogb?: unknown }).ogb = ogb;
-          save.mockRestore();
-          probe.mockRestore();
-        }
-      });
     });
 
     it("leaves other failures alone", () => {
@@ -1250,7 +1209,7 @@ describe("ChatMarkdown attachments", () => {
       text: "[Download the report](/workspace/final-report.zip)",
       message: { threadId: "thread-1", messageId: "message-1" },
     }));
-    expect(html).toContain('title="Save a copy"');
+    expect(html).toContain('title="Click to preview · Ctrl+Click to open in its app · Right-click for more · final-report.zip"');
     expect(html).not.toContain("/workspace/final-report.zip");
     expect(html).toContain("type=\"button\"");
   });
@@ -1260,7 +1219,7 @@ describe("ChatMarkdown attachments", () => {
       text: "[final-report.pdf](/workspace/final-report.pdf)",
       message: { threadId: "thread-1", messageId: "message-1" },
     }));
-    expect(html).toContain('title="Preview: final-report.pdf"');
+    expect(html).toContain('title="Click to preview · Ctrl+Click to open in its app · Right-click for more · final-report.pdf"');
     expect(html).not.toContain("/workspace/final-report.pdf");
   });
 
@@ -1298,9 +1257,9 @@ it("retains six heading levels with slugs, direction and unbroken text wrapping"
   expect(css).toContain("h1, h2, h3, h4, h5, h6, blockquote) { overflow-wrap: anywhere; }");
 });
 
-it("centers a code range on ordinary click in the message preview dialog and leaves delivered copies unmarked", async () => {
+it("centers a code range on ordinary click on a cloud chat's file in the message preview dialog and leaves delivered copies unmarked", async () => {
   const host = document.createElement("div"), root = createRoot(host);
-  const message = { threadId: "t", messageId: "m" };
+  const message = { threadId: "cloud:t", messageId: "m" };
   const text = "[code](/work/a.ts#L2-L3)";
   const source = "one\ntwo\nthree\nfour";
   const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(source));
@@ -1324,8 +1283,8 @@ it("centers a code range on ordinary click in the message preview dialog and lea
     expect(await open({ "/work/a.ts": "/store/copy.ts" })).toEqual([]);
     expect(scroll).toHaveBeenCalledTimes(1);
     expect(request.mock.calls.map(([url, init]) => [String(url), JSON.parse(String(init?.body))])).toEqual([
-      [expect.stringMatching(/\/api\/threads\/t\/messages\/m\/file$/), { path: "/work/a.ts" }],
-      [expect.stringMatching(/\/api\/threads\/t\/messages\/m\/file$/), { path: "/store/copy.ts" }],
+      [expect.stringMatching(/\/api\/threads\/cloud%3At\/messages\/m\/file$/), { path: "/work/a.ts" }],
+      [expect.stringMatching(/\/api\/threads\/cloud%3At\/messages\/m\/file$/), { path: "/store/copy.ts" }],
     ]);
     expect(messageReferencesFile(text, "/work/a.ts")).toBe(true);
   } finally {
@@ -1333,6 +1292,33 @@ it("centers a code range on ordinary click in the message preview dialog and lea
     request.mockRestore();
     scroll.mockRestore();
     shiki.codeToHtml.mockReset();
+  }
+});
+
+it("previews a chat's file link in the workspace viewer on a click, and opens it in its own app on Ctrl+click", async () => {
+  const host = document.createElement("div"), root = createRoot(host), ogb = (window as { ogb?: unknown }).ogb;
+  (window as { ogb?: unknown }).ogb = { revealInFolder: vi.fn(), remoteClient: { active: false } };
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const request = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (init?.body) calls.push([url.replace(/^.*\/api\//, ""), JSON.parse(String(init.body))]);
+    if (url.endsWith("/fs/resolve")) return Response.json({ found: true, isDir: false, absolutePath: "/kb/a.md", path: "a.md", cwd: "/kb", machine: "wsl", title: "a.md" });
+    if (url.endsWith("/fs/reveal")) return Response.json({ ok: true, opened: true });
+    return Response.json({ text: "# hi", binary: false, truncated: false });
+  });
+  try {
+    await act(async () => root.render(createElement("div", null, createElement(ChatMarkdown, { message: { threadId: "t", messageId: "m" }, text: "[a.md](/kb/a.md)" }), createElement(UniversalFilePreviewHost))));
+    const link = () => host.querySelector("button span.break-all")!;
+    await act(async () => { link().dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); });
+    expect(calls.filter(([url]) => url.startsWith("external-agents/fs/")).map(([url, body]) => [url, body.open ?? body.threadId])).toEqual([["external-agents/fs/resolve", "t"], ["external-agents/fs/reveal", true]]);
+    expect(document.querySelector("[data-testid=herdr-document-viewer]")).toBeNull();
+    await act(async () => { link().dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await vi.waitFor(() => expect(document.querySelector("[data-testid=herdr-document-viewer]")).not.toBeNull());
+    expect(calls.filter(([url]) => url.endsWith("/fs/reveal"))).toHaveLength(1);
+  } finally {
+    act(() => { closeUniversalFilePreview(); root.unmount(); });
+    request.mockRestore();
+    (window as { ogb?: unknown }).ogb = ogb;
   }
 });
 
