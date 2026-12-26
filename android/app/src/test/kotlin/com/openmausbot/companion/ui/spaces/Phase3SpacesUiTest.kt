@@ -201,10 +201,14 @@ class Phase3SpacesUiTest {
     @Test
     fun showsClaudeCompactionAndKeepsStopWithADraft() {
         val resumed = AtomicBoolean()
+        val stopped = AtomicBoolean()
         val server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest) = MockResponse().setBody(
-                    if (resumed.get() && request.path == "/api/external-agents/ext-1/screen?after=1") {
+                    if (request.path == "/api/external-agents/ext-1/interrupt") {
+                        stopped.set(true)
+                        """{"ok":true}"""
+                    } else if (resumed.get() && request.path == "/api/external-agents/ext-1/screen?after=1") {
                         """{"agent":{"id":"ext-1","source":"herdr","program":"claude","title":"Review","attention":"idle","canSend":true},"steps":[{"index":1,"role":"assistant","content":"Previous reply"},{"index":2,"role":"user","content":"/compact"},{"index":3,"role":"user","content":"Start monitoring"},{"index":4,"role":"assistant","content":"Watching"}]}"""
                     } else {
                         """{"agent":{"id":"ext-1","source":"herdr","program":"claude","title":"Review","attention":"working","statusMessage":"compacting","canSend":true,"canInterrupt":true},"steps":[{"index":1,"role":"assistant","content":"Previous reply"}]}"""
@@ -232,8 +236,7 @@ class Phase3SpacesUiTest {
             compose.onNode(hasSetTextAction()).performTextInput("monitor")
             compose.onNodeWithContentDescription("Send").assertIsDisplayed()
             compose.onNodeWithContentDescription("Interrupt").assertIsDisplayed().performClick()
-            compose.onNodeWithText("Stop active session?").assertIsDisplayed()
-            compose.onNodeWithText("Cancel").performClick()
+            compose.waitUntil(5_000) { stopped.get() }
             compose.onNodeWithText("monitor").assertIsDisplayed()
             compose.onNodeWithText("Summarizing earlier messages…").assertIsDisplayed()
             resumed.set(true)
@@ -350,7 +353,9 @@ class Phase3SpacesUiTest {
             compose.waitUntil(5_000) { compose.onAllNodesWithText(options[1]).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Trust this folder?", substring = true).assertIsDisplayed()
             compose.onNodeWithText("Earlier reply").assertDoesNotExist()
-            (options + listOf("Screen", "Space", "Esc", "Tab", "Ctrl+C", "↑", "↓", "Enter")).forEach { label ->
+            compose.onNodeWithText("Esc").assertDoesNotExist()
+            compose.onNodeWithText("Keys").performClick()
+            (options + listOf("Screen", "Space", "Cancel", "Esc", "Tab", "Ctrl+C", "↑", "↓", "Enter")).forEach { label ->
                 val node = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
                 assertEquals(node.size.width, node.boundsInRoot.width.roundToInt(), label)
                 assertEquals(node.size.height, node.boundsInRoot.height.roundToInt(), label)

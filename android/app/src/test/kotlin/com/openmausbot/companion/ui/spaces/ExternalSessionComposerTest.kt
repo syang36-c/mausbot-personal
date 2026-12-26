@@ -109,7 +109,7 @@ class ExternalSessionComposerTest {
                 }
             }
             compose.runOnIdle { scene.session.connect() }
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Previous reply").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Esc").fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(hasSetTextAction()).performTextInput("yes")
             compose.onNodeWithContentDescription("Send").performClick()
             compose.waitUntil(5_000) { sent.any { it.startsWith("/api/external-agents/ext-1/send") } }

@@ -530,7 +530,8 @@ sealed class APIError(message: String, cause: Throwable? = null) : IOException(m
     /** The text a person reads: [message] is English, this follows the UI language. */
     open fun message(lang: UiLanguage): String = message.orEmpty()
 
-    class Status(val code: Int, val serverMessage: String? = null) :
+    /** [canOpenOutside]: a refused file link the owner may still open by asking for it on purpose. */
+    class Status(val code: Int, val serverMessage: String? = null, val canOpenOutside: Boolean = false) :
         APIError(serverMessage ?: defaultMessage(code, UiLanguage.EN)) {
         override fun message(lang: UiLanguage): String = serverMessage ?: defaultMessage(code, lang)
     }

@@ -74,6 +74,32 @@ class ExternalAgentsClientTest {
     }
 
     @Test
+    fun `screen asks for older steps and for one subagent`() = runBlocking {
+        repeat(2) { server.enqueue(MockResponse().setBody("""{"agent":{"id":"a"},"subagents":[{"id":"x1","title":"Check keys","state":"running","startedAt":"2026-12-26T01:00:00Z"}],"steps":[{"index":4,"role":"user","images":["12-0"]}]}""")) }
+
+        val detail = client.externalScreen("a", before = 120)
+        client.externalScreen("a", after = 7, subagent = "x1")
+
+        assertEquals("/api/external-agents/a/screen?before=120", server.takeRequest().path)
+        assertEquals("/api/external-agents/a/screen?after=7&subagent=x1", server.takeRequest().path)
+        assertEquals(ExternalSubagent("x1", "Check keys", "running", "2026-12-26T01:00:00Z"), detail.subagents.single())
+        assertEquals(listOf("12-0"), detail.steps.single().images)
+    }
+
+    @Test
+    fun `image names the session's picture by its ref`() = runBlocking {
+        repeat(2) { server.enqueue(MockResponse().setHeader("Content-Type", "image/webp").setBody("bytes")) }
+
+        val image = client.externalImage("herdr:wsl:t1", "120-0")
+        client.externalImage("a", "120-0", subagent = "x1")
+
+        assertEquals("/api/external-agents/herdr%3Awsl%3At1/image?ref=120-0", server.takeRequest().path)
+        assertEquals("/api/external-agents/a/image?ref=120-0&subagent=x1", server.takeRequest().path)
+        assertEquals("image.webp" to "image/webp", image.filename to image.contentType)
+        assertEquals("bytes", image.data.decodeToString())
+    }
+
+    @Test
     fun `sendToExternal omits force when false and includes it when true`() = runBlocking {
         repeat(2) { server.enqueue(MockResponse().setBody("""{"ok":true}""")) }
         client.sendToExternal("a-1", "hello", force = false)

@@ -248,6 +248,9 @@ val Message.attachedFiles: List<DisplayedMessageAttachment>
             )
         }
 
+/** An activity row that carries an image or a file is an answer, so no activity setting folds or hides it. */
+val Message.carriesFiles: Boolean get() = generatedImages.isNotEmpty() || attachedFiles.isNotEmpty()
+
 /**
  * Voice notes the server parked as generated mp3s (`kind: "audio"` plus the
  * wire's duration estimate). The gate is the desktop bubble's

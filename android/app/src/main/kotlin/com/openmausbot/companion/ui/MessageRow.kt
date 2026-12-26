@@ -1,6 +1,10 @@
 package com.openmausbot.companion.ui
 
 import android.content.ClipData
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import com.openmausbot.companion.core.APIError
+import com.openmausbot.companion.core.Spaces
 import kotlinx.coroutines.delay
 import android.util.Base64
 import androidx.compose.animation.core.Animatable
@@ -352,6 +356,19 @@ fun MessageRow(
                 openThread = openThread,
                 textSelectable = selectingThis,
             )
+            val linked = remember(message.role, message.kind, message.text) {
+                if (message.role == Message.Role.BOT && message.kind == Message.Kind.TEXT) {
+                    linkedImagePaths(message.text.orEmpty())
+                } else {
+                    emptyList()
+                }
+            }
+            if (linked.isNotEmpty()) {
+                val unsent = remember(linked, message, thread) { linkedImagesNotSent(linked, message, thread) }
+                if (unsent.isNotEmpty()) ImageStrip(unsent) { image, size ->
+                    SharedImageAttachment(chat.threadId, message, image, openAttachment, size, caption = null)
+                }
+            }
             if (selectingThis) {
                 TextButton(onClick = onEndSelecting) {
                     Text(LocalAppStrings.current.lang.pick(en = "Done", zh = "完成"))
@@ -838,7 +855,7 @@ private fun MessageContent(
         Message.Kind.ACTIVITY -> {
             val cause = message.failedTurnCause
             if (cause != null) FailedTurnRow(cause, textSelectable) else ActivityChip(message, chat.threadId, openThread)
-            message.attachedFiles.forEach { SharedAttachmentView(chat.threadId, message, it, openAttachment) }
+            (message.generatedImages + message.attachedFiles).forEach { SharedAttachmentView(chat.threadId, message, it, openAttachment) }
             // Claude Code too old for the model: offer the update on the
             // engine this bot's thread runs on. Rooms have no single engine.
             val claudeInstance = (chat as? Chat.BotChat)?.bot
@@ -1218,10 +1235,10 @@ private fun SharedAttachmentView(
     }
 }
 
-private sealed interface AttachmentThumbnailState {
-    data object Loading : AttachmentThumbnailState
-    data class Ready(val file: DownloadedFile, val image: ImageBitmap) : AttachmentThumbnailState
-    data object Failed : AttachmentThumbnailState
+private sealed interface RemoteImageState {
+    data object Loading : RemoteImageState
+    data class Ready(val file: DownloadedFile, val image: ImageBitmap) : RemoteImageState
+    data class Failed(val canOpenOutside: Boolean) : RemoteImageState
 }
 
 @Composable
@@ -1230,49 +1247,73 @@ private fun SharedImageAttachment(
     message: Message,
     attachment: DisplayedMessageAttachment,
     onOpen: ((DisplayedMessageAttachment, Message, DownloadedFile?) -> Unit)?,
+    modifier: Modifier = Modifier.widthIn(max = 360.dp),
+    caption: String? = attachment.name,
 ) {
-    val foreground = if (message.isUserAuthored) BubbleColor.mineText else MaterialTheme.colorScheme.onSurface
     val session = LocalCompanion.current.session
-    var attempt by remember(message.id, attachment.path) { mutableStateOf(0) }
-    var state by remember(message.id, attachment.path) {
-        mutableStateOf<AttachmentThumbnailState>(AttachmentThumbnailState.Loading)
+    RemoteImage(
+        source = Triple(threadId, message.id, attachment.path),
+        name = attachment.name,
+        foreground = if (message.isUserAuthored) BubbleColor.mineText else MaterialTheme.colorScheme.onSurface,
+        load = { allowOutside ->
+            session.downloadFile(threadId, message.id, attachment.path, cacheResult = true, allowOutside = allowOutside)
+        },
+        onOpen = onOpen?.let { open -> { file -> open(attachment, message, file) } },
+        modifier = modifier,
+        caption = caption,
+    )
+}
+
+/** Pictures side by side on one row that scrolls sideways; the ones off screen are not fetched. */
+@Composable
+internal fun <T : Any> ImageStrip(images: List<T>, cell: @Composable (T, Modifier) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("image-strip")) {
+        items(images) { cell(it, Modifier.width(132.dp)) }
     }
-    LaunchedEffect(threadId, message.id, attachment.path, attempt) {
-        state = AttachmentThumbnailState.Loading
-        // A failed inline preview owns its own retry UI; it must not replace an
-        // unrelated composer or account alert while this row scrolls on screen.
-        val downloaded = session.downloadFile(
-            threadId,
-            message.id,
-            attachment.path,
-            reportError = false,
-            cacheResult = true,
-        )
-        if (downloaded == null) {
-            state = AttachmentThumbnailState.Failed
+}
+
+/** One picture fetched from the computer. A new [source] starts the request over. */
+@Composable
+internal fun RemoteImage(
+    source: Any,
+    name: String,
+    foreground: Color,
+    load: suspend (allowOutside: Boolean) -> Result<DownloadedFile>,
+    onOpen: ((DownloadedFile) -> Unit)?,
+    modifier: Modifier = Modifier,
+    caption: String? = null,
+) {
+    var attempt by remember(source) { mutableStateOf(0) }
+    var allowOutside by remember(source) { mutableStateOf(false) }
+    var state by remember(source) { mutableStateOf<RemoteImageState>(RemoteImageState.Loading) }
+    LaunchedEffect(source, attempt) {
+        state = RemoteImageState.Loading
+        val loaded = load(allowOutside)
+        val file = loaded.getOrNull()
+        val bitmap = file?.let {
+            withContext(Dispatchers.Default) { decodeAttachmentImage(it.data, AttachmentImageRules.THUMBNAIL_EDGE) }
+        }
+        if (bitmap == null) {
+            state = RemoteImageState.Failed((loaded.exceptionOrNull() as? APIError.Status)?.canOpenOutside == true)
             return@LaunchedEffect
         }
-        val bitmap = withContext(Dispatchers.Default) {
-            decodeAttachmentImage(downloaded.data, AttachmentImageRules.THUMBNAIL_EDGE)
-        }
-        state = bitmap?.let { AttachmentThumbnailState.Ready(downloaded, it) }
-            ?: AttachmentThumbnailState.Failed
+        state = RemoteImageState.Ready(file, bitmap)
+        if (allowOutside) onOpen?.invoke(file)
     }
 
-    val ready = state as? AttachmentThumbnailState.Ready
+    val ready = state as? RemoteImageState.Ready
     val lang = LocalAppStrings.current.lang
     Column(
-        modifier = Modifier
-            .widthIn(max = 360.dp)
+        modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .background(foreground.copy(alpha = 0.10f))
             .clickable(enabled = ready != null && onOpen != null, role = Role.Button) {
-                ready?.let { onOpen?.invoke(attachment, message, it.file) }
+                ready?.let { onOpen?.invoke(it.file) }
             }
             .semantics {
                 contentDescription = lang.pick(
-                    en = "Image attachment: ${attachment.name}. Tap to preview.",
-                    zh = "图片附件：${attachment.name}。点按预览。",
+                    en = "Image attachment: $name. Tap to preview.",
+                    zh = "图片附件：$name。点按预览。",
                 )
             },
     ) {
@@ -1283,14 +1324,26 @@ private fun SharedImageAttachment(
             contentAlignment = Alignment.Center,
         ) {
             when (val current = state) {
-                AttachmentThumbnailState.Loading ->
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                AttachmentThumbnailState.Failed -> AttachmentLoadFailure(
-                    label = lang.pick(en = "Image unavailable", zh = "图片不可用"),
-                    foreground = foreground,
-                    onRetry = { attempt += 1 },
-                )
-                is AttachmentThumbnailState.Ready -> Image(
+                RemoteImageState.Loading ->
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = foreground, strokeWidth = 2.dp)
+                is RemoteImageState.Failed -> if (current.canOpenOutside) {
+                    AttachmentLoadFailure(
+                        label = lang.pick(en = "Outside this chat's folder", zh = "不在对话文件夹里"),
+                        action = openAnywayLabel(lang),
+                        foreground = foreground,
+                        onRetry = {
+                            allowOutside = true
+                            attempt += 1
+                        },
+                    )
+                } else {
+                    AttachmentLoadFailure(
+                        label = lang.pick(en = "Image unavailable", zh = "图片不可用"),
+                        foreground = foreground,
+                        onRetry = { attempt += 1 },
+                    )
+                }
+                is RemoteImageState.Ready -> Image(
                     bitmap = current.image,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
@@ -1298,19 +1351,40 @@ private fun SharedImageAttachment(
                 )
             }
         }
-        Text(
-            attachment.name,
-            style = MaterialTheme.typography.labelLarge,
-            color = foreground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-        )
+        if (caption != null) {
+            Text(
+                caption,
+                style = MaterialTheme.typography.labelLarge,
+                color = foreground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 
+/** The linked images a reader has not already been sent as pictures, by the same name, in this turn. */
+internal fun linkedImagesNotSent(paths: List<String>, message: Message, thread: List<Message>): List<DisplayedMessageAttachment> {
+    val sent = (thread.filter { message.turnId != null && it.turnId == message.turnId } + message)
+        .flatMap { it.attachments.orEmpty() }
+        .filter { it.kind == "image" }
+        .flatMap { listOfNotNull(it.name, it.path?.let(Spaces::leafName)) }
+        .map { it.lowercase() }
+        .toSet()
+    return paths.map { DisplayedMessageAttachment(DisplayedMessageAttachment.Kind.IMAGE, Spaces.leafName(it), it) }
+        .filter { it.name.lowercase() !in sent }
+}
+
+internal fun openAnywayLabel(lang: UiLanguage): String = lang.pick(en = "Open anyway", zh = "仍然打开")
+
 @Composable
-private fun AttachmentLoadFailure(label: String, foreground: Color = BubbleColor.mineText, onRetry: () -> Unit) {
+private fun AttachmentLoadFailure(
+    label: String,
+    foreground: Color = BubbleColor.mineText,
+    action: String = LocalAppStrings.current.retryLabel,
+    onRetry: () -> Unit,
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Icon(
             imageVector = Icons.Filled.Warning,
@@ -1319,7 +1393,7 @@ private fun AttachmentLoadFailure(label: String, foreground: Color = BubbleColor
             modifier = Modifier.size(20.dp),
         )
         Text(label, style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = 0.80f))
-        TextButton(onClick = onRetry) { Text(LocalAppStrings.current.retryLabel) }
+        TextButton(onClick = onRetry) { Text(action, color = foreground) }
     }
 }
 
@@ -1370,13 +1444,7 @@ private fun VoiceNoteAttachmentView(
     fun loadAndPlay() {
         clip = VoiceNoteClipState.Loading
         scope.launch {
-            val downloaded = session.downloadFile(
-                threadId,
-                message.id,
-                note.path,
-                reportError = false,
-                cacheResult = true,
-            )
+            val downloaded = session.downloadFile(threadId, message.id, note.path, cacheResult = true).getOrNull()
             if (downloaded == null) {
                 clip = VoiceNoteClipState.Failed
             } else {
@@ -1698,7 +1766,7 @@ fun ActivityRunChip(items: List<Message>, threadId: String, openThread: ((Thread
 }
 
 @Composable
-internal fun ActivityGroupChip(id: String, count: Int, running: Boolean, content: @Composable () -> Unit) {
+internal fun ActivityGroupChip(id: String, count: Int, running: Boolean, images: Int = 0, content: @Composable () -> Unit) {
     val haptics = rememberHaptics()
     // Keyed on the run's identity — the same one the LazyColumn keys the row by
     // (`TranscriptRow.ActivityRun.id = "run.${head.id}"`). Keying on the last id
@@ -1713,7 +1781,7 @@ internal fun ActivityGroupChip(id: String, count: Int, running: Boolean, content
         lang.pick(en = "Running $count steps", zh = "正在执行 $count 个步骤")
     } else {
         lang.pick(en = "Ran $count steps", zh = "已执行 $count 个步骤")
-    }
+    } + if (images == 0) "" else lang.pick(en = " · $images images", zh = " · $images 张图")
     Column(
         modifier = Modifier.padding(start = 4.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),

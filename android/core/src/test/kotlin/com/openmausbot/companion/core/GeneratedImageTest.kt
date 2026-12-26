@@ -35,4 +35,13 @@ class GeneratedImageTest {
         assertEquals(emptyList(), message.generatedImages)
         assertEquals("Still visible", message.text)
     }
+
+    @Test
+    fun anActivityStepWithAnImageShowsInEveryActivityMode() {
+        val step = Message(
+            "step", Message.Role.BOT, Message.Kind.ACTIVITY, 1.0,
+            attachments = listOf(MessageImageAttachment("image", "/tmp/a.png", "image/png")),
+        )
+        for (detail in ActivityDetail.entries) assertEquals(listOf(TranscriptRow.Single(step)), transcriptRows(listOf(step), detail), "detail=$detail")
+    }
 }

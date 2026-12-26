@@ -153,4 +153,17 @@ class FileDownloadClientTest {
         assertEquals(403, error.code)
         assertEquals("that file is outside this conversation", error.message)
     }
+
+    @Test
+    fun aFileOutsideTheChatFolderIsFetchedOnlyWhenAskedFor() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"outside","code":"outside_workspace","canOpenOutside":true}"""))
+        server.enqueue(MockResponse().setHeader("Content-Type", "image/png").setBody("png"))
+
+        val refused = assertFailsWith<APIError.Status> { client.downloadFile("thread-1", "message-1", "/Users/test/a.png") }
+        client.downloadFile("thread-1", "message-1", "/Users/test/a.png", allowOutside = true)
+
+        assertEquals(true, refused.canOpenOutside)
+        assertEquals("""{"path":"/Users/test/a.png"}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"path":"/Users/test/a.png","allowOutsideWorkspace":true}""", server.takeRequest().body.readUtf8())
+    }
 }

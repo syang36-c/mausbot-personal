@@ -1,5 +1,30 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.LocalMessageLink
+import com.openmausbot.companion.core.Markdown
+import com.openmausbot.companion.core.MarkdownBlock
+import com.openmausbot.companion.core.Spaces
+import java.util.Locale
+
+/** Paths of the image files on the computer that a reply links to, in order. */
+internal fun linkedImagePaths(source: String): List<String> = Markdown.blocks(source)
+    .flatMap { block ->
+        when (block) {
+            is MarkdownBlock.Paragraph -> listOf(block.text)
+            is MarkdownBlock.Bullet -> listOf(block.text)
+            is MarkdownBlock.Ordered -> listOf(block.text)
+            is MarkdownBlock.Heading -> listOf(block.text)
+            is MarkdownBlock.Quote -> listOf(block.text)
+            is MarkdownBlock.Table -> block.headers + block.rows.flatten()
+            is MarkdownBlock.Code, MarkdownBlock.Rule -> emptyList()
+        }
+    }
+    .flatMap(InlineMarkdown::parse)
+    .mapNotNull { span -> span.link?.let(LocalMessageLink::resolve) as? LocalMessageLink.DesktopFile }
+    .map { it.path }
+    .filter { it.substringAfterLast('.').lowercase(Locale.ROOT) in FilePreviewRules.IMAGE_EXTENSIONS }
+    .distinct()
+
 /** One styled run of inline text. */
 data class InlineSpan(
     val text: String,
@@ -139,6 +164,19 @@ object InlineMarkdown {
                 buffer.append(character)
                 index += 1
                 continue
+            }
+
+            // An image reads as a link to its file; the picture itself is drawn below the message.
+            if (character == '!' && source.getOrNull(index + 1) == '[') {
+                val labelEnd = findLabelClose(source, index + 2)
+                val tail = if (labelEnd >= 0 && source.getOrNull(labelEnd + 1) == '(') parseLinkTail(source, labelEnd + 2) else null
+                if (tail != null) {
+                    flush()
+                    val label = source.substring(index + 2, labelEnd).ifBlank { Spaces.leafName(tail.destination) }
+                    out += render(label, styles, tail.destination)
+                    index = tail.end + 1
+                    continue
+                }
             }
 
             if (character == '[') {

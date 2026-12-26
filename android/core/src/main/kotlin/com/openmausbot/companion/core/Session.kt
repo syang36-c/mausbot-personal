@@ -1669,30 +1669,43 @@ class Session(
         threadId: String,
         messageId: String,
         path: String,
-        reportError: Boolean = true,
         cacheResult: Boolean = false,
-    ): DownloadedFile? {
-        val activeClient = client ?: run {
-            if (reportError) _actionError.value = offlineComputerMessage()
-            return null
+        /** Only for a tap that says so: opens a linked file outside the chat's folder. */
+        allowOutside: Boolean = false,
+    ): Result<DownloadedFile> = download(threadId, messageId, path, cacheResult) {
+        downloadFile(threadId, messageId, path, allowOutside)
+    }
+
+    /** [agent]'s session is part of the cache key: a cleared terminal starts new refs from zero. */
+    suspend fun externalImage(agent: ExternalAgent, ref: String, subagent: String? = null): Result<DownloadedFile> =
+        download("external:${agent.id}", "${agent.sessionId}:${subagent.orEmpty()}", ref, cacheResult = true) {
+            externalImage(agent.id, ref, subagent)
         }
+
+    private suspend fun download(
+        owner: String,
+        item: String,
+        path: String,
+        cacheResult: Boolean,
+        load: suspend CompanionClient.() -> DownloadedFile,
+    ): Result<DownloadedFile> {
+        val activeClient = client ?: return Result.failure(APIError.Transport(offlineComputerMessage()))
         val connectionId = _connection.value?.id
-        if (reportError) _actionError.value = null
         return try {
             val id = connectionId ?: throw APIError.Transport(offlineComputerMessage())
             val download = attachmentDownloads.getOrLoad(
-                AttachmentDownloadKey(id, threadId, messageId, path),
+                AttachmentDownloadKey(id, owner, item, path),
                 retainResult = cacheResult,
             ) {
-                activeClient.downloadFile(threadId, messageId, path)
+                activeClient.load()
             }
             afterAttachmentDownload()
             currentCoroutineContext().ensureActive()
             // A computer switch invalidates the meaning of every local path.
             // The cache is cleared during the switch, but a transfer that won
             // the completion race must still never surface old-computer bytes.
-            if (_connection.value?.id != id) return null
-            download
+            if (_connection.value?.id != id) throw APIError.Transport(offlineComputerMessage())
+            Result.success(download)
         } catch (error: CancellationException) {
             throw error
         } catch (error: APIError) {
@@ -1703,11 +1716,9 @@ class Session(
                     }
                 }
             }
-            if (reportError) _actionError.value = readable(error)
-            null
+            Result.failure(error)
         } catch (error: Throwable) {
-            if (reportError) _actionError.value = readable(error)
-            null
+            Result.failure(error)
         }
     }
 

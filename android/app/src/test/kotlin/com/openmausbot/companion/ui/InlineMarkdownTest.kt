@@ -607,4 +607,33 @@ class InlineMarkdownTest {
         val http = InlineMarkdown.parse("Visit http://example.com/a and https://example.org/b.")
         assertEquals(listOf("http://example.com/a", "https://example.org/b"), http.mapNotNull { it.link })
     }
+
+    @Test
+    fun `an image reads as a link to its file without the exclamation mark`() {
+        assertEquals(
+            listOf(InlineSpan("see "), InlineSpan("shot", link = "/tmp/a.png"), InlineSpan("!")),
+            InlineMarkdown.parse("see ![shot](/tmp/a.png)!"),
+        )
+        assertEquals(listOf(InlineSpan("a.png", link = "D:/out/a.png")), InlineMarkdown.parse("![](D:/out/a.png)"))
+        assertEquals("![shot](/tmp/a.p", InlineMarkdown.plain(InlineMarkdown.parse("![shot](/tmp/a.p")))
+    }
+
+    @Test
+    fun `image files on the computer are found wherever a reply links to them`() {
+        val source = """
+            Done: [first](/tmp/a.png) and ![](/tmp/b.JPG)
+
+            - `/tmp/c.webp`
+            - [again](/tmp/a.png), [notes](/tmp/notes.md), [web](https://example.com/w.png)
+
+            | shot |
+            | --- |
+            | [d](/tmp/d.png) |
+
+            ```
+            /tmp/code.png
+            ```
+        """.trimIndent()
+        assertEquals(listOf("/tmp/a.png", "/tmp/b.JPG", "/tmp/c.webp", "/tmp/d.png"), linkedImagePaths(source))
+    }
 }

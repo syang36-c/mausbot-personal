@@ -397,13 +397,16 @@ class CompanionClient(
      * authenticated JSON body rather than placed in the URL. The server
      * verifies both message provenance and its attachment roots.
      */
-    suspend fun downloadFile(threadId: String, messageId: String, path: String): DownloadedFile {
+    suspend fun downloadFile(threadId: String, messageId: String, path: String, allowOutside: Boolean = false): DownloadedFile {
         val link = LocalMessageLink.resolve(path) as? LocalMessageLink.DesktopFile ?: throw APIError.BadUrl
         val raw = performBounded(
             makeRequest(
                 "POST",
                 "/api/threads/${safeRouteId(threadId)}/messages/${safeRouteId(messageId)}/file",
-                body = jsonBody("path" to link.path),
+                body = buildJsonObject {
+                    put("path", link.path)
+                    if (allowOutside) put("allowOutsideWorkspace", true)
+                },
             ),
             maxBytes = MAXIMUM_FILE_DOWNLOAD_BYTES,
             tooLargeMessage = "That file is larger than 25 MB.",
@@ -445,14 +448,40 @@ class CompanionClient(
 
     suspend fun externalMachines(): ExternalMachines = send(makeRequest("GET", "/api/external-agents/machines"))
 
-    suspend fun externalScreen(agentId: String, after: Int? = null, limit: Int? = null): ExternalAgentDetail =
+    suspend fun externalScreen(
+        agentId: String,
+        after: Int? = null,
+        limit: Int? = null,
+        before: Int? = null,
+        subagent: String? = null,
+    ): ExternalAgentDetail =
         send(
             makeRequest(
                 "GET",
                 "/api/external-agents/${segment(agentId)}/screen",
-                listOfNotNull(after?.let { "after" to it.toString() }, limit?.let { "limit" to it.toString() }),
+                listOfNotNull(
+                    after?.let { "after" to it.toString() },
+                    limit?.let { "limit" to it.toString() },
+                    before?.let { "before" to it.toString() },
+                    subagent?.let { "subagent" to it },
+                ),
             ),
         )
+
+    suspend fun externalImage(agentId: String, ref: String, subagent: String? = null): DownloadedFile {
+        val raw = performBounded(
+            makeRequest(
+                "GET",
+                "/api/external-agents/${segment(agentId)}/image",
+                listOfNotNull("ref" to ref, subagent?.let { "subagent" to it }),
+            ),
+            maxBytes = MAXIMUM_FILE_DOWNLOAD_BYTES,
+            tooLargeMessage = "That image is larger than 25 MB.",
+        )
+        check(raw)
+        val mime = AttachmentPolicy.normalizedMime(raw.headers["Content-Type"].orEmpty())
+        return toDownloadedFile(raw, "image.${mime.substringAfter('/', "png")}")
+    }
 
     /** Ends when the computer closes the stream; the caller reconnects and reloads the list. */
     fun externalAgentEvents(): Flow<ExternalAgentEvent> = callbackFlow {
@@ -1625,10 +1654,10 @@ class CompanionClient(
 
     private fun check(response: RawResponse) {
         if (response.code in 200..299) return
-        val message = runCatching {
-            CompanionJson.decodeFromString<APIErrorBody>(response.data.toString(Charsets.UTF_8)).error
+        val body = runCatching {
+            CompanionJson.decodeFromString<APIErrorBody>(response.data.toString(Charsets.UTF_8))
         }.getOrNull()
-        throw APIError.Status(response.code, message)
+        throw APIError.Status(response.code, body?.error, body?.canOpenOutside == true)
     }
 
     private data class RawResponse(val code: Int, val headers: Headers, val data: ByteArray)

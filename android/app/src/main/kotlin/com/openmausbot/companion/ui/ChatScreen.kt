@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.APIError
 import com.openmausbot.companion.core.UiLanguage
 import android.view.KeyCharacterMap
 import androidx.activity.compose.BackHandler
@@ -399,6 +400,8 @@ private fun LoadedChat(
     // A bot-linked file on its way from the computer, and where it landed.
     var openingFileName by remember(threadId) { mutableStateOf<String?>(null) }
     var fileOpenError by remember(threadId) { mutableStateOf<String?>(null) }
+    /** The linked file [fileOpenError] refused for being outside the chat's folder, to open after all. */
+    var outsideFile by remember(threadId) { mutableStateOf<Pair<String, Message>?>(null) }
     var filePreview by remember(threadId) { mutableStateOf<FilePreviewItem?>(null) }
     var fileDownloadJob by remember(threadId) { mutableStateOf<Job?>(null) }
     val filePreviews = remember(context) { FilePreviews(context) }
@@ -468,24 +471,32 @@ private fun LoadedChat(
         prepared: DownloadedFile? = null,
         preferredName: String? = null,
         cacheResult: Boolean = false,
+        allowOutside: Boolean = false,
     ) {
         val requestGeneration = filePreviews.beginRequest()
         val requestedThreadId = threadId
         fileDownloadJob?.cancel()
         fileOpenError = null
+        outsideFile = null
         openingFileName = preferredName ?: prepared?.filename ?: FilePreviewRules.nameForOpening(path)
         fileDownloadJob = scope.launch {
-            val fetched = prepared ?: session.downloadFile(
+            val result = prepared?.let { Result.success(it) } ?: session.downloadFile(
                 requestedThreadId,
                 message.id,
                 path,
                 cacheResult = cacheResult,
+                allowOutside = allowOutside,
             )
             if (!filePreviews.isCurrent(requestGeneration)) return@launch
             openingFileName = null
-            if (fetched == null) {
-                fileOpenError = session.actionError ?: lang.pick(en = "Couldn't open that file. Try again.", zh = "无法打开该文件，请重试。")
-                session.actionError = null
+            val fetched = result.getOrElse { error ->
+                if ((error as? APIError.Status)?.canOpenOutside == true) {
+                    outsideFile = path to message
+                    fileOpenError = lang.pick(en = "This file is outside this chat's folder.", zh = "这个文件不在对话文件夹里。")
+                } else {
+                    fileOpenError = (error as? APIError)?.message(lang)
+                        ?: lang.pick(en = "Couldn't open that file. Try again.", zh = "无法打开该文件，请重试。")
+                }
                 return@launch
             }
             val item = try {
@@ -1565,8 +1576,10 @@ private fun LoadedChat(
                         data = attachment.data,
                     )
                 },
+                onOpenAnyway = outsideFile?.let { (path, message) -> { openFile(path, message, allowOutside = true) } },
                 onDismissError = {
                     fileOpenError = null
+                    outsideFile = null
                     attachmentError = null
                 },
                 onTogglePlus = {
@@ -1794,7 +1807,7 @@ private const val FIRST_PAGE_KEY = "companion.firstPage"
  * while fetching, an inline retry on error, otherwise a quiet load trigger.
  */
 @Composable
-private fun OlderHistoryRow(
+internal fun OlderHistoryRow(
     loading: Boolean,
     error: String?,
     onRetry: () -> Unit,
@@ -2829,6 +2842,7 @@ private fun Composer(
     onRemoveAttachment: (PendingMessageAttachment) -> Unit,
     onPreviewAttachment: (PendingMessageAttachment) -> Unit = {},
     onDismissError: () -> Unit,
+    onOpenAnyway: (() -> Unit)? = null,
     shiftEnterOnly: Boolean,
     /** Stop the running turn. Null where no turn can be stopped: the round
      * action then keeps the send rules instead of becoming an interrupt. */
@@ -2892,6 +2906,17 @@ private fun Composer(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(text = attachmentError, style = MaterialTheme.typography.bodyMedium, color = AppColors.status.onWarningContainer, modifier = Modifier.weight(1f))
+                if (onOpenAnyway != null) {
+                    Text(
+                        text = openAnywayLabel(lang),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button, onClick = onOpenAnyway)
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                }
                 Text(
                     text = lang.pick(en = "Dismiss", zh = "关闭"),
                     style = MaterialTheme.typography.labelLarge,

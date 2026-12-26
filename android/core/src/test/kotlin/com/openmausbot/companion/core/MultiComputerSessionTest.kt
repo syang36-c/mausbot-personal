@@ -323,7 +323,7 @@ class MultiComputerSessionTest {
         assertEquals(pro, session.connection.value)
         releaseResult.complete(Unit)
 
-        assertNull(result.await())
+        assertNull(result.await().getOrNull())
         assertNull(session.actionError)
     }
 

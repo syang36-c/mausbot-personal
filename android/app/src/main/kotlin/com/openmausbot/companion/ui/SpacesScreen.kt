@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -33,16 +35,19 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -50,11 +55,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,15 +76,19 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.openmausbot.companion.core.ActivityItem
 import com.openmausbot.companion.core.AttachmentPolicy
+import com.openmausbot.companion.core.DownloadedFile
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.ExternalAgentStep
 import com.openmausbot.companion.core.ExternalAgentToolCall
+import com.openmausbot.companion.core.ExternalSubagent
 import com.openmausbot.companion.core.LocalMessageLink
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.Spaces
@@ -93,6 +105,7 @@ import java.time.format.DateTimeParseException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -197,11 +210,6 @@ private val TERMINAL_KEYS = listOf(
  * non-destructive polling, SSE status overlay, auto-follow scroll, force send while busy/blocked,
  * collapsible thinking, clickable tool-call file refs, and Termius quick keys.
  */
-private sealed interface PendingExternalConfirm {
-    data object CtrlC : PendingExternalConfirm
-    data object Interrupt : PendingExternalConfirm
-}
-
 @Composable
 fun ExternalSessionScreen(
     agentId: String,
@@ -230,10 +238,9 @@ fun ExternalSessionScreen(
         repoSnapshot.agents.firstOrNull { it.id == agentId }
     }
 
-    val cachedDetail = environment.spacesRepository?.cachedDetail(connection?.id, agentId)
-    var detail by remember(agentId, connection?.id) { mutableStateOf(cachedDetail) }
-    var heldSteps by remember(agentId, connection?.id) { mutableStateOf(cachedDetail?.steps.orEmpty()) }
-    var needsFull by remember(agentId, connection?.id) { mutableStateOf(heldSteps.isEmpty()) }
+    val feed = remember(agentId, connection?.id) {
+        StepFeed(session, agentId, cached = environment.spacesRepository?.cachedDetail(connection?.id, agentId))
+    }
     var lastPollCompletedMs by remember(agentId, connection?.id) { mutableLongStateOf(0L) }
     var answeredMs by remember(agentId, connection?.id) { mutableLongStateOf(0L) }
     var seenTurn by remember(agentId, connection?.id) { mutableStateOf<Int?>(null) }
@@ -258,7 +265,10 @@ fun ExternalSessionScreen(
     var uploadingFile by remember(agentId) { mutableStateOf(false) }
     var previewItem by remember { mutableStateOf<FilePreviewItem?>(null) }
     var loadingPreview by remember { mutableStateOf(false) }
-    var pendingConfirm by remember(agentId) { mutableStateOf<PendingExternalConfirm?>(null) }
+    var confirmCtrlC by remember(agentId) { mutableStateOf(false) }
+    var keysOpen by remember(agentId) { mutableStateOf(false) }
+    var listingSubagents by remember(agentId) { mutableStateOf(false) }
+    var openSubagent by remember(agentId) { mutableStateOf<ExternalSubagent?>(null) }
     val pollWake = remember(agentId) { Channel<Unit>(Channel.CONFLATED) }
 
     LaunchedEffect(liveRepoAgent?.attention, liveRepoAgent?.turn, liveRepoAgent?.updatedAt) {
@@ -274,32 +284,18 @@ fun ExternalSessionScreen(
                 var wait = true
                 if (wokeEarly && lastPollCompletedMs > 0L) {
                     val remaining = POLL_WAKE_MIN_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastPollCompletedMs)
-                    if (remaining > 0L) kotlinx.coroutines.delay(remaining)
+                    if (remaining > 0L) delay(remaining)
                 }
                 wokeEarly = false
                 pollWake.tryReceive()
                 try {
-                    // First open: newest 40 steps paint fast, the next poll fetches everything.
-                    val quick = heldSteps.isEmpty() && needsFull
-                    session.withExternalAgents {
-                        externalScreen(agentId, if (needsFull) null else heldSteps.lastOrNull()?.index, if (quick) 40 else null)
-                    }
-                        .onSuccess { fresh ->
-                            val steps = if (needsFull) fresh.steps else Spaces.mergeSteps(heldSteps, fresh.steps)
-                            if (!quick || fresh.steps.isEmpty()) needsFull = false else wait = false
-                            if (steps == null) {
-                                heldSteps = emptyList()
-                                wait = false
-                                return@onSuccess
-                            }
-                            heldSteps = steps
+                    feed.poll()
+                        .onSuccess { settled ->
+                            wait = settled
                             lastPollCompletedMs = SystemClock.elapsedRealtime()
-                            val loaded = fresh.copy(steps = steps)
-                            if (detail != loaded) {
-                                detail = loaded
-                            }
-                            environment.spacesRepository?.rememberDetail(connection?.id, agentId, loaded)
                             failure = null
+                            val loaded = feed.detail ?: return@onSuccess
+                            environment.spacesRepository?.rememberDetail(connection?.id, agentId, loaded)
                             val agent = loaded.agent
                             if ((agent.unreadDone || agent.attention == "done") && agent.turn != seenTurn) {
                                 seenTurn = agent.turn
@@ -315,7 +311,7 @@ fun ExternalSessionScreen(
                     throw e
                 }
                 if (wait) {
-                    wokeEarly = withTimeoutOrNull(Spaces.detailPollMs(detail?.agent)) {
+                    wokeEarly = withTimeoutOrNull(Spaces.detailPollMs(feed.detail?.agent)) {
                         pollWake.receive()
                         true
                     } ?: false
@@ -344,7 +340,7 @@ fun ExternalSessionScreen(
         }
     }
 
-    val current = detail
+    val current = feed.detail
     val agent = Spaces.sessionAgent(current, liveRepoAgent)
     val screenMode = showScreen ?: (agent?.attention == "blocked" || current?.steps.isNullOrEmpty())
 
@@ -369,6 +365,10 @@ fun ExternalSessionScreen(
                 loadingPreview = false
             }
         }
+    }
+
+    fun openImage(file: DownloadedFile) {
+        previewItem = FilePreviewItem(file = null, filename = file.filename, contentType = file.contentType, data = file.data)
     }
 
     fun openMarkdownLink(url: String) {
@@ -529,11 +529,30 @@ fun ExternalSessionScreen(
             }
             HorizontalDivider()
         }
-        if (agent.attention == "blocked" && current.choices.isNotEmpty()) {
+        if (current.subagents.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) {
+                        if (current.subagents.size == 1) openSubagent = current.subagents.single() else listingSubagents = true
+                    }
+                    .heightIn(min = MIN_TOUCH_TARGET)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    Spaces.subagentLine(current.subagents, lang),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = secondaryTint)
+            }
+        }
+        if (current.choices.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 260.dp)
+                    .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
@@ -551,6 +570,20 @@ fun ExternalSessionScreen(
                         Text(choice, modifier = Modifier.fillMaxWidth())
                     }
                 }
+                if (agent.canKeys) {
+                    TextButton(
+                        onClick = {
+                            act({
+                                sendExternalKeys(agentId, listOf("\u001b"))
+                                answeredMs = SystemClock.elapsedRealtime()
+                            })
+                        },
+                        enabled = !busy && lastPollCompletedMs > answeredMs,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(lang.pick(en = "Cancel", zh = "取消"))
+                    }
+                }
             }
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -559,17 +592,25 @@ fun ExternalSessionScreen(
             } else {
                 key(agentId) {
                     StepList(
-                        steps = current.steps,
+                        feed = feed,
+                        images = StepImages(session, current.agent, subagent = null, ::openImage),
                         program = program,
                         lang = lang,
-                        agent = agent,
+                        working = agent.attention == "working",
+                        activity = agent.statusMessage.takeIf { agent.isCompacting },
                         onOpenToolFile = ::openToolCallFile,
                         onOpenLink = ::openMarkdownLink,
                     )
                 }
             }
         }
-        if (agent.canKeys && screenMode) {
+        val keysNeeded = agent.attention == "blocked" && current.choices.isEmpty()
+        if (agent.canKeys && screenMode && !keysNeeded) {
+            TextButton(onClick = { keysOpen = !keysOpen }, modifier = Modifier.padding(start = 4.dp)) {
+                Text(if (keysOpen) lang.pick(en = "Hide keys", zh = "收起按键") else lang.pick(en = "Keys", zh = "按键"))
+            }
+        }
+        if (agent.canKeys && screenMode && (keysNeeded || keysOpen)) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -578,7 +619,7 @@ fun ExternalSessionScreen(
                     OutlinedButton(
                         onClick = {
                             if (key == "\u0003") {
-                                pendingConfirm = PendingExternalConfirm.CtrlC
+                                confirmCtrlC = true
                             } else {
                                 act({ sendExternalKeys(agentId, listOf(key)) })
                             }
@@ -593,9 +634,9 @@ fun ExternalSessionScreen(
             }
         }
         val interrupt = if (!busy && agent.canInterrupt && agent.attention == "working") {
-            { pendingConfirm = PendingExternalConfirm.Interrupt }
+            { act({ interruptExternal(agentId) }) }
         } else null
-        val willForce = forcesExternalSend(agent.attention)
+        val willForce = forcesExternalSend(agent.attention) || current.choices.isNotEmpty()
         uploadNotice?.let { notice ->
             Text(
                 text = notice,
@@ -607,6 +648,7 @@ fun ExternalSessionScreen(
             )
         }
         val canSend = canSendDraft(composer.text, busy, agent.canSend, uploadingFile)
+        val roundActionChangedMs = remember(canSend, busy) { SystemClock.elapsedRealtime() }
         if (uploadingFile) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         dictationError?.let {
             Text(SpeechDictation.localized(it, lang), color = MaterialTheme.colorScheme.error)
@@ -654,61 +696,70 @@ fun ExternalSessionScreen(
                     val sent = composer.text
                     act({ sendToExternal(agentId, sent.trim(), force = willForce) }, sent)
                 },
-                onInterrupt = if (canSend) null else interrupt,
+                // Stop takes the place of Send, so the second tap of a double tap must not stop the terminal.
+                onInterrupt = if (canSend) null else interrupt?.let { stop ->
+                    { if (SystemClock.elapsedRealtime() - roundActionChangedMs >= STOP_AFTER_SEND_MS) stop() }
+                },
             )
         }
     }
 
-    pendingConfirm?.let { confirm ->
+    if (confirmCtrlC) {
         AlertDialog(
-            onDismissRequest = { pendingConfirm = null },
-            title = {
-                Text(
-                    when (confirm) {
-                        PendingExternalConfirm.CtrlC -> lang.pick(
-                            en = "Send Ctrl+C?",
-                            zh = "确认发送按键 Ctrl+C？",
-                        )
-                        PendingExternalConfirm.Interrupt -> lang.pick(
-                            en = "Stop active session?",
-                            zh = "确认停止当前执行？",
-                        )
-                    },
-                )
-            },
+            onDismissRequest = { confirmCtrlC = false },
+            title = { Text(lang.pick(en = "Send Ctrl+C?", zh = "确认发送按键 Ctrl+C？")) },
             text = {
                 Text(
-                    when (confirm) {
-                        PendingExternalConfirm.CtrlC -> lang.pick(
-                            en = "This sends Ctrl+C (SIGINT) to interrupt the running command.",
-                            zh = "将向终端发送 Ctrl+C 以中断当前运行的命令。",
-                        )
-                        PendingExternalConfirm.Interrupt -> lang.pick(
-                            en = "This interrupts the running agent task.",
-                            zh = "将立即中断当前正在运行的代理任务。",
-                        )
-                    },
+                    lang.pick(
+                        en = "This sends Ctrl+C (SIGINT) to interrupt the running command.",
+                        zh = "将向终端发送 Ctrl+C 以中断当前运行的命令。",
+                    ),
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        pendingConfirm = null
-                        when (confirm) {
-                            PendingExternalConfirm.CtrlC -> act({ sendExternalKeys(agentId, listOf("\u0003")) })
-                            PendingExternalConfirm.Interrupt -> act({ interruptExternal(agentId) })
-                        }
+                        confirmCtrlC = false
+                        act({ sendExternalKeys(agentId, listOf("\u0003")) })
                     },
                 ) {
                     Text(lang.pick(en = "Confirm", zh = "确认"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingConfirm = null }) {
+                TextButton(onClick = { confirmCtrlC = false }) {
                     Text(lang.pick(en = "Cancel", zh = "取消"))
                 }
             },
         )
+    }
+
+    if (listingSubagents && current != null) {
+        SubagentSheet(
+            subagents = current.subagents,
+            lang = lang,
+            onOpen = {
+                listingSubagents = false
+                openSubagent = it
+            },
+            onDismiss = { listingSubagents = false },
+        )
+    }
+    openSubagent?.let { opened ->
+        val subagent = current?.subagents?.firstOrNull { it.id == opened.id } ?: opened.copy(state = "done")
+        key(agentId, opened.id) {
+            SubagentPage(
+                agentId = agentId,
+                subagent = subagent,
+                program = agent?.program?.let(Spaces::programLabel),
+                live = isLive,
+                lang = lang,
+                onBack = { openSubagent = null },
+                onOpenImage = ::openImage,
+                onOpenToolFile = ::openToolCallFile,
+                onOpenLink = ::openMarkdownLink,
+            )
+        }
     }
 
     previewItem?.let { item ->
@@ -749,8 +800,43 @@ fun ExternalSessionScreen(
 }
 
 private const val POLL_WAKE_MIN_INTERVAL_MS = 1_200L
+private const val STOP_AFTER_SEND_MS = 1_000L
 
-internal data class ExternalChatRow(val key: String, val block: TranscriptBlock, val separator: Double?)
+internal data class ExternalChatRow(val key: String, val block: TranscriptBlock, val separator: Double?) {
+    val firstStep: Int
+        get() = when (block) {
+            is TranscriptBlock.User -> block.index
+            is TranscriptBlock.Assistant -> block.index
+            is TranscriptBlock.ActivityGroup -> block.startIndex
+        }
+}
+
+/** How the pictures of one session's steps are fetched and opened; [subagent] names the subagent they belong to. */
+private class StepImages(
+    private val session: Session,
+    private val agent: ExternalAgent,
+    private val subagent: String?,
+    val open: (DownloadedFile) -> Unit,
+) {
+    fun source(ref: String): Any = listOf(agent.id, agent.sessionId, subagent, ref)
+    suspend fun load(ref: String) = session.externalImage(agent, ref, subagent)
+}
+
+/** One picture fills the bubble; several share a row that scrolls sideways. */
+@Composable
+private fun StepImageRow(refs: List<String>, images: StepImages, lang: UiLanguage, mine: Boolean = false, single: Boolean = false) {
+    val cell: @Composable (String, Modifier) -> Unit = { ref, size ->
+        RemoteImage(
+            source = images.source(ref),
+            name = lang.pick(en = "Image ${refs.indexOf(ref) + 1}", zh = "图片 ${refs.indexOf(ref) + 1}"),
+            foreground = if (mine) BubbleColor.mineText else MaterialTheme.colorScheme.onSurface,
+            load = { images.load(ref) },
+            onOpen = images.open,
+            modifier = size,
+        )
+    }
+    if (single && refs.size == 1) cell(refs.single(), Modifier.widthIn(max = 360.dp)) else ImageStrip(refs, cell)
+}
 
 internal fun externalChatRows(steps: List<ExternalAgentStep>, lang: UiLanguage): List<ExternalChatRow> {
     var previous: Double? = null
@@ -784,10 +870,12 @@ internal fun externalChatRows(steps: List<ExternalAgentStep>, lang: UiLanguage):
 
 @Composable
 private fun StepList(
-    steps: List<ExternalAgentStep>,
+    feed: StepFeed,
+    images: StepImages,
     program: String?,
     lang: UiLanguage,
-    agent: ExternalAgent,
+    working: Boolean,
+    activity: String?,
     onOpenToolFile: (ExternalAgentToolCall) -> Unit,
     onOpenLink: ((String) -> Unit)? = null,
 ) {
@@ -796,10 +884,38 @@ private fun StepList(
     var autoFollow by remember { mutableStateOf(true) }
     var programmatic by remember { mutableStateOf(false) }
 
+    val steps = feed.detail?.steps.orEmpty()
     val blocks = remember(steps, lang) { externalChatRows(steps, lang) }
+    val shown by rememberUpdatedState(blocks)
     val nowMs = remember(blocks.size) { System.currentTimeMillis() }
-    val isWorking = agent.attention == "working"
-    val bottom = if (isWorking) blocks.size else blocks.lastIndex
+    val header = if (feed.hasOlder) 1 else 0
+    val bottom = header + if (working) blocks.size else blocks.lastIndex
+
+    fun loadOlder() {
+        if (feed.loadingOlder) return
+        scope.launch {
+            val headerBefore = if (feed.hasOlder) 1 else 0
+            feed.loadOlder()
+            // Hold the first row the reader sees at the same spot, whatever the older steps merged into it.
+            val anchor = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key != OLDER_KEY } ?: return@launch
+            val step = shown.getOrNull(anchor.index - headerBefore)?.firstStep ?: return@launch
+            if (autoFollow) return@launch
+            val row = externalChatRows(feed.detail?.steps.orEmpty(), lang).indexOfLast { it.firstStep <= step }
+            if (row >= 0) listState.requestScrollToItem(row + if (feed.hasOlder) 1 else 0, -anchor.offset)
+        }
+    }
+
+    val atTop by remember {
+        derivedStateOf {
+            listState.layoutInfo.totalItemsCount > 0 && listState.firstVisibleItemIndex == 0 &&
+                (!autoFollow || !listState.canScrollForward)
+        }
+    }
+    LaunchedEffect(atTop, steps.size) {
+        if (!atTop) return@LaunchedEffect
+        withFrameNanos { }
+        if (atTop && feed.hasOlder && !feed.olderFailed) loadOlder()
+    }
 
     LaunchedEffect(Unit) {
         snapshotFlow { (listState.isScrollInProgress && !programmatic) to listState.canScrollForward }
@@ -809,7 +925,7 @@ private fun StepList(
     }
 
     val lastGroupCount = (blocks.lastOrNull()?.block as? TranscriptBlock.ActivityGroup)?.totalCount
-    LaunchedEffect(blocks.size, lastGroupCount, isWorking) {
+    LaunchedEffect(blocks.size, lastGroupCount, working) {
         if (bottom >= 0 && autoFollow) {
             programmatic = true
             try {
@@ -831,6 +947,9 @@ private fun StepList(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (header == 1) item(key = OLDER_KEY) {
+                OlderHistoryRow(feed.loadingOlder, error = if (feed.olderFailed) "" else null, onRetry = ::loadOlder)
+            }
             items(
                 count = blocks.size,
                 key = { idx -> blocks[idx].key },
@@ -846,28 +965,31 @@ private fun StepList(
                 if (separator != null) ConversationTime(separator, nowMs, lang)
                 when (block) {
                     is TranscriptBlock.User -> ConversationBubble(mine = true) {
-                        SelectionContainer { UserBubbleText(block.text) }
+                        if (block.text.isNotEmpty()) SelectionContainer { UserBubbleText(block.text) }
+                        if (block.images.isNotEmpty()) StepImageRow(block.images, images, lang, mine = true, single = true)
                     }
                     is TranscriptBlock.Assistant -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ProviderBadge(program, size = 22.dp)
                         ConversationBubble(mine = false) {
-                            SelectionContainer { MarkdownText(source = block.text, openLink = onOpenLink) }
+                            if (block.text.isNotEmpty()) SelectionContainer { MarkdownText(source = block.text, openLink = onOpenLink) }
+                            if (block.images.isNotEmpty()) StepImageRow(block.images, images, lang, single = true)
                         }
                     }
                     is TranscriptBlock.ActivityGroup -> ActivityGroupRow(
                         blockKey = blockKey,
                         block = block,
+                        images = images,
                         lang = lang,
-                        live = isWorking && idx == blocks.lastIndex,
+                        live = working && idx == blocks.lastIndex,
                         onOpenToolFile = onOpenToolFile,
                     )
                 }
             }
-            if (isWorking) item(key = "working") {
+            if (working) item(key = "working") {
                 WorkingBubble(
                     name = program.orEmpty(),
                     color = "blue",
-                    activity = agent.statusMessage.takeIf { agent.isCompacting },
+                    activity = activity,
                     avatar = { ProviderBadge(program, size = 30.dp) },
                 )
             }
@@ -902,12 +1024,13 @@ private fun StepList(
 private fun ActivityGroupRow(
     blockKey: String,
     block: TranscriptBlock.ActivityGroup,
+    images: StepImages,
     lang: UiLanguage,
     live: Boolean,
     onOpenToolFile: (ExternalAgentToolCall) -> Unit,
 ) {
     var thinkingExpanded by remember(blockKey) { mutableStateOf(false) }
-    ActivityGroupChip(blockKey, block.totalCount, live) {
+    ActivityGroupChip(blockKey, block.totalCount, live, images = block.items.sumOf { it.images.size }) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(12.dp),
@@ -922,6 +1045,7 @@ private fun ActivityGroupRow(
             ) {
                 block.items.forEach { item ->
                     ActivityItemRow(item = item, lang = lang, onOpenToolFile = onOpenToolFile)
+                    if (item.images.isNotEmpty()) StepImageRow(item.images, images, lang)
                 }
                 if (block.thinkingEntries.isNotEmpty()) {
                     val combinedThinking = remember(block.thinkingEntries) {
@@ -1028,7 +1152,7 @@ private fun ActivityItemRow(
             style = MaterialTheme.typography.bodySmall,
             fontFamily = if (hasFile) FontFamily.Monospace else FontFamily.Default,
             color = if (hasFile) MaterialTheme.colorScheme.onSurface else secondaryTint,
-            maxLines = 1,
+            maxLines = if (hasFile) 1 else 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
@@ -1043,6 +1167,118 @@ private fun ActivityItemRow(
     }
 }
 
+/** The latest batch of subagents, the ones still running first. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SubagentSheet(
+    subagents: List<ExternalSubagent>,
+    lang: UiLanguage,
+    onOpen: (ExternalSubagent) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val nowMs by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(30_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+            items(Spaces.runningFirst(subagents), key = { it.id }) { subagent ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) { onOpen(subagent) }
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            subagent.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            Spaces.subagentState(subagent, nowMs, lang),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = when (subagent.state) {
+                                "running" -> MaterialTheme.colorScheme.primary
+                                "failed" -> MaterialTheme.colorScheme.error
+                                else -> secondaryTint
+                            },
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = secondaryTint)
+                }
+            }
+        }
+    }
+}
+
+/** One subagent's own conversation, read only. A window over the session, so Back finds the session where it was. */
+@Composable
+private fun SubagentPage(
+    agentId: String,
+    subagent: ExternalSubagent,
+    program: String?,
+    live: Boolean,
+    lang: UiLanguage,
+    onBack: () -> Unit,
+    onOpenImage: (DownloadedFile) -> Unit,
+    onOpenToolFile: (ExternalAgentToolCall) -> Unit,
+    onOpenLink: (String) -> Unit,
+) {
+    val session = LocalCompanion.current.session
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val feed = remember { StepFeed(session, agentId, subagent.id) }
+    val running = subagent.state == "running"
+    var failure by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(live, running, lifecycleOwner) {
+        if (!live) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val settled = feed.poll()
+                    .onSuccess { failure = null }
+                    .onFailure { failure = it.message ?: it.toString() }
+                    .getOrNull()
+                if (settled == true && !running) break
+                if (settled != false) delay(SUBAGENT_POLL_MS)
+            }
+        }
+    }
+    Dialog(
+        onDismissRequest = onBack,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+                ScreenHeader(title = subagent.title, onBack = onBack)
+                val detail = feed.detail
+                if (detail == null) {
+                    CenteredStatus(failure)
+                } else {
+                    failure?.let { InlineError(it) }
+                    StepList(
+                        feed = feed,
+                        images = StepImages(session, detail.agent, subagent.id, onOpenImage),
+                        program = program,
+                        lang = lang,
+                        working = running,
+                        activity = null,
+                        onOpenToolFile = onOpenToolFile,
+                        onOpenLink = onOpenLink,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private const val OLDER_KEY = "older"
+private const val SUBAGENT_POLL_MS = 3_000L
+
 @Composable
 private fun ScreenText(text: String) {
     val vertical = rememberScrollState()
@@ -1050,16 +1286,13 @@ private fun ScreenText(text: String) {
     var programmatic by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        androidx.compose.runtime.snapshotFlow {
-            Triple(vertical.value, vertical.maxValue, vertical.canScrollForward)
-        }.collect { (_, maxVal, canForward) ->
-            if (!programmatic) {
-                autoFollow = maxVal == 0 || !canForward
+        snapshotFlow { (vertical.isScrollInProgress && !programmatic) to vertical.canScrollForward }
+            .collect { (userScrolling, canScrollForward) ->
+                autoFollow = ScrollFollowPolicy.followAfterScroll(userScrolling, canScrollForward, autoFollow)
             }
-        }
     }
 
-    LaunchedEffect(text) {
+    LaunchedEffect(text, vertical.maxValue) {
         if (autoFollow) {
             programmatic = true
             try {
