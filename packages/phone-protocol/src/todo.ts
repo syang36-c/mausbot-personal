@@ -18,15 +18,10 @@ export type TodoCardOutcome = { kind: "applied" | "rejected" | "expired"; count:
  * the dates a confirm will write, empty when there is none yet. */
 export type TodoCard = { outcome?: TodoCardOutcome; kind: "saved" | "confirm" | "ask" | "morning" | "wrapup" | "suggest" | "takeover"; batchId?: string; date?: string; head?: string; /** A `confirm` card says why it asks by code: outside, pasted, image, said, bulk or silences. */ source?: string; why?: string; items: Array<{ todoId?: string; opId?: string; title: string; before?: string; after?: string; basis?: string; when?: { planDate?: string; planTime?: string; dueDate?: string; dueTime?: string }; section?: "due" | "review" | "heard" }> };
 
-/** One piece of a report, ready to draw: no markdown is left in it, and `href` is always a web address. */
-export type TodoReportBlock = { kind: "heading" | "text" | "item" | "code"; parts: Array<{ text: string; strong?: true; code?: true; href?: string }> };
-
 /** Everything ringing now, never a single change: a row that is missing is taken down. */
-export type TodoAlerts = { kind: "todo.alerts"; epoch: string; seq: number; hideContent: boolean; older: number;
+export type TodoAlerts = { kind: "todo.alerts"; epoch: string; seq: number; hideContent: boolean; older: number; /** The zone `when` is in. */ zone?: string;
   alerts: Array<{ id: string; attempt: number; todoId: string; seriesId?: string; occurrenceDate?: string;
-    title: string; step?: string;
-    /** The whole report this one is about. */
-    report?: TodoReportBlock[]; dueAt: number; when: string; loud: "full" | "banner" | "alarm"; insist: boolean; once: boolean;
+    title: string; step?: string; dueAt: number; when: string; loud: "full" | "banner" | "alarm"; insist: boolean; once: boolean;
     shownBefore: boolean; missed: boolean; buttons: Array<{ action: string; label: string }>; open: { threadId?: string; messageId?: string; todoId: string } }>;
   yields: Array<{ id: string; attempt: number; until: number }>;
   notices: Array<{ kind: "confirm" | "wrapup" | "deadline"; key: string; text: string; messageId?: string }>;

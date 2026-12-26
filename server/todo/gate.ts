@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { TodoCard, TodoOp, TodoOpResult } from "../../shared/todo.ts";
 import type { TodoContext } from "./apply.ts";
-import { currentTimeZone } from "../time-zone.ts";
+import { personTimeZone } from "../time-zone.ts";
 import { ringsBefore, wallInstant } from "./rings.ts";
 import { readBatch, readTodo, writeMeta, type TodoRow } from "./rows.ts";
 
@@ -45,7 +45,7 @@ function changedBy(db: DatabaseSync, op: TodoOp): TodoRow[] {
   if (op.kind === "create") return [];
   if (op.kind === "meta_set") {
     const until = fieldsOf(op).ringsPausedUntil;
-    return typeof until === "string" ? ringsBefore(db, until, currentTimeZone()).flatMap(({ todoId }) => readTodo(db, todoId) ?? []) : [];
+    return typeof until === "string" ? ringsBefore(db, until, personTimeZone()).flatMap(({ todoId }) => readTodo(db, todoId) ?? []) : [];
   }
   if (op.kind === "undo") {
     const events = readBatch(db, String(fieldsOf(op).batchId));

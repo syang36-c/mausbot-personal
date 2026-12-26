@@ -6,6 +6,7 @@
 // was queued behind a turn, ahead of that queue. A routine that delivers to the brief posts no line: its answer goes to
 // the brief, which reads it as a small JSON result. A run that already posted into a room or another thread said its
 // piece there: its closing words post no second copy here.
+import type { CardKind } from "../shared/cards.ts";
 import { liveCardKind } from "../shared/live-approval.ts";
 import type { AutomationLine } from "../shared/routine-run.ts";
 import { ROUTINE_HANDOFF_WAIT } from "../shared/routines.ts";
@@ -23,8 +24,8 @@ const QUIET = /^[\s*_`"'.!-]*nothing new[\s*_`"'.!-]*$/i;
 /** The answer the app's own checks give when nothing matters, which bots also put into automation instructions: alone
  * on the last line it means the same as NOTHING NEW. */
 const QUIET_JSON = /^[\s`]*\{\s*"quiet"\s*:\s*true\s*\}[\s`]*$/;
-/** The last line, when the report is for the person's screen: what they must do, or what is worth their reading. */
-const FOR_THEM = /^[\s*_`]*(TODO|READ)(?:[\s*_`]*[:：](.*)|[\s*_`.]*)$/;
+/** The last line, when the report is for the person's screen: what they must do, what to learn, or the news. */
+const FOR_THEM = /^[\s*_`]*(TODO|READ|NEWS)(?:[\s*_`]*[:：](.*)|[\s*_`.]*)$/;
 const NEEDS_INPUT = /^\s*needs input:\s*/i;
 
 /** What may be answered, as a report writes it after its closing question: "Keep it? | Reply Keep: <for what> | Drop". */
@@ -32,13 +33,16 @@ export const REPLY_OPTIONS = /[ \t]*[|｜][ \t]*(?:回复|回覆|reply(?: with)?
 const optionsOf = (list = "") => list.split(/[|｜]/).map((choice) => choice.trim()).filter(Boolean);
 
 export type RunReply = { quiet: true } | { quiet: false; text: string; question?: string; todo?: ReportTodo };
-export interface ReportTodo { kind: "act" | "learn"; title: string; /** What they pick from, when a pick is all it takes. */ choices?: string[] }
+export interface ReportTodo { kind: CardKind; title: string; /** What they pick from, when a pick is all it takes. */ choices?: string[] }
+
+const quietCard = (todo: ReportTodo | undefined) => todo !== undefined && todo.kind !== "act";
 
 const firstLine = (text: string) => text.split(/\r?\n/).map((line) => line.replace(/^[\s#>*_-]+|[\s*_]+$/g, "")).find(Boolean) ?? "";
 
+const KINDS: Record<string, CardKind> = { TODO: "act", READ: "learn", NEWS: "news" };
 /** "Keep this paper? [Keep | Drop]": what they must do, and the choices written after it. */
 function forThem(mark: string, words: string): ReportTodo {
-  const kind = mark === "READ" ? "learn" : "act", [, title = "", list] = /^(.*\S)\s*[[【]([^[\]【】]*)[\]】]$/.exec(words) ?? [];
+  const kind = KINDS[mark]!, [, title = "", list] = /^(.*\S)\s*[[【]([^[\]【】]*)[\]】]$/.exec(words) ?? [];
   const choices = optionsOf(list);
   return choices.length > 1 ? { kind, title, choices } : { kind, title: words };
 }
@@ -150,9 +154,9 @@ export interface AutomationReportDeps {
   busy(botId: string, threadId: string): boolean;
   /** After a line this conversation's session did not write: it reaches the next turn. The chat is marked unread here. */
   wrote(bot: BotRecord, threadId: string): void;
-  /** `run`: the routine run this notice reports on; `todo`: the report goes to `todo` as well. */
-  notify(kind: "done" | "question", bot: BotRecord, threadId: string, detail: string, run: RoutineRun, todo: boolean): void;
-  /** The report asks something of the person. */
+  /** `run`: the routine run this notice reports on. News and things to learn wait as cards and call nobody. */
+  notify(kind: "done" | "question", bot: BotRecord, threadId: string, detail: string, run: RoutineRun): void;
+  /** The report is for the person's cards. */
   todo?(bot: BotRecord, threadId: string, run: RoutineRun, text: string, todo: ReportTodo, posted: { messageId?: string; asks: boolean }): void;
   /** A run that delivers to the brief completed: its answer is the brief's to read. */
   brief?(run: RoutineRun, turnId?: string): void;
@@ -399,7 +403,7 @@ export function createAutomationReports(deps: AutomationReportDeps) {
     deps.routines()?.noteReport(run.id, { state: "posted", threadId: target.threadId, messageId: (posted ?? copies[0]!).id });
     deps.wrote(target.bot, target.threadId);
     if (line.kind === "failure" || asks || (!settled.has(run.id) && routineRunNeedsReview(run))) store.patchTask(target.bot.id, target.threadId, { unread: true });
-    if (line.kind === "reply" && !recovered) deps.notify(asks ? "question" : "done", target.bot, target.threadId, `${run.routineName}: ${reply.question ?? (reply.text || widgets[0]?.text)}`, reply.question === undefined ? run : { ...run, pushLine: undefined }, asks || reply.todo !== undefined);
+    if (line.kind === "reply" && !recovered && (asks || !quietCard(reply.todo))) deps.notify(asks ? "question" : "done", target.bot, target.threadId, `${run.routineName}: ${reply.question ?? (reply.text || widgets[0]?.text)}`, reply.question === undefined ? run : { ...run, pushLine: undefined });
     if (line.kind === "reply" && !recovered && (asks || reply.todo)) deps.todo?.(target.bot, target.threadId, run, reply.text, reply.todo ?? { kind: "act", title: reply.question! }, { messageId: posted?.id, asks });
     return true;
   };
@@ -533,7 +537,7 @@ export function createAutomationReports(deps: AutomationReportDeps) {
         }
         else if (bot) {
           const todo = noted.todo ?? (noted.question === undefined ? undefined : { kind: "act" as const, title: noted.question });
-          deps.notify("done", bot, run.threadId, noted.text, noted.question === undefined ? run : { ...run, pushLine: undefined }, todo !== undefined);
+          if (!quietCard(todo)) deps.notify("done", bot, run.threadId, noted.text, noted.question === undefined ? run : { ...run, pushLine: undefined });
           if (todo) deps.todo?.(bot, run.threadId, run, noted.text, todo, { messageId: said?.id, asks: noted.question !== undefined });
         }
         marks.delete(run.id);

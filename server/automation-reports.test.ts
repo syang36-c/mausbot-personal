@@ -46,6 +46,7 @@ it("reads a closing TODO line as something for the person to do, and leaves it o
   expect(readRunReply("Read one paper today.\n\nTODO")).toEqual({ quiet: false, text: "Read one paper today.", todo: { kind: "act", title: "Read one paper today." } });
   expect(readRunReply("| From | Subject |\n\nTODO: 今天回复王老师，确认周五开会")).toMatchObject({ text: "| From | Subject |", todo: { kind: "act", title: "今天回复王老师，确认周五开会" } });
   expect(readRunReply("Three releases.\n**READ：Opus 5.6 的新用法**")).toMatchObject({ text: "Three releases.", todo: { kind: "learn", title: "Opus 5.6 的新用法" } });
+  expect(readRunReply("Two items.\nNEWS: 额度重置")).toMatchObject({ todo: { kind: "news", title: "额度重置" } });
   expect(readRunReply("Card.\nNEEDS INPUT: Keep it?\nTODO")).toMatchObject({ question: "Keep it?", todo: { kind: "act", title: "Keep it?" } });
   expect(readRunReply("Done.\nREADME: updated")).toEqual({ quiet: false, text: "Done.\nREADME: updated" });
   expect(readRunReply("Checked.\nNOTHING NEW\nTODO")).toEqual({ quiet: true });
@@ -145,11 +146,12 @@ function fixture(options: { threadLanguage?: (threadId: string) => string | unde
     },
   };
   let manager: typeof routines | null = routines;
-  const ringing: string[] = [];
+  const carded: Array<[string, string]> = [];
   const create = () => createAutomationReports({
     store, routines: () => manager, busy: (_botId, threadId) => busy.has(threadId),
     wrote: (_bot: BotRecord, threadId) => wrote.push(threadId),
-    notify: (kind, _bot, threadId, detail, run, todo) => { notified.push({ kind, threadId, detail }); if (todo) ringing.push(run.id); notifiedRuns.push(run.id); notifiedLines.push(run.pushLine); },
+    notify: (kind, _bot, threadId, detail, run) => { notified.push({ kind, threadId, detail }); notifiedRuns.push(run.id); notifiedLines.push(run.pushLine); },
+    todo: (_bot, _threadId, run, _text, { kind }) => { carded.push([run.id, kind]); },
     ...(options.threadLanguage ? { threadLanguage: options.threadLanguage } : {}),
     ...(options.notes ? { notes: { has: (runId: string) => options.notes!.has(runId), take: (runId: string) => { const note = options.notes!.get(runId) ?? null; options.notes!.delete(runId); return note; } } } : {}),
   });
@@ -173,7 +175,7 @@ function fixture(options: { threadLanguage?: (threadId: string) => string | unde
   /** Everything written into the chat since the bot said hello. */
   const added = () => store.messagesFor(main).filter((message) => !greeting.has(message.id));
   return {
-    store, bot, main, runs, busy, notified, ringing, notifiedRuns, notifiedLines, wrote, reports, finished, lines, added, create,
+    store, bot, main, runs, busy, notified, carded, notifiedRuns, notifiedLines, wrote, reports, finished, lines, added, create,
     offline: () => { manager = null; },
     online: () => { manager = routines; },
   };
@@ -201,12 +203,12 @@ describe("automation reports", () => {
     expect(f.store.messagesFor(f.main).some((message) => message.kind === "routine.run")).toBe(false);
   });
 
-  it("tells the notice which reports ring as a to-do", () => {
+  it("calls the person for what they must do, and leaves news and things to learn to their cards", () => {
     const f = fixture();
-    const [plain, todo, asked] = [f.finished("Two new papers.", "a"), f.finished("Two mails.\n\nTODO", "b"), f.finished("Card.\nNEEDS INPUT: Keep it?\nTODO", "c")];
-    for (const run of [plain, todo, asked]) f.reports.runSettled(run!, `turn-${run!.id}`);
-    expect(f.notifiedRuns).toHaveLength(3);
-    expect(f.ringing).toEqual([todo!.id, asked!.id]);
+    const [plain, todo, asked, learn, news] = [f.finished("Two new papers.", "a"), f.finished("Two mails.\n\nTODO", "b"), f.finished("Card.\nNEEDS INPUT: Keep it?\nREAD", "c"), f.finished("A tool.\n\nREAD", "d"), f.finished("Three items.\n\nNEWS", "e")];
+    for (const run of [plain, todo, asked, learn, news]) f.reports.runSettled(run!, `turn-${run!.id}`);
+    expect(f.notifiedRuns).toEqual([plain!.id, todo!.id, asked!.id]);
+    expect(f.carded).toEqual([[todo!.id, "act"], [asked!.id, "learn"], [learn!.id, "learn"], [news!.id, "news"]]);
   });
 
   it("ends the person's own unread mark on the chat with a report, and keeps it through a run with nothing new", () => {
@@ -276,7 +278,7 @@ describe("automation reports", () => {
     f.runs.get(run.id)!.status = "completed";
     f.reports.runSettled({ ...f.runs.get(run.id)! }, `turn-${run.id}`);
     expect(f.lines().map((line) => line.text)).toEqual(["Posted the plan in #family."]);
-    expect(f.ringing).toEqual([run.id]);
+    expect(f.carded).toEqual([[run.id, "act"]]);
   });
 
   it("ignores a post from a conversation that is not a running automation run", () => {

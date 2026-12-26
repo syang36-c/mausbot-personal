@@ -70,7 +70,7 @@ import { useTeamChats } from "@/state/team-chats";
 import { needsYouVersion, useTeamPeopleLoader } from "@/state/team-people";
 import { newChatBot } from "@/state/new-chat";
 import { useTeamPresence } from "@/state/team-presence";
-import { useCardsBridge } from "@/state/cards"; import { closeInbox, inboxVersion, useInboxLoader, useInboxPanel, useInboxReady, useInboxView } from "@/state/inbox";
+import { useCards, useCardsBridge } from "@/state/cards"; import { closeInbox, inboxVersion, useInboxLoader, useInboxPanel, useInboxReady, useInboxView } from "@/state/inbox";
 import { PlacesRail } from "@/components/PlacesRail";
 import { RailFootRelay } from "@/components/RailFoot";
 import { NewLocalFromMenu } from "@/components/PlaceAddSheet";
@@ -97,7 +97,6 @@ import { usePanelKeys } from "@/hooks/use-panel-keys";
 import { effectiveLanguage, useLanguageChoice, usePageLanguage } from "@/lib/language-preference";
 import { showBrowserUnread } from "@/lib/bot-unread";
 import { botMark, roomMark } from "@/lib/sidebar-attention";
-import { reportsLeft, useSharedTodos } from "@/lib/todos";
 import { forYouCount } from "@/components/inbox/inbox-view";
 import { phonePairingSettingsAction, takePhonePairingRequest } from "@/lib/phone-pairing"; import { useConnectLink } from "@/lib/use-connect-link";
 import { isSettingsPage } from "@/components/settings/settings-pages";
@@ -196,12 +195,12 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const showThreads = useShowThreads();
   const { capabilities } = useDesktopCapabilities();
   const captionChrome = useCaptionChrome();
-  const inboxView = useInboxView(), { todos } = useSharedTodos(), { agents: externalAgents } = useExternalAgentsStore();
+  const inboxView = useInboxView(), cards = useCards()?.cards, { agents: externalAgents } = useExternalAgentsStore();
   // What needs the person, wherever it is: the window's own mark on the taskbar.
   const needsCount =
     Math.max(forYouCount(inboxView),
       bots.filter((bot) => !bot.hidden && !isPlaceId(bot.id) && botMark(bot) === "needs").length + groups.filter((group) => roomMark(group, bots) === "needs").length)
-    + reportsLeft(todos) + externalAgents.filter((agent) => agentMark(agent) === "needs").length;
+    + (cards ?? []).filter((card) => card.kind === "act").length + externalAgents.filter((agent) => agentMark(agent) === "needs").length;
   const remoteClient = window.ogb?.remoteClient?.active === true;
   const twoSidePanelsFit = useMediaQuery(TWO_SIDE_PANELS_FIT, true);
   const sidebarAndPanelFit = useMediaQuery(SIDEBAR_AND_PANEL_FIT, true);

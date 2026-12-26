@@ -1,8 +1,11 @@
-// What waits for the person as cards, one thing each: an item of an automation's report, or what a bot's reply left
-// them. The desktop's card window and the panel in the app draw them; phones do not.
-import type { TodoReportBlock } from "./todo.ts";
+// What bots leave the person as cards: something to do, something to learn, or a day's news. The desktop's card window
+// and the panel in the app draw them; phones do not.
 
-export type CardKind = /** Something to learn; it folds away after `LEARN_DAYS`. */ "learn" | /** Something to decide or do; it stays until handled. */ "act";
+export type CardKind = /** Something to decide or do; it stays until handled. */ "act" | /** Something to learn. */ "learn" | /** One issue of news, all its items on one card; a newer issue takes its place. */ "news";
+/** Days a card stays up by itself. */
+export const CARD_DAYS: Record<CardKind, number> = { act: Infinity, learn: 3, news: 1 };
+/** One piece of a card's text, ready to draw: no markdown is left in it. `links`: where what it says comes from. */
+export interface CardBlock { kind: "heading" | "text" | "item" | "code" | "links"; parts: Array<{ text: string; strong?: true; code?: true; href?: string }> }
 export type CardState = "open" | "done" | "todo" | "deleted";
 
 export interface PendingCard {
@@ -17,27 +20,23 @@ export interface PendingCard {
   /** The automation whose report it is from. */
   automationId?: string;
   title: string;
-  blocks: TodoReportBlock[];
+  blocks: CardBlock[];
   /** Answers to pick from, when a pick is all it needs. */
   choices: string[];
   state: CardState;
   createdAt: number;
-  /** Put off until then. */
-  showAt?: number;
-  /** Given to the knowledge base's steward. */
-  savedAt?: number;
   /** The card's own conversation, from the first words said about it. */
   talkThreadId?: string;
 }
 
 export interface CardsView {
-  /** Open cards, put off ones too, newest first within what comes first: `act`, then `learn`. */
+  /** The person's time zone, which the days and times on a card are in. */
+  zone: string;
+  /** Open cards: `act`, `learn`, then `news`, each newest first. */
   cards: PendingCard[];
-  /** By message: how many cards it became and how many are left. */
-  reports: Record<string, { total: number; left: number }>;
+  /** By message: the cards it became and how many are left. */
+  reports: Record<string, { kind: CardKind; total: number; left: number }>;
 }
-
-export const LEARN_DAYS = 7;
 
 /** The start of an answer they have to finish ("Keep: <for what>" gives "Keep: "), null for one that is whole. */
 export const openChoice = (choice: string): string | null => /^(.+?)[<＜〈][^<>＜＞〈〉]*[>＞〉]$/.exec(choice)?.[1] ?? null;
@@ -73,6 +72,13 @@ export interface CardWindowBridge extends CardsBridge {
   openChat(botId: string, threadId: string): void;
 }
 
-export type CardChange =
-  | { action: "done" | "todo" | "deleted" | "reopen" | "saved" }
-  | { action: "later"; until: number };
+export interface CardChange { action: "done" | "todo" | "deleted" | "reopen" }
+
+type Part = CardBlock["parts"][number];
+/** A block's lines, without the empty ones. */
+export const linesOf = (parts: Part[]): Part[][] => parts.reduce<Part[][]>((lines, part) => {
+  part.text.split("\n").forEach((text, at) => { if (at) lines.push([]); if (text) lines.at(-1)!.push({ ...part, text }); });
+  return lines;
+}, [[]]).filter((line) => line.some((part) => part.text.trim()));
+/** The site a web address is on. */
+export const siteOf = (href: string): string => href.replace(/^https?:\/\/(www\.)?/, "").replace(/\/.*$/s, "");

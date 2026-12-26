@@ -287,7 +287,7 @@ it("leaves a card for each item of a report, one for a question, each talked abo
   const s = await server();
   const cards = async () => await s.api("GET", "/api/cards");
   s.script([
-    { key: "learn", match: [s.header("Daily picks")], reply: "**1. Opus: same price**\nWhat for: code\n\n**2. Skills: attack**\nWhat for: wait\n\nREAD: two picks" },
+    { key: "learn", match: [s.header("Daily picks")], reply: "**1. Opus: same price**\nWhat for: code\nSource: [X](https://x.com/a)\n\n**2. Skills: attack**\nWhat for: wait\nSource: https://example.com/b\n\nREAD: two picks" },
     { key: "ask", match: [s.header("Acme replies")], reply: "I drafted a reply.\nNEEDS INPUT: Should I send it?" },
     { key: "answer", match: ["Yes, send it."], reply: "Sent." },
   ]);
@@ -301,7 +301,7 @@ it("leaves a card for each item of a report, one for a question, each talked abo
     { kind: "learn", from: "Daily picks", title: "Skills: attack", messageId: line.id },
   ]);
   const pressed = await s.api("POST", `/api/cards/${first.cards[0].id}`, { action: "done" });
-  expect(pressed.reports).toEqual({ [line.id]: { total: 2, left: 1 } });
+  expect(pressed.reports).toEqual({ [line.id]: { kind: "learn", total: 2, left: 1 } });
   await s.api("POST", `/api/cards/${first.cards[1].id}`, { action: "later" }, 400);
   await s.api("POST", "/api/cards/gone", { action: "done" }, 404);
 
@@ -321,10 +321,10 @@ it("leaves a card for each item of a report, one for a question, each talked abo
   expect((await s.messages(s.main)).some((message) => message.text === "Sent.")).toBe(false);
 
   const asking = async () => (await s.messages(s.main)).find((message) => message.id === question.messageId)?.automation?.needsYou;
-  const todo = async () => (await s.api("GET", "/api/todos")).todos.find((one: any) => one.note.includes("Should I send it?"))?.state;
-  expect([(await cards()).cards.length, await asking(), await todo()]).toEqual([2, true, "open"]);
+  expect((await s.api("GET", "/api/todos")).todos, "a report makes no to-do").toEqual([]);
+  expect([(await cards()).cards.length, await asking()]).toEqual([2, true]);
   await s.api("POST", `/api/cards/${question.id}`, { action: "done" });
-  expect([(await cards()).cards.length, await asking(), await todo()]).toEqual([1, undefined, "done"]);
+  expect([(await cards()).cards.length, await asking()]).toEqual([1, undefined]);
 }, 120_000);
 
 it("puts the main chat under To review when a run ends on a question, even one past the 2,000 characters a run stores", async () => {

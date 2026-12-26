@@ -19,8 +19,6 @@ CREATE TABLE IF NOT EXISTS cards (
   choices       TEXT NOT NULL DEFAULT '[]',
   asks          INTEGER NOT NULL DEFAULT 0,
   state         TEXT NOT NULL DEFAULT 'open',
-  show_at       INTEGER,
-  saved_at      INTEGER,
   talk_thread_id TEXT,
   created_at    INTEGER NOT NULL,
   closed_at     INTEGER

@@ -75,6 +75,23 @@ describe("todo ring answers", () => {
     schedule.stop();
   });
 
+  it("shows a to-do with several reminders once, by its newest ring, also after two days asleep", async () => {
+    const { schedule, create, answer } = setup();
+    create("i", "20:00", { insist: true, reminders: [{ base: "plan", minutes: 0 }, { base: "plan", days: 0, time: "17:00" }, { base: "plan", days: 0, time: "21:00" }] });
+    schedule.start();
+    await until(at(21, 20, 1));
+    expect(ringing("i")).toMatchObject([{ wall: "2026-12-21T20:00" }]);
+    await until(at(21, 23));
+    expect(ringing("i")).toMatchObject([{ wall: "2026-12-21T21:00", attempt: 1 }]);
+    answer("snooze", "i", { minutes: 10 }, undefined, "snooze-i");
+    await until(at(21, 23, 10));
+    expect(ringing("i")).toMatchObject([{ id: "snooze-i" }]);
+    vi.setSystemTime(at(23, 20, 5));
+    await vi.advanceTimersByTimeAsync(MINUTE + 1);
+    expect(ringing("i")).toMatchObject([{ wall: "2026-12-23T20:00" }]);
+    schedule.stop();
+  });
+
   it("snoozes to the second past a zone change, and collects a shown once todo only after its day", async () => {
     const { schedule, create, answer } = setup();
     create("a", "10:00", {}, "2026-12-22");

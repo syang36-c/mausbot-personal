@@ -5,7 +5,7 @@ import { durableTransaction } from "../message-db.ts";
 import { escapeNotes } from "../peer-provenance.ts";
 import type { Message } from "../store.ts";
 import { TODO_READ_ONLY_PROMPT, TODO_RULES_PROMPT, type PromptPart } from "../system-prompt.ts";
-import { currentTimeZone } from "../time-zone.ts";
+import { personTimeZone } from "../time-zone.ts";
 import { dayName } from "./check-when.ts";
 import { openCards } from "./gate.ts";
 import { addDays, localWall } from "./rings.ts";
@@ -105,7 +105,7 @@ export function todoPromptParts(look: boolean, mounted: boolean, turn: { threadI
   });
   shownSeqs.set(turn.threadId, { generation: turn.generation, seq: read.seq });
   const card = turn.messages().findLast((message) => message.kind === "todo")?.todo;
-  const list = todoContext({ rows: read.rows, now, zone: currentTimeZone(), lastCard: { shown: card?.items.flatMap((item) => item.todoId ?? []) ?? [], changed: read.changed, waiting: read.waiting } });
+  const list = todoContext({ rows: read.rows, now, zone: personTimeZone(), lastCard: { shown: card?.items.flatMap((item) => item.todoId ?? []) ?? [], changed: read.changed, waiting: read.waiting } });
   return [
     { id: "todo-rules", label: "To-do rules", text: `\n\n${mounted ? TODO_RULES_PROMPT : TODO_READ_ONLY_PROMPT}` },
     { id: "todos", label: "To-dos", text: `\n\n${list}` },

@@ -43,6 +43,8 @@ function ringOne(db: DatabaseSync, ring: DueRing, now: number): boolean {
     ringEvent(db, ring.todo_id, ring.id, now);
     return true;
   }
+  // A newer ring of the same to-do, read in the same page, has taken its place.
+  if (ring.state === "ringing" && !db.prepare("SELECT 1 FROM todo_rings WHERE id = ? AND state = 'ringing'").get(ring.id)) return false;
   // Sounds slept through are one sound.
   const sounds = todo.state === "missed" ? [0] : soundsFor(todo, ring);
   const attempt = sounds.filter((minutes) => ring.due_at + minutes * MINUTE <= now).length;
@@ -53,11 +55,8 @@ function ringOne(db: DatabaseSync, ring: DueRing, now: number): boolean {
     return false;
   }
   db.prepare("UPDATE todo_rings SET state = 'ringing', attempt = ?, next_at = ?, sent_at = ?, updated_at = ? WHERE id = ?").run(attempt, next, now, now, ring.id);
-  // A new round takes the place of the one before it, and of an earlier day's snooze.
-  if (todo.insist) {
-    db.prepare(`UPDATE todo_rings SET state = 'void', answer = 'replaced', next_at = NULL, updated_at = ?1 WHERE todo_id = ?2 AND state = 'ringing'
-      AND ((def = ?3 AND substr(wall, 12) = substr(?4, 12) AND wall < ?4) OR (kind = 'snooze' AND substr(wall, 1, 10) < substr(?4, 1, 10)))`).run(now, ring.todo_id, ring.def, ring.wall);
-  }
+  // One to-do rings as one row: its newest ring takes the place of whichever was still up.
+  db.prepare("UPDATE todo_rings SET state = 'void', answer = 'replaced', next_at = NULL, updated_at = ? WHERE todo_id = ? AND state = 'ringing' AND id <> ? AND due_at <= ?").run(now, ring.todo_id, ring.id, ring.due_at);
   // Of a series' missed occurrences only the latest stays on screen, and the next ring takes its place.
   if (todo.seriesId) {
     db.prepare(`UPDATE todo_rings SET state = 'void', answer = 'replaced', next_at = NULL, updated_at = ? WHERE state = 'ringing' AND due_at < ?

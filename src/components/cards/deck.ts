@@ -3,9 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { InboxView } from "../../../shared/inbox";
-import { openChoice, type PendingCard } from "../../../shared/cards";
+import { openChoice, type CardBlock, type CardKind, type PendingCard } from "../../../shared/cards";
 import { branchPath } from "../../../shared/conversation-branch";
-import type { TodoReportBlock } from "../../../shared/todo";
 import { composeMessage } from "@/lib/composer-attachments";
 import { citationAttachment } from "@/lib/citations";
 import { listenLiveFrames } from "@/lib/live-events";
@@ -23,12 +22,12 @@ import type { CardResponse } from "@/lib/card-answer";
 
 export interface DeckItem {
   id: string;
-  look: "learn" | "act";
+  look: CardKind;
   from: string;
   botId: string;
   threadId: string;
   title: string;
-  blocks: TodoReportBlock[];
+  blocks: CardBlock[];
   at: number;
   /** Answers a tap gives: words for the bot, an ask's own answer, or the start of words they finish (`fill`). */
   picks: Array<{ label: string; answer?: CardResponse; fill?: string }>;
@@ -37,7 +36,7 @@ export interface DeckItem {
   requestId?: string;
 }
 
-const wordsOf = (block: TodoReportBlock) => block.parts.map((part) => (part.href && part.href !== part.text ? `${part.text} (${part.href})` : part.text)).join("");
+const wordsOf = (block: CardBlock) => block.parts.map((part) => (part.href && part.href !== part.text ? `${part.text} (${part.href})` : part.text)).join("");
 export const plainText = (item: Pick<DeckItem, "blocks">): string => item.blocks.map(wordsOf).join("\n\n");
 
 /** "Keep: <for what>" is an answer they have to finish. */
@@ -79,7 +78,7 @@ function useAsks(): DeckItem[] {
   return useMemo(() => askItems(view), [view]);
 }
 
-/** Everything waiting now: asks first, then what needs them, then learning, each newest first. Null until read. */
+/** Everything waiting now: asks first, then what needs them, learning and news, each newest first. Null until read. */
 export function useDeckItems(): DeckItem[] | null {
   const view = useCards(), asks = useAsks();
   const [now, setNow] = useState(Date.now);
@@ -228,11 +227,8 @@ export function useTalkModel(botId: string, threadId: string, open: () => Promis
 export const answerAsk = (item: DeckItem, answer: CardResponse) =>
   api(`/api/threads/${encodeURIComponent(item.threadId)}/respond`, { method: "POST", body: JSON.stringify({ requestId: item.requestId, ...answer }) });
 
-/** Whether every page the card links to is already in the knowledge base, told by the folders the pages are in. */
-export const guessAlreadyKept = (item: DeckItem) => {
-  const links = item.blocks.flatMap((block) => block.parts.flatMap((part) => part.href ?? []));
-  return links.length > 0 && links.every((href) => /^file:.*\/kb\/wiki\/[^/]+\.md$/.test(href));
-};
+/** Whether the card is about a page the knowledge base already has, told by the folder of a page it links to. */
+export const guessAlreadyKept = (item: DeckItem) => item.blocks.some((block) => block.parts.some((part) => /^file:.*\/kb\/wiki\/[^/]+\.md$/.test(part.href ?? "")));
 
 /** Gives the card, with who said it and when, to the knowledge base's steward to file; its links are kept. */
 export const saveToKb = (item: DeckItem) => api(`/api/kb/inbox?name=${encodeURIComponent(`${item.title.replace(/[\\/:*?"<>|\n]+/g, " ").trim().slice(0, 80) || "card"}.md`)}`,

@@ -27,6 +27,16 @@ export function currentTimeZone(env: NodeJS.ProcessEnv = process.env): string {
   return knownTimeZone(env.TZ) ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
 }
 
+let configured: () => string | undefined = () => undefined, person: { from?: string; zone: string | null } = { zone: null };
+/** Where to read `config.json` `personTimeZone`, for a person whose computer's clock runs in another zone than theirs. */
+export const usePersonTimeZone = (read: typeof configured): void => { configured = read; };
+/** The zone the person's own days and times are in: their to-dos, reminders and cards. */
+export function personTimeZone(): string {
+  const from = configured();
+  if (from !== person.from) person = { from, zone: knownTimeZone(from) };
+  return person.zone ?? currentTimeZone();
+}
+
 /** At start, before any routine runs: the zone the owner's app last gave. Assigning process.env.TZ moves Node's clock,
  * and every engine, shell and browser started after it inherits the zone. */
 export function adoptSavedTimeZone(dataDir: string, env: NodeJS.ProcessEnv = process.env): string | null {

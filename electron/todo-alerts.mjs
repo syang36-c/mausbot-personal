@@ -140,8 +140,8 @@ export function createTodoAlertsPanel({
     const { title, buttons } = row.alert;
     if (action === "done" || action === "backfill") return t("native.todo.done", { title });
     if (action === "snooze10" || action === "snooze60") {
-      const at = new Date(now() + COMMANDS[action][1].minutes * 60_000);
-      return t("native.todo.snoozed", { time: `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` });
+      const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: row.source.zone }).format(now() + COMMANDS[action][1].minutes * 60_000);
+      return t("native.todo.snoozed", { time });
     }
     if (action === "tomorrow") return t("native.todo.tomorrow", { label: buttons.find((button) => button.action === action).label });
     if (action === "skip") return t("native.todo.skipped", { title });
@@ -236,7 +236,7 @@ export function createTodoAlertsPanel({
     }
     if (!data.older) source.olderDone = false;
     const older = source.olderDone ? 0 : data.older, missed = older > 0 && !source.older;
-    Object.assign(source, { epoch: data.epoch, seq: data.seq, request: ask, hideContent: data.hideContent, older, halted: undefined });
+    Object.assign(source, { epoch: data.epoch, seq: data.seq, request: ask, hideContent: data.hideContent, zone: data.zone, older, halted: undefined });
     if (data.halted && prefs.todoHaltedEpoch() !== data.epoch) {
       if (data.halted.count) source.halted = data.halted;
       else {

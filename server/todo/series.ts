@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { nextDate, weekdayOf, type Rule } from "../../shared/todo-rule.ts";
 import type { TodoOp } from "../../shared/todo.ts";
-import { currentTimeZone } from "../time-zone.ts";
+import { personTimeZone } from "../time-zone.ts";
 import { occurrenceId, parseRule, uuid5 } from "./recurrence.ts";
 import { addDays, enters, localWall, nextOf, occurrenceFields } from "./rings.ts";
 import { deleteTodo, insertSeries, readList, readLiveSeries, readOccurrences, readSteps, updateSeries, type SeriesRow, type TodoRow } from "./rows.ts";
@@ -83,7 +83,7 @@ export function followUp(tx: Tx, op: TodoOp, series: SeriesRow, row: TodoRow, fr
   const all = readOccurrences(tx.db, series.id);
   if (series.endedAt !== null || all.some((each) => each.state === "open" && each.deletedAt === null)) return;
   const rule = parseRule(series.rule)!;
-  const anchor = rule.basis === "done" ? localWall(row.closedAt ?? op.at, currentTimeZone()).slice(0, 10) : row.occurrenceDate!;
+  const anchor = rule.basis === "done" ? localWall(row.closedAt ?? op.at, personTimeZone()).slice(0, 10) : row.occurrenceDate!;
   const taken = new Set(all.map((each) => each.occurrenceDate));
   // Counted from the day done, a jump lands on the very day asked for.
   let date = rule.basis === "done" && from ? from : nextDate(rule, anchor, from ?? today(tx));

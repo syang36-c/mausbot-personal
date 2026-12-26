@@ -55,7 +55,7 @@ export function buildNotification(
   bot: Omit<NotifyBot, "threadId"> & { threadId?: string },
   threadId: string,
   detail: string,
-  extra?: { avatarUrl?: string; group?: { id: string; name: string }; site?: string; label?: string; app?: string; handoff?: boolean; routine?: boolean; pushLine?: string; todo?: boolean },
+  extra?: { avatarUrl?: string; group?: { id: string; name: string }; site?: string; label?: string; app?: string; handoff?: boolean; routine?: boolean; pushLine?: string },
 ): Notification | null {
   if (bot.notifications === false && kind !== "reminder") return null;
 
@@ -74,9 +74,8 @@ export function buildNotification(
   const notification: Notification = { kind, botId: bot.id, botName: bot.name, threadId, title, body };
   if (extra?.avatarUrl) notification.avatarUrl = extra.avatarUrl;
   if (extra?.group) notification.groupId = extra.group.id;
-  if (extra?.routine && (kind === "done" || kind === "reminder")) notification.routine = true;
+  if (extra?.routine && kind === "done") notification.routine = true;
   if (extra?.pushLine && kind === "done") notification.pushLine = extra.pushLine;
-  if (extra?.todo) notification.todo = true;
   return notification;
 }
 

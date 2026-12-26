@@ -11,7 +11,7 @@ import { CardsEntry } from "./CardsEntry";
 afterEach(() => { vi.unstubAllGlobals(); delete (window as { ogb?: unknown }).ogb; });
 
 it("is there with no card waiting, and brings the desktop's card up", async () => {
-  const view: CardsView = { cards: [], reports: {} };
+  const view: CardsView = { cards: [], reports: {}, zone: "UTC" };
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(view), { headers: { "content-type": "application/json" } })));
   const open = vi.fn();
   (window as { ogb?: unknown }).ogb = { cards: { open } };

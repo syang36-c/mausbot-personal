@@ -21,7 +21,7 @@ const row = (threadId: string, message: { id: string; [field: string]: unknown }
 let view: CardsView, threads: Record<string, any[]>, refuse: boolean, posts: Array<{ url: string; body: any }>, host: HTMLDivElement, root: Root;
 
 beforeEach(async () => {
-  view = { cards: [card("act", { kind: "act", choices: ["Keep", "Drop"] }), card("one"), card("two")], reports: {} };
+  view = { cards: [card("act", { kind: "act", choices: ["Keep", "Drop"] }), card("one"), card("two")], reports: {}, zone: "Asia/Hong_Kong" };
   threads = {};
   refuse = false;
   posts = [];
@@ -52,20 +52,23 @@ const live = async (...frames: unknown[]) => { await act(async () => { for (cons
 const says = (threadId: string, id: string, text: string) => ({ kind: "message", threadId, message: row(threadId, { id, role: "bot", kind: "text", text }) });
 const doing = (threadId: string, task: object) => ({ kind: "bot", tasksPartial: true, bot: { ...bot, tasks: [{ threadId, ...task }] } });
 const type = async (words: string) => { const box = face().querySelector("textarea")!; await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, words); box.dispatchEvent(new Event("input", { bubbles: true })); }); };
-const turnTo = async (name: string) => { while (title() !== name) await press(t("cards.next")); };
+const turnTo = async (name: string) => { await press(t(`cards.tab.${view.cards.find((one) => one.title === name)!.kind}`)); while (title() !== name) await press(t("cards.next")); };
+const tabs = () => [...face().querySelectorAll("[role=tab]")].map((one) => one.textContent);
+const offers = () => [...face().querySelectorAll(".pc-acts > button")].map((one) => one.textContent);
 const bubbles = () => [...face().querySelectorAll(".pc-me, .pc-bot")].map((one) => one.textContent);
 const again = async (key: string) => { await act(async () => root.render(createElement(CardDeck, { key }))); await settle(); };
 const press = async (label: string) => { await act(async () => [...face().querySelectorAll("button")].find((one) => one.textContent!.startsWith(label) || one.title === label)!.click()); await settle(); };
 
 it("goes through the cards one at a time, and Done is sent only when pressed", async () => {
   expect(title()).toBe("Card act");
-  await press(t("cards.next"));
+  expect(tabs()).toEqual([`${t("cards.tab.act")}1`, t("cards.tab.learn")]);
+  await press(t("cards.tab.learn"));
   expect(title()).toBe("Card one");
   expect(face().querySelector(".pc-lead b")!.textContent).toBe("What for: ");
   expect(face().querySelector(".pc-lead")!.textContent).toBe("What for: code");
   expect(face().querySelector(".pc-src")!.textContent).toBe("example.com");
   expect(posts).toEqual([]);
-  await press(t("cards.read"));
+  await press(t("cards.away"));
   expect(posts).toEqual([{ url: "/api/cards/one", body: { action: "done" } }]);
   expect(title()).toBe("Card two");
 });
@@ -77,18 +80,35 @@ it("brings a card back when the server refuses the press", async () => {
   expect(face().querySelector(".pc-note")!.textContent).toBe(t("cards.failed"));
 });
 
-it("puts a card off until the time picked", async () => {
-  await press(t("cards.later"));
-  await press(t("cards.tomorrow"));
-  const until = new Date(posts[0]!.body.until);
-  expect(posts[0]).toMatchObject({ url: "/api/cards/act", body: { action: "later" } });
-  expect([until.getHours(), until.getDate()]).toEqual([9, new Date(Date.now() + 86_400_000).getDate()]);
-  expect(title()).toBe("Card one");
+it("keeps what to do, what to learn and the news apart, each with its own buttons", async () => {
+  view = { ...view, cards: [...view.cards, card("day", { kind: "news", blocks: [{ kind: "heading", parts: [{ text: "1. Quota" }] }, { kind: "links", parts: [{ text: "原文 · X", href: "https://x.com/a" }] }] })] };
+  await again("three");
+  expect(tabs()).toEqual([`${t("cards.tab.act")}1`, t("cards.tab.learn"), t("cards.tab.news")]);
+  await turnTo("Card act");
+  expect(offers()).toEqual([t("cards.done"), t("cards.todo"), t("cards.drop")]);
+  await turnTo("Card two");
+  expect(offers()).toEqual([t("cards.away"), t("cards.save"), t("cards.todo")]);
+  await turnTo("Card day");
+  expect(offers()).toEqual([t("cards.away")]);
+  expect(face().querySelector(".pc-links a")!.getAttribute("href")).toBe("https://x.com/a");
+  await press(t("cards.away"));
+  expect(posts.at(-1)).toEqual({ url: "/api/cards/day", body: { action: "done" } });
+  expect(title(), "the first tab that has any").toBe("Card act");
+});
+
+it("turns a card into a to-do for a day of the person's own zone", async () => {
+  vi.useFakeTimers({ now: new Date("2026-12-27T17:00:00Z"), toFake: ["Date"] });
+  await again("day");
+  await turnTo("Card act");
+  await press(t("cards.todo"));
+  await press(t("cards.today"));
+  vi.useRealTimers();
+  expect(posts[0]!.body.ops[0].fields).toMatchObject({ title: "Card act", planDate: "2026-12-28" });
 });
 
 it("sends a choice with the card it is about, in the card's own conversation, and offers it no more", async () => {
   // The page keeps its list between openings, so an earlier test's may still be in front.
-  while (title() !== "Card act") await press(t("cards.previous"));
+  await turnTo("Card act");
   const answer = async (undo: boolean) => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     act(() => [...face().querySelectorAll<HTMLButtonElement>(".pc-picks button")].find((one) => one.textContent === "Keep")!.click());
@@ -111,7 +131,7 @@ it("sends a choice with the card it is about, in the card's own conversation, an
 });
 
 it("takes the model to answer about a card with, for that card alone", async () => {
-  while (title() !== "Card one") await press(t("cards.next"));
+  await turnTo("Card one");
   const model = face().querySelector<HTMLSelectElement>(".pc-model select")!;
   expect(face().querySelector(".pc-model span")!.textContent).toContain("High");
   await act(async () => { model.value = JSON.stringify(["a1", JSON.stringify(["g", "low"])]); model.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -155,7 +175,7 @@ it("keeps each card's talk to itself, though both came from one chat", async () 
 it("reads the talk back from the server, and still offers the answers until one is given", async () => {
   row("talk-act", { id: "u1", role: "user", kind: "text", text: "What is this?" });
   row("talk-act", { id: "r1", role: "bot", kind: "text", text: "A plugin." });
-  view = { cards: [card("act", { kind: "act", choices: ["Keep", "Drop"], talkThreadId: "talk-act" })], reports: {} };
+  view = { cards: [card("act", { kind: "act", choices: ["Keep", "Drop"], talkThreadId: "talk-act" })], reports: {}, zone: "Asia/Hong_Kong" };
   await again("reopened");
   await settle();
   expect(bubbles()).toEqual(["What is this?", "A plugin."]);
@@ -180,7 +200,7 @@ it("sends words in the order they were said, the card with the first alone, and 
 it("does not stay at work when an older reading ends after the frames it missed", async () => {
   const real = fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>;
   let late: (() => void) | undefined;
-  view = { cards: [card("late", { talkThreadId: "talk-late" })], reports: {} };
+  view = { cards: [card("late", { talkThreadId: "talk-late" })], reports: {}, zone: "Asia/Hong_Kong" };
   const task = (busy: boolean) => reply({ bot: { ...bot, tasks: [{ threadId: "talk-late", busy, activity: busy ? "working" : "idle" }] } });
   row("talk-late", { id: "u1", role: "user", kind: "text", text: "Go" });
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (url.startsWith("/api/bots/b1?") ? late ? Promise.resolve(task(false)) : new Promise<Response>((done) => { late = () => done(task(true)); }) : real(url, init)));
@@ -222,42 +242,41 @@ it("leaves the talk where they scrolled it to", async () => {
   at.mockRestore();
 });
 
-it("deletes a card, and Undo brings it back", async () => {
-  while (title() !== "Card two") await press(t("cards.next"));
-  await press(t("common.delete"));
-  expect(posts).toEqual([{ url: "/api/cards/two", body: { action: "deleted" } }]);
-  expect(title()).not.toBe("Card two");
+it("puts away what they will not do, and Undo brings it back", async () => {
+  await turnTo("Card act");
+  await press(t("cards.drop"));
+  expect(posts).toEqual([{ url: "/api/cards/act", body: { action: "deleted" } }]);
+  expect(title()).not.toBe("Card act");
   await press(t("cards.undo"));
-  expect(posts.at(-1)).toEqual({ url: "/api/cards/two", body: { action: "reopen" } });
-  expect(title()).toBe("Card two");
+  expect(posts.at(-1)).toEqual({ url: "/api/cards/act", body: { action: "reopen" } });
+  expect(title()).toBe("Card act");
 });
 
-it("offers no saving of a page the knowledge base already has, and does when a link leads elsewhere", async () => {
+it("offers no saving of a page the knowledge base already has, whatever else it links to", async () => {
   const page = { text: "Page", href: "file:///mnt/c/Users/me/kb/wiki/page.md" }, outside = { text: "Paper", href: "https://www.example.com/a" };
-  view = { ...view, cards: [card("kept", { blocks: [{ kind: "text", parts: [page] }] }), card("new", { blocks: [{ kind: "text", parts: [page, outside] }] })] };
+  view = { ...view, cards: [card("kept", { blocks: [{ kind: "text", parts: [page] }] }), card("new", { blocks: [{ kind: "text", parts: [outside] }] }), card("both", { blocks: [{ kind: "text", parts: [page, outside] }] })] };
   await again("kept");
-  const offers = () => [...face().querySelectorAll(".pc-acts button")].map((one) => one.textContent).includes(t("cards.save"));
-  await turnTo("Card kept");
-  expect(offers()).toBe(false);
-  await turnTo("Card new");
-  expect(offers()).toBe(true);
+  for (const [name, saves] of [["kept", false], ["new", true], ["both", false]] as const) {
+    await turnTo(`Card ${name}`);
+    expect(offers().includes(t("cards.save")), name).toBe(saves);
+  }
 });
 
 it("opens a file its report links to", async () => {
-  view = { cards: [card("file", { kind: "act", blocks: [{ kind: "text", parts: [{ text: "a.md", href: "file:///kb/a.md" }] }] })], reports: {} };
+  view = { cards: [card("file", { kind: "act", blocks: [{ kind: "text", parts: [{ text: "a.md", href: "file:///kb/a.md" }] }] })], reports: {}, zone: "Asia/Hong_Kong" };
   await act(async () => root.render(createElement(CardDeck, { key: "file" })));
   await settle();
-  while (title() !== "Card file") await press(t("cards.previous"));
+  await turnTo("Card file");
   await act(async () => face().querySelector<HTMLElement>("[data-workspace-file-link]")!.click());
   await settle();
   expect(posts[0]).toMatchObject({ url: "/api/external-agents/fs/resolve", body: { rawRef: "file:///kb/a.md", threadId: "t1" } });
 });
 
 it("starts the words of an answer they have to finish, and sends nothing yet", async () => {
-  view = { cards: [card("open", { kind: "act", choices: ["Keep: <for what>", "Drop"] })], reports: {} };
+  view = { cards: [card("open", { kind: "act", choices: ["Keep: <for what>", "Drop"] })], reports: {}, zone: "Asia/Hong_Kong" };
   await act(async () => root.render(createElement(CardDeck, { key: "again" })));
   await settle();
-  while (title() !== "Card open") await press(t("cards.previous"));
+  await turnTo("Card open");
   await press("Keep…");
   expect(face().querySelector("textarea")!.value).toBe("Keep: ");
   expect(document.activeElement).toBe(face().querySelector("textarea"));

@@ -2,7 +2,7 @@
 // where the cards are (the desktop's own window, or a panel in the app).
 import { useEffect, useSyncExternalStore } from "react";
 
-import { LEARN_DAYS, type CardChange, type CardsPlace, type CardsView, type CardTarget } from "../../shared/cards";
+import { CARD_DAYS, type CardChange, type CardsPlace, type CardsView, type CardTarget } from "../../shared/cards";
 import { listenLiveFrames } from "@/lib/live-events";
 import { api } from "./api";
 
@@ -43,9 +43,9 @@ export const useCards = (): CardsView | null => useSyncExternalStore(watch, list
 export const pressCard = (id: string, change: CardChange): Promise<void> =>
   read(() => api<CardsView>(`/api/cards/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(change) }));
 
-/** Open now: not put off, and learning not yet folded away. */
+/** Still up: what is to be learned and news go by themselves. */
 export const waitsNow = (card: CardsView["cards"][number], now: number): boolean =>
-  (card.showAt ?? 0) <= now && (card.kind !== "learn" || Math.max(card.createdAt, card.showAt ?? 0) > now - LEARN_DAYS * 86_400_000);
+  card.createdAt > now - CARD_DAYS[card.kind] * 86_400_000;
 
 /** With no window of their own (a browser), the cards are a panel that opens and closes. */
 export type Place = CardsPlace | { where: "closed"; pinned: false };

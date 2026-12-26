@@ -5,10 +5,9 @@ import { durableTransaction } from "../message-db.ts";
 import { serverLine } from "../server-lines.ts";
 import type { createTodos } from "./apply.ts";
 import type { PendingCard } from "./gate.ts";
-import { reportBlocks } from "./reports.ts";
 import { parseRule } from "./recurrence.ts";
 import { addDays, localWall, nextOf, pausedUntil, tomorrowSlot } from "./rings.ts";
-import { initMeta, missedLongAgo, readMeta, readSeries, readSteps, readTodo, sourceMessage } from "./rows.ts";
+import { initMeta, missedLongAgo, readMeta, readSeries, readSteps, readTodo } from "./rows.ts";
 
 export interface TodoAlertsDeps {
   todos: ReturnType<typeof createTodos>;
@@ -20,7 +19,7 @@ export interface TodoAlertsDeps {
   desktop?: (message: TodoDesktopAsk | { type: "todo.alerts"; data: TodoAlerts }) => void;
   stream?: (frame: { kind: "todo.alerts"; data: TodoAlerts }) => void;
   /** A ring new to this run: phone apps that do not draw to-dos are told by a `reminder` notification. */
-  remind?: (threadId: string, title: string, fromReport: boolean) => void;
+  remind?: (threadId: string, title: string) => void;
 }
 
 const ASK_AHEAD_MS = 20_000;
@@ -68,11 +67,11 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream, 
         // Where the next one comes by then, "tomorrow" would only run into it.
         const series = todo.seriesId ? readSeries(db, todo.seriesId) : null;
         const next = series && parseRule(series.rule)!.basis === "schedule" ? nextOf(series, todo.occurrenceDate!, today) : null;
-        const messageId = sourceMessage(db, todo);
+        const messageId = todo.source.message_id;
         return [{
           id: ring.id, attempt: ring.attempt, todoId: todo.id,
           ...(ring.series_id ? { seriesId: ring.series_id } : {}), ...(ring.occurrence_date ? { occurrenceDate: ring.occurrence_date } : {}),
-          title: todo.title, ...(step ? { step } : {}), ...(todo.sourceKey?.startsWith("report:") && todo.note ? { report: reportBlocks(todo.note) } : {}), dueAt: ring.due_at, when: when(ring.due_at), loud: todo.loud, insist: todo.insist, once: todo.once,
+          title: todo.title, ...(step ? { step } : {}), dueAt: ring.due_at, when: when(ring.due_at), loud: todo.loud, insist: todo.insist, once: todo.once,
           shownBefore: (ring.shown_attempt ?? 0) >= ring.attempt, missed,
           buttons: missed ? [{ action: "backfill", label: say("server.todo.backfill") }, { action: "close", label: say("server.todo.close") }] : [
             { action: "done", label: say("server.todo.done") },
@@ -88,7 +87,7 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream, 
       });
       return {
         kind: "todo.alerts", epoch: String(readMeta(db, "epoch")), seq: Number(readMeta(db, "seq") ?? 0),
-        hideContent: !!pausedUntil(db, "hide_content_until", at, mine), older, ...(halted ? { halted } : {}), alerts, yields: [], notices: confirmNotices(db),
+        hideContent: !!pausedUntil(db, "hide_content_until", at, mine), older, zone: mine, ...(halted ? { halted } : {}), alerts, yields: [], notices: confirmNotices(db),
       };
     });
   }
@@ -104,7 +103,7 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream, 
       keys.add(key);
       if (!alert.shownBefore && !reminded.has(alert.id) && alert.open.threadId) {
         reminded.add(alert.id);
-        remind?.(alert.open.threadId, data.hideContent ? "…" : alert.title, durableTransaction((db) => readTodo(db, alert.todoId)?.sourceKey?.startsWith("report:")) === true);
+        remind?.(alert.open.threadId, data.hideContent ? "…" : alert.title);
       }
       if (desktop && !alert.shownBefore && !awaiting.has(key)) awaiting.set(key, { at: now() + SHOWN_WAIT_MS, resent: false, ringId: alert.id, todoId: alert.todoId });
     }

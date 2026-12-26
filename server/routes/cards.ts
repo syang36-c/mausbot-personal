@@ -4,15 +4,12 @@ import { z } from "zod";
 
 import type { PendingCard } from "../../shared/cards.ts";
 import type { TodoTurn } from "./todo-tool.ts";
-import { cardBlocks } from "../todo/reports.ts";
+import { cardBlocks } from "../cards/blocks.ts";
 import type { createCards } from "../cards/store.ts";
 import { ownerOrAdmin } from "../request-auth.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 
-const changeSchema = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.enum(["done", "todo", "deleted", "reopen", "saved"]) }),
-  z.strictObject({ action: z.literal("later"), until: z.int().positive() }),
-]);
+const changeSchema = z.strictObject({ action: z.enum(["done", "todo", "deleted", "reopen"]) });
 
 /** `openTalk`: a new conversation with the card's bot, null when that bot is gone. */
 export function createCardRoutes({ cards, teamCloud, openTalk }: { cards: Pick<ReturnType<typeof createCards>, "view" | "change" | "card" | "talkIn">; teamCloud: boolean; openTalk(card: PendingCard): string | null }): RouteHandler {

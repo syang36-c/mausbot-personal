@@ -5,11 +5,11 @@ import { z } from "zod";
 import type { TodoCard, TodoCardOutcome, TodoOp, TodoOpsRequest, TodoOpResult, TodoSync } from "../../shared/todo.ts";
 import { durableTransaction, prepared, withCommandReceipt } from "../message-db.ts";
 import type { Store } from "../store.ts";
-import { currentTimeZone } from "../time-zone.ts";
+import { personTimeZone } from "../time-zone.ts";
 import { cardKey, cardOpId, decide, held, holdCard, keptRows, oldCards, TIMES, pendingCard, sameTitle, type PendingCard } from "./gate.ts";
 import { parseRule } from "./recurrence.ts";
 import { addDays, localWall, nextOf, pausedUntil, planRings, syncRings, tomorrowSlot, waitingRings, wallInstant } from "./rings.ts";
-import { answerMissed, changedAfter, changedWithParent, endedWith, eraseTodo, initMeta, insertEvent, insertTodo, isPurged, personChangedSince, readBatch, readHistory, readMeta, readPast, readPurged, readTodos, readSteps, readTodo, insertRing, readRing, updateRing, updateTodo, voidSnoozes, valueAfter, writeMeta, readLiveSeries, readOccurrences, readAllSeries, readSeries, insertList, readFiled, readList, readLists, updateList, type ListRow, type RingRow, type SeriesRow, type TodoRow, sourceMessage } from "./rows.ts";
+import { answerMissed, changedAfter, changedWithParent, endedWith, eraseTodo, initMeta, insertEvent, insertTodo, isPurged, personChangedSince, readBatch, readHistory, readMeta, readPast, readPurged, readTodos, readSteps, readTodo, insertRing, readRing, updateRing, updateTodo, voidSnoozes, valueAfter, writeMeta, readLiveSeries, readOccurrences, readAllSeries, readSeries, insertList, readFiled, readList, readLists, updateList, type ListRow, type RingRow, type SeriesRow, type TodoRow } from "./rows.ts";
 import { changeSeries, followed, followUp, handOverSeries, newSeries, restart, resume, ruleFrom, seriesFields, templateOf, withdraw } from "./series.ts";
 import { addRow, change, checkHorizon, close, diff, DUE, PLAN, record, Refused, RESCHEDULES, same, today, todoFields, type TodoContext, type Tx } from "./tx.ts";
 
@@ -280,7 +280,7 @@ function move(tx: Tx, op: TodoOp, row: TodoRow, kind: keyof typeof MOVES): TodoO
   // The day it was done, when that is not today.
   const doneOn = kind === "done" ? z.object({ doneOn: z.iso.date() }).safeParse(op.fields).data?.doneOn : undefined;
   if (doneOn && doneOn > today(tx)) throw new Refused("invalid");
-  const closedAt = doneOn && doneOn < today(tx) ? wallInstant(`${doneOn}T12:00`, currentTimeZone()) : op.at;
+  const closedAt = doneOn && doneOn < today(tx) ? wallInstant(`${doneOn}T12:00`, personTimeZone()) : op.at;
   if (row.state === to) return "already";
   if (!(from as readonly string[]).includes(row.state) || (row.state === "dismissed" && !row.once)) return "ignored";
   checkStale(tx, op, row, ["state"]);
@@ -508,7 +508,7 @@ function ringAnswer(tx: Tx, op: TodoOp, row: TodoRow, ring: RingRow): TodoOpResu
     voidSnoozes(tx.db, row.id, "replaced", tx.now);
     insertRing(tx.db, {
       id: op.opId, todoId: row.id, seriesId: row.seriesId, occurrenceDate: row.occurrenceDate, kind: "snooze", def: `snooze:${op.opId}`,
-      wall: localWall(dueAt, currentTimeZone()), dueAt, state: "waiting", nextAt: dueAt, createdAt: tx.now, updatedAt: tx.now,
+      wall: localWall(dueAt, personTimeZone()), dueAt, state: "waiting", nextAt: dueAt, createdAt: tx.now, updatedAt: tx.now,
     });
   }
   const undoable = op.kind === "snooze";
@@ -519,7 +519,7 @@ function ringAnswer(tx: Tx, op: TodoOp, row: TodoRow, ring: RingRow): TodoOpResu
 /** "Tomorrow": from a ring it takes a time with it, from a list only the date moves. */
 function tomorrow(tx: Tx, op: TodoOp, row: TodoRow, ring: RingRow | null, newId: () => string): TodoOpResult["status"] {
   if (row.state !== "open" || (ring && !live(ring))) return "ignored";
-  const zone = currentTimeZone();
+  const zone = personTimeZone();
   if (!ring) return set(tx, { ...op, fields: { planDate: addDays(localWall(op.at, zone).slice(0, 10), 1), scope: "this" } }, row, newId);
   const { planDate, planTime } = tomorrowSlot(row, op.at, zone);
   // Reminders of its own that name no moment on the new day would leave it silent.
@@ -703,7 +703,7 @@ export function createTodos({ store, now, newId, changed, applied }: { store: St
       tx.db.exec("ROLLBACK TO gate");
       tx.db.exec("RELEASE gate");
     }
-    const card = holdCard(tx.db, ops, tx.context, decision.reason, after, tx.now, currentTimeZone());
+    const card = holdCard(tx.db, ops, tx.context, decision.reason, after, tx.now, personTimeZone());
     return { result: held(tx.db, ops, decision.reason), card };
   }
 
@@ -741,7 +741,7 @@ export function createTodos({ store, now, newId, changed, applied }: { store: St
         if (stopped) return { result: stopped.result, messages: stopped.card ? [message({ threadId: context.threadId!, ...stopped.card })] : [] };
         const result = ops.flatMap((op) => once(tx, op));
         seq = tx.seq;
-        if (seq !== undefined) syncRings(db, tx.now, currentTimeZone());
+        if (seq !== undefined) syncRings(db, tx.now, personTimeZone());
         const card = tx.rows.size ? context.card?.(result, [...tx.rows.values()]) : null;
         const patches = outcomes(tx.settled);
         carded = patches.length > 0;
@@ -814,11 +814,11 @@ export function createTodos({ store, now, newId, changed, applied }: { store: St
         const current = String(readMeta(db, "epoch"));
         const seq = Number(readMeta(db, "seq") ?? 0);
         const from = since !== undefined && epoch === current && since <= seq ? since : null;
-        const until = (key: "rings_paused_until" | "hide_content_until") => pausedUntil(db, key, now(), currentTimeZone()) ?? undefined;
+        const until = (key: "rings_paused_until" | "hide_content_until") => pausedUntil(db, key, now(), personTimeZone()) ?? undefined;
         const ringsPausedUntil = until("rings_paused_until"), halted = readMeta(db, "alerts_halted") === true;
         return {
-          epoch: current, seq, full: from === null, personZone: currentTimeZone(), serverNow: now(),
-          todos: readTodos(db, from).map((row) => (row.state === "open" && row.sourceKey ? { ...row, source: { ...row.source, message_id: sourceMessage(db, row) } } : row)), series: readAllSeries(db), lists: readLists(db), deleted: readPurged(db, from),
+          epoch: current, seq, full: from === null, personZone: personTimeZone(), serverNow: now(),
+          todos: readTodos(db, from), series: readAllSeries(db), lists: readLists(db), deleted: readPurged(db, from),
           rings: halted ? [] : waitingRings(db), ringsThrough: "",
           ...(halted ? { ringsHalted: { reason: "restored" as const } } : ringsPausedUntil ? { ringsHalted: { reason: "paused" as const, until: ringsPausedUntil } } : {}),
           settings: { ringsPausedUntil, hideContentUntil: until("hide_content_until") }, stuck: [], daily: { morningStopped: false, wrapupQuiet: false }, phones: [], hints: hints(db),

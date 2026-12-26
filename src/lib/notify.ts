@@ -38,7 +38,7 @@ export function showNotification(
   avatarUrl?: string | null,
   visibleThreadId?: string | null,
 ) {
-  if (typeof Notification === "undefined" || frame.todo) return;
+  if (typeof Notification === "undefined") return;
   const spend = frame.kind === "spend", reminder = frame.kind === "reminder";
   if (!spend && !reminder && document.hasFocus() && visibleThreadId === frame.threadId) return;
   if (Notification.permission !== "granted") return;

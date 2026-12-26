@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import type { TodoCard, TodoCardOutcome, TodoOp, TodoOpResult } from "../../shared/todo.ts";
 import { validZone } from "../host/check-back-time.ts";
-import { currentTimeZone } from "../time-zone.ts";
+import { personTimeZone } from "../time-zone.ts";
 import { localWall } from "./rings.ts";
 import { insertEvent, insertTodo, readSteps, updateTodo, voidSnoozes, type TodoRow } from "./rows.ts";
 
@@ -132,7 +132,7 @@ export function checkHorizon(tx: Tx, ...dates: Array<string | null | undefined>)
   if (dates.some((date) => (date ?? "") > last)) throw new Refused("too_far");
 }
 
-export const today = (tx: Tx) => localWall(tx.now, currentTimeZone()).slice(0, 10);
+export const today = (tx: Tx) => localWall(tx.now, personTimeZone()).slice(0, 10);
 
 /** The row and its place in the history, for one made here or brought back. */
 export function addRow(tx: Tx, op: TodoOp, row: Omit<TodoRow, "no">, undoes?: string): TodoRow {

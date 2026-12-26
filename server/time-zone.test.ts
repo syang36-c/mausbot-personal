@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RoutineManager, type RoutineManagerOptions } from "./routines.ts";
-import { adoptSavedTimeZone, currentTimeZone, knownTimeZone, TIME_ZONE_FILE, useTimeZone } from "./time-zone.ts";
+import { adoptSavedTimeZone, currentTimeZone, knownTimeZone, personTimeZone, usePersonTimeZone, TIME_ZONE_FILE, useTimeZone } from "./time-zone.ts";
 
 const dirs: string[] = [];
 const tempDir = () => {
@@ -83,4 +83,13 @@ describe("the zone a Cloud home tells time in", () => {
     expect(manager(dataDir, () => now).listRoutines().find((routine) => routine.id === daily.id)?.nextRunAt).toBe(Date.parse("2026-10-18T13:05:00Z"));
     expect(routines.rescheduleLocalTimes()).toBe(0);
   });
+});
+
+it("tells the person's own zone where the computer's clock runs in another", () => {
+  vi.stubEnv("TZ", "America/Los_Angeles");
+  expect(personTimeZone()).toBe("America/Los_Angeles");
+  usePersonTimeZone(() => "Asia/Hong_Kong");
+  expect([personTimeZone(), currentTimeZone()]).toEqual(["Asia/Hong_Kong", "America/Los_Angeles"]);
+  usePersonTimeZone(() => "Hong Kong");
+  expect(personTimeZone()).toBe("America/Los_Angeles");
 });

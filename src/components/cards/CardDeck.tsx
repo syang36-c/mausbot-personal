@@ -2,27 +2,29 @@
 // there, or as a panel in the app.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ArrowUp, ArrowUpRight, Check, ChevronLeft, ChevronRight, MessageCircle, Minus, PanelRight, Pin, Sparkles, Square, Undo2 } from "lucide-react";
+import { ArrowUp, ArrowUpRight, Check, ChevronLeft, ChevronRight, GalleryVerticalEnd, MessageCircle, Minus, PanelRight, Pin, Sparkles, Square, Undo2 } from "lucide-react";
 
-import { answersChoice, type CardGrip, type CardWindowBridge } from "../../../shared/cards";
-import type { TodoReportBlock } from "../../../shared/todo";
-import { formatTime } from "@/lib/clock-time";
+import { answersChoice, linesOf, siteOf, type CardBlock, type CardGrip, type CardKind, type CardWindowBridge } from "../../../shared/cards";
 import { splitTranscriptCitations } from "@/lib/citations";
 import { cn } from "@/lib/cn";
-import { intlLocale, t } from "@/lib/i18n";
+import { useCopyFeedback } from "@/lib/copy-text";
+import { activeLocale, intlLocale, t } from "@/lib/i18n";
 import { formatProgressSize, turnNowPhrases } from "@/lib/live-activity";
 import { nowSteps } from "@/lib/now-steps";
 import { randomUuid } from "@/lib/random-uuid";
+import { localizedRelativeTime } from "@/lib/relative-time";
 import { sendsMessage, useSendKey } from "@/lib/send-key";
 import { sendStop } from "@/lib/stop-turn";
 import { submitTodo } from "@/lib/todos";
 import { api } from "@/state/api";
-import { placeCards, pressCard, reachedCardTarget, useCardsBridge, useCardsPlace, useCardTarget } from "@/state/cards";
+import { placeCards, pressCard, reachedCardTarget, useCards, useCardsBridge, useCardsPlace, useCardTarget } from "@/state/cards";
 import { useTurnLive } from "@/state/turn-status";
 import { ChatMarkdown } from "../ChatMarkdown";
+import { CopyFeedbackIcon } from "../CopyFeedbackIcon";
 import { InlineFileCodeChip, WorkspaceFileContext, WorkspaceLocalFileLink } from "../herdr/UniversalFilePreview";
 import { NowCard } from "../NowCard";
 import { TurnPresence } from "../TurnPresence";
+import { addDays, localDay, monthDay, weekday } from "../todos/TodoRescheduleMenu";
 import { answerAsk, guessAlreadyKept, plainText, saveToKb, useDeckItems, useTalkModel, useTalks, type DeckItem, type Talk } from "./deck";
 import "./card.css";
 
@@ -32,18 +34,14 @@ const OUT = "cubic-bezier(.16,1,.3,1)";
 const AWAY = { right: "translate(70%,-8%) rotate(8deg)", down: "translateY(46%) scale(.9)", next: "translateX(-9%)", prev: "translateX(9%)" } as const;
 type Way = keyof typeof AWAY | "back";
 
-type Part = TodoReportBlock["parts"][number];
-const linesOf = (parts: Part[]): Part[][] => parts.reduce<Part[][]>((lines, part) => {
-  part.text.split("\n").forEach((text, at) => { if (at) lines.push([]); if (text) lines.at(-1)!.push({ ...part, text }); });
-  return lines;
-}, [[]]).filter((line) => line.some((part) => part.text.trim()));
+type Part = CardBlock["parts"][number];
 const BARE = /^https?:\/\//;
-const site = (href: string) => href.replace(/^https?:\/\/(www\.)?/, "").replace(/\/.*$/s, "");
+const TABS = { act: "cards.tab.act", learn: "cards.tab.learn", news: "cards.tab.news" } as const satisfies Record<CardKind, string>;
 
 const Piece = ({ part }: { part: Part }) => {
   const text = part.code ? <InlineFileCodeChip>{part.text}</InlineFileCodeChip> : part.strong ? <b>{part.text}</b> : part.text;
   if (part.href?.startsWith("file:")) return <WorkspaceLocalFileLink shownPath={part.href} rawRef={part.href} legacyTitle={part.href}>{part.text}</WorkspaceLocalFileLink>;
-  return part.href ? <a href={part.href} target="_blank" rel="noreferrer" title={part.href}>{BARE.test(part.text) ? site(part.text) : text}</a> : text;
+  return part.href ? <a href={part.href} target="_blank" rel="noreferrer" title={part.href}>{BARE.test(part.text) ? siteOf(part.text) : text}</a> : text;
 };
 
 /** One line: its opening "what it is:" stands bold in it, and a closing bare address stands under it as the source. */
@@ -56,11 +54,24 @@ function Line({ parts, item }: { parts: Part[]; item: boolean }) {
   }).filter((part) => part.text).map((part, at) => <Piece key={at} part={part} />);
   return <>
     {(label || said.length > 0) && <p className={cn("pc-lead", item && !label && "pc-item", item && /^\s*[①-⑳]/.test(parts[0]!.text) && "pc-step")}>{label && <b>{label[0]}</b>}{said}</p>}
-    {source && <a className="pc-src" href={source} target="_blank" rel="noreferrer" title={source}>{site(source)}<ArrowUpRight size={14} aria-hidden /></a>}
+    {source && <a className="pc-src" href={source} target="_blank" rel="noreferrer" title={source}>{siteOf(source)}<ArrowUpRight size={14} aria-hidden /></a>}
   </>;
 }
 
-const Blocks = ({ blocks }: { blocks: TodoReportBlock[] }) => blocks.map((block, at) => block.kind === "code" ? <pre key={at}>{block.parts.map((part) => part.text).join("")}</pre>
+/** A command or a prompt, to paste as it is. */
+function Code({ text }: { text: string }) {
+  const { state, copy } = useCopyFeedback(text);
+  const label = t(state === "copied" ? "code.copied" : state === "failed" ? "common.copyFailed" : "code.copy");
+  return <div className="pc-code"><pre>{text}</pre><button type="button" onClick={copy}><CopyFeedbackIcon state={state} /><span aria-live="polite">{label}</span></button></div>;
+}
+
+/** Where it comes from, as buttons. */
+const Links = ({ parts }: { parts: Part[] }) => <p className="pc-links">{parts.map(({ text, href }) => (href!.startsWith("file:")
+  ? <WorkspaceLocalFileLink key={href} shownPath={href!} rawRef={href!} legacyTitle={href!}>{text}</WorkspaceLocalFileLink>
+  : <a key={href} href={href} target="_blank" rel="noreferrer" title={href}>{text}<ArrowUpRight size={14} aria-hidden /></a>))}</p>;
+
+const Blocks = ({ blocks }: { blocks: CardBlock[] }) => blocks.map((block, at) => block.kind === "code" ? <Code key={at} text={block.parts.map((part) => part.text).join("")} />
+  : block.kind === "links" ? <Links key={at} parts={block.parts} />
   : block.kind === "heading" ? <h2 key={at} className="pc-lead"><b>{block.parts.map((part) => part.text).join("")}</b></h2>
   : linesOf(block.parts).map((parts, line) => <Line key={`${at}:${line}`} parts={parts} item={block.kind === "item"} />));
 
@@ -69,12 +80,6 @@ function Title({ text }: { text: string }) {
   const words = useMemo(() => [...new Intl.Segmenter(intlLocale(), { granularity: "word" }).segment(text)], [text]);
   return <h1 dir="auto">{words.map(({ segment, isWordLike }, at) => (isWordLike && at ? [<wbr key={at} />, segment] : segment))}</h1>;
 }
-
-const dayOf = (at: number) => new Date(at).toDateString();
-const when = (at: number) => (dayOf(at) === dayOf(Date.now()) ? formatTime(at) : `${new Intl.DateTimeFormat(intlLocale(), { month: "numeric", day: "numeric" }).format(at)} ${formatTime(at)}`);
-const morning = (days: number, hour = 9) => { const day = new Date(); day.setDate(day.getDate() + days); day.setHours(hour, 0, 0, 0); return day; };
-const toMonday = () => (8 - new Date().getDay()) % 7 || 7;
-const dateOf = (day: Date) => `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
 
 const saidBy = (message: Talk["messages"][number]) => (message.role === "user" ? splitTranscriptCitations(message.text ?? "").display : message.text ?? "");
 
@@ -124,11 +129,11 @@ export interface CardDeckProps {
 export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   useCardsBridge();
   const place = useCardsPlace(), target = useCardTarget();
-  const read = useDeckItems();
+  const read = useDeckItems(), zone = useCards()?.zone;
   /** Handled here and on its way to the server. */
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [current, setCurrent] = useState<string | null>(null);
-  const [menu, setMenu] = useState<"later" | "todo" | null>(null);
+  const [menu, setMenu] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
   /** Words not sent yet, by card. */
@@ -136,12 +141,15 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   /** Sends the answer that waits for Undo now. */
   const answer = useRef<(() => void) | null>(null), [answering, setAnswering] = useState(false);
   const [held, setHeld] = useState(false);
-  const spot = useRef(0), deck = useRef<HTMLElement>(null), face = useRef<HTMLDivElement>(null), fly = useRef<HTMLDivElement>(null), ask = useRef<HTMLTextAreaElement>(null), body = useRef<HTMLDivElement>(null);
+  const spot = useRef(0), tab = useRef<CardKind>("act"), deck = useRef<HTMLElement>(null), face = useRef<HTMLDivElement>(null), fly = useRef<HTMLDivElement>(null), ask = useRef<HTMLTextAreaElement>(null), body = useRef<HTMLDivElement>(null);
 
   /** How far the talk was scrolled down for them; null until they say something, and past it only they scroll. */
   const reached = useRef<number | null>(null);
 
-  const items = (read ?? []).filter((item) => !gone.has(item.id));
+  const all = (read ?? []).filter((item) => !gone.has(item.id));
+  // The tab of the card in front; when that one goes, its tab as long as it holds another.
+  const look = all.find((item) => item.id === current)?.look ?? (all.some((item) => item.look === tab.current) ? tab.current : all[0]?.look ?? "act");
+  const items = all.filter((item) => item.look === look), toDo = all.filter((item) => item.look === "act").length;
   const found = items.findIndex((item) => item.id === current);
   const at = found >= 0 ? found : Math.min(spot.current, Math.max(items.length - 1, 0));
   const item = items[at];
@@ -152,8 +160,8 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   const said = [...(talk?.messages ?? []).filter((message) => message.kind === "text" && saidBy(message).trim()).map((message) => ({ id: message.id, mine: message.role === "user", text: saidBy(message), queued: undefined })),
     ...(talk?.sending ?? []).map(({ id, text, queued }) => ({ id, mine: true, text, queued }))];
   const answered = said.some((line) => line.mine && card?.choices.some((choice) => answersChoice(line.text.trim(), choice)));
-  useEffect(() => { spot.current = at; if (item) setCurrent(item.id); }, [at, item]);
-  useEffect(() => { setMenu(null); reached.current = null; if (body.current) body.current.scrollTop = 0; }, [item?.id]);
+  useEffect(() => { spot.current = at; if (item) { tab.current = item.look; setCurrent(item.id); } }, [at, item]);
+  useEffect(() => { setMenu(false); reached.current = null; if (body.current) body.current.scrollTop = 0; }, [item?.id]);
   // Down to the start of what was said last, never past it, and never again once they scrolled up.
   useLayoutEffect(() => {
     const view = body.current, last = view?.querySelector<HTMLElement>(".pc-talk > :nth-last-child(1 of .pc-me, .pc-bot)");
@@ -170,8 +178,14 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   }, [target, read]);
   const stacked = place.where === "stack";
   // Emptied just now, the open card says so while the last one can be taken back, and goes.
-  const count = items.length, wanted = read !== null && (count > 0 || (note !== null && !stacked));
-  useEffect(() => { shell?.wanted(wanted); }, [shell, wanted]);
+  const count = items.length, wanted = read !== null && (count > 0 || (note !== null && !stacked)), shown = useRef(false);
+  useEffect(() => {
+    // News by itself comes as the small stack, never as a card over what they are doing.
+    if (shell && wanted && !shown.current && look === "news") placeCards({ where: "stack" });
+    shown.current = wanted;
+    shell?.wanted(wanted);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shell, wanted]);
 
   const openChat = (one: DeckItem, own = one.id === item?.id ? talk?.threadId : undefined) => (shell ? shell.openChat(one.botId, own ?? one.threadId) : onChat?.(one.botId, own ?? one.threadId, own ? undefined : one.card?.messageId));
 
@@ -203,7 +217,7 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
     answer.current?.();
     const back = () => turn("back", () => { setNote(null); setGone(without(one.id)); setCurrent(one.id); });
     turn(way, () => {
-      setMenu(null);
+      setMenu(false);
       setGone((set) => new Set(set).add(one.id));
       setCurrent(items[at + 1]?.id ?? items[at - 1]?.id ?? null);
       setNote({ text, ...(undo && { undo: () => { void sent.then(undo).then(back, failed); } }) });
@@ -212,15 +226,13 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
     sent.catch(() => { back(); failed(); });
   };
   const reopen = (one: DeckItem) => () => pressCard(one.id, { action: "reopen" });
+  const save = (one: DeckItem) => leave(one, "right", t("cards.saved.said"), async () => { await saveToKb(one); await pressCard(one.id, { action: "done" }); });
   const done = (one: DeckItem) => leave(one, "right", t("cards.done.said"), () => pressCard(one.id, { action: "done" }), reopen(one));
-  const remove = (one: DeckItem) => leave(one, "down", t("cards.deleted"), () => pressCard(one.id, { action: "deleted" }), reopen(one));
-  // Put off, it comes back under the same id at its time.
-  const later = (one: DeckItem, until: Date) => leave(one, "down", t("cards.later.said", { when: when(+until) }),
-    () => pressCard(one.id, { action: "later", until: +until }).then(() => { setGone(without(one.id)); }), reopen(one));
-  const toTodo = (one: DeckItem, label: string, day?: Date) => {
+  const remove = (one: DeckItem) => leave(one, "down", t("cards.dropped"), () => pressCard(one.id, { action: "deleted" }), reopen(one));
+  const toTodo = (one: DeckItem, label: string, day?: string) => {
     const id = randomUuid(), took = ({ status }: { status: string }) => { if (status === "rejected") throw new Error("refused"); };
     leave(one, "down", t("cards.todo.said", { when: label }),
-      async () => { took(await submitTodo({ kind: "create", target: { id }, fields: { title: one.title.slice(0, 200), note: plainText(one).slice(0, 4_000), ...(day && { planDate: dateOf(day) }) } })); await pressCard(one.id, { action: "todo" }); },
+      async () => { took(await submitTodo({ kind: "create", target: { id }, fields: { title: one.title.slice(0, 200), note: plainText(one).slice(0, 4_000), ...(day && { planDate: day }) } })); await pressCard(one.id, { action: "todo" }); },
       async () => { took(await submitTodo({ kind: "delete", target: { id } })); await reopen(one)(); });
   };
   const during = (run: () => Promise<unknown>) => { setBusy(true); setNote(null); void run().catch(failed).finally(() => setBusy(false)); };
@@ -240,7 +252,7 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   // Turned to another card, or closed: the answer goes now, for the card it was given on.
   useEffect(() => () => answer.current?.(), [item?.id]);
   const pick = (one: DeckItem, choice: DeckItem["picks"][number]) => {
-    setMenu(null);
+    setMenu(false);
     if (choice.fill) { setDraft(one.id, choice.fill); ask.current?.focus(); }
     else if (choice.answer) leave(one, "right", t("cards.answered", { answer: choice.label }), () => answerAsk(one, choice.answer!));
     else hold(one, choice.label);
@@ -278,32 +290,31 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
   };
 
   if (read === null) return null;
-  const urgent = items.some((one) => one.look === "act");
-  if (shell && stacked) {
-    const open = () => placeCards({ where: "card" });
-    return <button type="button" className="pc pc-stack" data-look={urgent ? "act" : "learn"} data-last={count < 2 ? "" : undefined} aria-label={t("cards.stack", { count })} title={t("cards.stack", { count })}
-      onPointerDown={grab("move", open)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") open(); }}><span>{count}<small>{t("cards.title")}</small></span></button>;
+    if (shell && stacked) {
+    const open = () => placeCards({ where: "card" }), label = toDo ? t("cards.stack", { count: toDo }) : t("cards.openCard");
+    return <button type="button" className="pc pc-stack" data-look={toDo ? "act" : all[0]?.look} data-last={all.length < 2 ? "" : undefined} aria-label={label} title={label}
+      onPointerDown={grab("move", open)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") open(); }}><span>{toDo || <GalleryVerticalEnd size={20} aria-hidden />}<small>{t(TABS[toDo ? "act" : all[0]?.look ?? "act"])}</small></span></button>;
   }
   const icon = (label: string, press: () => void, child: ReactNode, more: { className?: string; "aria-pressed"?: boolean } = {}) =>
     <button type="button" {...more} className={cn("pc-icon", more.className)} aria-label={label} title={label} onClick={press}>{child}</button>;
   const asking = Boolean(item?.picks.length && !answered);
-  const laters = (one: DeckItem): Choice[] => {
-    const hour = new Date(Date.now() + 3_600_000), evening = morning(0, 20);
-    return [[t("cards.later.hour"), hour], ...(+evening > Date.now() ? [[t("cards.later.evening"), evening]] : []), [t("cards.tomorrow"), morning(1)], [t("cards.monday"), morning(toMonday())]]
-      .map(([label, until]) => ({ label: label as string, hint: when(+(until as Date)), pick: () => later(one, until as Date) }));
+  const days = (one: DeckItem): Choice[] => {
+    const today = localDay(Date.now(), zone);
+    return ([["cards.today", 0], ["cards.tomorrow", 1], ["cards.monday", 7 - weekday(today)], ["cards.noDate"]] as const).map(([key, after]) => {
+      const label = t(key), day = after === undefined ? undefined : addDays(today, after);
+      return { label, hint: day ? monthDay(day, today) : "", pick: () => toTodo(one, label, day) };
+    });
   };
-  const days = (one: DeckItem): Choice[] => [[t("cards.today"), morning(0)], [t("cards.tomorrow"), morning(1)], [t("cards.monday"), morning(toMonday())], [t("cards.noDate"), undefined]]
-    .map(([label, day]) => ({ label: label as string, hint: day ? new Intl.DateTimeFormat(intlLocale(), { month: "numeric", day: "numeric" }).format(day as Date) : "", pick: () => toTodo(one, label as string, day as Date | undefined) }));
 
   const picks = asking && <div className="pc-picks">{item.picks.map((choice) => <button key={choice.label} type="button" data-fill={choice.fill ? "" : undefined} disabled={busy || answering} onClick={() => pick(item, choice)}>{choice.label}</button>)}</div>;
   const told = note && <div className="pc-note" role="status"><span>{note.text}</span>{note.undo && <button type="button" onClick={note.undo}><Undo2 size={16} aria-hidden />{t("cards.undo")}</button>}</div>;
   return (
     <section ref={deck} data-card-deck={shell ? "window" : "panel"} data-held={held ? "" : undefined} aria-label={t("cards.title")} className={cn("pc", shell && "pc-window")} tabIndex={-1} onKeyDown={shell ? undefined : keys}>
-      {[3, 2, 1].map((depth) => count > depth && <div key={depth} className="pc-edge" data-depth={depth} data-look={items[(at + depth) % count]!.look} />)}
+      {[3, 2, 1].map((depth) => count > depth && <div key={depth} className="pc-edge" data-depth={depth} data-look={look} />)}
       <div ref={face} className={cn("pc-face", !item && "pc-none")} data-look={item?.look ?? "learn"} data-card={item?.id}>
         <header className="pc-cover" onPointerDown={grab("move")}>
           <div className="pc-bar">
-            {item && <div className="pc-folio" role="status" aria-label={t("cards.position", { at: at + 1, count })}><b>{at + 1}</b><small>/ {count}</small></div>}
+            {item && <div role="tablist" aria-label={t("cards.title")} className="pc-tabs">{(["act", "learn", "news"] as const).map((kind) => { const first = all.find((one) => one.look === kind); return first && <button key={kind} type="button" role="tab" aria-selected={kind === look} onClick={() => { if (kind !== look) { setNote(null); setCurrent(first.id); } }}>{t(TABS[kind])}{kind === "act" && <b>{toDo}</b>}</button>; })}</div>}
             {count > 1 && <>{icon(t("cards.previous"), () => go(-1), <ChevronLeft size={16} className="rtl:-scale-x-100" />)}{icon(t("cards.next"), () => go(1), <ChevronRight size={16} className="rtl:-scale-x-100" />)}</>}
             <span className="flex-1" />
             {shell && icon(t("cards.pin"), () => placeCards({ pinned: !place.pinned }), <Pin size={16} />, { className: "pc-pin", "aria-pressed": place.pinned })}
@@ -311,11 +322,12 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
             {icon(t(shell || window.ogb?.cards ? "cards.shrink" : "cards.close"), () => placeCards({ where: "stack" }), <Minus size={16} />)}
           </div>
           <Title text={item ? item.title : t("cards.none")} />
-          <p className="pc-by">{item ? [t(item.card ? (item.look === "learn" ? "cards.kind.learn" : "cards.kind.act") : "cards.kind.ask"), when(item.at), item.from].join(" · ") : t("cards.none.next")}</p>
+          <p className="pc-by">{item ? [!item.card && t("cards.kind.ask"), count > 1 && t("cards.position", { at: at + 1, count }), item.from, localizedRelativeTime(item.at, activeLocale())].filter(Boolean).join(" · ") : t("cards.none.next")}</p>
         </header>
         {item && <>
           <div className="pc-words"><div ref={body} className="pc-body" dir="auto" tabIndex={0}><WorkspaceFileContext.Provider value={{ enabled: true, threadId: item.threadId }}>
             <Blocks blocks={item.blocks} />
+            {card && !item.blocks.length && !talk?.threadId && <button type="button" className="pc-link" onClick={() => openChat(item)}>{t("cards.openChat")}</button>}
             {talk && said.length > 0 && <div className="pc-talk">
               {said.map((line) => (line.mine ? <p key={line.id} className="pc-me">{line.text}{line.queued && <small>{t("cards.queued")}</small>}</p> : <div key={line.id} className="pc-bot chat-text"><ChatMarkdown text={line.text} /></div>))}
               {talk.streaming && <div className="pc-bot chat-text"><ChatMarkdown text={talk.streaming} /></div>}
@@ -338,13 +350,12 @@ export function CardDeck({ window: shell, onChat }: CardDeckProps) {
           </form>}
           <nav className="pc-acts" aria-label={t("cards.actions")}>
             {card ? <>
-              <button type="button" className="pc-main" title={t("cards.done.hint")} data-quiet={asking ? "" : undefined} onClick={() => done(item)}><Check size={16} aria-hidden />{t(item.look === "learn" ? "cards.read" : "cards.done")}</button>
+              <button type="button" className="pc-main" title={t("cards.done.hint")} data-quiet={asking || look !== "act" ? "" : undefined} onClick={() => done(item)}>{look === "act" && <Check size={16} aria-hidden />}{t(look === "act" ? "cards.done" : "cards.away")}</button>
               {picks}
-              <button type="button" title={t("cards.later")} aria-haspopup="menu" aria-expanded={menu === "later"} onClick={() => setMenu(menu === "later" ? null : "later")}>{t("cards.later")}</button>
-              <button type="button" title={t("cards.todo")} aria-haspopup="menu" aria-expanded={menu === "todo"} onClick={() => setMenu(menu === "todo" ? null : "todo")}>{t("cards.todo")}</button>
-              {item.look === "learn" && !guessAlreadyKept(item) && <button type="button" title={t("cards.save.hint")} disabled={busy || Boolean(card.savedAt)} onClick={() => during(async () => { await saveToKb(item); await pressCard(item.id, { action: "saved" }); setNote({ text: t("cards.saved.said") }); })}>{t(card.savedAt ? "cards.saved" : "cards.save")}</button>}
-              <button type="button" title={t("cards.delete")} onClick={() => remove(item)}>{t("common.delete")}</button>
-              {menu && <Menu key={menu} label={t(menu === "later" ? "cards.later" : "cards.todo")} choices={menu === "later" ? laters(item) : days(item)} onClose={() => setMenu(null)} />}
+              {look === "learn" && !guessAlreadyKept(item) && <button type="button" title={t("cards.save.hint")} onClick={() => save(item)}>{t("cards.save")}</button>}
+              {look !== "news" && <button type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>{t("cards.todo")}</button>}
+              {look === "act" && <button type="button" title={t("cards.drop.hint")} onClick={() => remove(item)}>{t("cards.drop")}</button>}
+              {menu && <Menu label={t("cards.todo")} choices={days(item)} onClose={() => setMenu(false)} />}
             </> : <><button type="button" className="pc-main" data-quiet={asking ? "" : undefined} onClick={() => openChat(item)}><MessageCircle size={16} aria-hidden />{t("cards.openChat")}</button>{picks}</>}
           </nav>
           {told}
