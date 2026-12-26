@@ -1,8 +1,8 @@
 package com.openmausbot.companion.ui
 
-import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.NotificationTarget
 import com.openmausbot.companion.core.Session
+import com.openmausbot.companion.core.target
 
 /**
  * When a notification tap may call [Session.openNotification], and when it must
@@ -46,7 +46,7 @@ object NotificationOpen {
     }
 
     /**
-     * @return the chat to navigate to; `null` when the target should stay
+     * @return the place to navigate to; `null` when the target should stay
      *   pending (restore still locked) or when opening failed for good
      *   (deleted bot, unpaired). [consumed] is true once the pending entry
      *   must not fire again.
@@ -57,16 +57,19 @@ object NotificationOpen {
     ): Result {
         if (shouldDefer(session)) {
             session.connect()
-            return Result(chat = null, consumed = false)
+            return Result(destination = null, consumed = false)
         }
         if (!canOpen(session)) {
             // Unpaired / unauthorized: do not carry a stale destination into a
             // future pairing — same rule as iOS clearing pending on sign-out.
-            return Result(chat = null, consumed = true)
+            return Result(destination = null, consumed = true)
         }
-        val chat = session.openNotification(target)
-        return Result(chat = chat, consumed = true)
+        val destination = when (target) {
+            is NotificationTarget.Terminal -> Destination.ExternalSession(target.agentId)
+            is NotificationTarget.Thread -> session.openNotification(target)?.let { Destination.Chat(it.target) }
+        }
+        return Result(destination, consumed = true)
     }
 
-    data class Result(val chat: Chat?, val consumed: Boolean)
+    data class Result(val destination: Destination?, val consumed: Boolean)
 }

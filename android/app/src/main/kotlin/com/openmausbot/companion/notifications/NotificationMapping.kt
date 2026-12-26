@@ -27,6 +27,8 @@ object NotificationMapping {
 
     /** Matches iOS: `openmaus.{threadId}.{seq}` (title fallback when seq is null). */
     fun dedupeId(notification: NotificationFrame, sequence: Int?): String {
+        // The same ring sent again is the same reminder sounding once more.
+        notification.ringId?.let { return "openmaus.reminder.$it" }
         val suffix = sequence?.toString() ?: notification.title
         return "openmaus.${notification.threadId}.$suffix"
     }
@@ -36,8 +38,9 @@ object NotificationMapping {
     /** Whether it still comes through at night. */
     fun wakes(notification: NotificationFrame): Boolean = notification.kind == "reminder"
 
-    /** The id a read elsewhere takes this notification down by; none for a reminder, which only the person dismisses. */
-    fun readableId(notification: NotificationFrame): String? = notification.id.takeUnless { notification.kind == "reminder" }
+    /** The id a `notifications.read` takes this notification down by: for a reminder the ring it sounds for, since only handling it ends it. */
+    fun readableId(notification: NotificationFrame): String? =
+        if (notification.kind == "reminder") notification.ringId else notification.id
 
     /**
      * Shade title: the bot's name only. The server's sentence-style `title`

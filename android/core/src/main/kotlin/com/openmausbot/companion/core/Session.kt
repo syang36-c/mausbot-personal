@@ -155,6 +155,15 @@ class Session(
     /** Counts `config` frames: the computer says a setting changed (the every-bot pause among them) without saying which. */
     val configChanges: StateFlow<Int> = _configChanges.asStateFlow()
 
+    private val _inbox = MutableStateFlow<InboxView?>(null)
+    /** The computer's inbox as last read; null until then. */
+    val inbox: StateFlow<InboxView?> = _inbox.asStateFlow()
+
+    private val _cards = MutableStateFlow<List<PendingCard>>(emptyList())
+    /** The cards waiting on the person: to do, to learn, then news, each newest first. */
+    val cards: StateFlow<List<PendingCard>> = _cards.asStateFlow()
+    private val cardsGate = Mutex()
+
     private val _focusedMessageId = MutableStateFlow<String?>(null)
     val focusedMessageId: StateFlow<String?> = _focusedMessageId.asStateFlow()
 
@@ -641,6 +650,8 @@ class Session(
         token = null
         rotation = CandidateRotation(emptyList())
         _state.value = CompanionState()
+        _inbox.value = null
+        _cards.value = emptyList()
         notificationSink.setBadge(0)
     }
 
@@ -1066,6 +1077,8 @@ class Session(
                                     notificationSink.deliver(payload.notification, frame.seq)
                                 }
                                 if (payload is Frame.NotificationsRead) notificationSink.dismiss(payload.ids)
+                                if (payload is Frame.TerminalWaits) notificationSink.terminalWaits(payload)
+                                if (payload is Frame.Cards) scope.launch { refreshCards() }
                             }
                         }
                     }
@@ -2027,19 +2040,6 @@ class Session(
         }
     }
 
-    suspend fun ensureTeamRoom(): Room? {
-        val activeClient = client ?: return null
-        return try {
-            val room = activeClient.ensureTeamRoom()
-            _state.update { it.apply(Frame.Room(room)) }
-            room
-        } catch (error: Throwable) {
-            if (error is CancellationException) throw error
-            _actionError.value = readable(error)
-            null
-        }
-    }
-
     suspend fun deleteRoom(room: Room): Boolean {
         val activeClient = client ?: return false
         return try {
@@ -2279,7 +2279,7 @@ class Session(
         }
     }
 
-    suspend fun openNotification(target: NotificationTarget): Chat? {
+    suspend fun openNotification(target: NotificationTarget.Thread): Chat? {
         awaitRestored()
         return notificationGate.withLock {
             val activeClient = client
@@ -2616,29 +2616,32 @@ class Session(
         }
     }
 
-    suspend fun fetchInbox(): InboxView? {
-        val activeClient = client ?: return null
-        return try {
-            activeClient.inbox()
-        } catch (error: Throwable) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            null
-        }
+    /** False when the computer could not be asked; [inbox] keeps what it had. */
+    suspend fun refreshInbox(): Boolean = withExternalAgents { inbox() }.onSuccess { _inbox.value = it }.isSuccess
+
+    suspend fun markInboxDone(id: String) {
+        runCatchingApi { it.markInboxDone(id) }?.let { _inbox.value = it }
     }
 
-    suspend fun markInboxDone(id: String): InboxView? {
-        val activeClient = client ?: return null
-        return try {
-            activeClient.markInboxDone(id)
-        } catch (error: Throwable) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = readable(error)
-            null
-        }
+    suspend fun markAllInboxRead() {
+        runCatchingApi { it.markAllInboxRead() }?.let { _inbox.value = it }
     }
 
-    suspend fun markAllInboxRead(): InboxView? =
-        runCatchingApi { it.markAllInboxRead() }
+    /** A failed read keeps what was shown. One at a time, so an older answer never replaces a newer one. */
+    suspend fun refreshCards() = cardsGate.withLock {
+        withExternalAgents { cards() }.onSuccess { _cards.value = it }
+        Unit
+    }
+
+    /** One press on a card, by [CompanionClient.changeCard]; false, with the reason in [actionError], when it did not take. */
+    suspend fun pressCard(id: String, action: String): Boolean = cardsGate.withLock {
+        runCatchingApi { it.changeCard(id, action) }?.also { _cards.value = it } != null
+    }
+
+    suspend fun answerReminder(reminder: ReminderRef, snoozeMinutes: Int?): Result<Unit> {
+        awaitRestored()
+        return withExternalAgents { answerReminder(reminder, snoozeMinutes) }
+    }
 
     suspend fun fetchQuickActions(botId: String): QuickActionsResponse? =
         runCatchingApi(suppressNotFound = true) { it.quickActions(botId) }

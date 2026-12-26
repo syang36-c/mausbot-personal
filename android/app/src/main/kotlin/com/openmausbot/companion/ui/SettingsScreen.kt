@@ -132,6 +132,15 @@ fun SettingsScreen(
     var showingFullAddress by remember { mutableStateOf(false) }
     var addressCopied by remember { mutableStateOf(false) }
     var reconnecting by remember { mutableStateOf(false) }
+    var everyBotPaused by remember { mutableStateOf<Boolean?>(null) }
+    var confirmingPauseAll by remember { mutableStateOf(false) }
+    val live = status is Session.Status.Live
+    LaunchedEffect(connection?.id, live) {
+        everyBotPaused = if (live) session.fetchPaused()?.all else null
+    }
+    fun setEveryBotPaused(paused: Boolean) {
+        scope.launch { session.setEveryBotPaused(paused)?.let { everyBotPaused = it.all } }
+    }
     var confirmingUnpair by remember { mutableStateOf(false) }
     var pendingComputerRemoval by remember { mutableStateOf<Connection?>(null) }
     var choosingActivity by remember { mutableStateOf(false) }
@@ -442,6 +451,18 @@ fun SettingsScreen(
                 }
             }
 
+            val pauseEvery = lang.pick(en = "Pause every bot", zh = "暂停所有机器人")
+            val resumeEvery = lang.pick(en = "Resume every bot", zh = "恢复所有机器人")
+            everyBotPaused?.takeIf { matches(pauseEvery, resumeEvery, "pause") }?.let { paused ->
+                SettingsSection(strings.botsLabel) {
+                    if (paused) {
+                        SettingsButton(resumeEvery) { setEveryBotPaused(false) }
+                    } else {
+                        SettingsButton(pauseEvery, destructive = true) { confirmingPauseAll = true }
+                    }
+                }
+            }
+
             if (matches(
                     "Android",
                     "connector",
@@ -561,6 +582,32 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { editingAddress = false }) { Text(strings.cancel) }
+            },
+        )
+    }
+
+    if (confirmingPauseAll) {
+        AlertDialog(
+            onDismissRequest = { confirmingPauseAll = false },
+            title = { Text(lang.pick(en = "Pause every bot?", zh = "暂停所有机器人？")) },
+            text = {
+                Text(
+                    lang.pick(
+                        en = "What they are doing now stops, and they take no new work until you resume them.",
+                        zh = "正在进行的工作会停下，恢复之前它们不会接新任务。",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmingPauseAll = false
+                        setEveryBotPaused(true)
+                    },
+                ) { Text(lang.pick(en = "Pause all", zh = "全部暂停"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingPauseAll = false }) { Text(strings.cancel) }
             },
         )
     }

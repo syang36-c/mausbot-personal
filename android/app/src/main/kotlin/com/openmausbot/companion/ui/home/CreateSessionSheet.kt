@@ -89,7 +89,7 @@ internal fun quickAskTarget(chief: Bot?, draftThreadId: String?): Bot? =
  * Supports:
  * 1) Quick capture text or voice call to Chief of Staff
  * 2) Start a new thread with a chosen Bot
- * 3) Launch a CLI agent (Claude/Codex/AGY/Terminal) in an existing Space
+ * 3) Open a terminal (Claude/Codex/AGY/plain) in an existing Space
  * 4) New group chat
  * 5) New bot
  */
@@ -344,7 +344,7 @@ internal fun CreateSessionSheet(
                 CreateOptionPainterRow(
                     painter = painterResource(R.drawable.ic_display),
                     enabled = !sending,
-                    title = lang.pick(en = "Launch CLI agent in Space", zh = "在空间启动 CLI 代理"),
+                    title = lang.pick(en = "New terminal", zh = "新开终端"),
                     subtitle = lang.pick(
                         en = "Claude Code, Codex, Antigravity, or Terminal",
                         zh = "Claude Code、Codex、Antigravity 或终端",

@@ -206,8 +206,6 @@ data class SpaceGroup(val space: HerdrSpace, val sessions: List<ExternalAgent>)
 
 data class AgyProjectGroup(val project: ExternalAgentProject, val sessions: List<ExternalAgent>)
 
-enum class SpacesFilter { ALL, ACTIVE, HIDE_EMPTY }
-
 /** [key] is `win32` for this computer, `wsl`, or a remote machine's name. */
 data class MachineSection(
     val key: String,
@@ -263,11 +261,8 @@ object Spaces {
         runCatching { java.time.Instant.parse(ts).toEpochMilli() }.getOrNull()
             ?: runCatching { java.time.OffsetDateTime.parse(ts).toInstant().toEpochMilli() }.getOrNull()
 
-    fun isStaleWorking(agent: ExternalAgent, nowMs: Long, staleMs: Long = 3 * 60_000L): Boolean {
-        if (agent.attention != "working") return false
-        val then = parseInstantMs(agent.updatedAt) ?: return false
-        return nowMs - then > staleMs
-    }
+    /** When its state last changed; 0 when the computer gave none. */
+    fun updatedMs(agent: ExternalAgent): Long = parseInstantMs(agent.updatedAt) ?: 0L
 
     fun sourceLabel(source: String): String = when (source.trim().lowercase()) {
         "herdr" -> "Herdr"
@@ -386,8 +381,10 @@ object Spaces {
 
         val byBucket = spaces
             .map { SpaceGroup(it, bySpace[it.id].orEmpty()) }
+            .sortedBy { it.sessions.isEmpty() }
             .groupBy { machineBucket(it.space.machine) }
         val agyGroups = agyProjects.map { proj -> AgyProjectGroup(proj, byProject[proj.id].orEmpty()) }
+            .sortedBy { it.sessions.isEmpty() }
         val wslConnected = machines.any { machineBucket(it.name) == "wsl" && it.state == "connected" }
         val remotes = LinkedHashSet<String>()
         machines.map { it.name.trim() }.filter { it.isNotEmpty() && machineBucket(it) !in setOf("win32", "wsl") }.forEach { remotes += it }
@@ -419,75 +416,32 @@ object Spaces {
         }
     }
 
-    fun filterSections(
-        sections: List<MachineSection>,
-        filter: SpacesFilter,
-        query: String = "",
-    ): List<MachineSection> {
+    fun filterSections(sections: List<MachineSection>, query: String): List<MachineSection> {
         val q = query.trim().lowercase()
+        if (q.isEmpty()) return sections
         fun matchesAgent(agent: ExternalAgent): Boolean =
-            q.isEmpty() ||
-                title(agent).lowercase().contains(q) ||
+            title(agent).lowercase().contains(q) ||
                 agent.program.lowercase().contains(q) ||
                 agent.space.orEmpty().lowercase().contains(q) ||
                 sourceLabel(agent.source).lowercase().contains(q) ||
                 agent.statusMessage.orEmpty().lowercase().contains(q) ||
                 (agent.cwd ?: agent.workspace).orEmpty().lowercase().contains(q)
 
+        fun matching(sessions: List<ExternalAgent>, name: String, cwd: String): List<ExternalAgent>? {
+            if (name.lowercase().contains(q) || cwd.lowercase().contains(q)) return sessions
+            return sessions.filter(::matchesAgent).ifEmpty { null }
+        }
+
         return sections.mapNotNull { section ->
-            val filteredSpaces = section.spaces.mapNotNull { group ->
-                val spaceHit = q.isNotEmpty() && (
-                    group.space.name.lowercase().contains(q) ||
-                        group.space.cwd.lowercase().contains(q)
-                    )
-                val matchedSessions = group.sessions.filter { agent ->
-                    val filterOk = when (filter) {
-                        SpacesFilter.ALL, SpacesFilter.HIDE_EMPTY -> true
-                        SpacesFilter.ACTIVE -> needsLook(agent)
-                    }
-                    filterOk && (spaceHit || matchesAgent(agent))
-                }
-                val keepSpace = when {
-                    filter == SpacesFilter.ACTIVE -> matchedSessions.isNotEmpty()
-                    filter == SpacesFilter.HIDE_EMPTY -> matchedSessions.isNotEmpty()
-                    q.isNotEmpty() -> spaceHit || matchedSessions.isNotEmpty()
-                    else -> true
-                }
-                if (keepSpace) group.copy(sessions = matchedSessions) else null
+            val spaces = section.spaces.mapNotNull { group ->
+                matching(group.sessions, group.space.name, group.space.cwd)?.let { group.copy(sessions = it) }
             }
-            val filteredProjects = section.agyProjects.mapNotNull { group ->
-                val projHit = q.isNotEmpty() && (
-                    group.project.name.lowercase().contains(q) ||
-                        group.project.cwd.orEmpty().lowercase().contains(q)
-                    )
-                val matchedSessions = group.sessions.filter { agent ->
-                    val filterOk = when (filter) {
-                        SpacesFilter.ALL, SpacesFilter.HIDE_EMPTY -> true
-                        SpacesFilter.ACTIVE -> needsLook(agent)
-                    }
-                    filterOk && (projHit || matchesAgent(agent))
-                }
-                val keepProj = when {
-                    filter == SpacesFilter.ACTIVE -> matchedSessions.isNotEmpty()
-                    filter == SpacesFilter.HIDE_EMPTY -> matchedSessions.isNotEmpty()
-                    q.isNotEmpty() -> projHit || matchedSessions.isNotEmpty()
-                    else -> true
-                }
-                if (keepProj) group.copy(sessions = matchedSessions) else null
+            val projects = section.agyProjects.mapNotNull { group ->
+                matching(group.sessions, group.project.name, group.project.cwd.orEmpty())?.let { group.copy(sessions = it) }
             }
-            val filteredUnspaced = section.unspacedAgents.filter { agent ->
-                val filterOk = filter != SpacesFilter.ACTIVE || needsLook(agent)
-                filterOk && matchesAgent(agent)
-            }
-            if (filteredSpaces.isEmpty() && filteredProjects.isEmpty() && filteredUnspaced.isEmpty() && q.isNotEmpty()) {
-                null
-            } else {
-                section.copy(
-                    spaces = filteredSpaces,
-                    agyProjects = filteredProjects,
-                    unspacedAgents = filteredUnspaced,
-                )
-            }
+            val unspaced = section.unspacedAgents.filter(::matchesAgent)
+            if (spaces.isEmpty() && projects.isEmpty() && unspaced.isEmpty()) null
+            else section.copy(spaces = spaces, agyProjects = projects, unspacedAgents = unspaced)
         }
     }
 
@@ -638,8 +592,8 @@ object Spaces {
             "edit_file", "multi_edit", "replace_file_content", "multi_replace_file_content", "edit", "apply_patch" ->
                 lang.pick(en = "Edit file", zh = "修改文件")
             "write_file", "write" -> lang.pick(en = "Write file", zh = "写入文件")
-            "run_command", "bash", "exec_command", "shell_command" -> lang.pick(en = "Command", zh = "终端命令")
-            "shell" -> lang.pick(en = "Shell", zh = "终端命令")
+            "run_command", "bash", "exec_command", "shell_command" -> lang.pick(en = "Command", zh = "运行命令")
+            "shell" -> lang.pick(en = "Shell", zh = "运行命令")
             "grep_search", "code_search", "grep" -> lang.pick(en = "Code search", zh = "代码搜索")
             "find_by_name", "glob" -> lang.pick(en = "Find files", zh = "查找文件")
             "list_dir" -> lang.pick(en = "List dir", zh = "浏览目录")
@@ -1008,19 +962,19 @@ object Spaces {
         }
     }
 
-    fun programLabel(program: String): String = when (program.trim().lowercase()) {
+    fun programLabel(program: String, lang: UiLanguage = UiLanguage.EN): String = when (program.trim().lowercase()) {
         "claude", "claude-code" -> "Claude Code"
         "codex" -> "Codex"
         "agy", "antigravity" -> "Antigravity"
-        "shell", "bash", "zsh", "pwsh", "powershell" -> "Terminal"
+        "shell", "bash", "zsh", "pwsh", "powershell" -> lang.pick(en = "Terminal", zh = "终端")
         else -> program.trim().ifEmpty { "Agent" }
     }
 
     /** The title with separators deduplicated and a bare program name replaced by program · space. */
-    fun title(agent: ExternalAgent): String {
-        val label = programLabel(agent.program)
+    fun title(agent: ExternalAgent, lang: UiLanguage = UiLanguage.EN): String {
+        val label = programLabel(agent.program, lang)
         val generic = setOf(label.lowercase(), agent.program.trim().lowercase(), "antigravity cli", "claude code")
-        val cleaned = stripMarkdown(agent.title)
+        val cleaned = stripMarkdown(agent.title).replace(TERMINAL_ADDRESS_RE, "")
         val parts = cleaned
             .split(SPLIT_TITLE_RE)
             .map { it.trim() }
@@ -1029,32 +983,39 @@ object Spaces {
         val kept = if (parts.size > 1) parts.filter { it.lowercase() !in generic }.ifEmpty { parts } else parts
         val joined = kept.joinToString(" · ")
         if (joined.isNotEmpty() && joined.lowercase() !in generic) return joined
-        val space = agent.space?.trim()?.takeIf {
+        val space = sequenceOf(agent.workspace, agent.space).mapNotNull { it?.trim() }.firstOrNull {
             it.isNotEmpty() && it != "~" && it.lowercase() !in generic && !isRawHash(it)
-        }
+        }?.let(::leafName)
         return if (space != null) "$label · $space" else label
     }
 
+    /** The computer's last resort for a name: "shell (wsl/t3f5)". */
+    private val TERMINAL_ADDRESS_RE = Regex("""\s*\([\w-]+/[\w-]+\)$""")
+
+    /** The program's own words, which only matter while it waits on the person or failed. */
     fun subtitle(agent: ExternalAgent): String? {
+        if (agent.attention != "blocked" && agent.attention != "error") return null
         val raw = stripMarkdown(agent.statusMessage.orEmpty())
         if (raw.isEmpty() || isRawHash(raw)) return null
         val t = title(agent).trimEnd('…', '.').trim().lowercase()
         val s = raw.trimEnd('…', '.').trim().lowercase()
-        if (t.isNotEmpty() && (s == t || s.startsWith(t) || t.startsWith(s) || s.contains(t) || t.contains(s))) {
-            return null
-        }
+        if (t.isNotEmpty() && (t.contains(s) || s.contains(t))) return null
         return raw
     }
 
-    fun relativeAge(updatedAt: String, nowMs: Long): String {
-        val then = parseInstantMs(updatedAt) ?: return ""
-        val mins = maxOf(0L, (nowMs - then) / 60_000L)
-        return when {
-            mins < 1 -> "1m"
-            mins < 60 -> "${mins}m"
-            mins < 60 * 24 -> "${mins / 60}h"
-            mins < 60 * 24 * 30 -> "${mins / (60 * 24)}d"
-            else -> "${mins / (60 * 24 * 30)}mo"
+    /** What it is doing and for which project; [withProject] is false under a heading that names the project. */
+    fun stateLine(agent: ExternalAgent, lang: UiLanguage, withProject: Boolean = true): String {
+        val state = when {
+            agent.attention == "blocked" -> lang.pick(en = "Waiting for you", zh = "等你回答")
+            agent.attention == "error" -> lang.pick(en = "Failed", zh = "出错了")
+            agent.attention == "working" -> lang.pick(en = "Running", zh = "在跑")
+            agent.unreadDone -> lang.pick(en = "Finished", zh = "做完了")
+            agent.attention == "finished" -> lang.pick(en = "Closed", zh = "已关闭")
+            else -> lang.pick(en = "Idle", zh = "空闲")
         }
+        val project = sequenceOf(agent.workspace, agent.space, agent.cwd)
+            .mapNotNull { it?.trim()?.takeIf { name -> name.isNotEmpty() && name != "~" && !isRawHash(name) } }
+            .firstOrNull()?.let(::leafName)
+        return if (!withProject || project == null || title(agent, lang).contains(project)) state else "$state · $project"
     }
 }

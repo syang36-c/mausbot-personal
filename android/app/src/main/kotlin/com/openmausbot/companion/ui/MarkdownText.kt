@@ -105,7 +105,10 @@ fun MarkdownText(
     ) {
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             blocks.forEachIndexed { index, block ->
-                MarkdownBlockView(block, tail = caret && index == blocks.lastIndex)
+                val opensSection = index > 0 && Markdown.opensSection(block)
+                Box(if (opensSection) Modifier.padding(top = 10.dp) else Modifier) {
+                    MarkdownBlockView(block, tail = caret && index == blocks.lastIndex)
+                }
             }
         }
     }
@@ -146,7 +149,7 @@ private fun MarkdownBlockView(block: MarkdownBlock, tail: Boolean) {
                 modifier = Modifier.padding(top = 2.dp),
             )
 
-        is MarkdownBlock.Bullet -> MarkerRow("•", block.indent, block.text, tail, muted, linkInlineContent)
+        is MarkdownBlock.Bullet -> MarkerRow("•".takeUnless { Markdown.bringsOwnMark(block.text) }, block.indent, block.text, tail, muted, linkInlineContent)
 
         is MarkdownBlock.Ordered -> MarkerRow("${block.number}.", block.indent, block.text, tail, muted, linkInlineContent)
 
@@ -434,7 +437,8 @@ private fun displayWidthUnits(raw: String): Int {
 
 @Composable
 private fun MarkerRow(
-    symbol: String,
+    /** Null when the text brings its own mark. */
+    symbol: String?,
     indent: Int,
     text: String,
     tail: Boolean,
@@ -452,7 +456,7 @@ private fun MarkerRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Text(
+        if (symbol != null) Text(
             text = symbol,
             style = bodyStyle,
             color = muted,

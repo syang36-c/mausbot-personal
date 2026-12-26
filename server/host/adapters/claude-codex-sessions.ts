@@ -13,7 +13,7 @@ import type {
 } from "../../../shared/external-agents.ts";
 import { windowsToWslPath, wslToWindowsPath } from "../../harness/wsl-launch.ts";
 import { cleanHarnessStepText } from "./agy-desktop.ts";
-import { oneLine } from "./agy-transcript.ts";
+import { oneLine, shortModelName } from "./agy-transcript.ts";
 import { appendedJsonl, jsonlRows, type JsonlParse } from "./appended-jsonl.ts";
 import { imageRefs, readTranscriptImage, type TranscriptImageFile } from "./transcript-images.ts";
 import { detectWindowsHomeOnWsl, wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
@@ -33,7 +33,7 @@ const DEFAULT_STALE_SESSION_MS = 90_000;
 export interface TerminalCorrelationInput { machine: ExternalAgentMachine; pid?: number; cwd?: string; program?: string; steps?: boolean; ended?: boolean; }
 export interface TerminalCorrelationMatch {
   program: "claude" | "codex"; sessionId: string; cwd?: string; title?: string;
-  costUsd?: number; tokensUsed?: number; steps: ExternalAgentStep[]; subagents?: ExternalSubagent[];
+  costUsd?: number; tokensUsed?: number; model?: string; contextLeft?: number; steps: ExternalAgentStep[]; subagents?: ExternalSubagent[];
 }
 export interface ClaudeCodexExecResult { stdout: string; stderr: string; }
 
@@ -52,6 +52,8 @@ export interface ListStandaloneOptions {
 }
 export interface ClaudeStepsResult {
   steps: ExternalAgentStep[]; costUsd?: number; tokensUsed?: number; cwd?: string; mtimeMs?: number; subagentEvents?: SubagentEvent[];
+  /** The last model named, and the tokens the last answer read; none after a compaction. */
+  model?: string; contextUsed?: number;
 }
 
 export interface ClaudeCodexSessionsAdapter {
@@ -241,17 +243,31 @@ export function latestSubagents(events: readonly SubagentEvent[] | undefined, al
   return [...batch.values()];
 }
 
+/** The tokens a Claude answer read, which is what Claude Code counts against its window. */
+function contextOf(usage: Record<string, unknown> | undefined): number | undefined {
+  const counts = [usage?.input_tokens, usage?.cache_read_input_tokens, usage?.cache_creation_input_tokens].filter((count) => typeof count === "number");
+  return counts.length ? counts.reduce((sum, count) => sum + count, 0) : undefined;
+}
+
+const percentLeft = (used: number, window: number) => Math.min(100, Math.max(0, 100 - Math.round((100 * used) / window)));
+
 export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<ClaudeStepsResult>): ClaudeStepsResult {
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
   const metrics = { ...(previous?.value.costUsd !== undefined ? { costUsd: previous.value.costUsd } : {}), ...(previous?.value.tokensUsed !== undefined ? { tokensUsed: previous.value.tokensUsed } : {}), ...parseClaudeCostMetrics(raw) };
   const subagentEvents: SubagentEvent[] = [...(previous?.value.subagentEvents ?? [])];
-  let cwd = previous?.value.cwd;
+  let { cwd, model, contextUsed } = previous?.value ?? {} as Partial<ClaudeStepsResult>;
   let stepIndex = steps.length;
 
   for (const { entry, offset } of jsonlRows(raw, previous)) {
     const subagentEvent = subagentEventOf(entry);
     if (subagentEvent) subagentEvents.push(subagentEvent);
     if (!cwd && typeof entry.cwd === "string" && entry.cwd) cwd = entry.cwd;
+    if (entry.subtype === "compact_boundary") contextUsed = undefined;
+    const answer = entry.type === "assistant" && entry.isSidechain !== true ? entry.message as { model?: unknown; usage?: Record<string, unknown> } | undefined : undefined;
+    if (typeof answer?.model === "string" && answer.model !== "<synthetic>") {
+      model = shortModelName(answer.model);
+      contextUsed = contextOf(answer.usage);
+    }
     // What the person sends while Claude works is recorded only as this attachment.
     const queued = entry.type === "attachment" ? entry.attachment as { type?: unknown; commandMode?: unknown; isMeta?: unknown; prompt?: unknown } | undefined : undefined;
     const sentWhileWorking = queued?.type === "queued_command" && queued.commandMode === "prompt" && queued.isMeta !== true;
@@ -263,6 +279,8 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
     const rawContent = sentWhileWorking ? queued.prompt : (entry.message as { content?: unknown } | undefined)?.content ?? entry.content;
     if (typeof rawContent === "string") {
       if (entry.isMeta === true && rawContent.startsWith("<local-command-caveat>")) continue;
+      const switched = entry.rowSource === "local" ? /^<local-command-stdout>Set model to `([^`]+?)(?: \(default\))?`/.exec(rawContent)?.[1] : undefined;
+      if (switched) model = shortModelName(switched);
       const text = type === "user" && entry.rowSource === "local" ? claudeLocalCommand(rawContent) : type === "user" ? withoutNoticeIds(rawContent) : rawContent;
       const cleaned = cleanHarnessStepText(text, type);
       if (cleaned) steps.push({ index: stepIndex++, role: type, summary: summarizeLine(cleaned, `${type} message`), content: cleaned, timestamp });
@@ -308,7 +326,10 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
       ...(toolCalls.length ? { toolCalls } : {}), ...(images.length ? { images } : {}), timestamp,
     });
   }
-  return { steps, ...metrics, ...(cwd ? { cwd } : {}), ...(subagentEvents.length ? { subagentEvents } : {}) };
+  return {
+    steps, ...metrics, ...(cwd ? { cwd } : {}), ...(subagentEvents.length ? { subagentEvents } : {}),
+    ...(model ? { model } : {}), ...(contextUsed !== undefined ? { contextUsed } : {}),
+  };
 }
 
 export function parseClaudeJobTimeline(stateRaw: string | undefined, timelineRaw: string | undefined): ClaudeStepsResult {
@@ -353,10 +374,18 @@ function codexArguments(payload: Record<string, unknown>): unknown {
   try { return JSON.parse(payload.arguments); } catch { return undefined; }
 }
 
+/** Codex's own count: these tokens of every window are its instructions, and are left out on both sides. */
+const CODEX_BASELINE_TOKENS = 12_000;
+
+function codexContextLeft(info: { last_token_usage?: { total_tokens?: unknown }; model_context_window?: unknown } | undefined): number | undefined {
+  const used = info?.last_token_usage?.total_tokens, window = info?.model_context_window;
+  return typeof used === "number" && typeof window === "number" && window > CODEX_BASELINE_TOKENS
+    ? percentLeft(Math.max(0, used - CODEX_BASELINE_TOKENS), window - CODEX_BASELINE_TOKENS) : undefined;
+}
+
 export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexRollout>): CodexRollout {
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
-  let tokensUsed = previous?.value.tokensUsed;
-  let cwd = previous?.value.cwd;
+  let { tokensUsed, cwd, model, contextLeft } = previous?.value ?? {} as Partial<CodexRollout>;
   let stepIndex = steps.length;
 
   for (const { entry, offset } of jsonlRows(raw, previous)) {
@@ -371,8 +400,12 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
     if (entry.type === "event_msg" && payload.type === "token_count") {
       const total = (payload.info as { total_token_usage?: { total_tokens?: unknown } } | undefined)?.total_token_usage?.total_tokens;
       if (typeof total === "number") tokensUsed = total;
+      if (payload.info) contextLeft = codexContextLeft(payload.info);
       continue;
     }
+    const named = entry.type === "turn_context" ? payload.model
+      : payload.type === "thread_settings_applied" ? (payload.thread_settings as { model?: unknown } | undefined)?.model : undefined;
+    if (typeof named === "string" && named) model = shortModelName(named);
     if (entry.type !== "response_item") continue;
     const pType = typeof payload.type === "string" ? payload.type : "";
     if (pType === "message") {
@@ -393,10 +426,13 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
       steps.push({ index: stepIndex++, role: "tool", summary: "", ...imageRefs(offset)(payload.output), timestamp });
     }
   }
-  return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(cwd ? { cwd } : {}) };
+  return {
+    steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(cwd ? { cwd } : {}),
+    ...(model ? { model } : {}), ...(contextLeft !== undefined ? { contextLeft } : {}),
+  };
 }
 
-interface CodexRollout { steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string }
+interface CodexRollout { steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string; model?: string; contextLeft?: number }
 interface CodexTerminalCandidate { item: CodexIndexItem; probe?: Promise<{ rolloutPath: string; cwd?: string } | undefined> }
 
 export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps = {}): ClaudeCodexSessionsAdapter {
@@ -823,7 +859,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     } catch { return {}; } finally { await fh?.close().catch(() => {}); }
   }
 
-  async function readCodexByPath(filePath: string): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string; mtimeMs?: number }> {
+  async function readCodexByPath(filePath: string): Promise<CodexRollout & { mtimeMs?: number }> {
     try { return await codexRollouts.read(filePath); } catch { return { steps: [] }; }
   }
 
@@ -989,6 +1025,36 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     return subagents ? { subagents } : {};
   }
 
+  const claudeUnderShell = new Map<number, { at: number; pid?: number }>();
+
+  /** The session of the Claude a terminal runs: its own process, or the one its shell (`sh -c "… claude"`) started. */
+  async function claudeSessionOf(claudeDir: string, terminalPid: number): Promise<RawClaudeAgentEntry | undefined> {
+    const read = async (pid: number) => {
+      try { return JSON.parse(await readFile(join(claudeDir, "sessions", `${pid}.json`), "utf8")) as RawClaudeAgentEntry; } catch { return undefined; }
+    };
+    const own = await read(terminalPid);
+    if (own) return own;
+    let child = claudeUnderShell.get(terminalPid);
+    if (!child || (child.pid === undefined && Date.now() - child.at > PID_CACHE_TTL_MS)) {
+      child = { at: Date.now() };
+      claudeUnderShell.set(terminalPid, child);
+      const ps = ["ps", "-o", "pid=", "--ppid", String(terminalPid)];
+      const [file, ...args] = platform === "win32" ? ["wsl.exe", "-d", wslDistro, "-e", ...ps] : ps;
+      const { stdout } = await runExecFile(file!, args, { timeout: 2_500, env: buildEnv() }).catch(() => ({ stdout: "" }));
+      for (const pid of stdout.split(/\s+/).filter(Boolean).map(Number)) if (await read(pid)) { child.pid = pid; break; }
+    }
+    return child.pid === undefined ? undefined : read(child.pid);
+  }
+
+  /** Claude Code counts the context against `autoCompactWindow`; no session file names the window it uses without one. */
+  async function claudeContextLeft({ contextUsed }: ClaudeStepsResult): Promise<{ contextLeft?: number }> {
+    if (contextUsed === undefined) return {};
+    try {
+      const { autoCompactWindow, autoCompactEnabled } = JSON.parse(await readFile(join(await wslClaudeDir(), "settings.json"), "utf8")) as Record<string, unknown>;
+      return typeof autoCompactWindow === "number" && autoCompactWindow > 0 && autoCompactEnabled !== false ? { contextLeft: percentLeft(contextUsed, autoCompactWindow) } : {};
+    } catch { return {}; }
+  }
+
   async function correlateTerminal(input: TerminalCorrelationInput): Promise<TerminalCorrelationMatch | null> {
     const prog = (input.program ?? "").toLowerCase();
     const targetCwd = normalizePath(input.cwd);
@@ -997,11 +1063,11 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     if (claudeDir) {
       if (typeof input.pid === "number") {
         try {
-          const meta = JSON.parse(await readFile(join(claudeDir, "sessions", `${input.pid}.json`), "utf8")) as RawClaudeAgentEntry;
-          if (meta.sessionId) {
+          const meta = await claudeSessionOf(claudeDir, input.pid);
+          if (meta?.sessionId) {
             if (input.steps) {
               const t = await readClaudeSteps(meta.sessionId, meta.cwd ?? input.cwd);
-              return { program: "claude", sessionId: meta.sessionId, cwd: meta.cwd ?? t.cwd ?? input.cwd, title: meta.name, ...t, ...subagentsOf(t, input.ended ? Date.now() : meta.startedAt) };
+              return { program: "claude", sessionId: meta.sessionId, cwd: meta.cwd ?? t.cwd ?? input.cwd, title: meta.name, ...t, ...await claudeContextLeft(t), ...subagentsOf(t, input.ended ? Date.now() : meta.startedAt) };
             }
             const file = await findClaudeFile(meta.sessionId, meta.cwd ?? input.cwd);
             const t = file ? await readClaudeSummaryByPath(file) : {};
@@ -1016,7 +1082,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
           const stats = await Promise.all(names.map(async (n) => ({ n, full: join(slugDir, n), mtime: (await statAsync(join(slugDir, n))).mtimeMs })));
           const latest = stats.sort((a, b) => b.mtime - a.mtime)[0];
           if (latest) {
-            const t: ClaudeStepsResult = input.steps ? await readClaudeByPath(latest.full) : { ...(await readClaudeSummaryByPath(latest.full)), steps: [] };
+            const { model: _model, ...t }: ClaudeStepsResult = input.steps ? await readClaudeByPath(latest.full) : { ...(await readClaudeSummaryByPath(latest.full)), steps: [] };
             return { program: "claude", sessionId: latest.n.replace(/\.jsonl$/, ""), cwd: input.cwd, ...t, ...subagentsOf(t, input.ended ? Date.now() : undefined) };
           }
         } catch { /* ignore */ }
@@ -1031,7 +1097,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
         const match = await candidate.probe;
         if (!match || (targetCwd && normalizePath(match.cwd) !== targetCwd)) continue;
         const rollout = input.steps ? await readCodexByPath(match.rolloutPath) : { ...(await readCodexTokensByPath(match.rolloutPath)), cwd: match.cwd, steps: [] };
-        return { program: "codex", sessionId: candidate.item.id, cwd: rollout.cwd ?? input.cwd, title: candidate.item.thread_name, tokensUsed: rollout.tokensUsed, steps: rollout.steps };
+        return { program: "codex", sessionId: candidate.item.id, title: candidate.item.thread_name, ...rollout, cwd: rollout.cwd ?? input.cwd };
       }
     }
     return null;

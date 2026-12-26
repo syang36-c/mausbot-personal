@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.sp
  * `ios/App/Composer/CommandSkillHUDView.swift` and
  * `ios/App/Composer/PredictiveActionChipsView.swift`.
  *
- * What each control *does* is [SlashCommands] and [PredictiveChips]; this file
+ * What each control *does* is [SlashCommands] and [predictiveChips]; this file
  * only draws them, and draws them as Material rather than as SwiftUI. The iOS
  * HUD is a gradient over `.ultraThinMaterial` with a hairline stroke and a
  * per-command SF Symbol; Android has neither the blur (see `Chrome.kt`) nor

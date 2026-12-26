@@ -185,17 +185,14 @@ data class CompanionState(
      * Chiefs, then channels. A manual section ordering is not a server feature,
      * so this client does not make a local order look shared.
      */
-    val sidebarSections: List<SidebarSection> get() = sidebarSections(includePinned = false)
-
-    /** [includePinned] keeps pinned bots in their department, for a view that has no pinned tiles to show them in. */
-    fun sidebarSections(includePinned: Boolean): List<SidebarSection> {
+    val sidebarSections: List<SidebarSection> get() {
         val visibleBots = bots.filter { it.hidden != true }
         val visibleChannels = rooms.filter { it.dm != true }
         val sectionChiefs = visibleBots.filter {
-            it.chiefOfStaff == true && (includePinned || !isSidebarPinned(it)) && sectionName(it.section) != null
+            it.chiefOfStaff == true && !isSidebarPinned(it) && sectionName(it.section) != null
         }
         val sectionBots = visibleBots.filter {
-            it.chiefOfStaff != true && (includePinned || !isSidebarPinned(it)) && sectionName(it.section) != null
+            it.chiefOfStaff != true && !isSidebarPinned(it) && sectionName(it.section) != null
         }
         val names = buildList {
             (sectionChiefs.map(Bot::section) + visibleChannels.map(Room::section) +
@@ -419,7 +416,7 @@ data class CompanionState(
         is Frame.Runtime -> applyRuntime(frame.event)
         is Frame.Screen -> copy(screens = screens + (frame.botId to ScreenFrame(frame.png, frame.mime)))
 
-        is Frame.Computer, Frame.Config, is Frame.DeviceToolRequest, is Frame.NotificationsRead, is Frame.Unknown -> this
+        is Frame.Computer, Frame.Config, is Frame.DeviceToolRequest, is Frame.NotificationsRead, Frame.Cards, is Frame.TerminalWaits, is Frame.Unknown -> this
     }
 
     fun clearScreen(botId: String): CompanionState = copy(screens = screens - botId)

@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -172,8 +171,6 @@ internal fun HomeRow(
     onToggleThreads: (() -> Unit)? = null,
     /** Department rows are tightened to 54 dp; everything else keeps 66 dp. */
     compact: Boolean = false,
-    /** The row-end "+": one new thread on this bot, when the row offers it. */
-    onNewThread: (() -> Unit)? = null,
     /** DM rows draw their member faces the way the PC sidebar does. */
     roomMembers: List<Bot> = emptyList(),
     modifier: Modifier = Modifier,
@@ -261,12 +258,12 @@ internal fun HomeRow(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (waiting) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (waiting) AppColors.status.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                val rowStatus = botVisualStatus(busy = chat.busy, unread = chat.unread)
+                val rowStatus = botVisualStatus(busy = chat.busy, unread = chat.unread, needsAttention = waiting)
                 if (rowStatus != BotVisualStatus.IDLE) {
                     Spacer(Modifier.width(8.dp))
                     BotStatusBadge(status = rowStatus, size = 10.dp)
@@ -286,20 +283,6 @@ internal fun HomeRow(
                     modifier = Modifier
                         .size(18.dp)
                         .graphicsLayer { rotationZ = turn },
-                )
-            }
-        }
-        if (onNewThread != null) {
-            TouchTarget(
-                onClick = onNewThread,
-                size = 40.dp,
-                contentDescription = strings.lang.pick(en = "New thread", zh = "新建对话"),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(19.dp),
                 )
             }
         }

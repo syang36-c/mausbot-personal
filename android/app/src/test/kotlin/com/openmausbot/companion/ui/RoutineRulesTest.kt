@@ -190,7 +190,7 @@ class RoutineRulesTest {
     @Test
     fun `seven days read as every day and the working week as weekdays`() {
         assertEquals(
-            "Every day at 09:00",
+            "Every day at 9:00 AM",
             RoutineRules.scheduleSummary(
                 RoutineSchedule.daily("09:00", listOf(0, 1, 2, 3, 4, 5, 6)),
                 utc,
@@ -198,7 +198,7 @@ class RoutineRulesTest {
             ),
         )
         assertEquals(
-            "Weekdays at 07:30",
+            "Weekdays at 7:30 AM",
             RoutineRules.scheduleSummary(RoutineSchedule.daily("07:30", listOf(1, 2, 3, 4, 5)), utc, en),
         )
     }
@@ -206,7 +206,7 @@ class RoutineRulesTest {
     @Test
     fun `any other selection lists three-letter days in the given order`() {
         assertEquals(
-            "Sun, Sat at 10:00",
+            "Sun, Sat at 10:00 AM",
             RoutineRules.scheduleSummary(RoutineSchedule.daily("10:00", listOf(0, 6)), utc, en),
         )
     }
@@ -214,7 +214,7 @@ class RoutineRulesTest {
     @Test
     fun `out-of-range weekdays are dropped from the summary`() {
         assertEquals(
-            "Mon at 10:00",
+            "Mon at 10:00 AM",
             RoutineRules.scheduleSummary(RoutineSchedule.daily("10:00", listOf(1, 9)), utc, en),
         )
     }
@@ -223,7 +223,7 @@ class RoutineRulesTest {
     fun `the Swift's two schedule quirks are mirrored, not repaired`() {
         // Seven of anything is "Every day", even seven of the same day…
         assertEquals(
-            "Every day at 08:00",
+            "Every day at 8:00 AM",
             RoutineRules.scheduleSummary(
                 RoutineSchedule.daily("08:00", listOf(3, 3, 3, 3, 3, 3, 3)),
                 utc,
@@ -232,7 +232,7 @@ class RoutineRulesTest {
         )
         // …and only the exact ordered [1,2,3,4,5] is "Weekdays".
         assertEquals(
-            "Fri, Thu, Wed, Tue, Mon at 08:00",
+            "Fri, Thu, Wed, Tue, Mon at 8:00 AM",
             RoutineRules.scheduleSummary(
                 RoutineSchedule.daily("08:00", listOf(5, 4, 3, 2, 1)),
                 utc,
@@ -253,11 +253,11 @@ class RoutineRulesTest {
         val routine = routine(schedule = RoutineSchedule.daily("09:00", listOf(1, 2, 3, 4, 5)))
 
         assertEquals(
-            "Scout · Weekdays at 09:00 · This computer",
+            "Scout · Weekdays at 9:00 AM · This computer",
             RoutineRules.routineSubtitle(routine, "Scout", utc, en),
         )
         assertEquals(
-            "Deleted agent · Weekdays at 09:00 · This computer",
+            "Deleted agent · Weekdays at 9:00 AM · This computer",
             RoutineRules.routineSubtitle(routine, null, utc, en),
         )
     }

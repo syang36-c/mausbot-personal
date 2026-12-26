@@ -16,10 +16,28 @@ The phone and this repo meet at these files. A change on one side lands with the
 | Routes a phone may call | `companion/src/routes.ts` | `core/.../Client.kt` |
 | Spaces (herdr sessions) | `server/routes/external-agents.ts`, `shared/external-agents.ts` | `core/.../ExternalAgents.kt`, `app/.../SpacesScreen.kt` |
 | Chat event stream | `/api/events` frames | `core/.../Frames.kt`, `core/.../Sse.kt` |
-| Cards | `server/routes/cards.ts`, `shared/cards.ts` | not read yet |
-| Answers to a reminder | `server/routes/todos.ts`, `packages/phone-protocol/src/todo.ts` | not sent yet |
+| Cards | `server/routes/cards.ts`, `shared/cards.ts` | `core/.../Cards.kt`, `app/.../ui/home/InboxCards.kt` |
+| Answers to a reminder | `server/routes/todos.ts`, `packages/phone-protocol/src/todo.ts` | `app/.../notifications/ReminderActionReceiver.kt` |
 
-Query parameters only the phone sends: `GET /api/bots?soul=0` drops each bot's `soul` text (the desktop still reads it, so without the parameter the reply is unchanged); `GET /api/external-agents/:id/screen?limit=N` returns the newest `N` steps when there is no `after` (parsed as an integer; above 200 reads as 200, zero, negative or non-numeric as absent). `before=<step index>` returns up to 200 steps older than that index, and `subagent=<id>` returns that subagent's own steps, with `after`, `limit` and `before` as usual. The `/screen` reply for a terminal waiting on an answer, or left on an open menu such as `/model`, carries `choices`, the options shown (without the "Type something" row); the phone sends one back word for word to `/api/external-agents/:id/send` with `force`, and the computer reads the screen again and presses the keys. `subagents` in the reply is the latest batch of a Claude session's background subagents (absent when it never had one). A step's `images` holds opaque refs, never image data: `GET /api/external-agents/:id/image?ref=<ref>[&subagent=<id>]` returns one image's bytes (png, jpeg, gif or webp, up to 25 MB), and 404 for any other ref, session or type. The phone takes department order and colours from the `sections` and `departmentMeta` of `/api/bots` and no longer calls the `/api/sidebar-sections` routes. Its event stream asks `frames=thread`: a `bot` frame flagged `tasksPartial` carries only the changed threads in `bot.tasks`, and the phone keeps the others.
+Query parameters only the phone sends: `GET /api/bots?soul=0` drops each bot's `soul` text (the desktop still reads it, so without the parameter the reply is unchanged); `GET /api/external-agents/:id/screen?limit=N` returns the newest `N` steps when there is no `after` (parsed as an integer; above 200 reads as 200, zero, negative or non-numeric as absent). `before=<step index>` returns up to 200 steps older than that index, and `subagent=<id>` returns that subagent's own steps, with `after`, `limit` and `before` as usual. The `/screen` reply for a terminal waiting on an answer, or left on an open menu such as `/model`, carries `choices`, the options shown (without the "Type something" row); the phone sends one back word for word to `/api/external-agents/:id/send` with `force`, and the computer reads the screen again and presses the keys. `subagents` in the reply is the latest batch of a Claude session's background subagents (absent when it never had one). A step's `images` holds opaque refs, never image data: `GET /api/external-agents/:id/image?ref=<ref>[&subagent=<id>]` returns one image's bytes (png, jpeg, gif or webp, up to 25 MB), and 404 for any other ref, session or type. `model` in the reply is the short name of the model a terminal's session file last names ("Opus 5.6", "GPT-6.3 Astra", "Gemini Neon"), and `contextLeft` the percent of its context still free, a whole number from 0 to 100 that agrees with what the program shows itself. Each is left out when the file does not say: a new conversation has neither until its first answer, `contextLeft` goes away after a Claude compaction until the next answer, and an Antigravity terminal never has it. For Claude it counts against `autoCompactWindow` in `~/.claude/settings.json`, as Claude Code does, and is left out without one, as no file names the window then. It is also left out, with `model`, for Codex while two Codex terminals share a folder. While a terminal works it can be a point or two behind the screen. A model switched in Codex or Antigravity shows once it has answered; Claude's shows at once. The phone takes department order and colours from the `sections` and `departmentMeta` of `/api/bots` and no longer calls the `/api/sidebar-sections` routes. Its event stream asks `frames=thread`: a `bot` frame flagged `tasksPartial` carries only the changed threads in `bot.tasks`, and the phone keeps the others.
+
+### A terminal's commands
+
+`GET /api/external-agents/:id/commands` returns what the program in a terminal takes, in the order to show:
+
+```json
+{ "commands": [
+  { "text": "/compact", "about": "压缩对话，腾出空间", "group": "builtin", "tap": "send" },
+  { "text": "/clear", "about": "清空对话，从头开始", "group": "builtin", "tap": "confirm" },
+  { "text": "/writing-plans", "about": "TDD 实施规划：…", "group": "skill", "tap": "fill" }
+] }
+```
+
+- `text` is sent through `/api/external-agents/:id/send` as it stands: `/name`, or `$name` for a Codex skill. A skill's name can hold colons, and an Antigravity one can be long (`/config:..:..:..:.claude:plugins:marketplaces:ponytail:skills:ponytail`).
+- `about` is one line of at most 160 characters: ours in Chinese for `builtin`, the first sentence of the skill's own description, in its own language, for `skill`.
+- `tap`: `send` goes at once, `fill` goes in the box with a space after it, `confirm` is asked about first.
+- 404 for anything but a live terminal (`canKeys`). A plain shell, or a program without a list, gives an empty `commands`.
+- The first answer takes about a second, 5 at most, longer while another terminal's program is being asked; the computer keeps it for five minutes. When the program does not answer only the `builtin` ones come, and it is asked again after half a minute; a program running on Windows itself, not in WSL, always gives only those.
 
 ### What waits for the person
 

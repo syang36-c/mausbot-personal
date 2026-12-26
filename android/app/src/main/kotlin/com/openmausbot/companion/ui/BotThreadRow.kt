@@ -107,9 +107,9 @@ internal fun BotThreadRow(
                             text = runtime.label(lang),
                             style = MaterialTheme.typography.labelMedium,
                             color = when (runtime) {
-                                ThreadRuntime.WaitingOnYou -> MaterialTheme.colorScheme.error
+                                ThreadRuntime.WaitingOnYou -> AppColors.status.warning
                                 ThreadRuntime.WaitingOnTeammate, ThreadRuntime.Queued -> secondaryTint
-                                ThreadRuntime.Working -> MaterialTheme.colorScheme.primary
+                                ThreadRuntime.Working -> AppColors.status.success
                             },
                         )
                     }
@@ -117,7 +117,7 @@ internal fun BotThreadRow(
                         Text(
                             lang.pick(en = "Unread", zh = "未读"),
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = AppColors.status.info,
                         )
                     }
                 }

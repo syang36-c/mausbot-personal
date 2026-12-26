@@ -95,6 +95,7 @@ import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.TranscriptBlock
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.dictation.SpeechDictation
+import com.openmausbot.companion.ui.spaces.RenameTerminalDialog
 import com.openmausbot.companion.ui.spaces.SpacesSnapshot
 import com.openmausbot.companion.ui.spaces.SpacesTabScreen
 import com.openmausbot.companion.ui.spaces.loadFullFile
@@ -215,7 +216,6 @@ fun ExternalSessionScreen(
     agentId: String,
     onBack: () -> Unit,
     showBackButton: Boolean = true,
-    onOpenSpace: ((Destination.SpaceDetail) -> Unit)? = null,
 ) {
     val environment = LocalCompanion.current
     val session = environment.session
@@ -267,6 +267,7 @@ fun ExternalSessionScreen(
     var loadingPreview by remember { mutableStateOf(false) }
     var confirmCtrlC by remember(agentId) { mutableStateOf(false) }
     var keysOpen by remember(agentId) { mutableStateOf(false) }
+    var renaming by remember(agentId) { mutableStateOf(false) }
     var listingSubagents by remember(agentId) { mutableStateOf(false) }
     var openSubagent by remember(agentId) { mutableStateOf<ExternalSubagent?>(null) }
     val pollWake = remember(agentId) { Channel<Unit>(Channel.CONFLATED) }
@@ -459,9 +460,13 @@ fun ExternalSessionScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
-        val program = agent?.program?.takeIf { it.isNotBlank() }?.let(Spaces::programLabel)
+        val program = agent?.program?.takeIf { it.isNotBlank() }?.let { Spaces.programLabel(it, lang) }
         ConversationHeader(showBackButton, onBack, name = {
-            ConversationName(agent?.let(Spaces::title).orEmpty()) {
+            ConversationName(
+                displayName = agent?.let { Spaces.title(it, lang) }.orEmpty(),
+                onOpen = { renaming = true }.takeIf { agent != null },
+                onOpenLabel = lang.pick(en = "Rename", zh = "改名"),
+            ) {
                 ProviderBadge(program, size = 22.dp)
             }
         }) {
@@ -475,26 +480,6 @@ fun ExternalSessionScreen(
                     label = { Text(lang.pick(en = "Screen", zh = "屏幕")) },
                     modifier = Modifier.padding(start = 8.dp),
                 )
-            }
-            val spaceCwd = agent?.cwd?.takeIf { it.isNotBlank() }
-            if (onOpenSpace != null && spaceCwd != null) {
-                val matchingSpace = remember(repoSnapshot.spaces, agent) {
-                    Spaces.spaceFor(agent, repoSnapshot.spaces)
-                }
-                TextButton(
-                    onClick = {
-                        onOpenSpace(
-                            Destination.SpaceDetail(
-                                spaceId = matchingSpace?.id ?: agent.space ?: spaceCwd,
-                                spaceName = matchingSpace?.name?.ifBlank { null } ?: Spaces.leafName(spaceCwd),
-                                machine = matchingSpace?.machine?.ifBlank { agent.machine } ?: agent.machine,
-                                cwd = matchingSpace?.cwd?.ifBlank { spaceCwd } ?: spaceCwd,
-                            ),
-                        )
-                    },
-                ) {
-                    Text(lang.pick(en = "Space", zh = "空间"))
-                }
             }
         }
         if (current == null || agent == null) {
@@ -667,14 +652,14 @@ fun ExternalSessionScreen(
                 }
             }
             ConversationComposer(
-                name = Spaces.title(agent),
+                name = Spaces.title(agent, lang),
                 lang = lang,
                 draftValue = composer.value,
                 onDraftValueChange = composer::onValueChange,
                 enabled = agent.canSend,
                 shiftEnterOnly = sendOnlyWithShiftEnter,
                 placeholder = if (agent.attention == "working") {
-                    lang.pick(en = "Interrupt & send message…", zh = "插话或发送指令…")
+                    lang.pick(en = "Tell it…", zh = "跟它说…")
                 } else if (willForce) {
                     lang.pick(en = "Answer the prompt…", zh = "回答当前提示…")
                 } else {
@@ -702,6 +687,14 @@ fun ExternalSessionScreen(
                 },
             )
         }
+    }
+
+    if (renaming && agent != null) {
+        RenameTerminalDialog(
+            title = Spaces.title(agent, lang),
+            onDismiss = { renaming = false },
+            onRename = { act({ labelExternalAgent(agentId, it) }) },
+        )
     }
 
     if (confirmCtrlC) {
@@ -751,7 +744,7 @@ fun ExternalSessionScreen(
             SubagentPage(
                 agentId = agentId,
                 subagent = subagent,
-                program = agent?.program?.let(Spaces::programLabel),
+                program = agent?.program?.let { Spaces.programLabel(it, lang) },
                 live = isLive,
                 lang = lang,
                 onBack = { openSubagent = null },
@@ -937,7 +930,7 @@ private fun StepList(
     }
 
     val showJump by remember {
-        derivedStateOf { listState.canScrollForward && !autoFollow }
+        derivedStateOf { listState.canScrollForward && !autoFollow && listState.lastScrolledForward }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -945,7 +938,7 @@ private fun StepList(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (header == 1) item(key = OLDER_KEY) {
                 OlderHistoryRow(feed.loadingOlder, error = if (feed.olderFailed) "" else null, onRetry = ::loadOlder)
@@ -964,13 +957,14 @@ private fun StepList(
                 val (blockKey, block, separator) = blocks[idx]
                 if (separator != null) ConversationTime(separator, nowMs, lang)
                 when (block) {
-                    is TranscriptBlock.User -> ConversationBubble(mine = true) {
-                        if (block.text.isNotEmpty()) SelectionContainer { UserBubbleText(block.text) }
-                        if (block.images.isNotEmpty()) StepImageRow(block.images, images, lang, mine = true, single = true)
+                    is TranscriptBlock.User -> Box(Modifier.padding(vertical = 4.dp)) {
+                        ConversationBubble(mine = true) {
+                            if (block.text.isNotEmpty()) SelectionContainer { UserBubbleText(block.text) }
+                            if (block.images.isNotEmpty()) StepImageRow(block.images, images, lang, mine = true, single = true)
+                        }
                     }
-                    is TranscriptBlock.Assistant -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ProviderBadge(program, size = 22.dp)
-                        ConversationBubble(mine = false) {
+                    is TranscriptBlock.Assistant -> Box(Modifier.padding(vertical = 4.dp)) {
+                        ConversationBubble(mine = false, bubble = false) {
                             if (block.text.isNotEmpty()) SelectionContainer { MarkdownText(source = block.text, openLink = onOpenLink) }
                             if (block.images.isNotEmpty()) StepImageRow(block.images, images, lang, single = true)
                         }
@@ -1066,6 +1060,7 @@ private fun ActivityGroupRow(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(role = Role.Button) { thinkingExpanded = !thinkingExpanded }
+                                .heightIn(min = MIN_TOUCH_TARGET)
                                 .padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1076,14 +1071,11 @@ private fun ActivityGroupRow(
                                 color = secondaryTint,
                                 modifier = Modifier.weight(1f),
                             )
-                            Text(
-                                text = if (thinkingExpanded) {
-                                    lang.pick(en = "Hide", zh = "收起")
-                                } else {
-                                    lang.pick(en = "Show", zh = "展开")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
+                            Icon(
+                                imageVector = if (thinkingExpanded) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = secondaryTint,
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                         if (thinkingExpanded) {

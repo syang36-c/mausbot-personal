@@ -63,6 +63,29 @@ class RosterPreviewTest {
         assertEquals("auto-approved shell: export PATH=…", rosterPreview(messages, ActivityDetail.FULL))
     }
 
+    // A teammate's failure: one line for the person, one for the model
+
+    @Test
+    fun aFailureShowsItsLineForThePersonAndNotTheOneForTheModel() {
+        val messages = listOf(
+            text("a", "早报"),
+            Message(
+                id = "chip", role = Message.Role.BOT, kind = Message.Kind.ACTIVITY, at = 2.0,
+                tool = ToolActivity(name = "二级雷达 遇到问题", ok = false), threadRef = ThreadRef(botId = "r2", threadId = "run", title = "雷达"),
+            ),
+            CompanionJson.decodeFromString<Message>(
+                """{"id":"report","role":"user","kind":"text","at":3,"text":"r2's scheduled routine failed",
+                    "peerAsk":{"botId":"r2","name":"二级雷达","unattended":true,"incident":{"threadId":"run"}}}""",
+            ),
+        )
+        for (detail in ActivityDetail.entries) {
+            assertEquals(listOf("a", "chip"), transcriptRows(messages, detail).map { it.head.id }, detail.name)
+        }
+        assertEquals("二级雷达 遇到问题", rosterPreview(messages, ActivityDetail.HIDDEN))
+        assertEquals("做了 3 步", stepCountLabel(3, running = false, UiLanguage.ZH))
+        assertEquals("正在做第 2 步", stepCountLabel(2, running = true, UiLanguage.ZH))
+    }
+
     // Hidden — the reported bug
 
     @Test
@@ -130,7 +153,7 @@ class RosterPreviewTest {
     @Test
     fun reducedSaysRunningWhileAStepIsUnfinished() {
         val messages = listOf(activity("a", "shell"), activity("b", "read", ok = null))
-        assertEquals("Running 2 steps", rosterPreview(messages, ActivityDetail.REDUCED))
+        assertEquals("Running step 2", rosterPreview(messages, ActivityDetail.REDUCED))
     }
 
     @Test

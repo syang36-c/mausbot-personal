@@ -227,6 +227,10 @@
           requires; carries no data and does nothing when the toggle is off.
         -->
         <receiver
+            android:name=".notifications.ReminderActionReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".lifecycle.AlwaysOnBootReceiver"
             android:exported="true"
             android:permission="android.permission.RECEIVE_BOOT_COMPLETED">

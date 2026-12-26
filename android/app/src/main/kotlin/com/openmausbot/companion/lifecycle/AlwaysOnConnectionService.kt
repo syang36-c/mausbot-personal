@@ -10,15 +10,14 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import com.openmausbot.companion.MainActivity
 import com.openmausbot.companion.OpenMausApp
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.storage.ChatPreferences
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -106,7 +105,7 @@ class AlwaysOnConnectionService : Service() {
             Session.Status.Unauthorized -> lang.pick(en = "MausBot is disconnected", zh = "MausBot 已断开") to
                 lang.pick(en = "Pair again from your computer.", zh = "请在电脑上重新配对。")
             else -> {
-                val since = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(downSince!!))
+                val since = DateFormat.getTimeFormat(this).format(Date(downSince!!))
                 val reason = (status as? Session.Status.Offline)?.message?.let { " · $it" }.orEmpty()
                 lang.pick(en = "MausBot is reconnecting", zh = "MausBot 正在重连") to
                     lang.pick(en = "Disconnected since $since", zh = "$since 起断开") + reason

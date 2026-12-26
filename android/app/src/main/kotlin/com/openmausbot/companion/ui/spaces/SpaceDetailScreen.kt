@@ -83,7 +83,10 @@ import com.openmausbot.companion.ui.HeaderBackButton
 import com.openmausbot.companion.ui.LocalAppStrings
 import com.openmausbot.companion.ui.LocalCompanion
 import com.openmausbot.companion.ui.ProviderBadge
+import com.openmausbot.companion.ui.BotStatusBadge
+import com.openmausbot.companion.ui.RelativeStamp
 import com.openmausbot.companion.ui.secondaryTint
+import com.openmausbot.companion.ui.visualStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -118,7 +121,6 @@ internal fun SpaceDetailScreen(
     var sessionsRefreshing by remember { mutableStateOf(false) }
     var showingSpawn by remember { mutableStateOf(false) }
     var renamingAgent by remember { mutableStateOf<ExternalAgent?>(null) }
-    var renameText by remember { mutableStateOf("") }
     var closingAgent by remember { mutableStateOf<ExternalAgent?>(null) }
     var previewItem by remember { mutableStateOf<FilePreviewItem?>(null) }
     var previewLoading by remember { mutableStateOf(false) }
@@ -294,10 +296,7 @@ internal fun SpaceDetailScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val subtitle = listOfNotNull(
-                    machine.takeIf { it.isNotBlank() },
-                    cwd.takeIf { it.isNotBlank() }?.let(Spaces::shortenHomePath),
-                ).joinToString(" · ")
+                val subtitle = cwd.takeIf { it.isNotBlank() }?.let(Spaces::shortenHomePath) ?: machine
                 if (subtitle.isNotEmpty()) {
                     Text(
                         text = subtitle,
@@ -315,7 +314,7 @@ internal fun SpaceDetailScreen(
             IconButton(onClick = { showingSpawn = true }) {
                 Icon(
                     imageVector = Icons.Filled.Add,
-                    contentDescription = lang.pick(en = "Launch CLI agent", zh = "启动 CLI 代理"),
+                    contentDescription = lang.pick(en = "New terminal", zh = "新开终端"),
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -395,14 +394,14 @@ internal fun SpaceDetailScreen(
                             EmptyState(
                                 title = lang.pick(en = "No active sessions", zh = "暂无活跃会话"),
                                 description = lang.pick(
-                                    en = "Launch Claude Code, Codex, Antigravity, or a Terminal in this workspace.",
-                                    zh = "可在此工作空间直接启动 Claude Code、Codex、Antigravity 或终端。",
+                                    en = "Start Claude Code, Codex, Antigravity, or a plain terminal here.",
+                                    zh = "可以在这里开 Claude Code、Codex、Antigravity 或普通终端。",
                                 ),
                             ) {
                                 FilledTonalButton(onClick = { showingSpawn = true }) {
                                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Text(
-                                        text = lang.pick(en = "Launch agent", zh = "启动代理"),
+                                        text = lang.pick(en = "New terminal", zh = "新开终端"),
                                         modifier = Modifier.padding(start = 6.dp),
                                     )
                                 }
@@ -420,7 +419,6 @@ internal fun SpaceDetailScreen(
                                         onOpen = { onOpenSession(agent.id) },
                                         onRename = if (agent.source == "herdr") {
                                             {
-                                                renameText = Spaces.title(agent)
                                                 renamingAgent = agent
                                             }
                                         } else null,
@@ -531,9 +529,13 @@ internal fun SpaceDetailScreen(
                                                     .background(MaterialTheme.colorScheme.secondaryContainer)
                                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                                             )
-                                            if ((currentGit.ahead ?: 0) > 0 || (currentGit.behind ?: 0) > 0) {
+                                            val sync = listOfNotNull(
+                                                currentGit.ahead?.takeIf { it > 0 }?.let { lang.pick(en = "$it commits not pushed", zh = "$it 次提交未上传") },
+                                                currentGit.behind?.takeIf { it > 0 }?.let { lang.pick(en = "$it commits to pull", zh = "$it 次提交未下载") },
+                                            ).joinToString(" · ")
+                                            if (sync.isNotEmpty()) {
                                                 Text(
-                                                    text = "↑${currentGit.ahead ?: 0} ↓${currentGit.behind ?: 0}",
+                                                    text = sync,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = secondaryTint,
                                                 )
@@ -551,7 +553,7 @@ internal fun SpaceDetailScreen(
                                 }
                                 if (stagedChanges.isNotEmpty()) {
                                     item(key = "hdr-staged") {
-                                        GitGroupHeader(lang.pick(en = "Staged (${stagedChanges.size})", zh = "已暂存 (${stagedChanges.size})"))
+                                        GitGroupHeader(lang.pick(en = "Ready to commit (${stagedChanges.size})", zh = "准备提交的 (${stagedChanges.size})"))
                                     }
                                     items(stagedChanges, key = { "s-${it.path}" }) { change ->
                                         GitChangeRow(change = change, onClick = { openGitChangeDiff(change) })
@@ -559,7 +561,7 @@ internal fun SpaceDetailScreen(
                                 }
                                 if (unstagedChanges.isNotEmpty()) {
                                     item(key = "hdr-unstaged") {
-                                        GitGroupHeader(lang.pick(en = "Changes (${unstagedChanges.size})", zh = "未暂存变更 (${unstagedChanges.size})"))
+                                        GitGroupHeader(lang.pick(en = "Changed files (${unstagedChanges.size})", zh = "改动的文件 (${unstagedChanges.size})"))
                                     }
                                     items(unstagedChanges, key = { "w-${it.path}" }) { change ->
                                         GitChangeRow(change = change, onClick = { openGitChangeDiff(change) })
@@ -621,9 +623,9 @@ internal fun SpaceDetailScreen(
                             TextButton(onClick = { showHidden = !showHidden }) {
                                 Text(
                                     text = if (showHidden) {
-                                        lang.pick(en = "Hide dotfiles", zh = "隐藏点文件")
+                                        lang.pick(en = "Hide hidden files", zh = "不显示隐藏文件")
                                     } else {
-                                        lang.pick(en = "Show dotfiles", zh = "显示点文件")
+                                        lang.pick(en = "Show hidden files", zh = "显示隐藏文件")
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                 )
@@ -753,34 +755,15 @@ internal fun SpaceDetailScreen(
     }
 
     renamingAgent?.let { agent ->
-        AlertDialog(
-            onDismissRequest = { renamingAgent = null },
-            title = { Text(strings.rename) },
-            text = {
-                OutlinedTextField(
-                    value = renameText,
-                    onValueChange = { renameText = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val nextTitle = renameText.trim()
-                        renamingAgent = null
-                        if (nextTitle.isNotEmpty()) {
-                            scope.launch {
-                                repo.renameAgent(agent.id, nextTitle).onFailure { err ->
-                                    actionError = err.message
-                                }
-                            }
-                        }
-                    },
-                ) { Text(strings.save) }
-            },
-            dismissButton = {
-                TextButton(onClick = { renamingAgent = null }) { Text(strings.cancel) }
+        RenameTerminalDialog(
+            title = Spaces.title(agent, lang),
+            onDismiss = { renamingAgent = null },
+            onRename = { title ->
+                scope.launch {
+                    repo.renameAgent(agent.id, title).onFailure { err ->
+                        actionError = err.message
+                    }
+                }
             },
         )
     }
@@ -792,8 +775,8 @@ internal fun SpaceDetailScreen(
             text = {
                 Text(
                     lang.pick(
-                        en = "Close \"${Spaces.title(agent)}\"?",
-                        zh = "确定关闭会话“${Spaces.title(agent)}”？",
+                        en = "Close \"${Spaces.title(agent, lang)}\"?",
+                        zh = "确定关闭会话“${Spaces.title(agent, lang)}”？",
                     ),
                 )
             },
@@ -863,28 +846,19 @@ private fun SpaceSessionManageRow(
         ProviderBadge(agent.program, size = 20.dp)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = Spaces.title(agent),
+                text = Spaces.title(agent, lang),
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (agent.unreadDone || agent.attention == "blocked") FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val meta = listOfNotNull(
-                Spaces.sourceLabel(agent.source),
-                Spaces.relativeAge(agent.updatedAt, now).takeIf { it.isNotEmpty() },
-                Spaces.subtitle(agent),
-            ).joinToString(" · ")
-            if (meta.isNotEmpty()) {
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (agent.attention == "blocked") AppColors.status.warning else secondaryTint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            AgentStateLines(agent, lang, withProject = false, MaterialTheme.typography.bodySmall)
         }
-        ExternalAgentStatusDot(agent, now)
+        val time = RelativeStamp.list(Spaces.updatedMs(agent).toDouble(), now, lang = lang)
+        if (time.isNotEmpty()) {
+            Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        BotStatusBadge(status = visualStatus(agent), size = 10.dp)
         if (hasMenu) {
             Box {
                 IconButton(onClick = { menuOpen = true }) {
@@ -945,8 +919,9 @@ private fun GitGroupHeader(title: String) {
 
 @Composable
 private fun GitChangeRow(change: GitChange, onClick: () -> Unit) {
+    val lang = LocalAppStrings.current.lang
     val badgeColor = when (change.status.uppercase()) {
-        "A", "??" -> AppColors.status.success
+        "A", "U" -> AppColors.status.success
         "D", "R" -> MaterialTheme.colorScheme.error
         else -> AppColors.status.warning
     }
@@ -960,9 +935,14 @@ private fun GitChangeRow(change: GitChange, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = change.status.ifBlank { "M" },
+            text = when (change.status.uppercase()) {
+                "A", "U" -> lang.pick(en = "New", zh = "新")
+                "!" -> lang.pick(en = "Conflict", zh = "冲突")
+                "D" -> lang.pick(en = "Deleted", zh = "删")
+                "R" -> lang.pick(en = "Renamed", zh = "改名")
+                else -> lang.pick(en = "Edited", zh = "改")
+            },
             style = MaterialTheme.typography.labelMedium,
-            fontFamily = FontFamily.Monospace,
             color = badgeColor,
             fontWeight = FontWeight.Bold,
             modifier = Modifier
@@ -986,7 +966,7 @@ private fun GitChangeRow(change: GitChange, onClick: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = secondaryTint,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.StartEllipsis,
                 )
             }
         }
@@ -1075,4 +1055,30 @@ private fun FsEntryRow(entry: FsEntry, onClick: () -> Unit) {
             )
         }
     }
+}
+
+/** The name the person gives a terminal wins over the one its program gave it. */
+@Composable
+internal fun RenameTerminalDialog(title: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
+    val strings = LocalAppStrings.current
+    var text by remember { mutableStateOf(title) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.rename) },
+        text = {
+            OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onRename(text.trim())
+                },
+                enabled = text.isNotBlank(),
+            ) { Text(strings.save) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
+        },
+    )
 }

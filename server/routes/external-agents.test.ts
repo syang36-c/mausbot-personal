@@ -305,6 +305,15 @@ describe("external-agents routes", () => {
     expect(host.readDetail).toHaveBeenLastCalledWith(sampleAgent.id, "a1");
   });
 
+  it("returns a terminal's commands, and 404 for what takes none", async () => {
+    const { base, host } = await startFixture();
+    const commands = [{ text: "/model", about: "换模型", group: "builtin" as const, tap: "send" as const }];
+    host.readCommands = vi.fn(async (id: string) => (id === sampleAgent.id ? { commands } : null));
+    const get = (id: string) => fetch(`${base}/api/external-agents/${encodeURIComponent(id)}/commands`);
+    expect(await (await get(sampleAgent.id)).json()).toEqual({ commands });
+    expect((await get("agy-desktop:win32:c1")).status).toBe(404);
+  });
+
   it("returns an image's bytes by ref, and 404 when the host has none", async () => {
     const { base, host } = await startFixture();
     host.readImage = vi.fn(async (_id: string, ref: string) => ref === "12-0" ? { bytes: Buffer.from([1, 2]), mimeType: "image/png" } : undefined);

@@ -2,6 +2,10 @@ package com.openmausbot.companion.ui
 
 import com.openmausbot.companion.core.UiLanguage
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -82,39 +86,20 @@ class ModelPickerRenderTest {
     }
 
     @Test
-    fun `the chat header pill shows the trailing model name and keeps its provider icon`() {
+    fun `the chat header shows only the engine and names the model to a screen reader`() {
         val scene = WiringScene(language = AppLanguage.EN)
+        var model by mutableStateOf("deepseek/deepseek-v4.1")
         compose.setContent {
             CompositionLocalProvider(LocalCompanion provides scene.environment) {
                 CompanionTheme(darkTheme = false) {
-                    ModelPickerPill(
-                        bot = bot().copy(
-                            modelSelection = ModelSelection("deepseek", "deepseek/deepseek-v4.1"),
-                        ),
-                        onClick = {},
-                    )
+                    ModelPickerPill(bot = bot().copy(modelSelection = ModelSelection("deepseek", model)), onClick = {})
                 }
             }
         }
-        compose.onNodeWithText("deepseek-v4.1").assertIsDisplayed()
-        assertTrue(compose.onAllNodesWithText("deepseek/deepseek-v4.1").fetchSemanticsNodes().isEmpty())
-        // The badge initial for "deepseek" stays on the pill.
+        compose.onNodeWithContentDescription("deepseek-v4.1").assertIsDisplayed()
+        compose.onNodeWithText("deepseek-v4.1").assertDoesNotExist()
         compose.onNodeWithText("D").assertIsDisplayed()
-    }
-
-    @Test
-    fun `the chat header pill falls back to Model when the model name is blank`() {
-        val scene = WiringScene(language = AppLanguage.EN)
-        compose.setContent {
-            CompositionLocalProvider(LocalCompanion provides scene.environment) {
-                CompanionTheme(darkTheme = false) {
-                    ModelPickerPill(
-                        bot = bot().copy(modelSelection = ModelSelection("deepseek", "")),
-                        onClick = {},
-                    )
-                }
-            }
-        }
-        compose.onNodeWithText("Model").assertIsDisplayed()
+        model = ""
+        compose.onNodeWithContentDescription("Model").assertIsDisplayed()
     }
 }

@@ -3,6 +3,7 @@ package com.openmausbot.companion.storage
 import android.content.Context
 import android.content.SharedPreferences
 import com.openmausbot.companion.core.Chat
+import com.openmausbot.companion.core.canonicalMainThreadId
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.ActivityDetail
 import com.openmausbot.companion.core.QuickReply
@@ -146,11 +147,16 @@ class ChatPreferences(
         prefs.edit().putString(key, destinationId).apply()
     }
 
-    /** Only a generic roster tap restores this preference; explicit links keep their target. */
+    /**
+     * Only a generic roster tap restores this preference; explicit links keep their target.
+     * A chat a bot or a routine opened is never where a tap on the bot's name leads.
+     */
     fun restoringThread(chat: Chat, connectionId: String?): Chat {
         if (chat !is Chat.BotChat || connectionId == null) return chat
-        val threadId = prefs.getString(threadKey(connectionId, chat.id), null) ?: return chat
-        return chat.bot.forTask(threadId)?.let(Chat::BotChat) ?: chat
+        val bot = prefs.getString(threadKey(connectionId, chat.id), null)?.let(chat.bot::forTask) ?: chat.bot
+        val task = bot.tasks?.firstOrNull { it.threadId == bot.threadId }
+        val opened = if (task?.openedBy != null || task?.routineRunId != null) bot.forTask(bot.canonicalMainThreadId()) ?: bot else bot
+        return Chat.BotChat(opened)
     }
 
     fun rememberThread(chat: Chat, connectionId: String?) {
@@ -189,8 +195,6 @@ class ChatPreferences(
         val CHINESE_DEFAULT_QUICK_REPLIES: List<QuickReply> = listOf(
             QuickReply("default.zh.continue", "继续", "请继续", "next"),
             QuickReply("default.zh.summary", "总结一下", "请总结到目前为止的内容", "explain"),
-            QuickReply("default.zh.diff", "查看差异", "请显示最新的 git diff", "diff"),
-            QuickReply("default.zh.tests", "运行测试", "请运行所有自动化测试", "tests"),
         )
 
         fun defaultQuickReplies(lang: AppLanguage): List<QuickReply> = when (lang) {

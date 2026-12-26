@@ -21,6 +21,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -1891,6 +1892,45 @@ class SessionTest {
         hang.tryEmit(StreamFrame(Frame.NotificationsRead("t1", listOf("n1")), seq = 43))
         runCurrent()
         assertEquals(listOf("n1"), notifications.dismissed)
+        hang.tryEmit(StreamFrame(Frame.TerminalWaits("w1", "a1", "修手机页面"), seq = 44))
+        runCurrent()
+        assertEquals(listOf(Frame.TerminalWaits("w1", "a1", "修手机页面")), notifications.terminals)
+        assertEquals(1, notifications.delivered.size)
+    }
+
+    @Test
+    fun aCardClosedOnTheComputerLeavesThePhoneAndAFailedReadKeepsTheList() = runTest {
+        val hang = MutableSharedFlow<StreamFrame>(extraBufferCapacity = 4)
+        val lists = ArrayDeque(listOf("c1,c2", "", "c2"))
+        val server = MockWebServer().apply {
+            dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    if (request.path != "/api/cards") return MockResponse().setBody("{}")
+                    val ids = lists.removeFirst()
+                    if (ids.isEmpty()) return MockResponse().setResponseCode(503)
+                    return MockResponse().setBody("""{"cards":[${ids.split(",").joinToString { """{"id":"$it","kind":"act","title":"$it","threadId":"t","botId":"b"}""" }}]}""")
+                }
+            }
+            start()
+        }
+        val session = session(
+            connectionStore = FakeConnectionStore(Connection(id = "c1", name = "Mac", host = "127.0.0.1", port = server.port)),
+            tokenStore = FakeTokenStore().apply { saved["c1"] = "tok" },
+            events = { _, _ -> hang },
+        )
+        session.awaitRestored()
+        session.refreshCards()
+        assertEquals(listOf("c1", "c2"), session.cards.value.map { it.id })
+        session.refreshCards()
+        assertEquals(listOf("c1", "c2"), session.cards.value.map { it.id })
+        session.connect()
+        runCurrent()
+        hang.tryEmit(StreamFrame(Frame.Hello(cursor = "s:1", resumed = true), seq = 1))
+        hang.tryEmit(StreamFrame(Frame.Cards, seq = 2))
+        runCurrent()
+        assertEquals(listOf("c2"), session.cards.first { it.size == 1 }.map { it.id })
+        session.disconnect()
+        server.shutdown()
     }
 
     @Test
@@ -2172,6 +2212,10 @@ private class RecordingNotifications : NotificationSink {
     val dismissed = mutableListOf<String>()
     override fun deliver(notification: NotificationFrame, sequence: Int?) {
         delivered += notification to sequence
+    }
+    val terminals = mutableListOf<Frame.TerminalWaits>()
+    override fun terminalWaits(waits: Frame.TerminalWaits) {
+        terminals += waits
     }
     override fun dismiss(ids: List<String>) {
         dismissed += ids

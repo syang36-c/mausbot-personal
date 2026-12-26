@@ -348,3 +348,16 @@ private fun message(
     at = 1.0,
     text = text,
 )
+
+class UnreadMessagesTest {
+    @Test
+    fun theFirstUnreadMessageFollowsTheLastOneReadOrWrittenByThePerson() {
+        fun said(id: String, role: Message.Role = Message.Role.BOT) = Message(id = id, role = role, kind = Message.Kind.TEXT, text = id)
+        val messages = listOf(said("mine", Message.Role.USER), said("read"), said("new-1"), said("new-2"))
+        assertEquals("new-1", unreadMessages(messages, "read").first().id)
+        assertEquals("read", unreadMessages(messages, null).first().id)
+        assertEquals("read", unreadMessages(messages, "on an older page").first().id)
+        assertEquals(emptyList(), unreadMessages(messages, "new-2"))
+        assertEquals(emptyList(), unreadMessages(messages.drop(1), null), "nothing says where reading stopped")
+    }
+}

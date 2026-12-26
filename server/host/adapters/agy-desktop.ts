@@ -28,6 +28,7 @@ import {
   summarizeAgyToolCallDetail,
   summarizeAgyToolCallInfo,
   unwrapAgyArgValue,
+  type AgyTranscript,
   type AgyTranscriptTailSignals,
 } from "./agy-transcript.ts";
 import { readAgySwarm } from "./agy-swarm.ts";
@@ -87,7 +88,7 @@ export interface AgyCliCorrelationHint {
   statusMessage?: string;
 }
 export interface AgyCliCorrelationMatch {
-  sessionId: string; steps: ExternalAgentStep[]; tokensUsed?: number; updatedAt?: string;
+  sessionId: string; steps: ExternalAgentStep[]; tokensUsed?: number; model?: string; updatedAt?: string;
 }
 export interface AgyDesktopAdapterDeps {
   platform?: NodeJS.Platform; agyDataDir?: string; projectsDir?: string; wslCliDataDir?: string; languageServerExe?: string;
@@ -484,14 +485,14 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     }
   }
 
-  async function readTranscriptFromRoot(rootDir: string, convId: string): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number }> {
+  async function readTranscriptFromRoot(rootDir: string, convId: string): Promise<AgyTranscript> {
     if (!rootDir) return { steps: [] };
     const cleanId = stripAgyPrefix(convId);
     if (!/^[a-zA-Z0-9_-]+$/.test(cleanId)) return { steps: [] };
     const transcriptPath = join(rootDir, "brain", cleanId, ".system_generated", "logs", "transcript.jsonl");
     try {
-      const { steps, tokensUsed } = await transcripts.read(transcriptPath);
-      return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}) };
+      const { steps, tokensUsed, model } = await transcripts.read(transcriptPath);
+      return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(model ? { model } : {}) };
     } catch { return { steps: [] }; }
   }
 

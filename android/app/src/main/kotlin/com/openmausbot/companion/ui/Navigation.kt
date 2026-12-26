@@ -128,11 +128,11 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
     }
 
     /**
-     * A notification tap that Session has already resolved to a chat — roster
+     * A notification tap already resolved to its chat or terminal — roster
      * behind it, same shape as [openThread], addressed by the stable owner.
      */
-    fun openFromNotification(chat: Chat) {
-        stack = listOf(Destination.Roster, Destination.Chat(chat.target))
+    fun openFromNotification(destination: Destination) {
+        stack = listOf(Destination.Roster, destination)
     }
 
     /**

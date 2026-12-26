@@ -813,7 +813,7 @@ class SessionP1Test {
         ).also { it.awaitRestored() }
     }
 
-    private fun target(botId: String, threadId: String): NotificationTarget =
+    private fun target(botId: String, threadId: String): NotificationTarget.Thread =
         requireNotNull(NotificationTarget.from(botId, threadId))
 
     private fun permissionCard(options: List<String>, allowKey: String?): OptionCard = OptionCard(

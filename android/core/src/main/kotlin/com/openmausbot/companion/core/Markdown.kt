@@ -12,6 +12,15 @@ sealed interface MarkdownBlock {
 }
 
 object Markdown {
+    private val BOLD_LINE_RE = Regex("""^\*\*[^*]+\*\*[:：]?$""")
+
+    /** ① to ⑳: a list item that starts with one needs no bullet as well. */
+    fun bringsOwnMark(item: String): Boolean = item.firstOrNull() in '①'..'⑳'
+
+    /** A heading, or a line all in bold, which chat replies use for one. */
+    fun opensSection(block: MarkdownBlock): Boolean =
+        block is MarkdownBlock.Heading || (block is MarkdownBlock.Paragraph && BOLD_LINE_RE.matches(block.text.lineSequence().first().trim()))
+
     fun blocks(source: String): List<MarkdownBlock> {
         val blocks = mutableListOf<MarkdownBlock>()
         val paragraph = mutableListOf<String>()

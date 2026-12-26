@@ -8,6 +8,7 @@ import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.Frame
 import com.openmausbot.companion.core.StreamFrame
@@ -98,7 +100,7 @@ class SessionPageTest {
         compose.setContent {
             CompositionLocalProvider(LocalCompanion provides scene.environment) {
                 CompanionTheme(darkTheme = false) {
-                    Surface { ExternalSessionScreen(agentId = "ext-1", onBack = {}, onOpenSpace = {}) }
+                    Surface { ExternalSessionScreen(agentId = "ext-1", onBack = {}) }
                 }
             }
         }
@@ -135,13 +137,15 @@ class SessionPageTest {
         Thread.sleep(500)
         compose.waitForIdle()
         shoot("images")
+        // Not opened: a text field in a dialog never lets Robolectric go idle.
+        assertEquals("改名", compose.onNodeWithText("修手机终端页").fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         assertEquals(setOf<String?>("10-0", "10-1", "10-2", "900-0"), images().toSet(), "neither a picture off screen nor a folded step's is fetched")
 
         fail = false
         compose.onNodeWithText("重试").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("图片不可用").fetchSemanticsNodes().isEmpty() }
 
-        compose.onNodeWithText("已执行 3 个步骤 · 1 张图").performClick()
+        compose.onNodeWithText("做了 3 步 · 1 张图").performClick()
         compose.waitUntil(10_000) { "500-0" in images() }
         compose.onNodeWithText("退出码 2 · Run the type check").assertExists()
         compose.waitForIdle()
@@ -187,6 +191,10 @@ class SessionPageTest {
         list.performTouchInput { swipeDown(startY = top + 40f, endY = top + 540f, durationMillis = 600) }
         compose.waitForIdle()
         compose.onNodeWithText("message 249").assertIsDisplayed()
+        compose.onNodeWithContentDescription("回到底部").assertDoesNotExist()
+        list.performTouchInput { swipeUp(startY = top + 540f, endY = top + 340f, durationMillis = 600) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("回到底部").assertIsDisplayed()
         assertEquals(1, asked.count { it.queryParameter("before") != null })
     }
 

@@ -85,7 +85,7 @@ class HomeOfflineTest {
     }
 
     @Test
-    fun `inbox selector clears the banner`() = bannerAbove(HomeTab.INBOX, "Needs you")
+    fun `inbox list clears the banner`() = bannerAbove(HomeTab.INBOX, "Nothing is waiting for you")
 
     @Test
     fun `chats list clears the banner`() = bannerAbove(HomeTab.CHATS, "Scout")
@@ -117,5 +117,5 @@ class HomeOfflineTest {
 
     @Test
     fun `an empty inbox says it cannot load while the computer is unreachable`() =
-        offlineWithoutRoster(HomeTab.INBOX, "Can't load the inbox")
+        offlineWithoutRoster(HomeTab.INBOX, "Can't load the inbox. It loads again once your computer is reachable.")
 }

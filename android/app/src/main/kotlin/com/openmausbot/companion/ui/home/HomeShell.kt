@@ -55,10 +55,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.Chat
-import com.openmausbot.companion.core.InboxView
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.ui.RosterBar
 import com.openmausbot.companion.ui.AccountButton
@@ -81,7 +83,6 @@ import com.openmausbot.companion.ui.hairline
 import com.openmausbot.companion.ui.spaces.SpacesSnapshot
 import com.openmausbot.companion.ui.spaces.SpacesTabScreen
 import com.openmausbot.companion.ui.spaces.SpawnAgentSheet
-import com.openmausbot.companion.ui.updates
 import kotlinx.coroutines.launch
 
 /**
@@ -110,8 +111,7 @@ internal fun HomeShell(
     var showingSpawnSheet by remember { mutableStateOf(false) }
     var showingNewGroup by remember { mutableStateOf(false) }
     var showingNewSection by remember { mutableStateOf(false) }
-    var inboxView by remember { mutableStateOf<InboxView?>(null) }
-    var markedReadConvIds by remember { mutableStateOf(emptySet<String>()) }
+    var inboxFailed by remember { mutableStateOf(false) }
 
     BackHandler(enabled = bar.searchOpen || bar.query.isNotEmpty()) {
         barsByTab = barsByTab + (activeTab to bar.cancelSearch())
@@ -125,33 +125,25 @@ internal fun HomeShell(
     }
 
     val isLive = status is Session.Status.Live
-    LaunchedEffect(connection?.id) {
-        markedReadConvIds = emptySet()
-        if (connection == null) inboxView = null
-    }
-    LaunchedEffect(connection?.id, isLive, activeTab == HomeTab.INBOX) {
-        if (connection != null && (isLive || activeTab == HomeTab.INBOX)) {
-            session.fetchInbox()?.let { inboxView = it }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(connection?.id, isLive, activeTab == HomeTab.INBOX, lifecycleOwner) {
+        if (connection == null) return@LaunchedEffect
+        // Also when the app comes back to the front: with the connection held, nothing else says the inbox moved.
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            inboxFailed = !session.refreshInbox()
+            session.refreshCards()
         }
     }
 
-    val approvals = remember(state.transcriptInputs) { state.pendingApprovals }
-    val updates = remember(state, approvals, lang) { state.updates(approvals, lang) }
-    val inboxBadgeCount = remember(updates, inboxView, spacesSnapshot.agents, markedReadConvIds, state.bots, state.rooms) {
-        countInboxNeedsYou(
-            updates = updates,
-            inboxView = inboxView,
-            externalAgents = spacesSnapshot.agents,
-            markedReadIds = markedReadConvIds,
-            state = state,
-        )
+    val inboxView by session.inbox.collectAsStateWithLifecycle()
+    val cards by session.cards.collectAsStateWithLifecycle()
+    val inbox = remember(state, inboxView, spacesSnapshot.agents, cards, lang) {
+        homeInbox(state, inboxView, spacesSnapshot.agents, cards, lang)
     }
     val hasUnreadChats = remember(state.bots, state.rooms) {
         state.bots.any { it.hidden != true && (it.unread || it.tasks.orEmpty().any { t -> t.unread == true }) } ||
             state.rooms.any { it.unread }
     }
-    val spacesBlockedCount = spacesSnapshot.blockedOrErrorAgents.size
-    val hasSpaceActivity = spacesSnapshot.activeOrUnreadCount > 0
 
     val saveableHolder = rememberSaveableStateHolder()
 
@@ -198,9 +190,9 @@ internal fun HomeShell(
                     icon = {
                         BadgedBox(
                             badge = {
-                                if (inboxBadgeCount > 0) {
-                                    Badge(containerColor = AppColors.status.warning) {
-                                        Text(if (inboxBadgeCount > 99) "99+" else inboxBadgeCount.toString())
+                                if (inbox.waiting > 0) {
+                                    Badge(containerColor = AppColors.status.warning, contentColor = AppColors.status.onWarning) {
+                                        Text(if (inbox.waiting > 99) "99+" else inbox.waiting.toString(), color = AppColors.status.onWarning)
                                     }
                                 }
                             },
@@ -230,7 +222,7 @@ internal fun HomeShell(
                         BadgedBox(
                             badge = {
                                 if (activeTab != HomeTab.CHATS && hasUnreadChats) {
-                                    Badge(containerColor = MaterialTheme.colorScheme.primary)
+                                    Badge(containerColor = AppColors.status.info)
                                 }
                             },
                         ) {
@@ -253,22 +245,11 @@ internal fun HomeShell(
                     selected = activeTab == HomeTab.SPACES,
                     onClick = { onSelectTab(HomeTab.SPACES) },
                     icon = {
-                        BadgedBox(
-                            badge = {
-                                when {
-                                    spacesBlockedCount > 0 -> Badge(containerColor = AppColors.status.warning) {
-                                        Text(if (spacesBlockedCount > 99) "99+" else spacesBlockedCount.toString())
-                                    }
-                                    activeTab != HomeTab.SPACES && hasSpaceActivity -> Badge(containerColor = MaterialTheme.colorScheme.primary)
-                                }
-                            },
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_display),
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                        Icon(
+                            painter = painterResource(R.drawable.ic_display),
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
                     },
                     label = {
                         Text(
@@ -307,16 +288,17 @@ internal fun HomeShell(
             saveableHolder.SaveableStateProvider(activeTab) {
                 when (activeTab) {
                     HomeTab.INBOX -> InboxTabScreen(
-                        externalAgents = spacesSnapshot.agents,
-                        query = bar.query,
+                        content = inbox,
                         inboxView = inboxView,
-                        markedReadIds = markedReadConvIds,
-                        onMarkedRead = { markedReadConvIds = markedReadConvIds + it },
-                        onClearMarkedRead = { markedReadConvIds = emptySet() },
-                        onInboxViewUpdated = { inboxView = it },
+                        unavailable = inboxFailed || status is Session.Status.Offline,
+                        query = bar.query,
                         onOpenChat = navigator::open,
                         onOpenExternalSession = { navigator.push(Destination.ExternalSession(it)) },
-                        onRefreshExternal = { environment.spacesRepository?.refresh() },
+                        onRefresh = {
+                            environment.spacesRepository?.refresh()
+                            inboxFailed = !session.refreshInbox()
+                            session.refreshCards()
+                        },
                     )
                     HomeTab.CHATS -> RosterScreen(
                         navigator = navigator,

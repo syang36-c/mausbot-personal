@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -47,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.openmausbot.companion.core.ExternalAgentTemplate
 import com.openmausbot.companion.core.Session
+import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.ui.LocalAppStrings
 import com.openmausbot.companion.ui.ProviderBadge
@@ -72,7 +75,7 @@ private val PROGRAM_OPTIONS = listOf(
     "shell" to "Terminal",
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun SpawnAgentSheet(
     snapshot: SpacesSnapshot,
@@ -138,6 +141,9 @@ internal fun SpawnAgentSheet(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val selectedTarget = targets.firstOrNull { it.id == selectedTargetId }
+    // Opened from one space's "+": the place is chosen already.
+    val fixedTarget = if (initialSpaceId == null) null else
+        selectedTarget?.label ?: initialCwd?.takeIf { it.isNotBlank() }?.let(Spaces::leafName)
     val validTemplates = remember(snapshot.templates) { snapshot.templates.filter { it.error.isNullOrBlank() } }
 
     fun launchSelected() {
@@ -195,7 +201,7 @@ internal fun SpawnAgentSheet(
                 },
                 onFailure = { err ->
                     errorMessage = err.message?.takeIf { it.isNotBlank() }
-                        ?: lang.pick(en = "Failed to launch CLI agent", zh = "启动 CLI 代理失败")
+                        ?: lang.pick(en = "Could not open the terminal", zh = "没能打开终端")
                 },
             )
         }
@@ -212,12 +218,13 @@ internal fun SpawnAgentSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = lang.pick(en = "Launch CLI agent", zh = "启动 CLI 代理"),
+                text = if (fixedTarget == null) lang.pick(en = "New terminal", zh = "新开终端")
+                else lang.pick(en = "New terminal in $fixedTarget", zh = "在 $fixedTarget 新开"),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
 
-            Text(
+            if (fixedTarget == null) Text(
                 text = lang.pick(en = "Workspace", zh = "选择空间"),
                 style = MaterialTheme.typography.labelLarge,
                 color = secondaryTint,
@@ -231,7 +238,7 @@ internal fun SpawnAgentSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = secondaryTint,
                 )
-            } else if (targets.isNotEmpty()) {
+            } else if (fixedTarget == null) {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -260,7 +267,7 @@ internal fun SpawnAgentSheet(
                                 Text(option.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                 if (option.cwd.isNotBlank()) {
                                     Text(
-                                        text = "${option.machine} · ${option.cwd}",
+                                        text = Spaces.shortenHomePath(option.cwd),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = secondaryTint,
                                         maxLines = 1,
@@ -287,8 +294,8 @@ internal fun SpawnAgentSheet(
                 style = MaterialTheme.typography.labelLarge,
                 color = secondaryTint,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 PROGRAM_OPTIONS.forEach { (id, label) ->
@@ -340,7 +347,7 @@ internal fun SpawnAgentSheet(
                 onValueChange = { task = it },
                 minLines = 2,
                 maxLines = 4,
-                label = { Text(lang.pick(en = "Initial task (optional)", zh = "初始任务或提示词（可选）")) },
+                label = { Text(lang.pick(en = "What should it do? (optional)", zh = "要它做什么（可不填）")) },
                 placeholder = {
                     Text(
                         lang.pick(

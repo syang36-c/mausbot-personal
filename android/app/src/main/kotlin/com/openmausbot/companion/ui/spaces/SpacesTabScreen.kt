@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -35,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,16 +72,19 @@ import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.MachineSection
 import com.openmausbot.companion.core.SpaceGroup
 import com.openmausbot.companion.core.Spaces
-import com.openmausbot.companion.core.SpacesFilter
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.ui.AppColors
 import com.openmausbot.companion.ui.ConnectionStatusBanner
 import com.openmausbot.companion.ui.Destination
 import com.openmausbot.companion.ui.EmptyState
-import com.openmausbot.companion.ui.LocalAppStrings
 import com.openmausbot.companion.ui.LocalCompanion
 import com.openmausbot.companion.ui.ProviderBadge
+import com.openmausbot.companion.ui.BotStatusBadge
+import com.openmausbot.companion.ui.BotVisualStatus
+import com.openmausbot.companion.ui.LocalAppStrings
+import com.openmausbot.companion.ui.RelativeStamp
 import com.openmausbot.companion.ui.hairline
+import com.openmausbot.companion.ui.visualStatus
 import com.openmausbot.companion.ui.secondaryTint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -111,7 +113,6 @@ internal fun SpacesTabScreen(
         }
     }
 
-    var filter by rememberSaveable { mutableStateOf(SpacesFilter.ALL) }
     var expandedSpaceIds by remember { mutableStateOf(emptySet<String>()) }
     var refreshing by remember { mutableStateOf(false) }
     var spawnTargetSpace by remember { mutableStateOf<Destination.SpaceDetail?>(null) }
@@ -129,8 +130,8 @@ internal fun SpacesTabScreen(
         }
     }
 
-    val filteredSections = remember(snapshot.sections, filter, query) {
-        Spaces.filterSections(snapshot.sections, filter, query)
+    val filteredSections = remember(snapshot.sections, query) {
+        Spaces.filterSections(snapshot.sections, query)
     }
 
     PullToRefreshBox(
@@ -150,15 +151,6 @@ internal fun SpacesTabScreen(
             contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item(key = "spaces-filter-chips", contentType = "chips") {
-                SpacesFilterChipRow(
-                    selected = filter,
-                    onSelect = { filter = it },
-                    onBrowseComputer = { showingBrowseSheet = true },
-                    lang = lang,
-                )
-            }
-
             snapshot.error?.let { err ->
                 item(key = "spaces-error", contentType = "error") {
                     Text(
@@ -183,27 +175,15 @@ internal fun SpacesTabScreen(
                 item(key = "empty-spaces", contentType = "empty") {
                     EmptyState(
                         title = lang.pick(en = "No matching spaces", zh = "暂无匹配空间"),
-                        description = if (filter == SpacesFilter.ACTIVE) {
-                            lang.pick(
-                                en = "No active CLI or desktop sessions right now.",
-                                zh = "当前没有活跃或待处理的会话。",
-                            )
-                        } else {
-                            lang.pick(
-                                en = "Workspace spaces and CLI sessions from your desktop appear here.",
-                                zh = "电脑端打开的工作空间和 CLI 会话会显示在这里。",
-                            )
-                        },
+                        description = if (query.isNotBlank()) "" else lang.pick(
+                            en = "Workspace spaces and CLI sessions from your desktop appear here.",
+                            zh = "电脑端打开的工作空间和 CLI 会话会显示在这里。",
+                        ),
                         modifier = Modifier.padding(top = 40.dp),
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(onClick = { showingBrowseSheet = true }) {
-                                Text(lang.pick(en = "Browse PC", zh = "浏览电脑"))
-                            }
-                            if (snapshot.spaces.isNotEmpty() || snapshot.agyProjects.isNotEmpty()) {
-                                FilledTonalButton(onClick = { showingQuickSpawn = true }) {
-                                    Text(lang.pick(en = "Launch", zh = "启动代理"))
-                                }
+                        if (snapshot.spaces.isNotEmpty() || snapshot.agyProjects.isNotEmpty()) {
+                            FilledTonalButton(onClick = { showingQuickSpawn = true }) {
+                                Text(lang.pick(en = "New terminal", zh = "新开终端"))
                             }
                         }
                     }
@@ -302,10 +282,19 @@ internal fun SpacesTabScreen(
                                     agent = agent,
                                     now = now,
                                     showSourceBadge = true,
+                                    withProject = true,
                                     onClick = { onOpenSession(agent.id) },
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            if (snapshot.loaded && query.isBlank()) {
+                item(key = "browse", contentType = "browse") {
+                    TextButton(onClick = { showingBrowseSheet = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(lang.pick(en = "Open folder", zh = "打开文件夹"))
                     }
                 }
             }
@@ -351,71 +340,6 @@ internal fun SpacesTabScreen(
             },
             onDismiss = { showingBrowseSheet = false },
         )
-    }
-}
-
-@Composable
-private fun SpacesFilterChipRow(
-    selected: SpacesFilter,
-    onSelect: (SpacesFilter) -> Unit,
-    onBrowseComputer: () -> Unit,
-    lang: UiLanguage,
-) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items(SpacesFilter.entries.toList(), key = { it.name }) { filter ->
-            val active = filter == selected
-            val label = when (filter) {
-                SpacesFilter.ALL -> lang.pick(en = "All", zh = "全部")
-                SpacesFilter.ACTIVE -> lang.pick(en = "Active", zh = "活跃")
-                SpacesFilter.HIDE_EMPTY -> lang.pick(en = "With sessions", zh = "有会话")
-            }
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 34.dp)
-                    .background(
-                        if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        CircleShape,
-                    )
-                    .border(
-                        width = 0.5.dp,
-                        color = if (active) Color.Transparent else AppColors.hairline,
-                        shape = CircleShape,
-                    )
-                    .clip(CircleShape)
-                    .clickable(role = Role.Tab) { onSelect(filter) }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-        item(key = "browse-pc") {
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 34.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainer, CircleShape)
-                    .border(0.5.dp, AppColors.hairline, CircleShape)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onBrowseComputer)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = lang.pick(en = "Browse PC", zh = "浏览电脑"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
     }
 }
 
@@ -532,7 +456,7 @@ private fun SpaceCard(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Add,
-                        contentDescription = lang.pick(en = "Launch agent", zh = "启动代理"),
+                        contentDescription = lang.pick(en = "New terminal", zh = "新开终端"),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
@@ -647,8 +571,11 @@ internal fun ExternalAgentRow(
     agent: ExternalAgent,
     now: Long,
     showSourceBadge: Boolean = false,
+    /** False under a heading that already names the project. */
+    withProject: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val lang = LocalAppStrings.current.lang
     val emphasised = agent.unreadDone || agent.attention == "blocked"
     Row(
         modifier = Modifier
@@ -668,7 +595,7 @@ internal fun ExternalAgentRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = Spaces.title(agent),
+                    text = Spaces.title(agent, lang),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (emphasised) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
@@ -687,56 +614,33 @@ internal fun ExternalAgentRow(
                     )
                 }
             }
-            Spaces.subtitle(agent)?.let { msg ->
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (agent.attention == "blocked") AppColors.status.warning else secondaryTint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            AgentStateLines(agent, lang, withProject, MaterialTheme.typography.bodySmall)
         }
-        ExternalAgentStatusDot(agent, now)
-        val age = Spaces.relativeAge(agent.updatedAt, now)
-        if (age.isNotEmpty()) {
+        val time = RelativeStamp.list(Spaces.updatedMs(agent).toDouble(), now, lang = lang)
+        if (time.isNotEmpty()) {
             Text(
-                text = age,
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                text = time,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
         }
+        BotStatusBadge(status = visualStatus(agent), size = 10.dp)
     }
 }
 
+/** Under a terminal's name in every list: its state and project, and the program's own words while it waits or has failed. */
 @Composable
-internal fun ExternalAgentStatusDot(agent: ExternalAgent, nowMs: Long = System.currentTimeMillis()) {
-    when {
-        agent.attention == "working" -> {
-            if (Spaces.isStaleWorking(agent, nowMs)) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .border(1.5.dp, AppColors.status.success.copy(alpha = 0.55f), CircleShape),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.status.success),
-                )
-            }
-        }
-        agent.attention == "blocked" -> Box(
-            modifier = Modifier.size(10.dp).clip(CircleShape).background(AppColors.status.warning),
-        )
-        agent.attention == "error" -> Box(
-            modifier = Modifier.size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error),
-        )
-        agent.unreadDone || agent.attention == "done" -> Box(
-            modifier = Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-        )
+internal fun AgentStateLines(agent: ExternalAgent, lang: UiLanguage, withProject: Boolean, style: TextStyle) {
+    Text(
+        text = Spaces.stateLine(agent, lang, withProject),
+        style = style,
+        color = if (visualStatus(agent) == BotVisualStatus.NEEDS_ATTENTION) AppColors.status.warning else secondaryTint,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+    Spaces.subtitle(agent)?.let { words ->
+        Text(words, style = style, color = secondaryTint, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -777,7 +681,7 @@ private fun BrowseComputerSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = lang.pick(en = "Browse computer files", zh = "浏览电脑文件"),
+                text = lang.pick(en = "Open folder", zh = "打开文件夹"),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )

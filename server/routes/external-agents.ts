@@ -13,6 +13,7 @@ import {
   type ExternalAgentAdoptRequest,
   type ExternalAgentAdoptResult,
   type ExternalAgentCloseResult,
+  type ExternalAgentCommandsResponse,
   type ExternalAgentDetail,
   type ExternalAgentInterruptResult,
   type ExternalAgentKeysRequest,
@@ -66,6 +67,8 @@ export interface ExternalAgentsRouteHost {
   readDetail(id: string, subagentId?: string): Promise<ExternalAgentDetail | null>;
   readImage?(id: string, ref: string, subagentId?: string): Promise<{ bytes: Buffer; mimeType: string } | undefined>;
   readSwarm?(id: string): Promise<AgySwarmSnapshot | null>;
+  /** What the program in a terminal takes from its command list; null when `id` is no terminal that takes keys. */
+  readCommands?(id: string): Promise<ExternalAgentCommandsResponse | null>;
   send(id: string, req: ExternalAgentSendRequest): Promise<ExternalAgentSendResult>;
   sendKeys(id: string, req: ExternalAgentKeysRequest): Promise<ExternalAgentKeysResult>;
   interrupt(id: string): Promise<ExternalAgentInterruptResult>;
@@ -506,7 +509,7 @@ export function createExternalAgentsRoutes(
         return json(res, 200, await host.spawn(parsed.data));
       }
 
-      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|image|swarm|send|keys|interrupt|seen|adopt|close|resize|label|paste-image)$/);
+      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|image|swarm|commands|send|keys|interrupt|seen|adopt|close|resize|label|paste-image)$/);
       if (actionMatch) {
         const agentId = decodeAgentId(actionMatch[1]!);
         const action = actionMatch[2]!;
@@ -527,6 +530,10 @@ export function createExternalAgentsRoutes(
           const swarm = await host.readSwarm(agentId);
           if (!swarm) return json(res, 404, { error: "This conversation has no swarm." });
           return json(res, 200, swarm);
+        }
+        if (action === "commands" && method === "GET") {
+          const commands = await host.readCommands?.(agentId);
+          return commands ? json(res, 200, commands) : json(res, 404, { error: "This terminal takes no commands." });
         }
         if (action === "screen" && method === "GET") {
           const detail = await host.readDetail(agentId, url.searchParams.get("subagent") ?? undefined);

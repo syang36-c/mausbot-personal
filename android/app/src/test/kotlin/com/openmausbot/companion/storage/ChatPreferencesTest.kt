@@ -3,6 +3,7 @@ package com.openmausbot.companion.storage
 import android.content.Context
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.BotTask
+import com.openmausbot.companion.core.ThreadOpener
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.ui.bot
 import com.openmausbot.companion.ui.room
@@ -74,6 +75,27 @@ class ChatPreferencesTest {
         assertEquals(chat.threadId, restored.restoringThread(chat, "computer-two").threadId)
         assertEquals(chat.threadId, restored.restoringThread(Chat.BotChat(bot.copy(id = "other")), "computer-one").threadId)
         assertEquals(chat.threadId, restored.restoringThread(chat, null).threadId)
+    }
+
+    @Test
+    fun `a bot's name opens its main chat rather than one a bot or a routine opened`() {
+        val prefs = store("chat-bot-opened")
+        val mine = BotTask(threadId = "mine", createdAt = 1.0)
+        val main = BotTask(threadId = "main", createdAt = 0.0)
+        val failures = BotTask(threadId = "failures", createdAt = 2.0, openedBy = ThreadOpener(botId = "chief", name = "MausBot"))
+        val bot = bot().copy(mainThreadId = "main", tasks = listOf(main, mine, failures))
+        fun opens(selected: String) = prefs.restoringThread(Chat.BotChat(bot.forTask(selected)!!), "computer").threadId
+        assertEquals("main", opens("failures"))
+        prefs.rememberThread(Chat.BotChat(bot.forTask("failures")!!), "computer")
+        assertEquals("main", opens("mine"))
+        prefs.rememberThread(Chat.BotChat(bot.forTask("mine")!!), "computer")
+        assertEquals("mine", opens("main"))
+    }
+
+    @Test
+    fun `the standing quick replies are the two anyone can use`() {
+        assertEquals(listOf("继续", "总结一下"), ChatPreferences.defaultQuickReplies(AppLanguage.ZH).map { it.title })
+        assertEquals(listOf("Continue", "Summarize"), ChatPreferences.defaultQuickReplies(AppLanguage.EN).map { it.title })
     }
 
     @Test

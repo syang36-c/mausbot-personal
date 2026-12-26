@@ -378,10 +378,7 @@ internal fun RoutineEditorSheet(
                     RoutineSchedule.Kind.DAILY -> {
                         ValueRow(
                             label = lang.pick(en = "Time", zh = "时间"),
-                            value = RoutineRules.timeText(
-                                dailyMinuteOfDay / 60,
-                                dailyMinuteOfDay % 60,
-                            ),
+                            value = RelativeStamp.clock(LocalTime.of(dailyMinuteOfDay / 60, dailyMinuteOfDay % 60)),
                             onClick = { pickingTime = true },
                         )
                         FlowRow(

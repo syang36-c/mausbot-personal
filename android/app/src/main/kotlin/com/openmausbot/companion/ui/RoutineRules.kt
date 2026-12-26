@@ -225,7 +225,7 @@ object RoutineRules {
                 }
             }.joinToString(lang.pick(en = ", ", zh = "、"))
         }
-        val time = schedule.time ?: "—"
+        val time = schedule.time?.let { RelativeStamp.clock(parseTime(it, LocalTime.MIDNIGHT), locale) } ?: "—"
         return lang.pick(en = "$dayText at $time", zh = "$dayText $time")
     }
 

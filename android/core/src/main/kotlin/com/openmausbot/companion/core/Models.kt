@@ -219,20 +219,22 @@ data class OptionCard(
     }
 }
 
-@ConsistentCopyVisibility
-data class NotificationTarget private constructor(
-    val botId: String,
-    val threadId: String,
-) {
-    fun requiresTaskSwitch(activeThreadId: String): Boolean = threadId != activeThreadId
+/** What a tapped notification opens. */
+sealed interface NotificationTarget {
+    @ConsistentCopyVisibility
+    data class Thread internal constructor(val botId: String, val threadId: String) : NotificationTarget {
+        fun requiresTaskSwitch(activeThreadId: String): Boolean = threadId != activeThreadId
+    }
+
+    data class Terminal(val agentId: String) : NotificationTarget
 
     companion object {
-        fun from(botId: String?, threadId: String?): NotificationTarget? {
+        fun from(botId: String?, threadId: String?): Thread? {
             if (botId.isNullOrBlank() || threadId.isNullOrBlank()) return null
-            return NotificationTarget(botId, threadId)
+            return Thread(botId, threadId)
         }
 
-        fun from(payload: Map<String, String>): NotificationTarget? =
+        fun from(payload: Map<String, String>): Thread? =
             from(payload["botId"], payload["threadId"])
     }
 }
@@ -348,14 +350,19 @@ data class CommChip(
  * `ask_bot`, `delegate_bot`, `start_thread`, or an incident report the desktop
  * stores as `{ botId, name, unattended: true, incident: { threadId, notified? } }`.
  * Such a line is never the person's own message — [peerAskContent] projects it
- * for display. Extra keys (`incident`, …) are ignored by [CompanionJson].
+ * for display, except an incident report, which is written for the model and is
+ * not shown: the failed activity row before it says the same to the person.
  */
 @Serializable
 data class PeerAsk(
     val botId: String = "",
     val name: String = "",
     val unattended: Boolean = false,
-)
+    val incident: Incident? = null,
+) {
+    @Serializable
+    data class Incident(val threadId: String = "")
+}
 
 @Serializable
 data class Message(
@@ -700,6 +707,8 @@ data class BotTask(
      */
     val snoozedUntil: Double? = null,
     val usage: TaskUsage? = null,
+    /** The newest message on screen the last time the person read this conversation. */
+    val lastReadMessageId: String? = null,
 )
 
 @Serializable

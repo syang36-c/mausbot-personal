@@ -238,4 +238,13 @@ class MarkdownTest {
         is MarkdownBlock.Table -> (block.headers + block.rows.flatten()).joinToString("")
         MarkdownBlock.Rule -> ""
     }
+
+    @Test
+    fun aLineAllInBoldOpensASectionAsAHeadingDoes() {
+        fun opens(source: String) = Markdown.opensSection(Markdown.blocks(source).single())
+        assertTrue(opens("**3. 谷歌开源了新模型**"))
+        assertTrue(opens("### 标题"))
+        assertTrue(!opens("**注意** 后面还有正文"))
+        assertTrue(!opens("**一** 和 **二**"))
+    }
 }

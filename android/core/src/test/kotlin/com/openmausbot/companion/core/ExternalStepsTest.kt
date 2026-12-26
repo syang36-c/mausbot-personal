@@ -49,7 +49,7 @@ class ExternalStepsTest {
     fun claudeToolsReadAsPlainWords() {
         val names = listOf("Read", "Edit", "Write", "Grep", "Glob", "Agent", "exec_command")
         assertEquals(
-            listOf("读取文件", "修改文件", "写入文件", "代码搜索", "查找文件", "子代理", "终端命令"),
+            listOf("读取文件", "修改文件", "写入文件", "代码搜索", "查找文件", "子代理", "运行命令"),
             group(call(1, *names.map { ExternalAgentToolCall(it, detail = "x") }.toTypedArray())).items.map { it.label },
         )
     }

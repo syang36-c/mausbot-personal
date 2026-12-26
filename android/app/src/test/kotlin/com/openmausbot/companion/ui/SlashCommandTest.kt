@@ -234,20 +234,10 @@ class SlashCommandEntryTest {
 
 class PredictiveChipsTest {
     @Test
-    fun `four chips, sending the words the Swift sends`() {
-        assertEquals(
-            listOf(
-                "Show latest git diff",
-                "Run all automated tests",
-                "Explain the changes in detail",
-                "What should we do next?",
-            ),
-            PredictiveChips.ALL.map { it.prompt },
-        )
-        assertEquals(
-            listOf("Show diff", "Run tests", "Explain steps", "What's next?"),
-            PredictiveChips.ALL.map { it.title },
-        )
+    fun `the bot's own quick replies take the place of the standing ones`() {
+        val standing = listOf(com.openmausbot.companion.core.QuickReply(title = "继续", prompt = "请继续", icon = "next"))
+        assertEquals(listOf("学 1", "学 2"), predictiveChips(listOf("学 1", "学 2", "学 1"), standing).map { it.title })
+        assertEquals(listOf("请继续"), predictiveChips(emptyList(), standing).map { it.prompt })
     }
 }
 

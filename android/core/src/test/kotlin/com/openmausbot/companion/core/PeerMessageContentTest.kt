@@ -88,7 +88,7 @@ class PeerMessageContentTest {
         assertEquals(1700000000000.0, message.at)
         assertEquals(incidentText, message.text)
         assertNull(message.from)
-        assertEquals(PeerAsk("bot-openmausbot", "課題担当", unattended = true), message.peerAsk)
+        assertEquals(PeerAsk("bot-openmausbot", "課題担当", unattended = true, incident = PeerAsk.Incident("t-1")), message.peerAsk)
         assertFalse(message.isUserAuthored)
         val content = assertNotNull(message.peerAskContent)
         assertEquals("課題担当", content.name)

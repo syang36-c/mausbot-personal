@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.openmausbot.companion.R
+import com.openmausbot.companion.core.Frame
 import com.openmausbot.companion.core.NotificationFrame
 import com.openmausbot.companion.core.NotificationSink
 import com.openmausbot.companion.lifecycle.SleepHours
@@ -89,11 +90,60 @@ class LocalNotificationPoster(
                 },
             )
         NotificationMapping.readableId(notification)?.let { builder.addExtras(Bundle().apply { putString(EXTRA_NOTIFICATION_ID, it) }) }
+        notification.reminder?.let { reminder ->
+            fun button(label: String, snoozeMinutes: Int?) = builder.addAction(
+                0,
+                label,
+                PendingIntent.getBroadcast(
+                    appContext,
+                    0,
+                    NotificationIntents.reminderIntent(appContext, reminder, snoozeMinutes),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            button(lang.pick(en = "Done", zh = "完成"), null)
+            button(lang.pick(en = "In 10 minutes", zh = "10 分钟后"), 10)
+        }
         try {
             manager.notify(NotificationMapping.dedupeId(notification, sequence), 0, builder.build())
         } catch (_: SecurityException) {
             // Permission can be revoked between canPost() and notify(). A missed
             // local banner is safer than crashing the live companion session.
+        }
+    }
+
+    override fun terminalWaits(waits: Frame.TerminalWaits) {
+        if (!canPost() || SleepHours.phase() == SleepHours.Phase.ASLEEP) return
+        val lang = ChatPreferences(appContext).language.value.ui
+        val text = lang.pick(en = "Stopped and waiting for your answer", zh = "停下来了，等你回答")
+        val notification = NotificationCompat.Builder(appContext, NotificationMapping.CHANNEL_BLOCKING)
+            .setSmallIcon(R.drawable.ic_maus_mark)
+            .setContentTitle(NotificationText.anchored(waits.title))
+            .setContentText(text)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    appContext,
+                    0,
+                    NotificationIntents.terminalIntent(appContext, waits.agentId),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(appContext, NotificationMapping.CHANNEL_BLOCKING)
+                    .setSmallIcon(R.drawable.ic_maus_mark)
+                    .setContentTitle("OpenMausBot")
+                    .setContentText(text)
+                    .build(),
+            )
+            .addExtras(Bundle().apply { putString(EXTRA_NOTIFICATION_ID, waits.id) })
+            .build()
+        try {
+            manager.notify("openmaus.terminal.${waits.agentId}", 0, notification)
+        } catch (_: SecurityException) {
+            // The permission can go between canPost() and notify().
         }
     }
 
@@ -240,6 +290,7 @@ class LocalNotificationPoster(
     companion object {
         const val EXTRA_THREAD_ID = "openmaus.threadId"
         const val EXTRA_BOT_ID = "openmaus.botId"
+        const val EXTRA_AGENT_ID = "openmaus.agentId"
         const val EXTRA_KIND = "openmaus.kind"
         private const val TAG_BEDTIME = "openmaus.bedtime"
         private const val EXTRA_NOTIFICATION_ID = "openmaus.notificationId"

@@ -137,6 +137,7 @@ import com.openmausbot.companion.core.ThreadRef
 import com.openmausbot.companion.core.TranscriptCard
 import com.openmausbot.companion.core.TranscriptCards
 import com.openmausbot.companion.core.UiLanguage
+import com.openmausbot.companion.core.stepCountLabel
 import com.openmausbot.companion.core.attachedFiles
 import com.openmausbot.companion.core.failedTurnCause
 import com.openmausbot.companion.core.forTask
@@ -1777,10 +1778,8 @@ internal fun ActivityGroupChip(id: String, count: Int, running: Boolean, images:
     val lang = language.ui
     val summary = if (count == 0) {
         lang.pick(en = "Thinking", zh = "思考过程")
-    } else if (running) {
-        lang.pick(en = "Running $count steps", zh = "正在执行 $count 个步骤")
     } else {
-        lang.pick(en = "Ran $count steps", zh = "已执行 $count 个步骤")
+        stepCountLabel(count, running, lang)
     } + if (images == 0) "" else lang.pick(en = " · $images images", zh = " · $images 张图")
     Column(
         modifier = Modifier.padding(start = 4.dp),
@@ -1823,10 +1822,11 @@ internal fun ActivityGroupChip(id: String, count: Int, running: Boolean, images:
                     )
                 }
                 Text(summary, style = MaterialTheme.typography.labelLarge)
-                Text(
-                    text = if (expanded) lang.pick(en = "Hide", zh = "收起") else lang.pick(en = "Show", zh = "展开"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = secondaryTint,
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = secondaryTint,
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }
@@ -2260,13 +2260,6 @@ fun WorkingBubble(
     val haptics = rememberHaptics()
     val language by LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle()
     val lang = language.ui
-    var phraseIndex by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(5_000L)
-            phraseIndex = (phraseIndex + 1) % 4
-        }
-    }
     // Android says "reduce motion" through the animator duration scale; read it
     // the way MausAvatar does, so turning it off mid-turn stops the shimmer on
     // the next frame. Still, the label simply sits at full strength.
@@ -2288,14 +2281,13 @@ fun WorkingBubble(
         }
     }
 
-    val label = remember(activity, waitingOnTeammate, runtimeStatus, threadTitle, phraseIndex, lang) {
+    val label = remember(activity, waitingOnTeammate, runtimeStatus, threadTitle, lang) {
         pcActivityLabel(
             activity = activity,
             waitingOnTeammate = waitingOnTeammate,
             lang = lang,
             runtimeStatus = runtimeStatus,
             threadTitle = threadTitle,
-            phraseIndex = phraseIndex,
         )
     }
     val details = remember(rawTranscript, runtimeStatus, lang) {
@@ -2488,7 +2480,6 @@ private fun pcActivityLabel(
     lang: UiLanguage,
     runtimeStatus: com.openmausbot.companion.core.ThreadRuntimeStatus? = null,
     threadTitle: String? = null,
-    phraseIndex: Int = 0,
 ): String {
     if (waitingOnTeammate) return lang.pick(en = "Checking in with the team", zh = "正在和团队沟通")
 
@@ -2551,13 +2542,7 @@ private fun pcActivityLabel(
             lang.pick(en = "Checking in with the team", zh = "正在和团队沟通")
         "summar" in combined || "compact" in combined ->
             lang.pick(en = "Summarizing earlier messages…", zh = "正在总结之前的消息…")
-        else -> {
-            val list = when (lang) {
-                UiLanguage.EN -> listOf("Thinking it through", "Mulling it over", "Working on it", "Chipping away")
-                UiLanguage.ZH -> listOf("正在仔细思考", "正在反复琢磨", "正在处理", "正在一点点推进")
-            }
-            list[phraseIndex % list.size]
-        }
+        else -> lang.pick(en = "Thinking", zh = "正在想")
     }
 }
 

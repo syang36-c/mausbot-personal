@@ -106,7 +106,7 @@ class NavigationTest {
     fun `a resolved notification chat lands with the roster behind it`() {
         val navigator = CompanionNavigator()
         navigator.push(Destination.Settings)
-        navigator.openFromNotification(Chat.BotChat(bot(id = "bot-1").copy(threadId = "task-2")))
+        navigator.openFromNotification(Destination.Chat(ChatTarget.Bot("bot-1", "task-2")))
         assertEquals(
             listOf(Destination.Roster, Destination.Chat(ChatTarget.Bot("bot-1", "task-2"))),
             navigator.stack,
@@ -335,10 +335,15 @@ class PendingThreadNavigationTest {
     }
 
     @Test
-    fun `the consumed token round-trips bot and thread including colons`() {
-        val target = target("bot:1:x", "thread:2:y")
-        val token = PendingThreadNavigation.tokenOf(target)
-        assertEquals(target, PendingThreadNavigation.parseToken(token))
+    fun `a terminal's notification is offered once and is no chat`() {
+        val terminal = com.openmausbot.companion.core.NotificationTarget.Terminal("a:1")
+        val launch = PendingThreadNavigation()
+        launch.offer(terminal)
+        assertEquals(terminal, launch.pending.value)
+        launch.consume(terminal)
+        val recreated = PendingThreadNavigation(launch.consumedToken())
+        recreated.offer(terminal)
+        assertNull(recreated.pending.value)
     }
 
     private fun target(botId: String, threadId: String) =

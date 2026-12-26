@@ -51,12 +51,6 @@ data class SpacesSnapshot(
             includeShells = true,
         )
     }
-
-    val blockedOrErrorAgents: List<ExternalAgent>
-        get() = agents.filter { it.attention == "blocked" || it.attention == "error" }
-
-    val activeOrUnreadCount: Int
-        get() = agents.count { Spaces.needsLook(it) }
 }
 
 /**

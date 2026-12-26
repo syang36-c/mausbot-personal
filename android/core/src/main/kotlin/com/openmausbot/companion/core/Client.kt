@@ -929,10 +929,6 @@ class CompanionClient(
         return send<CreatedRoom>(makeRequest("POST", "/api/groups", body = body)).group
     }
 
-    /** The computer's own ensure-the-team-room operation: returns the existing "Everyone" room, or makes it. */
-    suspend fun ensureTeamRoom(): Room =
-        send<CreatedRoom>(makeRequest("POST", "/api/groups/default", body = buildJsonObject { put("kind", JsonPrimitive("team")) })).group
-
     suspend fun deleteRoom(groupId: String) {
         sendUnit(makeRequest("DELETE", "/api/groups/${segment(groupId)}"))
     }
@@ -1327,6 +1323,35 @@ class CompanionClient(
 
     suspend fun markAllInboxRead(): InboxView =
         send(makeRequest("POST", "/api/inbox/read-all"))
+
+    suspend fun cards(): List<PendingCard> = send<CardsView>(makeRequest("GET", "/api/cards")).cards
+
+    /** [action]: done, deleted or reopen. Returns the list as it is after the press. */
+    suspend fun changeCard(id: String, action: String): List<PendingCard> = send<CardsView>(
+        makeRequest("POST", "/api/cards/${segment(id)}", body = buildJsonObject { put("action", action) }),
+    ).cards
+
+    /** Done, or once more in [snoozeMinutes]; a ring already answered elsewhere counts as answered. */
+    suspend fun answerReminder(reminder: ReminderRef, snoozeMinutes: Int?) {
+        val now = System.currentTimeMillis()
+        val op = buildJsonObject {
+            put("opId", UUID.randomUUID().toString())
+            put("at", now)
+            put("kind", if (snoozeMinutes == null) "done" else "snooze")
+            put("target", buildJsonObject {
+                put("id", reminder.todoId)
+                put("ringId", reminder.ringId)
+                put("attempt", reminder.attempt)
+            })
+            snoozeMinutes?.let { put("fields", buildJsonObject { put("minutes", it) }) }
+        }
+        val body = buildJsonObject {
+            put("sentAt", now)
+            put("ops", JsonArray(listOf(op)))
+        }
+        val result = send<TodoOpsResponse>(makeRequest("POST", "/api/todos/ops", body = body)).results.firstOrNull()
+        if (result?.status == "rejected") throw APIError.Status(409, result.text)
+    }
 
     suspend fun quickActions(botId: String): QuickActionsResponse =
         send(makeRequest("GET", "/api/bots/${segment(botId)}/quick-actions"))

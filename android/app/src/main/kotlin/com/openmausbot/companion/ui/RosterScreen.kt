@@ -90,7 +90,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -165,26 +164,21 @@ fun RosterScreen(
     // One createBot at a time: a second tap while the first is in flight
     // would race two bots into existence.
     var creatingBot by remember { mutableStateOf(false) }
-    var creatingEveryone by remember { mutableStateOf(false) }
     var managingThreads by remember { mutableStateOf<Chat?>(null) }
     var expandedThreadBots by rememberSaveable(stateSaver = StringSetSaver) { mutableStateOf(emptySet<String>()) }
     var contextMenuBot by remember { mutableStateOf<Bot?>(null) }
     var deletingBot by remember { mutableStateOf<Bot?>(null) }
     var deletingRoom by remember { mutableStateOf<Room?>(null) }
     var inspectingBot by remember { mutableStateOf<Bot?>(null) }
-    var categoryFilter by rememberSaveable { mutableStateOf(RosterCategoryFilter.ALL) }
     var paused by remember { mutableStateOf<PausedState?>(null) }
-    var confirmingPauseAll by remember { mutableStateOf(false) }
-    var changingPause by remember { mutableStateOf(false) }
-    val setEveryBotPaused: (Boolean) -> Unit = { pause ->
-        if (!changingPause) {
-            changingPause = true
-            scope.launch {
-                try {
-                    session.setEveryBotPaused(pause)?.let { paused = it }
-                } finally {
-                    changingPause = false
-                }
+    var resuming by remember { mutableStateOf(false) }
+    val resumeEveryBot: () -> Unit = {
+        resuming = true
+        scope.launch {
+            try {
+                session.setEveryBotPaused(false)?.let { paused = it }
+            } finally {
+                resuming = false
             }
         }
     }
@@ -249,7 +243,7 @@ fun RosterScreen(
             !embeddedInHome && bar.searchOpen -> bar = RosterBar()
         }
     }
-    var collapsedSections by rememberSaveable(stateSaver = StringSetSaver) {
+    var expandedSections by rememberSaveable(stateSaver = StringSetSaver) {
         mutableStateOf(emptySet<String>())
     }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -325,17 +319,6 @@ fun RosterScreen(
                 roomMembers = room?.let { tiles[it.id] }.orEmpty(),
                 threadsExpanded = isExpanded,
                 compact = compact,
-                onNewThread = if (compact && bot != null) {
-                    {
-                        scope.launch {
-                            session.createTask(bot, null)?.let { updated ->
-                                navigator.open(Chat.BotChat(updated))
-                            }
-                        }
-                    }
-                } else {
-                    null
-                },
                 onToggleThreads = if (!compact) {
                     bot?.let { b ->
                         {
@@ -434,21 +417,7 @@ fun RosterScreen(
             ) {
                 if (paused?.all == true) {
                     item(key = "paused-all", contentType = "status") {
-                        EveryBotPausedBanner(lang = lang, enabled = !changingPause, onResume = { setEveryBotPaused(false) })
-                    }
-                }
-                if (embeddedInHome && !searchingNow) {
-                    item(key = "category-chips", contentType = "chips") {
-                        RosterCategoryChips(
-                            selected = categoryFilter,
-                            onSelect = { categoryFilter = it },
-                            lang = lang,
-                            onPauseAll = if (paused?.all != true) {
-                                { confirmingPauseAll = true }
-                            } else {
-                                null
-                            },
-                        )
+                        EveryBotPausedBanner(lang = lang, enabled = !resuming, onResume = resumeEveryBot)
                     }
                 }
                 if (embeddedInHome && effectiveSearchOpen) {
@@ -462,14 +431,7 @@ fun RosterScreen(
                 }
 
                 if (!searchingNow) {
-                    val showBots = categoryFilter == RosterCategoryFilter.ALL || categoryFilter == RosterCategoryFilter.BOTS
-                    val showGroups = categoryFilter == RosterCategoryFilter.ALL || categoryFilter == RosterCategoryFilter.GROUPS
-                    val showDepartments = categoryFilter == RosterCategoryFilter.ALL || categoryFilter == RosterCategoryFilter.DEPARTMENTS
-                    // What this view lists, counted as it is added, so an empty filter says so.
-                    var listed = 0
-
-                    if (showBots && pinnedTiles.isNotEmpty()) {
-                        listed += pinnedTiles.size
+                    if (pinnedTiles.isNotEmpty()) {
                         items(
                             pinnedTiles.chunked(3),
                             key = { rowBots -> "pinned-row-${rowBots.joinToString("-") { it.id }}" },
@@ -486,6 +448,7 @@ fun RosterScreen(
                                         bot = bot,
                                         face = faces[bot.id] ?: MausState.IDLE,
                                         chief = bot.chiefOfStaff == true,
+                                        waiting = bot.id in waiting,
                                         onClick = { openChat(Chat.BotChat(bot)) },
                                         onLongClick = { contextMenuBot = bot },
                                         modifier = Modifier.weight(1f),
@@ -499,119 +462,46 @@ fun RosterScreen(
                     }
 
                     val homeRooms = RosterLayout.homeRooms(state.rooms)
-                    // A Groups view lists every room, including those filed under a department.
-                    val departmentRooms = if (categoryFilter == RosterCategoryFilter.GROUPS) {
-                        state.sidebarSections.flatMap { it.channels }.filter { it.isDepartmentGroupChat() }
-                    } else {
-                        emptyList()
-                    }
-                    val generalChannels = (homeRooms.channels + departmentRooms).mapNotNull { summariesById[it.id] }
+                    val generalChannels = homeRooms.channels.mapNotNull { summariesById[it.id] }
                     val botChatRooms = homeRooms.botChats.mapNotNull { summariesById[it.id] }
-                    val hasEveryone = state.rooms.any { it.isEveryoneRoom() }
-                    val visibleBotIds = state.bots.filter { it.hidden != true }.map { it.id }
-                    if (showGroups && !hasEveryone && visibleBotIds.size >= 2) {
-                        listed += 1
-                        item(key = "virtual-everyone", contentType = "chat-row") {
-                            val virtualRoom = remember(visibleBotIds, strings.lang) {
-                                Chat.RoomChat(
-                                    Room(
-                                        id = "default-group:team",
-                                        threadId = "",
-                                        name = strings.lang.pick(en = "Everyone", zh = "所有人"),
-                                        memberIds = visibleBotIds,
-                                        defaultResponder = com.openmausbot.companion.core.GroupResponder(kind = "auto"),
-                                        bulletin = "",
-                                        unread = false,
-                                        createdAt = 0.0,
-                                        defaultKind = "team",
-                                    ),
-                                )
-                            }
-                            HomeRow(
-                                chat = virtualRoom,
-                                preview = strings.noMessagesYet,
-                                time = "",
-                                face = MausState.IDLE,
-                                waiting = false,
-                                onClick = {
-                                    if (!creatingEveryone) {
-                                        creatingEveryone = true
-                                        scope.launch {
-                                            try {
-                                                session.ensureTeamRoom()?.let { created ->
-                                                    navigator.open(Chat.RoomChat(created))
-                                                }
-                                            } finally {
-                                                creatingEveryone = false
-                                            }
-                                        }
-                                    }
-                                },
+                    items(generalChannels, key = { "general-room-${it.id}" }, contentType = { "chat-row" }) { row(it, false) }
+                    if (botChatRooms.isNotEmpty()) {
+                        item(key = "bot-chats-header", contentType = "section-header") {
+                            SectionLabel(
+                                text = RosterLayout.botChatsSectionLabel(lang),
+                                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
                             )
                         }
-                    }
-                    if (showGroups) {
-                        listed += generalChannels.size + botChatRooms.size
-                        items(generalChannels, key = { "general-room-${it.id}" }, contentType = { "chat-row" }) { row(it, false) }
-                        if (botChatRooms.isNotEmpty()) {
-                            item(key = "bot-chats-header", contentType = "section-header") {
-                                SectionLabel(
-                                    text = RosterLayout.botChatsSectionLabel(lang),
-                                    modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
-                                )
-                            }
-                            items(botChatRooms, key = { "bot-chat-${it.id}" }, contentType = { "chat-row" }) { row(it, false) }
-                        }
+                        items(botChatRooms, key = { "bot-chat-${it.id}" }, contentType = { "chat-row" }) { row(it, false) }
                     }
 
                     // Desktop sidebar sections (departments): one tinted card each.
-                    if (showDepartments) {
-                        // Pinned bots have no tiles in this view, so they stay with their department.
-                        val sections = if (categoryFilter == RosterCategoryFilter.DEPARTMENTS) {
-                            state.sidebarSections(includePinned = true)
-                        } else {
-                            state.sidebarSections
+                    state.sidebarSections.forEach { section ->
+                        val sectionChannels = section.channels.filter { room ->
+                            room.isDepartmentGroupChat() && RosterLayout.departmentRoomShown(
+                                room = room,
+                                selectedRoomId = selectedRoomId,
+                                hasMessages = room.messages?.isNotEmpty() == true ||
+                                    state.transcript(room.threadId).isNotEmpty(),
+                            )
                         }
-                        val tiled = if (categoryFilter == RosterCategoryFilter.DEPARTMENTS) emptySet() else pinnedIds
-                        sections.forEach { section ->
-                            val sectionChannels = section.channels.filter { room ->
-                                room.isDepartmentGroupChat() && RosterLayout.departmentRoomShown(
-                                    room = room,
-                                    selectedRoomId = selectedRoomId,
-                                    hasMessages = room.messages?.isNotEmpty() == true ||
-                                        state.transcript(room.threadId).isNotEmpty(),
-                                )
-                            }
-                            val sectionBots = section.chiefs.filter { it.id !in tiled } +
-                                section.bots.filter { it.id !in tiled }
-                            val inSection = sectionBots.mapNotNull { summariesById[it.id] } +
-                                sectionChannels.mapNotNull { summariesById[it.id] }
-                            if (inSection.isNotEmpty()) {
-                                listed += 1
-                                val collapsed = section.id in collapsedSections
-                                val attention = RosterLayout.sectionAttentionState(sectionBots, sectionChannels, waiting)
-                                val accent = departmentAccentColor(
-                                    state.departmentMeta.colors[section.name],
-                                    isDark,
-                                )
-                                item(key = "section-card-${section.id}", contentType = "department-card") {
-                                    DepartmentSectionCard(
-                                        name = section.name,
-                                        accent = accent,
-                                        collapsed = collapsed,
-                                        showsAttentionDot = attention.showsDot,
-                                        onToggle = {
-                                            haptics.play(HapticCue.SELECT)
-                                            collapsedSections = if (collapsed) {
-                                                collapsedSections - section.id
-                                            } else {
-                                                collapsedSections + section.id
-                                            }
-                                        },
-                                    ) {
-                                        inSection.forEach { summary ->
-                                            key(summary.id) { row(summary, true) }
-                                        }
+                        val sectionBots = (section.chiefs + section.bots).filter { it.id !in pinnedIds }
+                        val inSection = (sectionBots.map { it.id } + sectionChannels.map { it.id }).mapNotNull { summariesById[it] }
+                        if (inSection.isNotEmpty()) {
+                            val collapsed = section.id !in expandedSections
+                            item(key = "section-card-${section.id}", contentType = "department-card") {
+                                DepartmentSectionCard(
+                                    name = section.name,
+                                    accent = departmentAccentColor(state.departmentMeta.colors[section.name], isDark),
+                                    collapsed = collapsed,
+                                    status = RosterLayout.sectionStatus(sectionBots, sectionChannels, waiting),
+                                    onToggle = {
+                                        haptics.play(HapticCue.SELECT)
+                                        expandedSections = if (collapsed) expandedSections + section.id else expandedSections - section.id
+                                    },
+                                ) {
+                                    inSection.forEach { summary ->
+                                        key(summary.id) { row(summary, true) }
                                     }
                                 }
                             }
@@ -619,15 +509,8 @@ fun RosterScreen(
                     }
 
                     // Remaining unsectioned bots not already in pinned tiles.
-                    // A Bots view lists every bot, including those filed under a department.
-                    val filedBots = if (categoryFilter == RosterCategoryFilter.BOTS) {
-                        state.sidebarSections.flatMap { it.chiefs + it.bots }.filter { it.id !in pinnedIds }
-                    } else {
-                        emptyList()
-                    }
-                    val loose = (state.unsectionedBots.filter { it.id !in pinnedIds } + filedBots).mapNotNull { summariesById[it.id] }
-                    if (showBots && loose.isNotEmpty()) {
-                        listed += loose.size
+                    val loose = state.unsectionedBots.filter { it.id !in pinnedIds }.mapNotNull { summariesById[it.id] }
+                    if (loose.isNotEmpty()) {
                         if (state.sidebarSections.isNotEmpty()) {
                             item(key = "loose-bots-header", contentType = "section-header") {
                                 SectionLabel(
@@ -637,11 +520,6 @@ fun RosterScreen(
                             }
                         }
                         items(loose, key = { "loose-bot-${it.id}" }, contentType = { "chat-row" }) { row(it, false) }
-                    }
-                    if (listed == 0 && categoryFilter != RosterCategoryFilter.ALL && state.cursor != null) {
-                        item(key = "category-empty", contentType = "empty") {
-                            EmptyState(title = strings.nothingMatches, description = categoryFilter.label(lang))
-                        }
                     }
                 } else {
                     val showsMessages = searchFilter == SearchFilter.ALL || searchFilter == SearchFilter.MESSAGES
@@ -829,32 +707,6 @@ fun RosterScreen(
         )
     }
 
-    if (confirmingPauseAll) {
-        AlertDialog(
-            onDismissRequest = { confirmingPauseAll = false },
-            title = { Text(lang.pick(en = "Pause every bot?", zh = "暂停所有 bot？")) },
-            text = {
-                Text(
-                    lang.pick(
-                        en = "What they are doing now stops, and they take no new work until you resume them.",
-                        zh = "正在进行的工作会停下，恢复之前它们不会接新任务。",
-                    ),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmingPauseAll = false
-                        setEveryBotPaused(true)
-                    },
-                ) { Text(lang.pick(en = "Pause all", zh = "全部暂停"), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmingPauseAll = false }) { Text(strings.cancel) }
-            },
-        )
-    }
-
     deletingBot?.let { bot ->
         AlertDialog(
             onDismissRequest = { deletingBot = null },
@@ -974,14 +826,14 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
  * One department as a card: a 16 dp container tinted by the department's own
  * accent (a neutral wash when the computer named none), a folder header, and
  * the compact rows inside. The dot on a collapsed header is the one glance
- * that says something under it needs a person.
+ * that says what is under it.
  */
 @Composable
 private fun DepartmentSectionCard(
     name: String,
     accent: Color?,
     collapsed: Boolean,
-    showsAttentionDot: Boolean,
+    status: BotVisualStatus,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -997,7 +849,7 @@ private fun DepartmentSectionCard(
             name = name,
             accent = accent,
             collapsed = collapsed,
-            showsAttentionDot = showsAttentionDot,
+            status = status,
             onToggle = onToggle,
         )
         if (!collapsed) {
@@ -1011,7 +863,7 @@ private fun DepartmentSectionHeader(
     name: String,
     accent: Color?,
     collapsed: Boolean,
-    showsAttentionDot: Boolean,
+    status: BotVisualStatus,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1047,14 +899,7 @@ private fun DepartmentSectionHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (collapsed && showsAttentionDot) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.tertiary),
-            )
-        }
+        if (collapsed) BotStatusBadge(status = status, size = 10.dp)
         Icon(
             imageVector = if (collapsed) {
                 Icons.AutoMirrored.Filled.KeyboardArrowRight
@@ -1107,6 +952,7 @@ private fun PinnedBotTile(
     bot: Bot,
     face: MausState,
     chief: Boolean,
+    waiting: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -1135,7 +981,7 @@ private fun PinnedBotTile(
                     modifier = Modifier.align(Alignment.BottomEnd),
                 )
             }
-            val tileStatus = botVisualStatus(busy = bot.busy == true, unread = bot.unread)
+            val tileStatus = botVisualStatus(busy = bot.busy == true, unread = bot.unread, needsAttention = waiting)
             if (tileStatus != BotVisualStatus.IDLE) {
                 BotStatusBadge(
                     status = tileStatus,
@@ -1162,72 +1008,6 @@ private fun PinnedBotTile(
 
 private const val RELATIVE_TIME_TICK_MILLIS = 60_000L
 
-private enum class RosterCategoryFilter(val enLabel: String, val zhLabel: String) {
-    ALL("All", "全部"),
-    BOTS("Bots", "机器人"),
-    GROUPS("Groups", "群组"),
-    DEPARTMENTS("Departments", "部门"),
-    ;
-
-    fun label(lang: UiLanguage): String = lang.pick(enLabel, zhLabel)
-}
-
-@Composable
-private fun RosterCategoryChips(
-    selected: RosterCategoryFilter,
-    onSelect: (RosterCategoryFilter) -> Unit,
-    lang: UiLanguage,
-    onPauseAll: (() -> Unit)?,
-) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = 4.dp),
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items(RosterCategoryFilter.entries.toList(), key = { it.name }) { filter ->
-            val on = filter == selected
-            Box(
-                modifier = Modifier
-                    .height(33.dp)
-                    .background(
-                        if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        CircleShape,
-                    )
-                    .border(Dp.Hairline, if (on) Color.Transparent else AppColors.hairline, CircleShape)
-                    .pressable(onClick = { onSelect(filter) }, role = Role.Tab)
-                    .semantics { this.selected = on }
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = filter.label(lang),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-        if (onPauseAll != null) {
-            item(key = "pause-all") {
-                Box(
-                    modifier = Modifier
-                        .height(33.dp)
-                        .border(Dp.Hairline, MaterialTheme.colorScheme.error, CircleShape)
-                        .pressable(onClick = onPauseAll, role = Role.Button)
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = lang.pick(en = "Pause all", zh = "全部暂停"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun EveryBotPausedBanner(lang: UiLanguage, enabled: Boolean, onResume: () -> Unit) {
     Row(
@@ -1239,7 +1019,7 @@ private fun EveryBotPausedBanner(lang: UiLanguage, enabled: Boolean, onResume: (
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = lang.pick(en = "Every bot is paused and takes no new work", zh = "所有 bot 已暂停，不接新任务"),
+            text = lang.pick(en = "Every bot is paused and takes no new work", zh = "所有机器人已暂停，不接新任务"),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onErrorContainer,
             modifier = Modifier.weight(1f),

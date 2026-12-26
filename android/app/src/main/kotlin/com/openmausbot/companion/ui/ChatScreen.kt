@@ -164,6 +164,7 @@ import com.openmausbot.companion.core.localizedTitle
 import com.openmausbot.companion.core.sidebarTabs
 import com.openmausbot.companion.core.target
 import com.openmausbot.companion.core.transcriptRows
+import com.openmausbot.companion.core.unreadMessages
 import com.openmausbot.companion.core.visibleTasks
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -627,11 +628,7 @@ private fun LoadedChat(
         blockedLimit = report?.engines?.firstOrNull { it.engine == engineId && it.blocked }
     }
     val predictiveChips = remember(quickReplies, serverQuickActions) {
-        val fromServer = serverQuickActions
-            .distinct()
-            .map { action -> PredictiveChip(title = action, prompt = action) }
-        val local = quickReplies.map { PredictiveChip(title = it.title, prompt = it.prompt, icon = it.icon) }
-        fromServer + local.filter { c -> fromServer.none { it.prompt == c.prompt } }
+        predictiveChips(serverQuickActions, quickReplies)
     }
 
     // One live composer per thread, including when an upload finishes after
@@ -738,6 +735,14 @@ private fun LoadedChat(
         environment.chatPreferences.rememberThread(chat, connection?.id)
     }
 
+    // Where reading stopped, taken before opening marks it read.
+    val lastReadOnOpen = remember(threadId) {
+        val tasks = when (chat) {
+            is Chat.BotChat -> chat.bot.tasks
+            is Chat.RoomChat -> chat.room.tasks
+        }
+        if (chat.unread) tasks?.firstOrNull { it.threadId == threadId }?.lastReadMessageId.orEmpty() else null
+    }
     // Opening a chat is what marks it read, exactly as on the desktop — and a
     // message can arrive while it is already on screen, so this keys on the bit
     // rather than running once.
@@ -772,22 +777,26 @@ private fun LoadedChat(
     val itemCount = headerCount + transcript.size + liveCount +
         (if (showDmEmptyHint || showGenericEmptyHint || showFirstPageLoad) 1 else 0) + 1
 
-    // A conversation grows from the bottom: opening a chat starts on the newest
-    // message rather than the oldest.
+    // Opening a chat starts where reading stopped: at the first unread message,
+    // or on the newest when everything was read.
     var settled by remember(threadId) { mutableStateOf(false) }
     var autoFollow by remember(threadId) { mutableStateOf(true) }
     var programmaticScroll by remember(threadId) { mutableStateOf(false) }
 
-    LaunchedEffect(threadId, itemCount) {
-        if (settled || itemCount == 0) return@LaunchedEffect
+    LaunchedEffect(threadId, itemCount, pageLoaded) {
+        if (settled || itemCount == 0 || (lastReadOnOpen != null && !pageLoaded && !pageFailed)) return@LaunchedEffect
+        val firstUnread = lastReadOnOpen?.let { cursor ->
+            val unread = unreadMessages(rawTranscript, cursor)
+            transcript.indexOfFirst { row -> unread.any { row.containsMessage(it.id) } }.takeIf { it >= 0 }
+        }
         programmaticScroll = true
         try {
-            listState.scrollToItem(itemCount - 1)
+            listState.scrollToItem(if (firstUnread != null) headerCount + firstUnread else itemCount - 1)
         } finally {
             programmaticScroll = false
         }
+        autoFollow = firstUnread == null || !listState.canScrollForward
         settled = true
-        autoFollow = true
     }
     LaunchedEffect(threadId, settled) {
         if (!settled) return@LaunchedEffect
@@ -1237,7 +1246,7 @@ private fun LoadedChat(
                         start = 12.dp,
                         end = 12.dp,
                         // Room for the floating face + browser tab strip when scrolled to the top.
-                        top = if (bot != null) TAB_HEADER_CLEARANCE else HEADER_CLEARANCE,
+                        top = if (botTabs.size > 1) TAB_HEADER_CLEARANCE else HEADER_CLEARANCE,
                         bottom = 12.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1386,6 +1395,7 @@ private fun LoadedChat(
                         .widthIn(max = contentMaxWidth)
                         .testTag("chat-header"),
                     showBackButton = showBackButton,
+                    showsTabs = botTabs.size > 1,
                     roomMembers = roomMembers,
                 )
 
@@ -1395,7 +1405,7 @@ private fun LoadedChat(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(
-                            top = if (bot != null && botTabs.isNotEmpty()) 106.dp else 58.dp,
+                            top = if (botTabs.size > 1) 106.dp else 58.dp,
                             start = 12.dp,
                             end = 12.dp,
                         )
@@ -1458,7 +1468,7 @@ private fun LoadedChat(
                     }
                 }
 
-                if (bot != null && botTabs.isNotEmpty()) {
+                if (bot != null && botTabs.size > 1) {
                     val mainThreadId = bot.canonicalMainThreadId()
                     BrowserTabStrip(
                         tabs = botTabs,
@@ -1965,11 +1975,12 @@ private fun ChatHeader(
     onOpenProfile: () -> Unit,
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
+    showsTabs: Boolean = false,
     roomMembers: List<Bot> = emptyList(),
 ) {
     val page = MaterialTheme.colorScheme.background
     val bot = (chat as? Chat.BotChat)?.bot
-    val solid = if (bot != null) TAB_HEADER_CLEARANCE else HEADER_CLEARANCE
+    val solid = if (showsTabs) TAB_HEADER_CLEARANCE else HEADER_CLEARANCE
     Box(modifier = modifier.fillMaxWidth()) {
         Spacer(
             modifier = Modifier
@@ -2108,42 +2119,25 @@ private fun RoomMemberFaces(members: List<Bot>) {
     }
 }
 
+/** The bot's engine; its model is named in the picker this opens. */
 @Composable
 internal fun ModelPickerPill(bot: Bot, onClick: () -> Unit) {
     val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     val modelName = ModelRules.shortModelLabel(bot.modelSelection.model).ifBlank {
         lang.pick(en = "Model", zh = "模型")
     }
-    EnginePill(modelName, "${bot.modelSelection.instanceId} ${bot.modelSelection.model}", onClick)
-}
-
-@Composable
-internal fun EnginePill(modelName: String, provider: String, onClick: (() -> Unit)? = null) {
-    val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     Row(
         modifier = Modifier
             .height(CHROME_BUTTON)
             .chromeCapsule()
-            .then(if (onClick == null) Modifier else Modifier.pressable(
-                onClick = onClick,
-                onClickLabel = lang.pick(en = "Select model", zh = "选择模型"),
-            ))
-            .padding(start = 8.dp, end = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .pressable(onClick = onClick, onClickLabel = lang.pick(en = "Select model", zh = "选择模型"))
+            .semantics { contentDescription = modelName }
+            .padding(start = 9.dp, end = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProviderBadge(provider = provider, size = 16.dp)
-        Text(
-            text = modelName,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 104.dp),
-        )
-        if (onClick != null) Icon(
+        ProviderBadge(provider = "${bot.modelSelection.instanceId} ${bot.modelSelection.model}", size = 18.dp)
+        Icon(
             imageVector = Icons.Filled.KeyboardArrowDown,
             contentDescription = null,
             tint = secondaryTint,
@@ -2241,7 +2235,7 @@ private fun NamePill(
             null
         }
     }
-    ConversationName(displayName, activeThreadTitle, onOpen) {
+    ConversationName(displayName, activeThreadTitle, onOpen, lang.pick(en = "Open $displayName profile", zh = "打开 ${displayName} 的资料")) {
         ChatAvatar(
             chat = chat,
             size = 22.dp,
@@ -2257,16 +2251,16 @@ internal fun ConversationName(
     displayName: String,
     activeThreadTitle: String? = null,
     onOpen: (() -> Unit)? = null,
+    onOpenLabel: String? = null,
     avatar: @Composable () -> Unit,
 ) {
-    val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     Row(
         modifier = Modifier
             .height(CHROME_BUTTON)
             .chromeCapsule()
             .then(if (onOpen == null) Modifier else Modifier.pressable(
                 onClick = onOpen,
-                onClickLabel = lang.pick(en = "Open $displayName profile", zh = "打开 ${displayName} 的资料"),
+                onClickLabel = onOpenLabel,
             ))
             .padding(start = 6.dp, end = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),

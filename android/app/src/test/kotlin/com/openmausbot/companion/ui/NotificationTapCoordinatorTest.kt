@@ -2,7 +2,6 @@ package com.openmausbot.companion.ui
 
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.BotTask
-import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.ConnectionStore
@@ -68,7 +67,7 @@ class NotificationTapCoordinatorTest {
         )
         assertFalse(consumeNow, "a resolved chat must wait for commit")
         val held = requireNotNull(coordinator.resolution.value)
-        assertEquals("task-1", assertIs<Chat.BotChat>(held.chat).threadId)
+        assertEquals("task-1", assertIs<ChatTarget.Bot>(assertIs<Destination.Chat>(held.destination).target).threadId)
         assertNull(navigation.consumedToken(), "consumed before navigate loses the tap on recreation")
 
         // Recreation in that window: token still null → Intent extras re-offer.
@@ -196,7 +195,7 @@ class NotificationTapCoordinatorTest {
                     navigator.stack,
                     "navigate must precede consume inside the same commit",
                 )
-                events.add("consume:${t.botId}")
+                events.add("consume:${(t as NotificationTarget.Thread).botId}")
                 navigation.consume(t)
             },
         )
@@ -210,7 +209,7 @@ class NotificationTapCoordinatorTest {
         assertEquals(target("b2", "task-2"), navigation.pending.value)
         assertFalse(
             coordinator.commit(held, navigator) { t ->
-                events.add("consume:${t.botId}")
+                events.add("consume:${(t as NotificationTarget.Thread).botId}")
                 navigation.consume(t)
             },
         )

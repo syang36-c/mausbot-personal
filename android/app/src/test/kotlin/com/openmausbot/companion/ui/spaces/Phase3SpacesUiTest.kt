@@ -71,7 +71,7 @@ class Phase3SpacesUiTest {
     }
 
     @Test
-    fun `SpacesTabScreen displays herdr spaces agy projects standalone sessions and filters cleanly`() {
+    fun `SpacesTabScreen displays herdr spaces agy projects and standalone sessions`() {
         val scene = WiringScene(language = AppLanguage.EN)
         val repo = SpacesRepository(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), scene.session)
         repo.setSnapshotForTesting(
@@ -125,17 +125,8 @@ class Phase3SpacesUiTest {
         compose.onNodeWithText("Fix build").assertIsDisplayed()
         compose.onNodeWithText("Run suite").assertIsDisplayed()
 
-        compose.onNodeWithText("Active").performClick()
-        compose.waitUntil(3_000) {
-            compose.onAllNodesWithText("Run suite").fetchSemanticsNodes().isEmpty()
-        }
-        compose.onNodeWithText("Fix build").assertIsDisplayed()
-
-        compose.onNodeWithText("With sessions").performClick()
-        compose.waitUntil(3_000) {
-            compose.onAllNodesWithText("Run suite").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("Run suite").assertIsDisplayed()
+        compose.onNodeWithText("Active").assertDoesNotExist()
+        compose.onNodeWithText("With sessions").assertDoesNotExist()
     }
 
     @Test
@@ -254,7 +245,7 @@ class Phase3SpacesUiTest {
 
     @Test
     fun `ExternalSessionScreen folds thinking and tool calls by default, expands to open file, and shows blocked actions`() {
-        val sentPaths = mutableListOf<String>()
+        val sentPaths = CopyOnWriteArrayList<String>()
         val server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
@@ -305,7 +296,7 @@ class Phase3SpacesUiTest {
 
         compose.onNodeWithText("Ran 1 steps").performClick()
         compose.onNodeWithText("App.kt · L42+").assertIsDisplayed()
-        compose.onNodeWithText("Show").performClick()
+        compose.onNodeWithText("Thinking").performClick()
         compose.onNodeWithText("Need to inspect App.kt").assertIsDisplayed()
 
         compose.onNodeWithText("App.kt · L42+").performClick()
@@ -345,7 +336,7 @@ class Phase3SpacesUiTest {
             compose.setContent {
                 CompositionLocalProvider(LocalCompanion provides scene.environment) {
                     CompanionTheme(darkTheme = false) {
-                        Surface { ExternalSessionScreen(agentId = "ext-1", onBack = {}, onOpenSpace = {}) }
+                        Surface { ExternalSessionScreen(agentId = "ext-1", onBack = {}) }
                     }
                 }
             }
@@ -355,7 +346,7 @@ class Phase3SpacesUiTest {
             compose.onNodeWithText("Earlier reply").assertDoesNotExist()
             compose.onNodeWithText("Esc").assertDoesNotExist()
             compose.onNodeWithText("Keys").performClick()
-            (options + listOf("Screen", "Space", "Cancel", "Esc", "Tab", "Ctrl+C", "↑", "↓", "Enter")).forEach { label ->
+            (options + listOf("Screen", "Cancel", "Esc", "Tab", "Ctrl+C", "↑", "↓", "Enter")).forEach { label ->
                 val node = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
                 assertEquals(node.size.width, node.boundsInRoot.width.roundToInt(), label)
                 assertEquals(node.size.height, node.boundsInRoot.height.roundToInt(), label)

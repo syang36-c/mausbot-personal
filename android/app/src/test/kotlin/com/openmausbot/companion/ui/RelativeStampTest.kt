@@ -55,6 +55,23 @@ class RelativeStampTest {
     }
 
     @Test
+    fun `the clock follows the phone's 12 or 24 hour setting in every shape`() {
+        val zh = com.openmausbot.companion.core.UiLanguage.ZH
+        val stamp = at(2026, 8, 20, 14, 5)
+        try {
+            assertEquals("下午2:05", RelativeStamp.list(stamp, now, zone, locale, zh))
+            assertEquals("今天 下午2:05", RelativeStamp.separator(stamp, now, zone, locale, zh))
+            assertEquals("2:05 PM", RelativeStamp.time(stamp, zone, locale))
+            RelativeStamp.is24Hour = true
+            assertEquals("14:05", RelativeStamp.list(stamp, now, zone, locale, zh))
+            assertEquals("14:05", RelativeStamp.time(stamp, zone, locale))
+            assertEquals("2026年8月20日 14:05", RelativeStamp.dateAndTime(stamp, zone, Locale.SIMPLIFIED_CHINESE))
+        } finally {
+            RelativeStamp.is24Hour = false
+        }
+    }
+
+    @Test
     fun `today shows the time`() {
         val stamp = at(2026, 8, 20, 9, 30)
         assertEquals(RelativeStamp.time(stamp, zone, locale), RelativeStamp.list(stamp, now, zone, locale))

@@ -80,20 +80,9 @@ class PendingThreadNavigation(consumedToken: String? = null) {
          * harness's ids are opaque, so a chosen separator would be a guess about
          * what they cannot contain.
          */
-        fun tokenOf(target: NotificationTarget): String =
-            "${target.botId.length}:${target.botId}${target.threadId}"
-
-        fun parseToken(raw: String?): NotificationTarget? {
-            if (raw.isNullOrEmpty()) return null
-            val mark = raw.indexOf(':')
-            if (mark <= 0) return null
-            val length = raw.substring(0, mark).toIntOrNull() ?: return null
-            val start = mark + 1
-            if (length < 0 || start + length > raw.length) return null
-            return NotificationTarget.from(
-                raw.substring(start, start + length),
-                raw.substring(start + length),
-            )
+        fun tokenOf(target: NotificationTarget): String = when (target) {
+            is NotificationTarget.Thread -> "${target.botId.length}:${target.botId}${target.threadId}"
+            is NotificationTarget.Terminal -> "terminal:${target.agentId}"
         }
     }
 }

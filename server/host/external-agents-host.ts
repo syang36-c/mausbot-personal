@@ -18,6 +18,7 @@ import {
 import { extractBlockedPrompt, extractOpenMenu, type ExternalAgentPromptOption } from "../../shared/prompt-options.ts";
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
+import { createAgentCommands } from "./agent-commands.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import { createTerminalWaits, type TerminalWaitFrame } from "./terminal-waits.ts";
 import {
@@ -183,6 +184,11 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     } : {}),
   });
   const sessions = deps.sessions ?? createClaudeCodexSessionsAdapter();
+  const commandsOf = createAgentCommands(async ({ input, ...params }) => {
+    const { stdout } = await herdr.rpcCall<{ stdout?: string }>(
+      "machine.exec", { ...params, ...(input ? { input: Buffer.from(input).toString("base64") } : {}) }, (params.timeout + 1) * 1000);
+    return Buffer.from(stdout ?? "", "base64").toString("utf8");
+  });
   const waits = createTerminalWaits({ dataDir, connected: () => herdr.isConnected(), send: (frame) => deps.onWait?.(frame) });
   const listeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
   const seenTurns = new Map<string, number>();
@@ -608,6 +614,16 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return agy.readSwarm(id).catch(() => null);
   };
 
+  const readCommands = async (id: string) => {
+    if (!enabled) return null;
+    await ensureStarted();
+    const agent = herdr.getAgent(id);
+    if (!agent?.canKeys) return null;
+    const [on, local] = herdr.resolveTerminalAddress(id).split("/");
+    const at = local === undefined ? { windows: agent.machine === "win32" } : { on };
+    return { commands: [...await commandsOf({ ...at, program: agent.program, ...(agent.cwd ? { cwd: agent.cwd } : {}) })] };
+  };
+
   const readDetail = async (id: string, subagentId?: string): Promise<ExternalAgentDetail | null> => {
     const detail = await readOwnDetail(id);
     if (!detail || subagentId === undefined) return detail;
@@ -642,6 +658,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     let agent = withAdoptionAndSeen(herdrDetail.agent);
     let steps = herdrDetail.steps;
     let subagents: ExternalAgentDetail["subagents"];
+    let context: Pick<ExternalAgentDetail, "model" | "contextLeft"> = {};
 
     if (agent.program === "claude" && (agent.attention === "idle" || agent.attention === "done" || agent.attention === "working")
       && herdrDetail.screenText && bestEffortClaudeCompaction(herdrDetail.screenText)) {
@@ -667,6 +684,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         });
         if (match.steps?.length) steps = match.steps;
         subagents = match.subagents;
+        // A Codex session is found by its folder, so with two terminals in one it may be the other's.
+        const mayBeAnothers = agent.program === "codex" && herdr.getAgents().filter((other) => other.program === "codex" && other.machine === agent.machine && other.cwd === agent.cwd).length > 1;
+        if (!mayBeAnothers) context = { model: match.model, contextLeft: match.contextLeft };
       }
     } else if (agent.program === "antigravity" && agent.machine === "wsl") {
       const now = Date.now();
@@ -704,6 +724,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
             ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
           });
           if (match.steps?.length) steps = match.steps;
+          context = { model: match.model };
         }
       }
     }
@@ -713,6 +734,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       ...herdrDetail,
       agent,
       ...(choices.length ? { choices } : {}),
+      ...context,
       ...(steps ? { steps } : {}),
       ...(subagents ? { subagents } : {}),
     };
@@ -1019,6 +1041,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     readDetail,
     readImage,
     readSwarm,
+    readCommands,
     getProviders,
     updateProviders,
     pasteImage,

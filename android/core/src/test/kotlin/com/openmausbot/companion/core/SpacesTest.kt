@@ -87,10 +87,6 @@ class SpacesTest {
         assertEquals(listOf("agy:1"), win32.agyProjects.single().sessions.map { it.id })
         val wsl = sections.first { it.key == "wsl" }
         assertEquals(listOf("cli:1"), wsl.unspacedAgents.map { it.id })
-
-        val activeOnly = Spaces.filterSections(sections, SpacesFilter.ACTIVE)
-        assertEquals(emptyList(), activeOnly.first { it.key == "wsl" }.spaces)
-        assertEquals(listOf("cli:1"), activeOnly.first { it.key == "wsl" }.unspacedAgents.map { it.id })
     }
 
     @Test
@@ -116,15 +112,30 @@ class SpacesTest {
         assertEquals("shell-ux 动效", Spaces.title(agent("a", title = "Claude Code · shell-ux 动效 · shell-ux 动效")))
         assertEquals("Claude Code · libTV", Spaces.title(agent("a", title = "claude", space = "libTV")))
         assertEquals("Codex", Spaces.title(agent("a", title = "", program = "codex")))
+        assertEquals("终端 · video-skills", Spaces.title(agent("a", title = "shell (wsl/t3f5)", program = "shell", space = "wsl/sp9abc12").copy(workspace = "video-skills"), UiLanguage.ZH))
     }
 
     @Test
-    fun relativeAge() {
-        val now = java.time.Instant.parse("2026-12-17T12:00:00Z").toEpochMilli()
-        assertEquals("1m", Spaces.relativeAge("2026-12-17T11:59:30Z", now))
-        assertEquals("4m", Spaces.relativeAge("2026-12-17T11:56:00Z", now))
-        assertEquals("2h", Spaces.relativeAge("2026-12-17T10:00:00Z", now))
-        assertEquals("", Spaces.relativeAge("not a date", now))
+    fun spacesWithSessionsComeFirstAndOtherwiseKeepTheirOrder() {
+        val empty = HerdrSpace(id = "wsl/sp0", machine = "wsl", name = "novel write")
+        val wsl = Spaces.sections(
+            agents = listOf(agent("a", space = "wsl/sp2"), agent("b", space = "wsl/sp1")),
+            spaces = listOf(empty, libtv, storagent),
+            machines = listOf(ExternalMachine("wsl", "connected")),
+            herdrConnected = true,
+        ).first { it.key == "wsl" }
+        assertEquals(listOf("libTV", "StoraGent", "novel write"), wsl.spaces.map { it.space.name })
+    }
+
+    @Test
+    fun theSecondLineSaysTheStateAndTheProject() {
+        fun line(agent: ExternalAgent) = Spaces.stateLine(agent.copy(title = "剪第一场", workspace = "video-skills"), UiLanguage.ZH)
+        assertEquals("在跑 · video-skills", line(agent("a", attention = "working", statusMessage = "2 shells still running")))
+        assertEquals("做完了 · video-skills", line(agent("a", attention = "done", unreadDone = true, statusMessage = "Task complete")))
+        assertEquals("等你回答 · video-skills", line(agent("a", attention = "blocked")))
+        assertEquals("出错了 · video-skills", line(agent("a", attention = "error")))
+        assertEquals("空闲 · video-skills", line(agent("a")))
+        assertEquals("空闲", Spaces.stateLine(agent("a", space = "video-skills", title = "claude"), UiLanguage.ZH), "the title already names it")
     }
 
     @Test
@@ -176,10 +187,12 @@ class SpacesTest {
 
         val withHashTitle = agent("a", title = "Claude Code · wsl/sp9abc12 · Fix crash", statusMessage = "Fix crash...")
         assertEquals("Fix crash", Spaces.title(withHashTitle))
-        assertNull(Spaces.subtitle(withHashTitle))
+        assertNull(Spaces.subtitle(withHashTitle.copy(attention = "blocked")))
 
         val distinctSub = agent("b", title = "Refactor auth", statusMessage = "`Waiting` for approval")
-        assertEquals("Waiting for approval", Spaces.subtitle(distinctSub))
+        assertEquals("Waiting for approval", Spaces.subtitle(distinctSub.copy(attention = "blocked")))
+        assertEquals("Waiting for approval", Spaces.subtitle(distinctSub.copy(attention = "error")))
+        assertNull(Spaces.subtitle(distinctSub.copy(attention = "working")))
     }
 
     @Test
@@ -200,10 +213,7 @@ class SpacesTest {
         assertEquals("~/project/app", Spaces.shortenHomePath("/home/alice/project/app"))
         assertEquals("~\\work\\repo", Spaces.shortenHomePath("C:\\Users\\bob\\work\\repo"))
 
-        val now = java.time.Instant.parse("2026-12-17T12:00:00Z").toEpochMilli()
-        assertEquals("4m", Spaces.relativeAge("2026-12-17T19:56:00+08:00", now))
-        assertTrue(Spaces.isStaleWorking(agent("w1", attention = "working", updatedAt = "2026-12-17T11:55:00Z"), now))
-        assertFalse(Spaces.isStaleWorking(agent("w2", attention = "idle", updatedAt = "2026-12-17T11:55:00Z"), now))
+        assertEquals(java.time.Instant.parse("2026-12-17T11:56:00Z").toEpochMilli(), Spaces.updatedMs(agent("a", updatedAt = "2026-12-17T19:56:00+08:00")))
 
         val sections = Spaces.sections(
             agents = listOf(standaloneSameCwd.copy(statusMessage = "Waiting on test run")),
@@ -211,7 +221,7 @@ class SpacesTest {
             machines = emptyList(),
             herdrConnected = true,
         )
-        val hit = Spaces.filterSections(sections, SpacesFilter.ALL, query = "waiting on test")
+        val hit = Spaces.filterSections(sections, "waiting on test")
         assertEquals(listOf("s1"), hit.first { it.key == "win32" }.spaces.single().sessions.map { it.id })
     }
 

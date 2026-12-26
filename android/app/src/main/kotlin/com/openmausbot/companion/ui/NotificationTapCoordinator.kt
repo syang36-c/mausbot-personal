@@ -1,6 +1,5 @@
 package com.openmausbot.companion.ui
 
-import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.NotificationTarget
 import com.openmausbot.companion.core.Session
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,7 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * Sequences a notification tap through resolve → navigate → consume.
  *
- * The raw [PendingThreadNavigation] target and the resolved [Chat] are two
+ * The raw [PendingThreadNavigation] target and the resolved [Destination] are two
  * layers of the same destination. Consuming the raw target before the
  * navigator records the chat leaves a window where a recreation saves
  * "consumed", loses the transient chat, and restores the roster — the tap
@@ -41,7 +40,7 @@ class NotificationTapCoordinator {
      */
     data class Resolution(
         val generation: Long,
-        val chat: Chat,
+        val destination: Destination,
         val target: NotificationTarget,
     )
 
@@ -71,10 +70,10 @@ class NotificationTapCoordinator {
         // Always advance the generation so an in-flight commit for a previous
         // tap cannot succeed after this pending entry replaced it.
         nextGeneration += 1
-        _resolution.value = result.chat?.let { chat ->
-            Resolution(generation = nextGeneration, chat = chat, target = target)
+        _resolution.value = result.destination?.let { destination ->
+            Resolution(generation = nextGeneration, destination = destination, target = target)
         }
-        val consumeNow = result.consumed && result.chat == null
+        val consumeNow = result.consumed && result.destination == null
         if (consumeNow) consume(target)
         return consumeNow
     }
@@ -101,7 +100,7 @@ class NotificationTapCoordinator {
     ): Boolean {
         val current = _resolution.value
         if (current == null || current.generation != expected.generation) return false
-        navigator.openFromNotification(current.chat)
+        navigator.openFromNotification(current.destination)
         val target = current.target
         _resolution.value = null
         consume(target)

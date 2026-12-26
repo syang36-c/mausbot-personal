@@ -14,6 +14,7 @@ import com.openmausbot.companion.core.Message
 import com.openmausbot.companion.core.OptionCard
 import com.openmausbot.companion.core.PendingApproval
 import com.openmausbot.companion.core.Reaction
+import com.openmausbot.companion.core.QuickReply
 import com.openmausbot.companion.core.Room
 import com.openmausbot.companion.core.SearchHit
 import com.openmausbot.companion.core.Session
@@ -357,30 +358,11 @@ object RosterLayout {
     fun memberBots(state: CompanionState, room: Room): List<Bot> =
         room.memberIds.mapNotNull { state.bot(it) }
 
-    /**
-     * What a collapsed department header should say about the work inside it.
-     * Unread and working travel with the visible rows themselves; waiting means
-     * one of them holds a pending card ([waitingChatIds] uses chat ids, the same
-     * set the rows use for "Waiting on you").
-     */
-    data class SectionAttentionState(
-        val unread: Boolean = false,
-        val waiting: Boolean = false,
-        val working: Boolean = false,
-    ) {
-        val showsDot: Boolean get() = unread || waiting || working
-    }
-
-    fun sectionAttentionState(
-        bots: List<Bot>,
-        rooms: List<Room>,
-        waitingChatIds: Set<String>,
-    ): SectionAttentionState = SectionAttentionState(
-        unread = bots.any { bot -> bot.unread || bot.tasks.orEmpty().any { it.unread == true } } ||
-            rooms.any { it.unread },
-        waiting = bots.any { it.id in waitingChatIds } || rooms.any { it.id in waitingChatIds },
-        working = bots.any { it.busy == true } ||
-            rooms.any { it.working || it.busyBotId != null },
+    /** What a collapsed department header says about the chats under it ([waitingChatIds] as in [waitingChats]). */
+    internal fun sectionStatus(bots: List<Bot>, rooms: List<Room>, waitingChatIds: Set<String>): BotVisualStatus = botVisualStatus(
+        busy = bots.any { it.busy == true } || rooms.any { it.working || it.busyBotId != null },
+        unread = bots.any { bot -> bot.unread || bot.tasks.orEmpty().any { it.unread == true } } || rooms.any { it.unread },
+        needsAttention = bots.any { it.id in waitingChatIds } || rooms.any { it.id in waitingChatIds },
     )
 
     /**
@@ -848,22 +830,13 @@ object SlashCommands {
     fun draftAfterClose(draft: String): String = if (draft == "/") "" else draft
 }
 
-/** One of the four standing prompts under an empty composer. */
+/** One prompt offered under an empty composer, sent the moment it is tapped. */
 data class PredictiveChip(val title: String, val prompt: String, val icon: String? = null)
 
-/**
- * The port of `PredictiveActionChipsView` in
- * `ios/App/Composer/PredictiveActionChipsView.swift`: four things worth asking
- * at the start of a turn, each sent the moment it is tapped.
- */
-object PredictiveChips {
-    val ALL: List<PredictiveChip> = listOf(
-        PredictiveChip("Show diff", "Show latest git diff", "diff"),
-        PredictiveChip("Run tests", "Run all automated tests", "tests"),
-        PredictiveChip("Explain steps", "Explain the changes in detail", "explain"),
-        PredictiveChip("What's next?", "What should we do next?", "next"),
-    )
-}
+/** The bot's own suggestions when it has any, else the person's standing [quickReplies]. */
+internal fun predictiveChips(fromServer: List<String>, quickReplies: List<QuickReply>): List<PredictiveChip> =
+    fromServer.distinct().map { PredictiveChip(title = it, prompt = it) }
+        .ifEmpty { quickReplies.map { PredictiveChip(title = it.title, prompt = it.prompt, icon = it.icon) } }
 
 /** What sits above the composer pill, if anything. */
 enum class ComposerAccessory { HUD, CHIPS, NONE }

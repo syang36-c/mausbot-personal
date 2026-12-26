@@ -15,6 +15,7 @@ import {
   toAgyAgentRecord,
   toSqliteImmutableUri,
 } from "./agy-desktop.ts";
+import { shortModelName } from "./agy-transcript.ts";
 import { createClaudeCodexSessionsAdapter } from "./claude-codex-sessions.ts";
 
 const statSyncCalls = vi.hoisted(() => ({ paths: [] as string[], looked: [] as string[] }));
@@ -129,6 +130,16 @@ it("reads the images of an Antigravity conversation only from its own folder", a
 });
 
 describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
+  it("names the model of the last answer", () => {
+    const answer = (model: string) => JSON.stringify({ step_index: 0, source: "MODEL", type: "PLANNER_RESPONSE", content: "hi", model });
+    expect(parseAgyTranscriptJsonl(answer("gemini-4-carbon-high") + "\n" + answer("gemini-helium-xhigh")).model).toBe("Gemini Helium");
+  });
+
+  it("words a model id as its program shows it, and leaves one it does not know", () => {
+    const ids = ["claude-opus-5-6", "claude-opus-5", "claude-haiku-5-5-20261001", "claude-opus-4-20250514", "claude-opus-5-5-high", "gpt-6.3-astra", "gpt-6", "gemini-4-neon-medium", "gemini-4-hydrogen-tiered-high", "gemini-pro-orchestrator-neon", "Fable 5.2"];
+    expect(ids.map(shortModelName)).toEqual(["Opus 5.6", "Opus 5", "Haiku 5.5", "Opus 4", "Opus 5.5", "GPT-6.3 Astra", "GPT-6", "Gemini Neon", "Gemini Hydrogen", "gemini-pro-orchestrator-neon", "Fable 5.2"]);
+  });
+
   it("continues a transcript from an earlier parse exactly as a whole parse reads it", () => {
     const lines = [
       JSON.stringify({ source: "USER_EXPLICIT", type: "USER_INPUT", content: "do it", input_tokens: 3 }),

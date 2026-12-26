@@ -37,9 +37,10 @@ class NotificationMappingTest {
     }
 
     @Test
-    fun aReadElsewhereTakesDownAnythingButAReminder() {
+    fun aReadElsewhereTakesDownANoticeAndAHandledRingItsReminder() {
         assertEquals("n1", NotificationMapping.readableId(frame("done").copy(id = "n1")))
         assertEquals(null, NotificationMapping.readableId(frame("reminder").copy(id = "n1")))
+        assertEquals("ring-1", NotificationMapping.readableId(frame("reminder").copy(id = "n1", ringId = "ring-1")))
         assertTrue(NotificationMapping.isHighImportance(frame("reminder")))
     }
 
@@ -48,6 +49,8 @@ class NotificationMappingTest {
         val notification = frame("approval", threadId = "thread-9", title = "Allow?")
         assertEquals("openmaus.thread-9.42", NotificationMapping.dedupeId(notification, 42))
         assertEquals("openmaus.thread-9.Allow?", NotificationMapping.dedupeId(notification, null))
+        val ring = frame("reminder").copy(ringId = "ring-1")
+        assertEquals(NotificationMapping.dedupeId(ring, 1), NotificationMapping.dedupeId(ring, 2))
     }
 
     @Test

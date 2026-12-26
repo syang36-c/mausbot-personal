@@ -183,18 +183,6 @@ class Phase2ApiClientTest {
     }
 
     @Test
-    fun `ensureTeamRoom asks the computer for its Everyone room instead of making a group`() = runBlocking {
-        server.enqueue(MockResponse().setBody("""{"group":{"id":"g-team","threadId":"t-team","name":"Everyone","memberIds":[],"defaultResponder":{"kind":"mentions"},"defaultKind":"team"},"created":false}"""))
-        val room = client.ensureTeamRoom()
-        val req = server.takeRequest()
-        assertEquals("POST", req.method)
-        assertEquals("/api/groups/default", req.path)
-        assertTrue(req.body.readUtf8().contains(""""kind":"team""""))
-        assertEquals("g-team", room.id)
-        assertEquals("team", room.defaultKind)
-    }
-
-    @Test
     fun `limitResets and continueAfterLimitReset hit limit-resets endpoints`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(

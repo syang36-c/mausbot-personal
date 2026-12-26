@@ -149,7 +149,7 @@ class TwoPaneBackButtonTest {
 
     private fun mountRoot() {
         val scene = scene()
-        // A paired phone that has answered first-run setup lands on the chats.
+        // A paired phone that has answered first-run setup lands on the inbox.
         runBlocking {
             scene.environment.onboarding.setWelcomeSeen(true)
             scene.environment.onboarding.setNotificationPromptSeen(true)
@@ -161,6 +161,7 @@ class TwoPaneBackButtonTest {
         }
         compose.runOnIdle { scene.session.connect() }
         compose.waitUntil(5_000) { scene.session.state.value.bot(scout.id) != null }
+        compose.onNodeWithText("Chats").performClick()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("Scout").fetchSemanticsNodes().isNotEmpty()
         }

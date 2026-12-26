@@ -93,9 +93,29 @@ export interface ExternalAgentDetail {
   screenComplete?: boolean;
   /** What a prompt or an open menu offers, as the screen words it; `send` with `force` and one of these picks it. */
   choices?: string[];
+  /** The model a terminal's session file last names, short: "Opus 5.6", "GPT-6.3 Astra". */
+  model?: string;
+  /** Percent of the context still free, 0-100, as the terminal's program shows it; absent when its window is not on file, and after a compaction until the next answer. */
+  contextLeft?: number;
   /** The latest batch of a Claude session's background subagents; absent when it never had one. `/screen?subagent=<id>` reads one's steps. */
   subagents?: ExternalSubagent[];
   steps?: ExternalAgentStep[];
+}
+
+/** One thing a terminal's program takes from its command list: `text` is typed as it stands. */
+export interface ExternalAgentCommand {
+  /** `/name`; `$name` for a Codex skill. */
+  text: string;
+  /** One line on what it does. */
+  about: string;
+  group: "builtin" | "skill";
+  /** `send` goes at once; `fill` goes in the box for the person to add what it is about; `confirm` is asked about first. */
+  tap: "send" | "fill" | "confirm";
+}
+
+/** `GET /api/external-agents/:id/commands`, in the order to show. */
+export interface ExternalAgentCommandsResponse {
+  commands: ExternalAgentCommand[];
 }
 
 /** An Antigravity project, listed even when it has no conversations, as Antigravity's own sidebar does. */

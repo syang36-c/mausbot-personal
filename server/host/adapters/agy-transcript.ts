@@ -12,6 +12,7 @@ interface RawTranscriptLine {
   thinking?: string;
   input_tokens?: number;
   output_tokens?: number;
+  model?: string;
   tool_calls?: Array<{ name?: string; args?: Record<string, unknown> }>;
   media?: Array<{ mime_type?: string; uri?: string }>;
 }
@@ -119,6 +120,18 @@ export function oneLine(value: unknown, maxLen = 90): string | undefined {
   const cleaned = value.replace(/\s+/g, " ").trim();
   if (!cleaned) return undefined;
   return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 3)}...` : cleaned;
+}
+
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
+/** A model id as its program words it: `claude-opus-5-6` is "Opus 5.6". One of another shape stays as it is. */
+export function shortModelName(id: string): string {
+  const claude = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(id);
+  if (claude) return `${capital(claude[1]!)} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
+  const gpt = /^gpt-([\d.]+)((?:-[a-z]+)*)$/.exec(id);
+  if (gpt) return ["GPT-" + gpt[1], ...gpt[2]!.split("-").filter(Boolean).map(capital)].join(" ");
+  const gemini = /^gemini-(?:\d+-)?([a-z]+)(?:-tiered)?-(?:low|medium|high|xhigh)$/.exec(id);
+  return gemini ? `Gemini ${capital(gemini[1]!)}` : id;
 }
 
 function normalizeRawFilePath(value: unknown): string | undefined {
@@ -229,12 +242,13 @@ function summarizeStepText(text: string | undefined, fallback: string): string {
   return firstLine.length > 160 ? `${firstLine.slice(0, 157)}...` : firstLine;
 }
 
-export interface AgyTranscript { steps: ExternalAgentStep[]; tokensUsed?: number }
+export interface AgyTranscript { steps: ExternalAgentStep[]; tokensUsed?: number; model?: string }
 
 export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTranscript>): AgyTranscript {
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
   let totalTokens = previous?.value.tokensUsed ?? 0;
   let hasTokens = previous?.value.tokensUsed !== undefined;
+  let model = previous?.value.model;
 
   for (const row of jsonlRows(raw, previous)) {
     const entry = row.entry as RawTranscriptLine;
@@ -243,6 +257,8 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
       totalTokens += (entry.input_tokens ?? 0) + (entry.output_tokens ?? 0);
       hasTokens = true;
     }
+
+    if (typeof entry.model === "string" && entry.model) model = shortModelName(entry.model);
 
     const stepIndex = typeof entry.step_index === "number" ? entry.step_index : row.line;
     const toolCalls: ExternalAgentToolCall[] = [];
@@ -295,7 +311,7 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
     });
   }
 
-  return { steps, ...(hasTokens ? { tokensUsed: totalTokens } : {}) };
+  return { steps, ...(hasTokens ? { tokensUsed: totalTokens } : {}), ...(model ? { model } : {}) };
 }
 
 export function parseAgyPbtxtLastViewMs(rawPbtxt: string): number | undefined {

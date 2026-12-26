@@ -1,7 +1,11 @@
 package com.openmausbot.companion.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.openmausbot.companion.core.UiLanguage
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -16,6 +20,8 @@ import java.util.Locale
  * which is the actual spec — is unit-testable without a fake clock.
  */
 object RelativeStamp {
+    /** The phone's own 12- or 24-hour setting. Read by every clock time the app writes; set when the app comes to the front. */
+    var is24Hour: Boolean by mutableStateOf(false)
 
     /** Roster: time today, "Yesterday", weekday within the week, date beyond that. */
     fun list(
@@ -69,18 +75,14 @@ object RelativeStamp {
         locale: Locale = Locale.getDefault(),
     ): String {
         if (atMillis <= 0.0 || !atMillis.isFinite()) return ""
-        return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT, FormatStyle.SHORT)
-            .withLocale(locale)
-            .format(zoned(atMillis, zone))
+        return dated(FormatStyle.SHORT, atMillis, zone, locale)
     }
 
     fun time(
         atMillis: Double,
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
-    ): String = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-        .withLocale(locale)
-        .format(zoned(atMillis, zone))
+    ): String = clockFormatter(locale).format(zoned(atMillis, zone))
 
     /**
      * A schedule's instant, spelled out — Swift's
@@ -91,9 +93,20 @@ object RelativeStamp {
         atMillis: Double,
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
-    ): String = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-        .withLocale(locale)
-        .format(zoned(atMillis, zone))
+    ): String = dated(FormatStyle.MEDIUM, atMillis, zone, locale)
+
+    private fun dated(style: FormatStyle, atMillis: Double, zone: ZoneId, locale: Locale): String {
+        val at = zoned(atMillis, zone)
+        val date = DateTimeFormatter.ofLocalizedDate(style).withLocale(locale).format(at)
+        return if (locale.language == "zh") "$date ${time(atMillis, zone, locale)}" else "$date, ${time(atMillis, zone, locale)}"
+    }
+
+    fun clock(at: LocalTime, locale: Locale = Locale.getDefault()): String = clockFormatter(locale).format(at)
+
+    private fun clockFormatter(locale: Locale) = DateTimeFormatter.ofPattern(
+        if (is24Hour) "H:mm" else if (locale.language == "zh") "ah:mm" else "h:mm a",
+        locale,
+    )
 
     private fun zoned(millis: Double, zone: ZoneId): ZonedDateTime =
         ZonedDateTime.ofInstant(Instant.ofEpochMilli(millis.toLong()), zone)

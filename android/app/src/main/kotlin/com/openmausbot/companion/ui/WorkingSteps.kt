@@ -153,7 +153,7 @@ object WorkingSteps {
                 "reply" in combined || "typing" in combined ->
                     return lang.pick(en = "Writing reply", zh = "正在撰写回复")
                 "thinking" in combined ->
-                    return lang.pick(en = "Thinking", zh = "思考中")
+                    return lang.pick(en = "Thinking", zh = "正在想")
                 "readfile" in combined || "read_file" in combined || cleanActivity.equals("read", ignoreCase = true) ->
                     return if (cleanFile != null) {
                         lang.pick(en = "Reading $cleanFile", zh = "正在读取 ${cleanFile}")

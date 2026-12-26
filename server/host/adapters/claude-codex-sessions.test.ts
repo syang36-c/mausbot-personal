@@ -271,6 +271,77 @@ describe("Claude and Codex JSONL parsers", () => {
     expect(parsed.steps[2]).toMatchObject({ toolName: "exec_command", toolCalls: [{ name: "exec_command", detail: "pnpm build" }] });
   });
 
+  it("tells a Claude session's model and context from its last answer, a switch and a compaction", () => {
+    const answer = (model: string, input: number, extra = {}) => ({ type: "assistant", message: { model, content: [], usage: { input_tokens: input, cache_read_input_tokens: 1000, cache_creation_input_tokens: 100, output_tokens: 9999 } }, ...extra });
+    const of = (...rows: object[]) => {
+      const { model, contextUsed } = parseClaudeTranscriptJsonl(rows.map((row) => JSON.stringify(row)).join("\n"));
+      return [model, contextUsed];
+    };
+    const switched = { type: "user", rowSource: "local", message: { content: "<local-command-stdout>Set model to `Fable 5.2 (default)` for this session only</local-command-stdout>" } };
+    expect(of({ type: "user", message: { content: "hi" } })).toEqual([undefined, undefined]);
+    expect(of(answer("claude-opus-5-6", 5), answer("claude-haiku-5-5", 7, { isSidechain: true }), answer("<synthetic>", 0))).toEqual(["Opus 5.6", 1105]);
+    expect(of(answer("claude-opus-5-6", 5), switched)).toEqual(["Fable 5.2", 1105]);
+    expect(of(switched, answer("claude-opus-5-6", 5), { type: "system", subtype: "compact_boundary" })).toEqual(["Opus 5.6", undefined]);
+  });
+
+  it("gives a Claude terminal's context left by the window its settings name, and none without one", async () => {
+    const wslClaudeDir = makeTempDir("omb-cc-context-"), cwd = "/repo", sessionId = "5f1c2d3e-0000-4000-8000-000000000002";
+    const projDir = join(wslClaudeDir, "projects", claudeProjectSlug(cwd));
+    mkdirSync(projDir, { recursive: true });
+    writeFileSync(join(projDir, `${sessionId}.jsonl`), JSON.stringify({ type: "assistant", message: { model: "claude-opus-5-6", content: "hi", usage: { input_tokens: 180_892 } } }) + "\n");
+    mkdirSync(join(wslClaudeDir, "sessions"));
+    writeFileSync(join(wslClaudeDir, "sessions", "4242.json"), JSON.stringify({ pid: 4242, sessionId, cwd }));
+    const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir, wslCodexDir: join(wslClaudeDir, "none") });
+    const left = async (settings: string) => {
+      writeFileSync(join(wslClaudeDir, "settings.json"), settings);
+      const match = await adapter.correlateTerminal({ machine: "wsl", pid: 4242, cwd, program: "claude", steps: true });
+      return [match?.model, match?.contextLeft];
+    };
+    expect(await left('{"autoCompactWindow":450000}')).toEqual(["Opus 5.6", 60]);
+    expect(await left('{"autoCompactWindow":100000}')).toEqual(["Opus 5.6", 0]);
+    for (const settings of ["{}", "not json", '{"autoCompactWindow":450000,"autoCompactEnabled":false}']) expect(await left(settings)).toEqual(["Opus 5.6", undefined]);
+  });
+
+  it("finds the Claude a terminal's shell started, not the folder's newest, and leaves the model out of a match by folder", async () => {
+    const wslClaudeDir = makeTempDir("omb-cc-child-"), cwd = "/repo";
+    const projDir = join(wslClaudeDir, "projects", claudeProjectSlug(cwd));
+    mkdirSync(projDir, { recursive: true });
+    mkdirSync(join(wslClaudeDir, "sessions"));
+    writeFileSync(join(wslClaudeDir, "settings.json"), '{"autoCompactWindow":1000}');
+    const session = (sessionId: string, model: string, ageMs: number) => {
+      const file = join(projDir, `${sessionId}.jsonl`);
+      writeFileSync(file, JSON.stringify({ type: "assistant", message: { model, content: sessionId, usage: { input_tokens: 100 } } }) + "\n");
+      utimesSync(file, new Date(Date.now() - ageMs), new Date(Date.now() - ageMs));
+    };
+    session("worker", "claude-sonnet-5-6", 60_000);
+    session("newest", "claude-opus-5-6", 0);
+    writeFileSync(join(wslClaudeDir, "sessions", "502.json"), JSON.stringify({ pid: 502, sessionId: "worker", cwd }));
+    const execFileImpl = vi.fn(async (_file: string, args: readonly string[]) => ({ stdout: args.at(-1) === "500" ? "  501\n  502\n" : "", stderr: "" }));
+    const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir, wslCodexDir: join(wslClaudeDir, "none"), execFileImpl });
+    const find = (pid: number) => adapter.correlateTerminal({ machine: "wsl", pid, cwd, program: "claude", steps: true });
+    expect(await find(500)).toMatchObject({ sessionId: "worker", model: "Sonnet 5.6", contextLeft: 90 });
+    await find(500);
+    expect(execFileImpl).toHaveBeenCalledTimes(1);
+    const guessed = await find(700);
+    expect(guessed?.sessionId).toBe("newest");
+    expect([guessed?.model, guessed?.contextLeft]).toEqual([undefined, undefined]);
+  });
+
+  it("tells a Codex session's model, and the context left as Codex counts it", () => {
+    const of = (...rows: object[]) => {
+      const { model, contextLeft } = parseCodexRolloutJsonl(rows.map((row) => JSON.stringify(row)).join("\n"));
+      return [model, contextLeft];
+    };
+    const count = (total: number, model_context_window: number | null = 258_400) => ({ type: "event_msg", payload: { type: "token_count", info: { last_token_usage: { total_tokens: total }, total_token_usage: { total_tokens: 900_000 }, model_context_window } } });
+    const turn = { type: "turn_context", payload: { model: "gpt-6.3-astra" } };
+    expect(of(turn, count(100_000))).toEqual(["GPT-6.3 Astra", 64]);
+    expect(of(turn, count(217_000))).toEqual(["GPT-6.3 Astra", 17]);
+    expect(of(count(5_000))).toEqual([undefined, 100]);
+    expect(of(count(300_000))).toEqual([undefined, 0]);
+    expect(of(count(100_000), count(100_000, null))).toEqual([undefined, undefined]);
+    expect(of(turn, { type: "event_msg", payload: { type: "thread_settings_applied", thread_settings: { model: "gpt-6-luna" } } })).toEqual(["GPT-6 Luna", undefined]);
+  });
+
   it("extracts CODEX_CLI_PATH and parses ps -eo pid=,comm=", () => {
     const toml = `CODEX_CLI_PATH = 'C:\\Program Files\\WindowsApps\\OpenAI.Codex_26\\app\\resources\\codex.exe'\n`;
     expect(parseCodexCliPathFromToml(toml))

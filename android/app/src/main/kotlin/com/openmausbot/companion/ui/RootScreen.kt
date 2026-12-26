@@ -455,7 +455,7 @@ private fun PairedScreen(
     onCommit: (NotificationTapCoordinator.Resolution, CompanionNavigator) -> Unit,
 ) {
     val navigator = rememberCompanionNavigator(bondGeneration)
-    var activeHomeTab by rememberSaveable(bondGeneration) { mutableStateOf(HomeTab.CHATS) }
+    var activeHomeTab by rememberSaveable(bondGeneration) { mutableStateOf(HomeTab.INBOX) }
     val callController = remember { CallController() }
     val session = LocalCompanion.current.session
     val state by session.state.collectAsStateWithLifecycle()
@@ -670,7 +670,6 @@ private fun PairedDestination(
                     agentId = destination.agentId,
                     onBack = navigator::pop,
                     showBackButton = !twoPane,
-                    onOpenSpace = navigator::push,
                 )
             }
         }

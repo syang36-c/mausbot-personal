@@ -28,10 +28,8 @@ data class QuickReply(
 ) {
     companion object {
         val DEFAULTS: List<QuickReply> = listOf(
-            QuickReply("default.diff", "Show diff", "Show latest git diff", "diff"),
-            QuickReply("default.tests", "Run tests", "Run all automated tests", "tests"),
-            QuickReply("default.explain", "Explain steps", "Explain the changes in detail", "explain"),
-            QuickReply("default.next", "What's next?", "What should we do next?", "next"),
+            QuickReply("default.next", "Continue", "Please continue", "next"),
+            QuickReply("default.summary", "Summarize", "Summarize what we have so far", "explain"),
         )
 
         val ICON_CHOICES: List<String> = listOf(
@@ -138,13 +136,13 @@ fun rosterPreview(
     when (val last = transcriptRows(messages, detail).lastOrNull()) {
         null -> ""
         is TranscriptRow.Single -> previewText(last.message, lang)
-        is TranscriptRow.ActivityRun -> when (lang) {
-            UiLanguage.ZH ->
-                if (last.running) "正在执行 ${last.items.size} 个步骤" else "已执行 ${last.items.size} 个步骤"
-            UiLanguage.EN -> "${if (last.running) "Running" else "Ran"} ${last.items.size} steps"
-        }
+        is TranscriptRow.ActivityRun -> stepCountLabel(last.items.size, last.running, lang)
         is TranscriptRow.AssistantTurn -> last.label(lang)
     }
+
+/** What a fold of steps says while it is closed. */
+fun stepCountLabel(count: Int, running: Boolean, lang: UiLanguage): String =
+    if (running) lang.pick(en = "Running step $count", zh = "正在做第 $count 步") else lang.pick(en = "Ran $count steps", zh = "做了 $count 步")
 
 /** What a single message reads as in a roster row. */
 internal fun previewText(message: Message, lang: UiLanguage = UiLanguage.EN): String = when (message.kind) {
@@ -186,7 +184,7 @@ val Message.failedTurnCause: String?
  * Port of `isActivityReceipt` in `ChatPreferences.swift`.
  */
 fun isActivityReceipt(message: Message): Boolean = when (message.kind) {
-    Message.Kind.ACTIVITY -> message.failedTurnCause == null && !message.carriesFiles
+    Message.Kind.ACTIVITY -> message.failedTurnCause == null && !message.carriesFiles && !(message.tool?.ok == false && message.threadRef != null)
     Message.Kind.DIGEST, Message.Kind.COMPACTION -> true
     Message.Kind.OPTIONS -> message.card?.let { it.isPermission && !it.isPending } == true
     else -> false
@@ -194,7 +192,8 @@ fun isActivityReceipt(message: Message): Boolean = when (message.kind) {
 
 /**
  * Fold a transcript to the selected activity detail. Failed steps are never folded in reduced
- * mode; hidden mode removes all activity except a failed turn, which is the reply's stand-in.
+ * mode; hidden mode removes all activity except a failed turn, which is the reply's stand-in,
+ * and a failure in another conversation, which opens that one.
  */
 fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<TranscriptRow> {
     // Only a server completion marker makes narration foldable. Legacy and
@@ -231,7 +230,7 @@ fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<Transc
         }
 
         messages.forEach { message ->
-            if (message.kind == Message.Kind.DIGEST) return@forEach
+            if (message.kind == Message.Kind.DIGEST || message.peerAsk?.incident != null) return@forEach
             val turn = folds[message.id]
             if (turn != null) {
                 flush()
@@ -250,4 +249,13 @@ fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<Transc
         }
         flush()
     }
+}
+
+/**
+ * What the person has not read: the messages after the last one that was on screen when they
+ * read ([lastReadId]) or that they wrote, whichever is later. Empty when neither is in [messages].
+ */
+fun unreadMessages(messages: List<Message>, lastReadId: String?): List<Message> {
+    val seen = maxOf(messages.indexOfLast { it.isUserAuthored }, messages.indexOfFirst { it.id == lastReadId })
+    return if (seen < 0) emptyList() else messages.drop(seen + 1)
 }

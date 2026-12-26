@@ -18,7 +18,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.openmausbot.companion.core.ExternalAgent
 
+/** The one set of marks: orange waits for the person, green runs, blue finished and has not been seen. */
 internal enum class BotVisualStatus {
     WORKING,
     COMPLETED,
@@ -31,11 +33,17 @@ internal fun botVisualStatus(
     unread: Boolean,
     needsAttention: Boolean = false,
 ): BotVisualStatus = when {
-    busy -> BotVisualStatus.WORKING
     needsAttention -> BotVisualStatus.NEEDS_ATTENTION
+    busy -> BotVisualStatus.WORKING
     unread -> BotVisualStatus.COMPLETED
     else -> BotVisualStatus.IDLE
 }
+
+internal fun visualStatus(agent: ExternalAgent): BotVisualStatus = botVisualStatus(
+    busy = agent.attention == "working",
+    unread = agent.unreadDone,
+    needsAttention = agent.attention == "blocked" || agent.attention == "error",
+)
 
 @Composable
 internal fun BotStatusBadge(

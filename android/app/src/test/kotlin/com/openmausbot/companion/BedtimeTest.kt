@@ -10,7 +10,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.core.app.ActivityScenario
+import com.openmausbot.companion.core.Frame
 import com.openmausbot.companion.core.NotificationFrame
+import com.openmausbot.companion.core.NotificationTarget
+import com.openmausbot.companion.notifications.NotificationIntents
+import com.openmausbot.companion.notifications.notificationTarget
 import com.openmausbot.companion.lifecycle.CallForegroundService
 import com.openmausbot.companion.lifecycle.SleepHours
 import com.openmausbot.companion.storage.AppLanguage
@@ -118,9 +122,40 @@ class BedtimeTest {
         notice("approval", "审批")
         notice("reminder", "闹钟")
         assertEquals(listOf("闹钟"), shown().map { it.filter { c -> c.code in 0x4e00..0x9fff } })
+        app.notifications.terminalWaits(Frame.TerminalWaits("w1", "a1", "夜里的终端"))
+        assertEquals(1, shown().size)
         setTime("08:00")
         notice("approval", "早上")
         assertEquals(2, shown().size)
+    }
+
+    @Test
+    fun `a waiting terminal opens that terminal, and a reminder is answered in the shade`() {
+        setTime("09:00")
+        val manager = shadowOf(app.getSystemService(NotificationManager::class.java))
+        fun texts() = manager.allNotifications.map { it.extras.getCharSequence("android.title").toString().trim('\u200E') }
+        app.notifications.terminalWaits(Frame.TerminalWaits("w1", "a1", "修手机页面"))
+        app.notifications.terminalWaits(Frame.TerminalWaits("w2", "a1", "修手机页面"))
+        assertEquals("the same terminal asks once", listOf("修手机页面"), texts())
+        val tap = shadowOf(manager.allNotifications.single().contentIntent).savedIntent
+        assertEquals(NotificationTarget.Terminal("a1"), tap.notificationTarget())
+        app.notifications.dismiss(listOf("w1"))
+        assertEquals("an older wait does not end the newer", 1, texts().size)
+        app.notifications.dismiss(listOf("w2"))
+        assertEquals(emptyList<String>(), texts())
+
+        app.notifications.deliver(
+            NotificationFrame("reminder", "b", "督学官", "t", "吃药", "吃药", id = "n1", todoId = "todo-1", ringId = "ring-1", attempt = 1),
+            3,
+        )
+        val actions = manager.allNotifications.single().actions
+        assertEquals(listOf("完成", "10 分钟后"), actions.map { it.title.toString() })
+        val snooze = shadowOf(actions[1].actionIntent).savedIntent
+        assertEquals(10, snooze.getIntExtra(NotificationIntents.EXTRA_SNOOZE, 0))
+        assertEquals("ring-1", snooze.getStringExtra(NotificationIntents.EXTRA_RING_ID))
+        assertEquals(false, shadowOf(actions[0].actionIntent).savedIntent.hasExtra(NotificationIntents.EXTRA_SNOOZE))
+        app.notifications.dismiss(listOf("ring-1"))
+        assertEquals(emptyList<String>(), texts())
     }
 
     @Test

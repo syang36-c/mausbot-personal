@@ -35,7 +35,14 @@ data class NotificationFrame(
     val title: String,
     val body: String,
     val id: String? = null,
+    val todoId: String? = null,
+    val ringId: String? = null,
+    val attempt: Int? = null,
 ) {
+    /** On a `reminder`: what its buttons answer. */
+    val reminder: ReminderRef?
+        get() = if (todoId != null && ringId != null && attempt != null) ReminderRef(todoId, ringId, attempt) else null
+
     /** A bot is stopped on the person: an approval, a question, a password or a sign-in. */
     val isBlocking: Boolean get() = kind in BLOCKING_KINDS
 }
@@ -152,7 +159,11 @@ sealed interface Frame {
     /** The desktop's sidebar section order, whole. */
     data class Sections(val sections: List<String> = emptyList()) : Frame
     data class Notify(val notification: NotificationFrame) : Frame
-    /** Notifications the person read, here or in another app of theirs. */
+    /** The computer's cards changed; the list is read again. */
+    data object Cards : Frame
+    /** A terminal has waited a minute for the person's answer. */
+    data class TerminalWaits(val id: String, val agentId: String, val title: String) : Frame
+    /** Notifications the person read here or in another app of theirs, [TerminalWaits] that no longer wait, and the rings of reminders already handled. */
     data class NotificationsRead(val threadId: String, val ids: List<String>) : Frame
     data class Screen(val botId: String, val png: String, val mime: String) : Frame
     data class Computer(val botId: String, val state: String) : Frame
@@ -240,6 +251,12 @@ object FrameSerializer : KSerializer<Frame> {
                 NotificationFrame.serializer(),
                 objectValue.required("notification"),
             ))
+            "cards" -> Frame.Cards
+            "terminal.waits" -> Frame.TerminalWaits(
+                id = objectValue.requiredString("id"),
+                agentId = objectValue.requiredString("agentId"),
+                title = objectValue.requiredString("title"),
+            )
             "notifications.read" -> Frame.NotificationsRead(
                 objectValue.requiredString("threadId"),
                 objectValue.required("ids").jsonArray.mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
@@ -423,6 +440,13 @@ private fun Frame.toJsonObject(output: JsonEncoder): JsonObject = buildJsonObjec
         is Frame.Notify -> {
             put("kind", "notify")
             put("notification", output.json.encodeToJsonElement(NotificationFrame.serializer(), notification))
+        }
+        Frame.Cards -> put("kind", "cards")
+        is Frame.TerminalWaits -> {
+            put("kind", "terminal.waits")
+            put("id", id)
+            put("agentId", agentId)
+            put("title", title)
         }
         is Frame.NotificationsRead -> {
             put("kind", "notifications.read")

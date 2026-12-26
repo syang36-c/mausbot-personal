@@ -491,7 +491,7 @@ private fun RoutineRow(
 private fun RoutineRunRow(
     run: RoutineRun,
     bot: Bot?,
-    onOpenTask: (NotificationTarget) -> Unit,
+    onOpenTask: (NotificationTarget.Thread) -> Unit,
     onOpened: () -> Unit,
     onCancel: () -> Unit,
 ) {
