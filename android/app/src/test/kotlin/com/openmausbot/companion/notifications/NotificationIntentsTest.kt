@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
  * *that* notification carried).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26])
+@Config(sdk = [26], application = android.app.Application::class)
 class NotificationIntentsTest {
 
     @Test

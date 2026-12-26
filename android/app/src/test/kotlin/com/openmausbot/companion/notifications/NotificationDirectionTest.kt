@@ -279,7 +279,7 @@ class NotificationDirectionTest {
     }
 
     @Test
-    @Config(sdk = [30])
+    @Config(sdk = [30], application = android.app.Application::class)
     fun `the same body settles itself where the shade keeps more of it`() {
         // Same body, a level whose ceiling is 5120: "Done" arrives, so the
         // paragraph settles itself and nothing is anchored.
