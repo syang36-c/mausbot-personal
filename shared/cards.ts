@@ -1,5 +1,5 @@
-// What bots leave the person as cards: something to do, something to learn, or a day's news. The desktop's card window
-// and the panel in the app draw them; phones do not.
+// What bots leave the person as cards: something to do, something to learn, or a day's news. The desktop's card window,
+// the panel in the app and the phone's inbox draw them.
 
 export type CardKind = /** Something to decide or do; it stays until handled. */ "act" | /** Something to learn. */ "learn" | /** One issue of news, all its items on one card; a newer issue takes its place. */ "news";
 /** Days a card stays up by itself. */

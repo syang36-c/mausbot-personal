@@ -27,6 +27,7 @@ function fixture(over: Partial<ChiefNoticeDeps> = {}) {
       bots.find((one) => one.id === id)!.tasks.push(task);
       return task;
     },
+    renameTask: (id: string, threadId: string, title: string) => { bots.find((one) => one.id === id)!.tasks.find((task) => task.threadId === threadId)!.title = title; },
     appendMessage: (threadId: string, row: Record<string, unknown>) => {
       const line = { ...row, at: Date.now() };
       lines.set(threadId, [...(lines.get(threadId) ?? []), line]);
@@ -331,7 +332,20 @@ describe("the person's line about an incident", () => {
     f.chief.tasks.push({ threadId: "old-notices", title: "Team incidents" });
     f.notices.reportIncident({ kind: "stalled", bot: f.ada as never, threadId: "ada-job", detail: "" });
     expect(f.store.messagesFor("old-notices").some((line) => line.kind === "activity")).toBe(true);
-    expect(f.chief.tasks.map((task) => task.title)).toEqual(["Team incidents"]);
+    expect(f.chief.tasks).toEqual([{ threadId: "old-notices", title: "Problems to look at" }]);
+  });
+
+  it("goes to one notices chat named in the Chief's person's language, whatever language it was opened in", () => {
+    let language: string | undefined = "en";
+    const f = fixture({ threadLanguage: () => language });
+    f.notices.reportIncident({ kind: "stalled", bot: f.ada as never, threadId: "ada-job", detail: "" });
+    expect(f.chief.tasks).toEqual([{ threadId: "notices-1", title: "Problems to look at" }]);
+    language = "zh";
+    f.notices.reportIncident({ kind: "stalled", bot: f.ada as never, threadId: "ada-job", detail: "" });
+    expect(f.chief.tasks).toEqual([{ threadId: "notices-1", title: "出错的任务" }]);
+    const fresh = fixture({ threadLanguage: () => "zh" });
+    fresh.notices.reportIncident({ kind: "stalled", bot: fresh.ada as never, threadId: "ada-job", detail: "" });
+    expect(fresh.chief.tasks).toEqual([{ threadId: "notices-1", title: "出错的任务" }]);
   });
 
   it("is in the language of the person whose work failed, while the Chief's report stays English", () => {

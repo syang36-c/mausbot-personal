@@ -60,6 +60,8 @@ export interface ExternalAgentRecord {
   workspace?: string;
   pid?: number;
   terminalId?: string;
+  /** The `id` of the terminal that started this one. */
+  parent?: string;
   sessionId?: string;
   space?: string;
   /** Antigravity project the conversation belongs to. */

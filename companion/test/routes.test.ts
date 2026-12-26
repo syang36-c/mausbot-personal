@@ -44,6 +44,9 @@ describe("what the app may do", () => {
     ["POST", "/api/inbox/line-1/read"],
     ["POST", "/api/inbox/line-1/unread"],
     ["POST", "/api/inbox/line-1/done"],
+    ["GET", "/api/cards"],
+    ["POST", "/api/cards/card-1"],
+    ["POST", "/api/todos/ops"],
     ["GET", "/api/config"],
     ["GET", "/api/events"],
     ["GET", "/api/instances"],
@@ -249,6 +252,18 @@ describe("what it may not", () => {
   it("does not list phones to a phone", () => {
     expect(ask("GET", "/api/phones")?.status).toBe(404);
     expect(ask("DELETE", "/api/phones/companion%3Ad1")?.status).toBe(404);
+  });
+
+  it("opens cards and to-dos only to the list of cards, a press on one and a reminder's answer", () => {
+    for (const [method, path] of [
+      ["POST", "/api/cards"],
+      ["GET", "/api/cards/card-1"],
+      ["POST", "/api/cards/card-1/talk"],
+      ["POST", "/api/cards/%2e%2e"],
+      ["GET", "/api/todos"],
+      ["GET", "/api/todos/history"],
+      ["GET", "/api/todos/ops"],
+    ] as const) expect(ask(method, path)?.status, `${method} ${path}`).toBe(404);
   });
 
   it("opens the inbox only to its own reads and marks", () => {

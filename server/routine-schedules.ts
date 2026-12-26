@@ -3,6 +3,8 @@ import { AFTER_RESET_MS, type LimitResetSchedule, type LimitResetScheduleInput }
 import { normalizeCronSchedule, nextCronRuns, type RoutineCronSchedule } from "../shared/routine-schedule.ts";
 import type { RoutineIntervalWindow } from "../shared/routines.ts";
 import { clockMinutes, INTERVAL_RESTRICTION_SEARCH_MS, intervalAllowsOccurrence, intervalHasRestrictions, MAX_DATE_MS, nextAlignedInterval } from "./routine-intervals.ts";
+import { personTimeZone } from "./time-zone.ts";
+import { addDays, localWall, wallInstant } from "./todo/rings.ts";
 
 export interface RoutineIntervalSchedule {
   type: "interval";
@@ -22,7 +24,8 @@ export type RoutineIntervalScheduleInput = Omit<RoutineIntervalSchedule, "weekda
 
 export type RoutineSchedule =
   | { type: "once"; at: number }
-  /** `startsAt`: no run before this instant, for a repeat that begins on a date the person chose. */
+  /** `time` and `weekdays` are in the person's own zone (`personTimeZone`). `startsAt`: no run before this instant, for a
+   * repeat that begins on a date the person chose. */
   | { type: "daily"; time: string; weekdays: number[]; startsAt?: number }
   | RoutineCronSchedule
   | RoutineIntervalSchedule
@@ -190,14 +193,12 @@ export function nextOccurrence(schedule: RoutineSchedule, after: number): number
     }
     return null;
   }
-  const [hour, minute] = schedule.time.split(":").map(Number);
-  const weekdays = new Set(cleanDays(schedule.weekdays));
+  const weekdays = new Set(cleanDays(schedule.weekdays)), zone = personTimeZone();
   after = Math.max(after, (schedule.startsAt ?? 0) - 1);
+  const today = localWall(after, zone).slice(0, 10);
   for (let offset = 0; offset <= 8; offset++) {
-    const d = new Date(after);
-    d.setDate(d.getDate() + offset);
-    d.setHours(hour, minute, 0, 0);
-    if (d.getTime() > after && weekdays.has(d.getDay())) return d.getTime();
+    const date = addDays(today, offset), at = wallInstant(`${date}T${schedule.time}`, zone);
+    if (at > after && weekdays.has(new Date(date).getUTCDay())) return at;
   }
   return null;
 }

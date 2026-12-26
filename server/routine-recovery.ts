@@ -27,6 +27,8 @@ export interface RoutineFailureFacts {
   cause?: "stalled" | "busy" | "cap" | "refused";
   stopReason?: string | null;
   setup?: boolean;
+  /** The engine itself did not start (TurnNotStartedError). */
+  notStarted?: boolean;
   stalled?: boolean;
   trialCredit?: string;
   limitResetsAt?: number;
@@ -123,7 +125,8 @@ export function classifyRoutineFailure(failure: string, facts: RoutineFailureFac
   if (engine === "rate_limit" || reason === "rate_limited") return { kind: "retry", cause: "rate_limited" };
   if (engine === "overloaded" || engine === "server" || transient) return { kind: "retry", cause: "provider" };
   // A failure nothing above names (a crash, an exit before the result): one more start. A refused start or a named refusal never.
-  return reason === "unknown" && facts.cause !== "refused" && !(engine && REFUSED_KINDS.has(engine)) ? { kind: "retry", cause: "failed" } : { kind: "final" };
+  return reason === "unknown" && facts.cause !== "refused" && !(engine && REFUSED_KINDS.has(engine)) ? { kind: "retry", cause: "failed" }
+    : facts.notStarted ? { kind: "owner", cause: "setup" } : { kind: "final" };
 }
 
 /** Why startTurn would not start a run: busy for now, the workspace spend cap, or any other refusal. A start that threw

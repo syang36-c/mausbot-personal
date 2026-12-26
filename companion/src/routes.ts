@@ -319,6 +319,12 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "POST", path: /^\/api\/inbox\/read-all$/ },
   { method: "POST", path: /^\/api\/inbox\/[\w-]+\/(?:read|unread|done)$/ },
 
+  // The owner's cards, and a press on one. Talking about one (/talk) and the knowledge base stay on the computer.
+  { method: "GET", path: /^\/api\/cards$/ },
+  { method: "POST", path: /^\/api\/cards\/[\w-]{1,80}$/ },
+  // Done and "in 10 minutes" on a reminder; the harness takes it only for the owner. The list itself stays on the computer.
+  { method: "POST", path: /^\/api\/todos\/ops$/ },
+
   // The harness records only the owner's activation; a guest's is answered and
   // dropped.
   { method: "POST", path: /^\/api\/presence\/active$/ },

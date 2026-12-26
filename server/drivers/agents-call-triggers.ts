@@ -40,7 +40,7 @@ const SHORT_WEEKDAYS = {
 
 const SUPPORTED_SCHEDULES =
   'Supported schedules: {"type":"once","at":"2026-09-01T09:00:00+05:30"} (future RFC3339 with explicit offset), ' +
-  '{"type":"weekly","time":"09:00","weekdays":["monday","friday"]}, {"type":"daily","time":"09:00"} (the computer\'s local time), ' +
+  '{"type":"weekly","time":"09:00","weekdays":["monday","friday"]}, {"type":"daily","time":"09:00"} (the person\'s local time), ' +
   '{"type":"interval","every_minutes":15,"weekdays":["monday","friday"],"window_start":"09:00","window_end":"17:00"} (every_minutes 5 to 1440; optional starts_at and ends_at), ' +
   'or {"type":"cron","expression":"0 9 1 * *","timeZone":"Asia/Kolkata"} (monthly at 09:00 on day 1; five fields, L for the last day, MON#2 for the second Monday, ' +
   'no seconds, year or @ macros, and an explicit IANA timezone).';
@@ -78,7 +78,7 @@ function normalizeScheduleInput(args: Json): NormalizedSchedule {
   if (unsupported) {
     const hint = type === "once" && unsupported === "timeZone"
       ? 'A once schedule takes no "timeZone": its zone is the offset inside "at", for example 2026-09-01T09:00:00+05:30.'
-      : "Weekly and daily times use the computer's timezone from trigger_info.";
+      : "Weekly and daily times are in the person's own time zone; for another zone use cron.";
     return { error: `Unsupported ${type} schedule field "${unsupported}". ${hint} ${SUPPORTED_SCHEDULES}` };
   }
   if (type === "cron") {

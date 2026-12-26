@@ -5,7 +5,7 @@ import { withoutDeliveredNote } from "./peer-provenance.ts";
 import { AUTHORITY, fromNoteWith, HARNESS_WHO } from "./provenance-label.ts";
 import { botOwner } from "../shared/bot-owner.ts";
 import { hasTeamAuthority } from "./peer-roster.ts";
-import { serverLine, type ServerLineKey } from "./server-lines.ts";
+import { isServerLine, serverLine, type ServerLineKey } from "./server-lines.ts";
 
 export type IncidentKind = "failed" | "stalled" | "could-not-start" | "routine-failed";
 
@@ -34,9 +34,10 @@ export interface Incident {
   lastReply?: string | null;
 }
 
-export const INCIDENTS_THREAD_TITLE = "Problems to look at";
-/** The same notices chat, as older versions named it. */
-export const OLD_INCIDENTS_THREAD_TITLE = "Team incidents";
+/** The Chief's notices chat, by its name in the person's language. */
+export const incidentsThreadTitle = (language?: string): string => serverLine(language, "server.incidents.thread");
+/** Whether a chat is that one, in whatever language it was opened, or as older versions named it. */
+export const isIncidentsThread = (title: string): boolean => title === "Team incidents" || isServerLine("server.incidents.thread", title);
 
 const sectionKey = (section?: string): string => section?.trim() || "";
 

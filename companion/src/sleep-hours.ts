@@ -15,9 +15,10 @@ export const asleep = (at: number): boolean => timeOfDay(at) >= 23 * HOUR || tim
 
 export const untilBedtime = (at: number): number => (23 * HOUR - timeOfDay(at) + DAY) % DAY;
 
-/** What keeps the event stream up, for the reminders, and what lets the bots go on using the phone's own apps. */
+/** What keeps the event stream up, for the reminders, what answers one, and what lets the bots go on using the phone's own apps. */
 const AT_NIGHT: ReadonlyArray<{ methods: string; path: RegExp }> = [
   { methods: "GET", path: /^\/api\/(?:events|bots|instances|companion\/endpoints)$/ },
+  { methods: "POST", path: /^\/api\/todos\/ops$/ },
   { methods: "GET PUT DELETE", path: /^\/api\/phones\/self$/ },
   { methods: "GET", path: /^\/api\/phones\/self\/jobs$/ },
   { methods: "POST", path: /^\/api\/phones\/self\/jobs\/[\w-]+\/(?:lease|result)$/ },

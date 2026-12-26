@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { WebSocket } from "ws";
 import { loadEnvironmentId } from "./environment.ts";
-import { INCIDENTS_THREAD_TITLE } from "./incidents.ts";
+import { incidentsThreadTitle } from "./incidents.ts";
 import { sessionCookieName } from "./request-auth.ts";
 import { SessionRegistry } from "./sessions.ts";
 import { removeTempDir, waitForExit } from "./testing/cleanup.ts";
@@ -718,7 +718,7 @@ posixOnly("per-bot visibility on a shared workspace", () => {
     expect((await api("POST", `/api/groups/${room.body.group.id}/messages`, { text: "Review the draft." }, BOSS)).status).toBe(202);
     const report = await waitFor(async () => {
       const { body } = await api("GET", "/api/bots?messages=0", undefined, BOSS);
-      const notices = body.bots.find((bot: any) => bot.id === chief.id).tasks.find((task: any) => task.title === INCIDENTS_THREAD_TITLE);
+      const notices = body.bots.find((bot: any) => bot.id === chief.id).tasks.find((task: any) => task.title === incidentsThreadTitle());
       if (!notices) return null;
       const rows = await api("GET", `/api/threads/${notices.threadId}/messages`, undefined, BOSS);
       return rows.body.messages.find((row: any) => row.threadRef?.threadId === room.body.group.threadId);

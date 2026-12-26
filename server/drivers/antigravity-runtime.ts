@@ -21,6 +21,7 @@ import { execCli, liveCliCommands, outsideBoxOptions } from "../procs.ts";
 import { launchesThroughWsl, wslCliFinder } from "../harness/wsl-launch.ts";
 import { antigravityRuntimesRoot } from "../engine-roots.ts";
 import { augmentedPath } from "../env-path.ts";
+import { conversationLanguage, serverLine } from "../server-lines.ts";
 import {
   resolveAntigravityReleaseAsset,
   type AntigravityReleaseAsset,
@@ -202,6 +203,8 @@ async function reportedCliVersion(executablePath: string, env: NodeJS.ProcessEnv
 }
 
 const WSL_VERSION_TTL_MS = 10 * 60_000;
+/** What a shell exits with when the program it is to run is not there. */
+const COMMAND_NOT_FOUND = 127;
 const wslVersions = new Map<string, { at: number; version: string }>();
 
 /** The person's own Antigravity CLI inside WSL, started by the wsl.exe command `cli`: only the native CLI from ANTIGRAVITY_MIN_VERSION
@@ -209,17 +212,19 @@ const wslVersions = new Map<string, { at: number; version: string }>();
 export async function wslAntigravityRuntime(
   cli: string,
   env: NodeJS.ProcessEnv,
-  probe: (cli: string, args: string[]) => Promise<string> = (command, args) => new Promise((done) => {
+  /** What the program printed, "" when nothing answered, or null when WSL has no such program. */
+  probe: (cli: string, args: string[]) => Promise<string | null> = (command, args) => new Promise((done) => {
     execCli(command, args, { env: versionProbeEnv(env), timeout: 20_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 },
-      (error, stdout, stderr) => done(error ? "" : `${stdout}\n${stderr ?? ""}`));
+      (error, stdout, stderr) => done(!error ? `${stdout}\n${stderr ?? ""}` : (error as { code?: unknown }).code === COMMAND_NOT_FOUND ? null : ""));
   }),
 ): Promise<AntigravityRuntime> {
   const known = wslVersions.get(cli);
   let version = known && Date.now() - known.at < WSL_VERSION_TTL_MS ? known.version : null;
   if (!version) {
-    const triple = parseVersionTriple(await probe(cli, ["--version"]));
+    const answer = await probe(cli, ["--version"]), triple = parseVersionTriple(answer ?? "");
     if (!triple || !versionAtLeast(triple, [...ANTIGRAVITY_MIN_VERSION])) {
-      throw new AntigravitySetupError(`The Antigravity CLI inside WSL did not start: install it there from ${ANTIGRAVITY_MIN_VERSION.join(".")} on, or set another CLI for this engine.`);
+      const key = triple ? "server.antigravity.wslOld" : answer === null ? "server.antigravity.wslMissing" : "server.antigravity.wslSilent";
+      throw new AntigravitySetupError(serverLine(conversationLanguage(""), key, { version: triple?.join(".") ?? "", min: ANTIGRAVITY_MIN_VERSION.join(".") }));
     }
     version = triple.join(".");
     wslVersions.set(cli, { at: Date.now(), version });

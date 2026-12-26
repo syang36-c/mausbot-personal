@@ -13,7 +13,7 @@ import { launchVerificationServer, runControlOmb, type VerificationServer } from
 import { botApiCurl } from "../shared/bot-api.ts";
 import { hostTimeout } from "./testing/host-timeout.ts";
 import { BOT_API_REFUSAL } from "./bot-api-fence.ts";
-import { INCIDENTS_THREAD_TITLE } from "./incidents.ts";
+import { incidentsThreadTitle } from "./incidents.ts";
 
 let fixture: VerificationServer | undefined;
 let socket: Socket | undefined;
@@ -226,7 +226,7 @@ it("a failed call reports to no Chief, whose turn has tools, while a person's ow
   const bots = async () => (await api("GET", "/api/bots")).bots as any[];
   const chief = (await bots()).find((one) => one.chiefOfStaff);
   expect(chief, "the fixture has a Chief").toBeTruthy();
-  const reports = async () => (await bots()).find((one) => one.id === chief.id).tasks.filter((task: any) => task.title === INCIDENTS_THREAD_TITLE);
+  const reports = async () => (await bots()).find((one) => one.id === chief.id).tasks.filter((task: any) => task.title === incidentsThreadTitle());
 
   const failed = await call(on.url, on.key, { message: "caller-words-marker", wait: 20 });
   expect(failed.status).toBe(502);

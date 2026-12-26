@@ -144,6 +144,10 @@ describe("classifyRoutineFailure", () => {
     ["NOT_FOUND (code 404): Requested entity was not found. no such thread", {}, { kind: "final" }],
     ["NOT_FOUND (code 404): Requested entity was not found. cancelled by user", {}, { kind: "final" }],
     ["HTTP 403 Forbidden: NOT_FOUND (code 404): Requested entity was not found.", {}, { kind: "final" }],
+    ["WSL on this computer did not answer, so Antigravity could not start. The next run tries again.", { cause: "refused", notStarted: true }, { kind: "owner", cause: "setup" }],
+    ["Gemini exited before it answered initialize", { cause: "refused", notStarted: true }, { kind: "owner", cause: "setup" }],
+    ["503 Service Unavailable: model overloaded", { cause: "refused", notStarted: true }, { kind: "retry", cause: "provider" }],
+    ["provider instance is unavailable", { cause: "refused", notStarted: false }, { kind: "final" }],
   ])("%s", (failure, facts, verdict) => {
     expect(classifyRoutineFailure(failure, facts)).toEqual(verdict);
   });

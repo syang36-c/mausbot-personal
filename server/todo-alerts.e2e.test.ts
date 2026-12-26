@@ -119,3 +119,66 @@ it("sends what still rings again after a restart, with the todo sequence going o
   expect(frames().at(-1).seq).toBeGreaterThanOrEqual(seqBefore);
   expect(frames().at(-1).alerts[0]).toMatchObject({ todoId: "pills", shownBefore: true });
 }, 60_000);
+
+it("sends a phone a reminder with what answers it, also for a to-do from no chat, and takes it back once it is answered anywhere", async () => {
+  const guestCode = await api("POST", "/api/auth/pairing", { label: "Guest", scopes: ["client"] });
+  const guest = { authorization: `Bearer ${(await api("POST", "/api/auth/pair", { code: guestCode.code })).token}` };
+  const phone = await stream(""), page = await stream("?todos=1"), other = await stream("", guest);
+  const reminded = async (title: string, not?: string) => (await phone.until((frame) => frame.kind === "notify" && frame.notification.kind === "reminder" && frame.notification.body === title && frame.notification.ringId !== not, 15_000)).notification;
+  const maus = (await api("GET", "/api/bots")).bots.find((bot: any) => bot.defaultBot);
+  try {
+    setClock(at(16));
+    for (const id of ["water", "mail", "open"]) await write("create", { id }, { title: id, planDate: "2026-12-21", planTime: "16:05" });
+    setClock(at(16, 5));
+    const water = await reminded("water"), mail = await reminded("mail"), open = await reminded("open");
+    expect(water).toMatchObject({ kind: "reminder", botId: maus.id, todoId: "water", ringId: expect.any(String), attempt: 1 });
+    expect(maus.tasks.map((task: any) => task.threadId)).toContain(water.threadId);
+
+    // On the phone: done.
+    const target = { id: water.todoId, ringId: water.ringId, attempt: water.attempt };
+    expect((await write("done", target)).status).toBe("applied");
+    await phone.until((frame) => frame.kind === "notifications.read" && frame.ids.includes(water.ringId), 10_000);
+    expect(frames().at(-1).alerts.map((alert: any) => alert.todoId)).not.toContain("water");
+    expect((await write("done", target)).status).toBe("already");
+
+    // On the desktop: in 10 minutes.
+    expect((await write("snooze", { id: "mail", ringId: mail.ringId, attempt: 1 }, { minutes: 10 })).status).toBe("applied");
+    await phone.until((frame) => frame.kind === "notifications.read" && frame.ids.includes(mail.ringId), 10_000);
+    setClock(at(16, 15, 5));
+    const again = await reminded("mail", mail.ringId);
+    expect(again).toMatchObject({ todoId: "mail", attempt: 1 });
+
+    await settle();
+    expect(page.frames.filter((frame) => frame.kind === "notify")).toEqual([]);
+    expect(other.frames.filter((frame) => frame.kind === "notify" || frame.kind === "notifications.read")).toEqual([]);
+    expect(await (await fetch(`${server.url}/api/notifications`, { headers: guest })).json()).toMatchObject({ notifications: [] });
+
+    // A phone that was away while the app restarted hears of it on its next stream.
+    await write("done", { id: "mail", ringId: again.ringId, attempt: 1 });
+    const { cursor } = await phone.until((frame) => frame.kind === "hello");
+    await server.stop();
+    await server.start();
+    const back = await stream(`?since=${encodeURIComponent(cursor)}`);
+    expect((await back.until((frame) => frame.kind === "hello")).resumed).toBe(false);
+    const missed = await back.until((frame) => frame.kind === "notifications.read", 10_000);
+    expect(missed.ids).toEqual(expect.arrayContaining([water.ringId, mail.ringId, again.ringId]));
+    expect(missed.ids).not.toContain(open.ringId);
+    back.close();
+  } finally {
+    phone.close(); page.close(); other.close();
+  }
+}, 90_000);
+
+it("rings the phone again for a to-do that insists and was only closed", async () => {
+  const phone = await stream("");
+  try {
+    setClock(at(17));
+    await write("create", { id: "insist" }, { title: "insist", planDate: "2026-12-21", planTime: "17:05", insist: true });
+    setClock(at(17, 5));
+    const first = (await phone.until((frame) => frame.kind === "notify" && frame.notification.todoId === "insist", 15_000)).notification;
+    await write("close", { id: "insist", ringId: first.ringId, attempt: 1 });
+    await phone.until((frame) => frame.kind === "notifications.read" && frame.ids.includes(first.ringId), 10_000);
+    setClock(at(17, 15, 1));
+    expect((await phone.until((frame) => frame.kind === "notify" && frame.notification.todoId === "insist" && frame.notification.attempt === 2, 15_000)).notification.ringId).toBe(first.ringId);
+  } finally { phone.close(); }
+}, 60_000);

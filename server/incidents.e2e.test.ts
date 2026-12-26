@@ -597,3 +597,33 @@ it("reports a routine that keeps failing the same way once, again when it is spa
     await close();
   }
 }, 240_000);
+
+it("tells the person alone of a routine whose engine could not start: the Chief is not woken", async () => {
+  const fixture = await launchVerificationServer(process.env, undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, (config, dataDir) => {
+    config.instances.antigravity = { driver: "antigravityAgent", displayName: "Not started fixture", config: { cli: join(dataDir, "no-such-agy") } };
+  });
+  const { url } = fixture.info;
+  const api = async (method: string, path: string, body?: unknown) => {
+    const response = await fetch(url + path, { method, headers: { "content-type": "application/json", origin: url }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const value = await response.json() as any;
+    expect(response.ok, `${method} ${path}: ${JSON.stringify(value)}`).toBe(true);
+    return value;
+  };
+  const stream = await openSse(`${url}/api/events`, { origin: url });
+  try {
+    const chief = (await runControlOmb(["new-bot", "--name", "Clive", "--section", "Ops", "--url", url]) as any).bot;
+    await api("PATCH", `/api/bots/${chief.id}`, { chiefOfStaff: true });
+    const ada = (await runControlOmb(["new-bot", "--name", "Ada", "--section", "Ops", "--url", url]) as any).bot;
+    await api("PATCH", `/api/bots/${ada.id}`, { modelSelection: { instanceId: "antigravity", model: "auto" } });
+    const { routine } = await api("POST", "/api/routines", { name: "Radar", botId: ada.id, prompt: "Look around.", schedule: { type: "daily", time: "09:00", weekdays: [] } });
+    await api("POST", `/api/routines/${routine.id}/run`);
+    const { notification } = await stream.until((frame) => frame.kind === "notify" && frame.notification.kind === "routine-failed", 30_000);
+    expect(notification.body).toContain("Radar");
+    const run = (await api("GET", "/api/routines")).runs.find((one: any) => one.routineId === routine.id);
+    expect(run).toMatchObject({ status: "failed", ownerCause: "setup" });
+    const { messages } = await api("GET", `/api/threads/${run.threadId}/messages?limit=100`);
+    expect(messages.filter((line: any) => line.kind === "activity" && line.tool?.ok === false)).toHaveLength(1);
+    const { bots } = await api("GET", "/api/bots");
+    expect(bots.find((bot: any) => bot.id === chief.id).tasks).toHaveLength(1);
+  } finally { stream.close(); await fixture.close(); }
+}, 90_000);

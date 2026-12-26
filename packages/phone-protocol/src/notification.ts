@@ -68,6 +68,12 @@ export interface Notification {
   routine?: true;
   /** On a `done` of a routine: the line the person wrote for its phone push. */
   pushLine?: string;
+  /** On a `reminder`: the to-do, the ring of it that sounds and the ring's sound, as `POST /api/todos/ops` takes them in
+   * `target`. A later `notifications.read` that names `ringId` in `ids` takes the reminder down: it was handled. Absent from
+   * the saved feed. */
+  todoId?: string;
+  ringId?: string;
+  attempt?: number;
 }
 
 /** A `Notification` as the feed stores it: the live `notify` frame and `GET /api/notifications` carry the same entry. */

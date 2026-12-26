@@ -18,12 +18,17 @@ export interface TodoAlertsDeps {
   /** The desktop app's private port; absent where there is no app. */
   desktop?: (message: TodoDesktopAsk | { type: "todo.alerts"; data: TodoAlerts }) => void;
   stream?: (frame: { kind: "todo.alerts"; data: TodoAlerts }) => void;
-  /** A ring new to this run: phone apps that do not draw to-dos are told by a `reminder` notification. */
-  remind?: (threadId: string, title: string) => void;
+  /** A ring new to this run: phone apps that do not draw to-dos are told by a `reminder` notification. `threadId`: the
+   * chat it was asked for in, if any. */
+  remind?: (reminder: { threadId?: string; title: string; todoId: string; ringId: string; attempt: number }) => void;
+  /** Rings that sound no more, for those same apps. */
+  over?: (ringIds: string[]) => void;
 }
 
 const ASK_AHEAD_MS = 20_000;
 const SHOWN_WAIT_MS = 15_000;
+/** Ended rings a phone that was away is still told of. */
+const KEEP_OVER = 50;
 
 interface Ringing { id: string; todo_id: string; series_id: string | null; occurrence_date: string | null; due_at: number; attempt: number; shown_at: number | null; shown_attempt: number | null }
 
@@ -37,8 +42,10 @@ function confirmNotices(db: DatabaseSync): TodoAlerts["notices"] {
   });
 }
 
-export function createTodoAlerts({ todos, now, zone, language, desktop, stream, remind }: TodoAlertsDeps) {
+export function createTodoAlerts({ todos, now, zone, language, desktop, stream, remind, over }: TodoAlertsDeps) {
   const reminded = new Set<string>();
+  /** The rings last sent as sounding. */
+  let up = new Set<string>();
   /** Sounds sent and not yet reported shown, by `<id>-<attempt>`. */
   const awaiting = new Map<string, { at: number; resent: boolean; ringId: string; todoId: string }>();
   let asked = 0;
@@ -97,13 +104,17 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream, 
     const data = current();
     desktop?.({ type: "todo.alerts", data });
     stream?.({ kind: "todo.alerts", data });
+    const sounding = new Set(data.alerts.map((alert) => alert.id)), ended = [...up].filter((id) => !sounding.has(id));
+    up = sounding;
+    for (const id of ended) reminded.delete(id);
+    if (ended.length) over?.(ended);
     const keys = new Set<string>();
     for (const alert of data.alerts) {
       const key = `${alert.id}-${alert.attempt}`;
       keys.add(key);
-      if (!alert.shownBefore && !reminded.has(alert.id) && alert.open.threadId) {
+      if (!alert.shownBefore && !reminded.has(alert.id)) {
         reminded.add(alert.id);
-        remind?.(alert.open.threadId, data.hideContent ? "…" : alert.title);
+        remind?.({ threadId: alert.open.threadId, title: data.hideContent ? "…" : alert.title, todoId: alert.todoId, ringId: alert.id, attempt: alert.attempt });
       }
       if (desktop && !alert.shownBefore && !awaiting.has(key)) awaiting.set(key, { at: now() + SHOWN_WAIT_MS, resent: false, ringId: alert.id, todoId: alert.todoId });
     }
@@ -119,6 +130,12 @@ export function createTodoAlerts({ todos, now, zone, language, desktop, stream, 
   return {
     current,
     publish,
+    /** The latest rings that sounded and no longer do, for a stream that may have missed it. */
+    ended(): string[] {
+      const sounding = new Set(current().alerts.map((alert) => alert.id));
+      return durableTransaction((db) => db.prepare("SELECT id FROM todo_rings WHERE sent_at IS NOT NULL ORDER BY updated_at DESC, id LIMIT ?").all(KEEP_OVER + sounding.size) as Array<{ id: string }>)
+        .map((ring) => ring.id).filter((id) => !sounding.has(id));
+    },
     /** A read of the list carries the same state as the frames. */
     sync: (since?: number, epoch?: string) => ({ ...todos.sync(since, epoch), alerts: current() }),
     /** Asks the desktop what it can show just before a ring, and sends once more what no screen reported. */

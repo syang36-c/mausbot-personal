@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import "../server-line-packs.ts";
+import { setConversationLanguage } from "../server-lines.ts";
 import { retryOnWindowsFileLock, transientWindowsFileError, wslAntigravityRuntime } from "./antigravity-runtime.ts";
 
 const withCode = (code: string) => Object.assign(new Error(code), { code });
@@ -64,13 +66,20 @@ describe("the person's own Antigravity CLI inside WSL", () => {
     expect(asked).toEqual([[cli, ["--version"]]]);
   });
 
-  it("refuses a WSL command that is not the CLI from 1.5.0 on, and asks again next time", async () => {
-    let answer = "bash: agy: command not found";
+  it("says in the person's language whether WSL did not answer, has no CLI or has one too old, and asks again next time", async () => {
+    let answer: string | null = "";
     const probe = async () => answer;
     const cli = "wsl.exe -d Ubuntu --exec agy-missing";
-    await expect(wslAntigravityRuntime(cli, {}, probe)).rejects.toThrow(/inside WSL/u);
-    answer = "1.4.9";
-    await expect(wslAntigravityRuntime(cli, {}, probe)).rejects.toThrow(/inside WSL/u);
+    const refused = () => wslAntigravityRuntime(cli, {}, probe).then(() => "", (error: Error) => error.message);
+    expect(await refused()).toMatch(/^WSL on this computer did not answer/u);
+    setConversationLanguage(() => "zh");
+    try {
+      expect(await refused()).toBe("电脑上的 WSL 没有回应，Antigravity 没能启动，下次运行会再试。");
+      answer = "1.4.9";
+      expect(await refused()).toBe("电脑上 WSL 里的 Antigravity 是 1.4.9，版本太旧，请更新到 1.5.1 或更新的版本。");
+      answer = null;
+      expect(await refused()).toBe("电脑上的 WSL 里没有安装 Antigravity，请在那里安装 1.5.1 或更新的版本。");
+    } finally { setConversationLanguage(() => undefined); }
     answer = "agy 1.5.30";
     expect((await wslAntigravityRuntime(cli, {}, probe)).version).toBe("1.5.30");
   });

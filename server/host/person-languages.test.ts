@@ -48,6 +48,15 @@ describe("the language a line for a person is written in", () => {
     expect(languages.forLine(), "everyone's now").toBe("pt-br");
   });
 
+  it("is the one this computer's own app shows when the others differ from it", () => {
+    const { languages } = fixture();
+    languages.heard("this-computer", "zh");
+    languages.heard("phone", "en");
+    languages.heard("browser", "zh-cn");
+    expect([languages.forLine(), languages.forThread("t"), languages.forPlace()]).toEqual(["zh", "zh", "zh"]);
+    expect(languages.forLine("phone")).toBe("en");
+  });
+
   it("writes a conversation's lines in its one person's language, and a shared one's in the place's, whoever spoke last", () => {
     const dataDir = mkdtempSync(join(tmpdir(), "omb-person-languages-"));
     dirs.push(dataDir);

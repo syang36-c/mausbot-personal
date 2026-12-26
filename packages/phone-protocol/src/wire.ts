@@ -961,7 +961,11 @@ export type ServerFrame =
   | { kind: "group"; group: WireGroup }
   | { kind: "notify"; notification: NotificationLogEntry }
   | /** The desktop's cards changed; its list is read again. */ { kind: "cards" } | { kind: "todos"; todoSeq: number } | { kind: "todo.alerts"; data: TodoAlerts }
+  /** `ids` are of notifications, of `terminal.waits`, or the `ringId` of reminders; a client goes by them alone. */
   | { kind: "notifications.read"; threadId: string; ids: string[] }
+  /** A terminal has waited a minute for the person's answer and still does. For phones: the desktop shows nothing for it.
+   * `notifications.read` with this `id` follows when it no longer waits. */
+  | { kind: "terminal.waits"; id: string; agentId: string; title: string }
   | { kind: "group.deleted"; groupId: string }
   | { kind: "routine"; routine: Routine }
   | { kind: "routine.deleted"; routineId: string }

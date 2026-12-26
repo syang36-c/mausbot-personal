@@ -19,6 +19,7 @@ import { extractBlockedPrompt, extractOpenMenu, type ExternalAgentPromptOption }
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
+import { createTerminalWaits, type TerminalWaitFrame } from "./terminal-waits.ts";
 import {
   CLAUDE_STANDALONE_PREFIX, CODEX_STANDALONE_PREFIX,
   createClaudeCodexSessionsAdapter, type ClaudeCodexSessionsAdapter,
@@ -51,6 +52,8 @@ export interface ExternalAgentsHostDeps {
   rawUserText?: (threadId: string) => string | undefined;
   adoptIntoStore?: (agent: ExternalAgentRecord, binding: ExternalAgentTargetBinding, req: ExternalAgentAdoptRequest) => ExternalAgentAdoptResult;
   onBroadcast?: (event: ExternalAgentUpdatedEvent) => void;
+  /** What phones are told of terminals that wait for the person. */
+  onWait?: (frame: TerminalWaitFrame) => void;
 }
 
 export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markSeen">, Omit<AttachedAgentBridge, "markSeen" | "readDetail"> {
@@ -81,6 +84,8 @@ export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markS
   getGitDiff: HerdrWorkspaceHost["getGitDiff"];
   start(): Promise<void>;
   close(): Promise<void>;
+  /** The ids of the latest terminal waits that ended. */
+  endedWaits(): readonly string[];
 }
 
 interface CorrelationCacheEntry {
@@ -178,6 +183,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     } : {}),
   });
   const sessions = deps.sessions ?? createClaudeCodexSessionsAdapter();
+  const waits = createTerminalWaits({ dataDir, connected: () => herdr.isConnected(), send: (frame) => deps.onWait?.(frame) });
   const listeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
   const seenTurns = new Map<string, number>();
   const previouslyWorkingIds = new Set<string>();
@@ -465,6 +471,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     if (!enabled || started) return started;
     closed = false;
     unsubHerdr = herdr.subscribe((change) => {
+      waits.changed(change);
       if (change.docsChanged) emit({ type: "external_agent.updated", docsChanged: true, at: new Date().toISOString() });
       if (change.removedId) {
         correlationCache.delete(change.removedId);
@@ -1048,6 +1055,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     inspectProjectContext: async (opts) => { await ensureStarted(); return workspace.inspectProjectContext(opts); },
     getGitChanges: async (opts) => { await ensureStarted(); return workspace.getGitChanges(opts); },
     getGitDiff: async (opts) => { await ensureStarted(); return workspace.getGitDiff(opts); },
+    endedWaits: waits.ended,
     subscribe: (listener) => {
       const wasEmpty = listeners.size === 0;
       listeners.add(listener);

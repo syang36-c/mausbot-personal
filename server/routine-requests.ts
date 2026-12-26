@@ -8,6 +8,7 @@ import { routineRunLimits } from "./routine-run-limits.ts";
 import { formatInstant, routineCronText } from "./routine-cron-text.ts";
 import { conversationLanguage, serverLine } from "./server-lines.ts";
 import { plainClock, plainTimeZone, plainWeekdays } from "../shared/plain-time-zone.ts";
+import { currentTimeZone, personTimeZone } from "./time-zone.ts";
 import { normalizeCronSchedule, nextCronRuns } from "../shared/routine-schedule.ts";
 import { newId } from "./contracts.ts";
 import { UNDO_STALE, type DirectApply, type DirectApplyCheck } from "./direct-apply.ts";
@@ -906,7 +907,7 @@ export class RoutineRequestService {
   private readonly store: RoutineRequestStore;
   private readonly routines: RoutineManager;
   private readonly now: () => number;
-  private readonly timeZone: () => string;
+  private readonly timeZone: (schedule?: RoutineSchedule["type"]) => string;
   private readonly cloudReady?: (botId: string) => Promise<{ ready: boolean; reason?: string }>;
   private readonly canPersist?: RoutineRequestServiceOptions["canPersist"];
   private readonly validateTarget?: RoutineRequestServiceOptions["validateTarget"];
@@ -917,7 +918,7 @@ export class RoutineRequestService {
     this.store = options.store;
     this.routines = options.routines;
     this.now = options.now ?? Date.now;
-    this.timeZone = options.timeZone ?? (() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+    this.timeZone = options.timeZone ?? ((schedule) => (schedule === "interval" ? currentTimeZone() : personTimeZone()));
     this.cloudReady = options.cloudReady;
     this.canPersist = options.canPersist;
     this.validateTarget = options.validateTarget;
@@ -966,7 +967,7 @@ export class RoutineRequestService {
       operation,
     };
     const definition = effectiveDefinition(operation, this.routines);
-    const timeZone = definition?.schedule.type === "cron" ? definition.schedule.timeZone : this.timeZone();
+    const timeZone = definition?.schedule.type === "cron" ? definition.schedule.timeZone : this.timeZone(definition?.schedule.type);
     const copy = cardCopy(operation, this.routines, timeZone, cardAt, this.engines, conversationLanguage(threadId));
     const messageInput: Parameters<RoutineRequestStore["appendMessage"]>[1] = {
       role: "bot",

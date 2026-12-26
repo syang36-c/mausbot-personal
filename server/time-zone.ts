@@ -30,7 +30,7 @@ export function currentTimeZone(env: NodeJS.ProcessEnv = process.env): string {
 let configured: () => string | undefined = () => undefined, person: { from?: string; zone: string | null } = { zone: null };
 /** Where to read `config.json` `personTimeZone`, for a person whose computer's clock runs in another zone than theirs. */
 export const usePersonTimeZone = (read: typeof configured): void => { configured = read; };
-/** The zone the person's own days and times are in: their to-dos, reminders and cards. */
+/** The zone the person's own days and times are in: their to-dos, reminders, cards and daily routines. */
 export function personTimeZone(): string {
   const from = configured();
   if (from !== person.from) person = { from, zone: knownTimeZone(from) };

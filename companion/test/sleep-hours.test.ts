@@ -74,7 +74,9 @@ it("leaves the app with the lock its reminders, and nothing to read or send", as
   expect(await streamOpenAfter(20, APP)).toBe(true);
   expect(await ask("GET", "/api/bots", APP)).toBe(200);
   expect(await ask("GET", "/api/phones/self/jobs", APP)).toBe(200);
-  for (const [method, path] of [["POST", "/api/bots/b1/messages"], ["POST", "/api/bots/b1/respond"], ["POST", "/api/bots"], ["GET", "/api/threads/t1/messages"], ["GET", "/api/search"], ["POST", "/api/live/session"]] as const) {
+  expect(await ask("POST", "/api/todos/ops", APP)).toBe(200);
+  expect(await ask("POST", "/api/todos/ops")).toBe(503);
+  for (const [method, path] of [["GET", "/api/cards"], ["POST", "/api/cards/c1"], ["POST", "/api/bots/b1/messages"], ["POST", "/api/bots/b1/respond"], ["POST", "/api/bots"], ["GET", "/api/threads/t1/messages"], ["GET", "/api/search"], ["POST", "/api/live/session"]] as const) {
     expect([path, await ask(method, path, APP)]).toEqual([path, 503]);
   }
 });

@@ -4,7 +4,7 @@ import { audienceWithin, roomFeeds } from "../bot-visibility.ts";
 import { engineMemory, memoryStopped } from "../engine-memory.ts";
 import { outOfProcesses } from "../process-shortage.ts";
 import {
-  AUTO_RETRY_LEAD, ChiefIncidentBudget, chiefForBot, INCIDENTS_THREAD_TITLE, OLD_INCIDENTS_THREAD_TITLE, IncidentLedger, incidentChip, incidentContext, incidentText, RETRY_BLOCKED, RETRY_LEAD,
+  AUTO_RETRY_LEAD, ChiefIncidentBudget, chiefForBot, IncidentLedger, incidentChip, incidentContext, incidentsThreadTitle, incidentText, isIncidentsThread, RETRY_BLOCKED, RETRY_LEAD,
   type Incident, type IncidentKind, type IncidentRetry,
 } from "../incidents.ts";
 import { buildNotification, type Notification } from "../notify.ts";
@@ -21,7 +21,7 @@ import type { PeerDeliveryReceipt } from "../peer-delivery.ts";
 type PeerAsk = NonNullable<Message["peerAsk"]>;
 
 export interface ChiefNoticeDeps {
-  store: Pick<Store, "bots" | "bot" | "tasks" | "taskByThread" | "groupByThread" | "createTask" | "appendMessage" | "messagesFor" | "activePath"> & Partial<Pick<Store, "patchMessage">>;
+  store: Pick<Store, "bots" | "bot" | "tasks" | "taskByThread" | "groupByThread" | "createTask" | "renameTask" | "appendMessage" | "messagesFor" | "activePath"> & Partial<Pick<Store, "patchMessage">>;
   assignerOf(threadId: string): unknown;
   /** Who asked, with reply resume, for this thread's newest assignment, and whether it was a question, when it failed (`failedRequester`). */
   failedRequester?(threadId: string): FailedRequest | undefined;
@@ -221,7 +221,7 @@ export function createChiefNotices(deps: ChiefNoticeDeps) {
   }
 
   function deliver(input: {
-    chief: BotRecord | null; title: string; bot: BotRecord; threadId: string; chip: string; text: string; alreadyNotified: boolean;
+    chief: BotRecord | null; bot: BotRecord; threadId: string; chip: string; text: string; alreadyNotified: boolean;
   }): "chief" | "person" {
     const { chief, bot, threadId } = input;
     const task = store.taskByThread(bot.id, threadId);
@@ -238,11 +238,13 @@ export function createChiefNotices(deps: ChiefNoticeDeps) {
     const routing = deps.routing;
     const person = chief && routing ? routing.personOf(chief) : null;
     if (!chief || !reachesChief(chief, bot, threadId)) return tellThePerson();
-    const notices = store.tasks(chief.id).find((candidate) => (candidate.title === input.title || (input.title === INCIDENTS_THREAD_TITLE && candidate.title === OLD_INCIDENTS_THREAD_TITLE)) && !candidate.archivedAt &&
+    const title = incidentsThreadTitle(deps.threadLanguage?.(chief.threadId));
+    const notices = store.tasks(chief.id).find((candidate) => isIncidentsThread(candidate.title) && !candidate.archivedAt &&
         (!routing || routing.startedBy(candidate.threadId) === (person ?? undefined)))
-      ?? store.createTask(chief.id, input.title, false, undefined, { botId: chief.id, name: chief.name, at: Date.now() }, undefined, undefined, undefined,
+      ?? store.createTask(chief.id, title, false, undefined, { botId: chief.id, name: chief.name, at: Date.now() }, undefined, undefined, undefined,
         routing && person ? (created) => routing.open(created.threadId, person) : undefined);
     if (!notices || notices.threadId === threadId) return tellThePerson();
+    if (notices.title !== title) store.renameTask(chief.id, notices.threadId, title);
     if (routing && person && routing.startedBy(notices.threadId) === undefined) routing.open(notices.threadId, person);
     const spent = chiefBudget.take(chief.id);
     if (spent) {
@@ -299,7 +301,7 @@ export function createChiefNotices(deps: ChiefNoticeDeps) {
     if (count.muted) return;
     const chief = chiefForBot(store.bots, bot);
     const report = (retry?: IncidentRetry): void => void deliver({
-      chief, title: INCIDENTS_THREAD_TITLE, bot, threadId,
+      chief, bot, threadId,
       chip: incidentChip(incident, deps.threadLanguage?.(threadId)), text: incidentText(incident, count, retry),
       alreadyNotified: input.notified === true || input.kind === "could-not-start" || input.kind === "routine-failed",
     });
@@ -307,7 +309,7 @@ export function createChiefNotices(deps: ChiefNoticeDeps) {
     // Before any Chief hears: a Chief's turn about it would be a paid one, started on the same full server.
     const noRoom = outOfProcesses(input.detail), stoppedHere = !noRoom && memoryStopped(input.detail) && (deps.selfHosted ?? (() => engineMemory.selfHosted()))();
     if (noRoom || stoppedHere) {
-      const person = (retry?: IncidentRetry): void => void deliver({ chief: null, title: INCIDENTS_THREAD_TITLE, bot, threadId, chip: incidentChip(incident, deps.threadLanguage?.(threadId)),
+      const person = (retry?: IncidentRetry): void => void deliver({ chief: null, bot, threadId, chip: incidentChip(incident, deps.threadLanguage?.(threadId)),
         text: incidentText(incident, count, retry), alreadyNotified: input.notified === true || input.kind === "could-not-start" || input.kind === "routine-failed" });
       if (group || input.kind === "routine-failed" || !retryForRoom(bot, threadId, person, noRoom ? ROOM_RETRY_TEXT : SERVER_MEMORY_RETRY_TEXT)) person();
       return;

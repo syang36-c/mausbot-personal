@@ -2,8 +2,8 @@
 // writes for a person read in it (server/server-lines.ts). The app keeps a person's language pick on their own computer,
 // so this is the only way the server learns it. Kept on disk: a routine's line at night, with no app open, still knows.
 // A line for nobody in particular, or in a conversation more than one person reads (a room, a team's shared chat), reads
-// in the place's language: the one set on this server or by the team's Admin, else the one every app here shows, else
-// English. One person's pick never decides the words everyone else reads.
+// in the place's language: the one set on this server or by the team's Admin, else the one every app here shows, else the
+// one this computer's own app shows, else English. No other person's pick decides the words everyone else reads.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -50,10 +50,10 @@ export function createPersonLanguages(deps: PersonLanguagesDeps) {
     }
   };
 
-  /** The language every app heard here shows; none (English) when they differ. */
+  /** The language every app heard here shows; this computer's own when they differ. */
   const everyones = (): string | undefined => {
     const heard = new Set([...people.values()].map(({ language }) => language));
-    return heard.size === 1 ? [...heard][0] : undefined;
+    return heard.size === 1 ? [...heard][0] : people.get(THIS_COMPUTER)?.language;
   };
 
   const forLine: LineLanguage = (person) => (person ? people.get(person)?.language : undefined) ?? deps.configured() ?? everyones();

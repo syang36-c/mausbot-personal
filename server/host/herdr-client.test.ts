@@ -469,6 +469,45 @@ describe("createHerdrClient", () => {
     }
   });
 
+  it("tells phones of a terminal the person opened once it has waited a minute, and names who started the others", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [
+      { address: "wsl/t2", state: "live", title: "Fix the build", status: { state: "working" } },
+      { address: "wsl/t3", state: "live", title: "Review", parent: "wsl/t2", status: { state: "blocked" } },
+    ];
+    const dataDir = mkdtempSync(join(tmpdir(), "herdr-waits-"));
+    const onWait = vi.fn();
+    const host = createExternalAgentsHost({ herdr: bridge(fake), dataDir, onWait, pollMs: 0 });
+    const status = (seq: number, state: string) => fake.pushNotification({ method: "event", params: { seq, type: "status", terminal: "wsl/t2", data: { status: { state } } } });
+    try {
+      await host.start();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      status(101, "blocked");
+      vi.advanceTimersByTime(59_000);
+      expect(onWait).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1_000);
+      expect(onWait.mock.calls).toEqual([[{ kind: "terminal.waits", id: expect.any(String), agentId: "herdr:wsl:t2", title: "Fix the build" }]]);
+      expect(host.endedWaits()).toEqual([]);
+      status(102, "working");
+      const { id } = onWait.mock.calls[0]![0];
+      expect(onWait).toHaveBeenLastCalledWith({ kind: "notifications.read", threadId: "herdr:wsl:t2", ids: [id] });
+      expect(host.endedWaits()).toEqual([id]);
+    } finally {
+      vi.useRealTimers();
+      await host.close();
+      await removeTempDir(dataDir);
+    }
+  });
+
+  it("names the terminal that started another one by its id", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "wsl/t2", state: "live" }, { address: "wsl/t3", state: "live", parent: "wsl/t2" }];
+    const client = bridge(fake);
+    await client.start();
+    expect(client.getAgents().map((agent) => [agent.id, agent.parent])).toEqual([["herdr:wsl:t2", undefined], ["herdr:wsl:t3", "herdr:wsl:t2"]]);
+    await client.close();
+  });
+
   it("uses the discovered WSL name for the PTY and for space documents", async () => {
     const fake = new FakeHerdrCore();
     fake.machines[0]!.name = "ubuntu";

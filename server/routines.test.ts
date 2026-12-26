@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { GroupGoalRunStatus } from "../shared/group-goal-run.ts";
+import { usePersonTimeZone } from "./time-zone.ts";
 import { isRoutineProblemRun } from "../shared/routines.ts";
 import { ROUTINE_SUPERSEDED } from "./routine-execution.ts";
 import { noStartSpacing } from "./routine-no-start.ts";
@@ -1258,6 +1259,23 @@ describe("nextOccurrence", () => {
     const d = new Date(next);
     expect(d.getDay()).toBe(3);
     expect([d.getHours(), d.getMinutes()]).toEqual([9, 30]);
+  });
+
+  it("reads a daily time in the person's zone, whatever zone the computer's clock is in, by its days there", () => {
+    usePersonTimeZone(() => "Asia/Hong_Kong");
+    try {
+      // Friday 2026-12-25 18:00 in Hong Kong.
+      const after = Date.UTC(2026, 11, 25, 10);
+      expect(nextOccurrence({ type: "daily", time: "09:00", weekdays: [] }, after)).toBe(Date.UTC(2026, 11, 26, 1));
+      expect(nextOccurrence({ type: "daily", time: "00:30", weekdays: [1] }, after)).toBe(Date.UTC(2026, 11, 27, 16, 30));
+      expect(nextOccurrence({ type: "daily", time: "18:00", weekdays: [5] }, after)).toBe(Date.UTC(2027, 0, 1, 10));
+    } finally { usePersonTimeZone(() => undefined); }
+    usePersonTimeZone(() => "America/New_York");
+    try {
+      // Clocks go back on 2026-11-01 and forward on 2027-03-14: nine stays nine.
+      expect(nextOccurrence({ type: "daily", time: "09:00", weekdays: [] }, Date.UTC(2026, 9, 31, 14))).toBe(Date.UTC(2026, 10, 1, 14));
+      expect(nextOccurrence({ type: "daily", time: "09:00", weekdays: [] }, Date.UTC(2027, 2, 13, 15))).toBe(Date.UTC(2027, 2, 14, 13));
+    } finally { usePersonTimeZone(() => undefined); }
   });
 
   it("holds a recurring schedule until the date it starts on", () => {
