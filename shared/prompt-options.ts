@@ -145,8 +145,8 @@ function tryExtractNumberedMenu(lines: string[]): ExtractedBlockedPrompt | null 
       i -= 1;
       continue;
     }
-    // Allow up to 2 indented description lines beneath an option inside multi-line TUI menus.
-    if (rows.length > 0 && skippedDesc < 2 && /^\s{3,}\S/.test(line)) {
+    // Allow up to 4 indented description lines, as a narrow screen wraps them, beneath an option inside multi-line TUI menus.
+    if (rows.length > 0 && skippedDesc < 4 && /^\s{3,}\S/.test(line)) {
       skippedDesc += 1;
       i -= 1;
       continue;
@@ -276,6 +276,26 @@ function tryExtractYesNoPrompt(lines: string[]): ExtractedBlockedPrompt | null {
     };
   }
   return null;
+}
+
+/** The options of a menu left open in a terminal, such as `/model`. Its key hints name both Enter and Esc on the last lines of the
+ * screen: Claude Code 2.1 and Codex 0.180 end with them, Antigravity 1.6 puts its status line below, and a narrow screen wraps them. */
+export function extractOpenMenu(screenText: string): ExternalAgentPromptOption[] {
+  const lines = screenText.split("\n").map(stripAnsiAndBorders);
+  while (lines.length && !lines.at(-1)!.trim()) lines.pop();
+  const bottom = lines.flatMap((line, index) => (line.trim() ? [index] : [])).slice(-3);
+  if (![/\benter\b/i, /\besc\b/i].every((key) => bottom.some((index) => key.test(lines[index]!)))) return [];
+  const hints = bottom.find((index) => /\b(?:enter|esc)\b/i.test(lines[index]!))!;
+  const paragraphs: string[][] = [[]];
+  for (const line of lines.slice(0, hints)) {
+    if (line.trim()) paragraphs.at(-1)!.push(line);
+    else if (paragraphs.at(-1)!.length) paragraphs.push([]);
+  }
+  for (const paragraph of paragraphs.filter((part) => part.length).slice(-3).reverse()) {
+    const menu = tryExtractNumberedMenu(paragraph) ?? tryExtractUnnumberedCursorMenu(paragraph);
+    if (menu) return menu.options;
+  }
+  return [];
 }
 
 export function extractBlockedPrompt(screenText: string): ExtractedBlockedPrompt {

@@ -372,7 +372,7 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "PATCH", path: /^\/api\/external-agents\/spaces\/(?!\.+(?:\/|$))(?!.*\/\.\.(?:\/|$))(?!.*%(?:2[Ee]|5[Cc]|00))[\w.%:/-]+$/ },
   { method: "DELETE", path: /^\/api\/external-agents\/spaces\/(?!\.+(?:\/|$))(?!.*\/\.\.(?:\/|$))(?!.*%(?:2[Ee]|5[Cc]|00))[\w.%:/-]+$/ },
   { method: "GET", path: /^\/api\/external-agents\/(?!events$|spawn$|machines$|templates$|prune$|spaces$|project-context$|fs$|git$)(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+$/ },
-  { method: "GET", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/(?:screen|pty-stream)$/ },
+  { method: "GET", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/(?:screen|image|pty-stream)$/ },
   { method: "POST", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/(?:send|keys|interrupt|seen|adopt|close|resize|label)$/ },
 ];
 

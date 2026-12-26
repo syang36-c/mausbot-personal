@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExternalAgentRecord } from "../../shared/external-agents.ts";
 import { createExternalAgentsHost, type ExternalAgentsHost } from "./external-agents-host.ts";
+import type { ClaudeCodexSessionsAdapter } from "./adapters/claude-codex-sessions.ts";
 import type { HerdrClient } from "./herdr-client.ts";
 
 const TRUST = [" Trust this folder?", "", " /repo", "", " ❯ No, exit", "   Yes, I trust this folder", "", " enter to confirm · esc to cancel"].join("\n");
@@ -9,9 +10,9 @@ const QUESTION = ["  Which fruit?", "  ❯ 1. Apple", "       Red", "    2. Bana
 const hosts: ExternalAgentsHost[] = [];
 afterEach(async () => { await Promise.all(hosts.splice(0).map((host) => host.close())); });
 
-function terminalShowing(screenText: string | undefined, attention: ExternalAgentRecord["attention"] = "blocked") {
+function terminalShowing(screenText: string | undefined, attention: ExternalAgentRecord["attention"] = "blocked", program = "shell", sessions?: Partial<ClaudeCodexSessionsAdapter>) {
   const agent: ExternalAgentRecord = {
-    id: "herdr:win32:t1", source: "herdr", machine: "win32", program: "shell", title: "T", attention,
+    id: "herdr:win32:t1", source: "herdr", machine: "win32", program, title: "T", attention,
     terminalId: "t1", updatedAt: "2026-12-26T00:00:00.000Z", canSend: true, canKeys: true, canInterrupt: true,
   };
   const inputs: unknown[] = [];
@@ -22,7 +23,7 @@ function terminalShowing(screenText: string | undefined, attention: ExternalAgen
     send: vi.fn(async (_id: string, options: { text: string }) => { inputs.push(options.text); return { ok: true }; }),
     sendKeys: vi.fn(async (_id: string, keys: string[]) => { inputs.push(keys); return { ok: true }; }),
   } as unknown as HerdrClient;
-  const host = createExternalAgentsHost({ herdr, pollMs: 0 });
+  const host = createExternalAgentsHost({ herdr, pollMs: 0, ...(sessions ? { sessions: sessions as ClaudeCodexSessionsAdapter } : {}) });
   hosts.push(host);
   return { inputs, host, answer: (text: string) => host.send(agent.id, { text, force: true }) };
 }
@@ -43,7 +44,7 @@ describe("answering a blocked terminal", () => {
   it("refuses text that names no option, and types nothing", async () => {
     const { inputs, answer } = terminalShowing(TRUST);
     await expect(answer("信任")).rejects.toMatchObject({
-      status: 409, message: "这里要选一项：1. No, exit / 2. Yes, I trust this folder。想说别的，先按 Esc 退出这个提示。",
+      status: 409, message: "这里要选一项：1. No, exit / 2. Yes, I trust this folder。想说别的，先点“取消”。",
     });
     expect(inputs).toEqual([]);
   });
@@ -79,8 +80,36 @@ describe("answering a blocked terminal", () => {
     expect(inputs).toEqual(["stop that"]);
   });
 
-  it("gives a blocked terminal's options with its screen, and none otherwise", async () => {
-    expect((await terminalShowing(TRUST).host.readDetail("herdr:win32:t1"))?.choices).toEqual(["No, exit", "Yes, I trust this folder"]);
-    expect(await terminalShowing(TRUST, "idle").host.readDetail("herdr:win32:t1")).not.toHaveProperty("choices");
+  it("gives the options of a prompt or an open menu with the screen, without the row that takes typed text", async () => {
+    const choices = async (screen: string, attention?: ExternalAgentRecord["attention"]) => (await terminalShowing(screen, attention).host.readDetail("herdr:win32:t1"))?.choices;
+    expect(await choices(TRUST)).toEqual(["No, exit", "Yes, I trust this folder"]);
+    expect(await choices(QUESTION)).toEqual(["1. Apple", "2. Banana"]);
+    expect(await choices(TRUST, "idle")).toEqual(["No, exit", "Yes, I trust this folder"]);
+    for (const attention of ["working", "finished"] as const) expect(await choices(TRUST, attention)).toBeUndefined();
+    expect(await choices("● Steps:\n\n  1. Press enter\n  2. Press esc\n\n────\n❯ \n────\n  ~/repo (main)\n  ? for shortcuts", "idle")).toBeUndefined();
   });
+
+  it("picks from a menu left open in an idle terminal", async () => {
+    const { inputs, answer } = terminalShowing(TRUST, "idle");
+    await answer("Yes, I trust this folder");
+    await expect(answer("hello")).rejects.toMatchObject({ status: 409 });
+    expect(inputs).toEqual([["Down", "Enter"]]);
+  });
+});
+
+it("reads a Claude terminal's subagents, one subagent's steps and an image from the session it runs", async () => {
+  const steps = (summary: string) => [{ index: 0, role: "user" as const, summary }];
+  const subagents = [{ id: "a1", title: "Check", state: "running" as const, startedAt: "2026-12-26T01:00:00Z" }];
+  const readImage = vi.fn(async () => ({ bytes: Buffer.from([1]), mimeType: "image/png" }));
+  const { host } = terminalShowing("", "idle", "claude", {
+    correlateTerminal: async () => ({ program: "claude", sessionId: "s1", steps: steps("parent"), subagents }),
+    readSubagentSteps: async (sessionId, id) => (sessionId === "s1" && id === "a1" ? steps("child") : undefined),
+    readImage,
+  });
+  const id = "herdr:win32:t1";
+  expect(await host.readDetail(id)).toMatchObject({ subagents, steps: steps("parent") });
+  expect(await host.readDetail(id, "a1")).toMatchObject({ subagents, steps: steps("child") });
+  expect(await host.readDetail(id, "gone")).toBeNull();
+  await host.readImage!(id, "5-0", "a1");
+  expect(readImage).toHaveBeenCalledWith(expect.objectContaining({ program: "claude", sessionId: "s1" }), "5-0", "a1");
 });

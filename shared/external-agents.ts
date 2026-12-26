@@ -16,15 +16,18 @@ export type ExternalAgentAttention =
   | "finished"
   | "error";
 
-export interface ExternalAgentSubtask {
+/** A background subagent of a Claude session. `startedAt`/`endedAt` are ISO times; one resumed after it ended has no `endedAt`. */
+export interface ExternalSubagent {
   id: string;
-  state: string;
-  title?: string;
-  message?: string;
+  title: string;
+  state: "running" | "done" | "failed";
+  startedAt: string;
+  endedAt?: string;
 }
 
 export interface ExternalAgentToolCall {
   name: string;
+  /** What the call is for, on one line: its description, else its command. */
   detail?: string;
   filePath?: string;
   startLine?: number;
@@ -39,6 +42,8 @@ export interface ExternalAgentStep {
   thinking?: string;
   toolName?: string;
   toolCalls?: ReadonlyArray<ExternalAgentToolCall>;
+  /** Opaque refs of the step's images, in order; `GET /api/external-agents/:id/image?ref=` returns one. Never image data. */
+  images?: string[];
   timestamp?: string;
 }
 
@@ -68,7 +73,6 @@ export interface ExternalAgentRecord {
   turn?: number;
   seenTurn?: number;
   unreadDone?: boolean;
-  subtasks?: ExternalAgentSubtask[];
   costUsd?: number;
   tokensUsed?: number;
   updatedAt: string;
@@ -83,8 +87,10 @@ export interface ExternalAgentDetail {
   agent: ExternalAgentRecord;
   screenText?: string;
   screenComplete?: boolean;
-  /** What a blocked terminal's prompt offers, as its screen words it; `send` with `force` and one of these picks it. */
+  /** What a prompt or an open menu offers, as the screen words it; `send` with `force` and one of these picks it. */
   choices?: string[];
+  /** The latest batch of a Claude session's background subagents; absent when it never had one. `/screen?subagent=<id>` reads one's steps. */
+  subagents?: ExternalSubagent[];
   steps?: ExternalAgentStep[];
 }
 

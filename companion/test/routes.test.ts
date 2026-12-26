@@ -188,6 +188,7 @@ describe("what the app may do", () => {
     ["POST", "/api/external-agents/spawn"],
     ["GET", "/api/external-agents/herdr%3Awsl%3At2z"],
     ["GET", "/api/external-agents/herdr:wsl:t2z/screen"],
+    ["GET", "/api/external-agents/herdr:wsl:t2z/image"],
     ["GET", "/api/external-agents/herdr%3Awsl%3At2z/pty-stream"],
     ["GET", "/api/external-agents/spaces"],
     ["POST", "/api/external-agents/spaces"],

@@ -1,8 +1,21 @@
 import { open, stat } from "node:fs/promises";
 
-export interface JsonlParse<T> { value: T; lines: number }
+/** What a file held up to `offset` bytes, where the next text starts. */
+export interface JsonlParse<T> { value: T; lines: number; offset: number }
 
-interface Entry<T> extends JsonlParse<T> { ino: number; size: number; mtimeMs: number; offset: number; shown: T }
+interface Entry<T> extends JsonlParse<T> { ino: number; size: number; mtimeMs: number; shown: T }
+
+/** The JSON rows of `text`, each with its line number and the byte it starts at in the file. */
+export function* jsonlRows(text: string, from: { lines: number; offset: number } = { lines: 0, offset: 0 }) {
+  let { lines: line, offset } = from;
+  for (const raw of text.split("\n")) {
+    let entry: Record<string, unknown> | undefined;
+    try { entry = raw.trim() ? JSON.parse(raw) as Record<string, unknown> : undefined; } catch { /* a line cut short or not JSON */ }
+    if (entry && typeof entry === "object") yield { entry, line, offset };
+    line++;
+    offset += Buffer.byteLength(raw) + 1;
+  }
+}
 
 export function appendedJsonl<T>(parse: (text: string, previous?: JsonlParse<T>) => T, max = 16) {
   const entries = new Map<string, Entry<T>>();
@@ -29,11 +42,11 @@ export function appendedJsonl<T>(parse: (text: string, previous?: JsonlParse<T>)
         await handle.close();
       }
       const end = text.lastIndexOf(0x0a) + 1;
-      const previous = entry && { value: entry.value, lines: entry.lines };
+      const previous = entry && { value: entry.value, lines: entry.lines, offset: from };
       const complete = text.subarray(0, end).toString("utf8");
-      const committed = end > 0 || !previous ? { value: parse(complete, previous), lines: (previous?.lines ?? 0) + countLines(text, end) } : previous;
+      const committed = end > 0 || !previous ? { value: parse(complete, previous), lines: (previous?.lines ?? 0) + countLines(text, end), offset: from + end } : previous;
       const rest = text.subarray(end).toString("utf8");
-      entry = { ...committed, ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, offset: from + end, shown: rest.trim() ? parse(rest, committed) : committed.value };
+      entry = { ...committed, ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, shown: rest.trim() ? parse(rest, committed) : committed.value };
     }
     entries.set(path, entry);
     if (entries.size > max) entries.delete(entries.keys().next().value!);

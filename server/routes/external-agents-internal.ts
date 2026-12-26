@@ -159,6 +159,7 @@ export function createExternalAgentsInternalRoutes(deps: ExternalAgentsInternalD
         while (rawLines.length > 0 && !rawLines[rawLines.length - 1]!.trim()) rawLines.pop();
         const screenSlice = rawLines.slice(-maxLines).join("\n").trim();
         const recentSteps = (detail.steps ?? [])
+          .filter((s) => s.summary)
           .slice(-10)
           .map((s) => {
             const label = s.toolName ? `${s.role}:${s.toolName}` : s.role;

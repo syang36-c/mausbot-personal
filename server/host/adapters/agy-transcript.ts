@@ -1,6 +1,7 @@
 /** Transcript parsing, tool-call metadata extraction, and tail/annotation state signals for Desktop Antigravity. */
 import type { ExternalAgentStep, ExternalAgentToolCall } from "../../../shared/external-agents.ts";
-import type { JsonlParse } from "./appended-jsonl.ts";
+import { jsonlRows, type JsonlParse } from "./appended-jsonl.ts";
+import { imageRefs } from "./transcript-images.ts";
 
 interface RawTranscriptLine {
   step_index?: number;
@@ -12,6 +13,7 @@ interface RawTranscriptLine {
   input_tokens?: number;
   output_tokens?: number;
   tool_calls?: Array<{ name?: string; args?: Record<string, unknown> }>;
+  media?: Array<{ mime_type?: string; uri?: string }>;
 }
 
 export interface AgyToolCallSummaryInfo {
@@ -112,7 +114,7 @@ function asFiniteNumber(value: unknown): number | undefined {
   return undefined;
 }
 
-function oneLine(value: unknown, maxLen = 90): string | undefined {
+export function oneLine(value: unknown, maxLen = 90): string | undefined {
   if (typeof value !== "string") return undefined;
   const cleaned = value.replace(/\s+/g, " ").trim();
   if (!cleaned) return undefined;
@@ -234,24 +236,15 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
   let totalTokens = previous?.value.tokensUsed ?? 0;
   let hasTokens = previous?.value.tokensUsed !== undefined;
 
-  const lines = raw.split(/\r?\n/);
-  for (let at = 0; at < lines.length; at++) {
-    const idx = at + (previous?.lines ?? 0);
-    const line = lines[at]!.trim();
-    if (!line) continue;
-    let entry: RawTranscriptLine;
-    try {
-      entry = JSON.parse(line) as RawTranscriptLine;
-    } catch {
-      continue;
-    }
+  for (const row of jsonlRows(raw, previous)) {
+    const entry = row.entry as RawTranscriptLine;
 
     if (typeof entry.input_tokens === "number" || typeof entry.output_tokens === "number") {
       totalTokens += (entry.input_tokens ?? 0) + (entry.output_tokens ?? 0);
       hasTokens = true;
     }
 
-    const stepIndex = typeof entry.step_index === "number" ? entry.step_index : idx;
+    const stepIndex = typeof entry.step_index === "number" ? entry.step_index : row.line;
     const toolCalls: ExternalAgentToolCall[] = [];
     for (const call of entry.tool_calls ?? []) {
       if (typeof call.name !== "string" || !call.name) continue;
@@ -277,14 +270,17 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
     const cleanedContent = cleanHarnessStepText(entry.content, role);
     const content = cleanedContent.length > 0 ? cleanedContent : undefined;
     const thinking = typeof entry.thinking === "string" && entry.thinking.trim().length > 0 ? entry.thinking : undefined;
-    if (!content && !thinking && !toolName) continue;
-    if (role === "system" && !content) continue;
-    if (role === "tool" && content === "OK" && !toolName) continue;
+    const media = imageRefs(row.offset)(entry.media);
+    if (!media.images) {
+      if (!content && !thinking && !toolName) continue;
+      if (role === "system" && !content) continue;
+      if (role === "tool" && content === "OK" && !toolName) continue;
+    }
 
     const fallbackSummary = toolName ? `Tool: ${toolName}` : `${role} step #${stepIndex}`;
     const summary = toolName && !content
       ? `Tool call: ${toolName}`
-      : summarizeStepText(content ?? thinking, fallbackSummary);
+      : summarizeStepText(content ?? thinking, media.images ? "" : fallbackSummary);
 
     steps.push({
       index: stepIndex,
@@ -294,6 +290,7 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
       thinking,
       toolName,
       ...(toolCalls.length > 0 ? { toolCalls } : {}),
+      ...media,
       timestamp: typeof entry.created_at === "string" ? entry.created_at : undefined,
     });
   }

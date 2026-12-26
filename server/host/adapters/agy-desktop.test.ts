@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,6 +106,28 @@ afterAll(async () => {
   for (const dir of tempDirs) await removeTempDir(dir);
 });
 
+it("reads the images of an Antigravity conversation only from its own folder", async () => {
+  const agyDataDir = mkdtempSync(join(tmpdir(), "omb-agy-images-"));
+  tempDirs.push(agyDataDir);
+  const own = join(agyDataDir, "brain", "conv-1"), logs = join(own, ".system_generated", "logs"), other = join(agyDataDir, "brain", "conv-2");
+  mkdirSync(logs, { recursive: true });
+  mkdirSync(other, { recursive: true });
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  for (const path of [join(own, "a b.png"), join(own, "c.png"), join(other, "x.png")]) writeFileSync(path, png);
+  symlinkSync(join(other, "x.png"), join(own, "link.png"));
+  const row = (content: string, ...uris: string[]) => JSON.stringify({ source: "MODEL", type: "GENERIC", content, media: uris.map((uri) => ({ mime_type: "image/png", uri })) }) + "\n";
+  writeFileSync(join(logs, "transcript.jsonl"),
+    JSON.stringify({ source: "USER_EXPLICIT", type: "USER_INPUT", content: "看", media: [{ mime_type: "image/png", uri: "C:/Users/me/.gemini/antigravity/brain/conv-1/c.png" }, { mime_type: "application/pdf", uri: "/x.pdf" }] }) + "\n"
+    + row("OK", `file://${own}/a%20b.png`)
+    + row("bad", `${other}/x.png`, `${own}/../conv-2/x.png`, `${own}/link.png`, `${own}/gone.png`));
+  const adapter = createAgyDesktopAdapter({ platform: "linux", agyDataDir, wslCliDataDir: "" });
+  const { steps } = await adapter.readSteps("conv-1");
+  expect(steps.map((step) => [step.role, step.images?.length ?? 0])).toEqual([["user", 1], ["tool", 1], ["tool", 4]]);
+  const got = await Promise.all(steps.flatMap((step) => step.images ?? []).map((ref) => adapter.readImage("conv-1", ref)));
+  expect(got.map((image) => image?.mimeType)).toEqual(["image/png", "image/png", undefined, undefined, undefined, undefined]);
+  expect(await adapter.readImage("conv-2", steps[0]!.images![0]!)).toBeUndefined();
+});
+
 describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
   it("continues a transcript from an earlier parse exactly as a whole parse reads it", () => {
     const lines = [
@@ -119,7 +141,7 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
     for (let cut = 0; cut <= lines.length; cut++) {
       const head = lines.slice(0, cut).join("\n") + (cut ? "\n" : "");
       const tail = lines.slice(cut).join("\n") + "\n";
-      expect(parseAgyTranscriptJsonl(tail, { value: parseAgyTranscriptJsonl(head), lines: cut })).toEqual(whole);
+      expect(parseAgyTranscriptJsonl(tail, { value: parseAgyTranscriptJsonl(head), lines: cut, offset: Buffer.byteLength(head) })).toEqual(whole);
     }
   });
 

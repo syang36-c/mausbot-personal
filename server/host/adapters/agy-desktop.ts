@@ -2,9 +2,9 @@
 // `brain/<id>/.system_generated/logs/transcript.jsonl`) and WSL Antigravity CLI (`~/.gemini/antigravity-cli`) trajectories.
 import { execFile as execFileCb } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { open as openFile, readdir, readFile, readlink, stat as statAsync } from "node:fs/promises";
+import { open as openFile, readdir, readFile, readlink, realpath, stat as statAsync } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, posix, win32 } from "node:path";
+import { basename, dirname, join, posix, sep, win32 } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import type {
@@ -32,6 +32,7 @@ import {
 } from "./agy-transcript.ts";
 import { readAgySwarm } from "./agy-swarm.ts";
 import { appendedJsonl } from "./appended-jsonl.ts";
+import { MAX_IMAGE_BYTES, readTranscriptImage, type TranscriptImageFile } from "./transcript-images.ts";
 import { wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
 
 export {
@@ -106,6 +107,8 @@ export interface AgyDesktopAdapter {
   getConversation(idOrConvId: string): Promise<ExternalAgentRecord | null>;
   getDetail(idOrConvId: string): Promise<ExternalAgentDetail | null>;
   readSteps(idOrConvId: string, source?: "desktop" | "wsl-cli"): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number }>;
+  /** The image a ref of this conversation's own steps names. */
+  readImage(idOrConvId: string, ref: string, source?: "desktop" | "wsl-cli"): Promise<TranscriptImageFile | undefined>;
   correlateWslCliSession(hint?: AgyCliCorrelationHint): Promise<AgyCliCorrelationMatch | null>;
   createConversation(input: AgyCreateConversationInput): Promise<ExternalAgentSpawnResult>;
   sendMessage(idOrConvId: string, text: string, options?: { title?: string }): Promise<ExternalAgentSendResult>;
@@ -262,6 +265,17 @@ export function toAgyAgentRecord(
 }
 
 interface SubagentTreeFingerprint { exists: boolean; maxMtimeMs: number; hasSwarm: boolean }
+
+/** Security: a transcript may name any path; only a file that resolves inside the conversation's own folder is read. */
+async function readConversationFile(folder: string, uri: string): Promise<Buffer | undefined> {
+  const path = (decodeFileUriToPath(uri) ?? uri).replace(/\\/g, "/");
+  const own = `/brain/${basename(folder)}/`;
+  const at = path.indexOf(own);
+  if (at < 0) return undefined;
+  const [root, file] = await Promise.all([realpath(folder), realpath(join(folder, path.slice(at + own.length)))]);
+  if (!file.startsWith(root + sep) || (await statAsync(file)).size > MAX_IMAGE_BYTES) return undefined;
+  return readFile(file);
+}
 
 export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDesktopAdapter {
   const platform = deps.platform ?? process.platform;
@@ -479,6 +493,14 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
       const { steps, tokensUsed } = await transcripts.read(transcriptPath);
       return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}) };
     } catch { return { steps: [] }; }
+  }
+
+  async function readImage(idOrConvId: string, ref: string, source: "desktop" | "wsl-cli" = "desktop"): Promise<TranscriptImageFile | undefined> {
+    const root = source === "wsl-cli" ? await wslCliDataDir() : agyDataDir;
+    const { steps } = await readTranscriptFromRoot(root, idOrConvId);
+    if (!steps.some((step) => step.images?.includes(ref))) return undefined;
+    const folder = join(root, "brain", stripAgyPrefix(idOrConvId));
+    return readTranscriptImage(join(folder, ".system_generated", "logs", "transcript.jsonl"), ref, (uri) => readConversationFile(folder, uri));
   }
 
   async function readSteps(idOrConvId: string, source: "desktop" | "wsl-cli" = "desktop"): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number }> {
@@ -997,5 +1019,5 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     return readAgySwarm(agyDataDir, id, runningAmong);
   }
 
-  return { discoverHub, listAgents, readSwarm, getConversation, getDetail, readSteps, correlateWslCliSession, createConversation, sendMessage, interrupt, invalidateCache, close };
+  return { discoverHub, listAgents, readSwarm, getConversation, getDetail, readSteps, readImage, correlateWslCliSession, createConversation, sendMessage, interrupt, invalidateCache, close };
 }

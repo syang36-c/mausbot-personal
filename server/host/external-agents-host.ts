@@ -15,7 +15,7 @@ import {
   type ExternalAgentTemplateInfo, type ExternalAgentTargetBinding, type ExternalAgentUpdatedEvent,
   type ExternalDesktopProvidersConfig, type AgySwarmSnapshot,
 } from "../../shared/external-agents.ts";
-import { extractBlockedPrompt } from "../../shared/prompt-options.ts";
+import { extractBlockedPrompt, extractOpenMenu, type ExternalAgentPromptOption } from "../../shared/prompt-options.ts";
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
@@ -26,6 +26,15 @@ import {
 import { createHerdrClient, HerdrRpcError, type HerdrClient } from "./herdr-client.ts";
 import { stageClipboardPasteImage } from "./herdr-fs-resolve.ts";
 import { createHerdrWorkspaceHost, type HerdrWorkspaceHost } from "./herdr-workspace.ts";
+
+/** The row of a question that takes typed text. */
+const TYPING_ROW_RE = /\btype something\b/i;
+
+/** The options on a terminal's screen: a prompt it waits on, or a menu left open while it is not working. */
+function optionsShown({ attention }: ExternalAgentRecord, screenText = ""): ExternalAgentPromptOption[] {
+  if (attention === "blocked") return extractBlockedPrompt(screenText).options;
+  return attention === "working" || attention === "finished" ? [] : extractOpenMenu(screenText);
+}
 
 export interface AdoptedBindingEntry {
   botId: string;
@@ -44,7 +53,7 @@ export interface ExternalAgentsHostDeps {
   onBroadcast?: (event: ExternalAgentUpdatedEvent) => void;
 }
 
-export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markSeen">, Omit<AttachedAgentBridge, "markSeen"> {
+export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markSeen">, Omit<AttachedAgentBridge, "markSeen" | "readDetail"> {
   markSeen(id: string, req?: number | ExternalAgentSeenRequest): Promise<{ ok: boolean }>;
   getProviders(): Promise<{ providers: ExternalDesktopProvidersConfig }>;
   updateProviders(patch: Partial<ExternalDesktopProvidersConfig>): Promise<{ ok: boolean; providers: ExternalDesktopProvidersConfig }>;
@@ -592,7 +601,22 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return agy.readSwarm(id).catch(() => null);
   };
 
-  const readDetail = async (id: string): Promise<ExternalAgentDetail | null> => {
+  const readDetail = async (id: string, subagentId?: string): Promise<ExternalAgentDetail | null> => {
+    const detail = await readOwnDetail(id);
+    if (!detail || subagentId === undefined) return detail;
+    const { program, sessionId, cwd } = detail.agent;
+    const steps = program === "claude" && sessionId ? await sessions.readSubagentSteps(sessionId, subagentId, cwd) : undefined;
+    return steps ? { ...detail, steps } : null;
+  };
+
+  const readImage = async (id: string, ref: string, subagentId?: string) => {
+    const agent = (await readOwnDetail(id))?.agent;
+    if (!agent?.sessionId) return undefined;
+    if (agent.program === "claude" || agent.program === "codex") return sessions.readImage(agent, ref, subagentId);
+    return subagentId === undefined ? agy.readImage(agent.sessionId, ref, agent.source === "agy-desktop" ? "desktop" : "wsl-cli") : undefined;
+  };
+
+  const readOwnDetail = async (id: string): Promise<ExternalAgentDetail | null> => {
     if (!enabled) return null;
     await ensureStarted();
 
@@ -610,6 +634,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     if (!herdrDetail) return null;
     let agent = withAdoptionAndSeen(herdrDetail.agent);
     let steps = herdrDetail.steps;
+    let subagents: ExternalAgentDetail["subagents"];
 
     if (agent.program === "claude" && (agent.attention === "idle" || agent.attention === "done" || agent.attention === "working")
       && herdrDetail.screenText && bestEffortClaudeCompaction(herdrDetail.screenText)) {
@@ -623,6 +648,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
           cwd: agent.cwd,
           program: agent.program,
           steps: true,
+          ended: agent.attention === "finished",
         })
         .catch(() => null);
       if (match) {
@@ -633,6 +659,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
           ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
         });
         if (match.steps?.length) steps = match.steps;
+        subagents = match.subagents;
       }
     } else if (agent.program === "antigravity" && agent.machine === "wsl") {
       const now = Date.now();
@@ -674,12 +701,13 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       }
     }
 
-    const choices = agent.attention === "blocked" ? extractBlockedPrompt(herdrDetail.screenText ?? "").options.map((option) => option.label) : [];
+    const choices = optionsShown(agent, herdrDetail.screenText).map((option) => option.label).filter((label) => !TYPING_ROW_RE.test(label));
     return {
       ...herdrDetail,
       agent,
       ...(choices.length ? { choices } : {}),
       ...(steps ? { steps } : {}),
+      ...(subagents ? { subagents } : {}),
     };
   };
 
@@ -716,18 +744,18 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   /** A cursor menu ignores typed text, and the Enter after it confirms the highlighted row. Null leaves `text` to be typed. */
   const pickPromptOption = async (id: string, text: string): Promise<ExternalAgentSendResult | null> => {
     const detail = await herdr.getDetail(id);
-    if (detail?.agent.attention !== "blocked") return null;
-    if (detail.screenText === undefined) throw conflict("读不到这个终端的屏幕，没有发送，请再试一次。");
-    const { options } = extractBlockedPrompt(detail.screenText);
+    if (!detail) return null;
+    if (detail.agent.attention === "blocked" && detail.screenText === undefined) throw conflict("读不到这个终端的屏幕，没有发送，请再试一次。");
+    const options = optionsShown(detail.agent, detail.screenText);
     const wanted = optionKey(text);
     const picked = options.find((option) => optionKey(option.label) === wanted) ?? options[Number(wanted) - 1];
     if (picked?.action.type === "keys") return herdr.sendKeys(id, picked.action.keys);
     if (picked?.action.type === "send") return herdr.send(id, { text: picked.action.text, force: true });
     if (!options.some((option) => option.action.type === "keys")) return null;
-    const typing = options.find((option) => /\btype something\b/i.test(option.label));
+    const typing = options.find((option) => TYPING_ROW_RE.test(option.label));
     if (typing?.action.type !== "keys") {
       const listed = options.map((option, index) => (/^\d/.test(option.label) ? option.label : `${index + 1}. ${option.label}`));
-      throw conflict(`这里要选一项：${listed.join(" / ")}。想说别的，先按 Esc 退出这个提示。`);
+      throw conflict(`这里要选一项：${listed.join(" / ")}。想说别的，先点“取消”。`);
     }
     const toTypingRow = typing.action.keys.slice(0, -1);
     if (toTypingRow.length) await herdr.sendKeys(id, toTypingRow);
@@ -982,6 +1010,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     },
     list,
     readDetail,
+    readImage,
     readSwarm,
     getProviders,
     updateProviders,

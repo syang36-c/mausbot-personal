@@ -17,6 +17,8 @@ import { removeTempDir } from "../../testing/cleanup.ts";
 import {
   claudeProjectSlug,
   createClaudeCodexSessionsAdapter,
+  guessCodexCommand,
+  latestSubagents,
   parseClaudeJobTimeline,
   parseClaudeTranscriptJsonl,
   parseCodexCliPathFromToml,
@@ -45,6 +47,8 @@ describe("Claude and Codex JSONL parsers", () => {
       JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", content: "ok done" }] } }),
       JSON.stringify({ type: "assistant", cwd: "/other", message: { content: "second reply" } }),
       JSON.stringify({ type: "cost-state", totalCostUSD: 2 }),
+      JSON.stringify({ type: "user", message: { content: [{ type: "text", text: "看图" }, { type: "image", source: { type: "base64", data: "AA==" } }] } }),
+      JSON.stringify({ type: "user", timestamp: "2026-12-26T01:00:00Z", toolUseResult: { status: "async_launched", agentId: "a1", description: "d" }, message: { content: "launched" } }),
     ];
     const codex = [
       JSON.stringify({ type: "session_meta", payload: { cwd: "/w" } }),
@@ -52,6 +56,7 @@ describe("Claude and Codex JSONL parsers", () => {
       JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: 10 } } } }),
       JSON.stringify({ type: "response_item", payload: { type: "reasoning", summary: [{ text: "think" }] } }),
       JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "shell", arguments: "{}" } }),
+      JSON.stringify({ type: "response_item", payload: { type: "function_call_output", output: [{ type: "input_text", text: "图" }, { type: "input_image", image_url: "data:image/png;base64,AA==" }] } }),
       JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: 30 } } } }),
     ];
     const parsers = [[claude, parseClaudeTranscriptJsonl], [codex, parseCodexRolloutJsonl]] as const;
@@ -60,7 +65,7 @@ describe("Claude and Codex JSONL parsers", () => {
       for (let cut = 0; cut <= lines.length; cut++) {
         const head = lines.slice(0, cut).join("\n") + (cut ? "\n" : "");
         const tail = lines.slice(cut).join("\n") + "\n";
-        expect(parse(tail, { value: parse(head), lines: cut })).toEqual(whole);
+        expect(parse(tail, { value: parse(head), lines: cut, offset: Buffer.byteLength(head) })).toEqual(whole);
       }
     }
   });
@@ -117,6 +122,83 @@ describe("Claude and Codex JSONL parsers", () => {
     ];
     expect(parseClaudeTranscriptJsonl(rows.map(row => JSON.stringify(row)).join("\n")).steps.map(step => step.content))
       .toEqual(["/compact keep <notes>\nonly", partial, command]);
+  });
+
+  it("shows what the person sends while Claude works, and neither task notices nor harness rows as theirs", () => {
+    const queued = (attachment: object) => ({ type: "attachment", timestamp: "2026-12-26T01:00:00Z", attachment: { type: "queued_command", commandMode: "prompt", ...attachment } });
+    const rows = [
+      queued({ prompt: "stop after this", origin: { kind: "human" } }),
+      queued({ prompt: [{ type: "text", text: "like this" }, { type: "text", text: "and that" }] }),
+      queued({ prompt: "from another session", isMeta: true }),
+      queued({ commandMode: "task-notification", prompt: "<task-notification>\n<task-id>a1</task-id>\n</task-notification>" }),
+      { type: "attachment", attachment: { type: "file", content: "x" } },
+      { type: "user", isMeta: true, message: { content: [{ type: "text", text: "Base directory for this skill: /s" }] } },
+      { type: "user", isMeta: true, message: { content: [{ type: "text", text: "[Image: source: /tmp/a.png]" }] } },
+      { type: "user", message: { content: [{ type: "text", text: "see" }, { type: "text", text: "[Image: source: /tmp/a.png]" }] } },
+    ];
+    const { steps } = parseClaudeTranscriptJsonl(rows.map(row => JSON.stringify(row)).join("\n"));
+    expect(steps.map(step => [step.index, step.role, step.content])).toEqual([
+      [0, "user", "stop after this"], [1, "user", "like this\nand that"], [2, "user", "see"],
+    ]);
+    expect(steps[0]).toMatchObject({ summary: "stop after this", timestamp: "2026-12-26T01:00:00Z" });
+  });
+
+  it("says what each Claude tool call does, and keeps a result's place when it is empty", () => {
+    const use = (name: string, input: object) => ({ type: "tool_use", name, input });
+    const { steps } = parseClaudeTranscriptJsonl([
+      { type: "assistant", message: { content: [
+        use("Bash", { command: "cd /repo && pnpm test\n--run", description: "Run the tests" }),
+        use("Bash", { command: "cd '/my repo'; git status\n  --short" }),
+        use("Agent", { description: "Check sign-in", prompt: "long" }),
+        use("Read", { file_path: "/repo/a.ts", offset: 10, limit: 5 }),
+        use("Poll", {}),
+      ] } },
+      { type: "user", message: { content: [{ type: "tool_result", content: "" }, { type: "tool_result", is_error: true, content: "Exit code 2\nboom" }] } },
+      { type: "user", message: { content: [{ type: "tool_result", content: "Exit code 2 is what grep gives" }] } },
+    ].map(row => JSON.stringify(row)).join("\n"));
+    expect(steps[0]!.toolCalls).toEqual([
+      { name: "Bash", detail: "Run the tests" }, { name: "Bash", detail: "git status --short" }, { name: "Agent", detail: "Check sign-in" },
+      { name: "Read", filePath: "/repo/a.ts", startLine: 10, endLine: 14 }, { name: "Poll" },
+    ]);
+    expect(steps.slice(1).map(step => [step.role, step.content])).toEqual([
+      ["tool", undefined], ["tool", "Command exited with code 2\nboom"], ["tool", "Exit code 2 is what grep gives"],
+    ]);
+  });
+
+  it("guesses the shell command in a Codex script, and shows the script's first line when it has none", () => {
+    expect(guessCodexCommand('const r = await tools.exec_command({cmd:"rg \\"a b\\" src", workdir: d});')).toBe('rg "a b" src');
+    expect(guessCodexCommand("await tools.exec_command({ cmd: `git log\n -3` })")).toBe("git log\n -3");
+    expect(guessCodexCommand("text(await tools.web__run(q));\nmore")).toBe("text(await tools.web__run(q));");
+    expect(guessCodexCommand('tools.exec_command({cmd:"unclosed')).toBe('tools.exec_command({cmd:"unclosed');
+    expect(guessCodexCommand("")).toBe("");
+  });
+
+  it("tells running, done and unfinished subagents of the latest batch apart", () => {
+    const at = (minute: number) => new Date(Date.UTC(2026, 11, 26, 1, minute)).toISOString();
+    const launch = (id: string, minute: number) => ({ type: "user", timestamp: at(minute), toolUseResult: { status: "async_launched", agentId: id, description: `Job ${id}` }, message: { content: [] } });
+    const resume = (id: string, minute: number) => ({ type: "user", timestamp: at(minute), toolUseResult: { success: true, resumedAgentId: id }, message: { content: [] } });
+    const end = (id: string, minute: number, status: string) => ({ type: "queue-operation", operation: "enqueue", timestamp: at(minute), content: `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>x</summary>\n</task-notification>` });
+    const of = (rows: object[], aliveSince?: number) => latestSubagents(parseClaudeTranscriptJsonl(rows.map(row => JSON.stringify(row)).join("\n")).subagentEvents, aliveSince);
+    const states = (rows: object[], aliveSince?: number) => of(rows, aliveSince)?.map(({ id, state }) => `${id} ${state}`);
+
+    const old = [launch("old", 0), end("old", 1, "completed")];
+    const batch = [...old, launch("a", 2), launch("b", 3), end("c", 5, "killed"), launch("c", 4), end("b", 6, "completed"), end("shell1", 6, "failed")];
+    expect(of(batch)).toEqual([
+      { id: "a", title: "Job a", state: "running", startedAt: at(2) },
+      { id: "b", title: "Job b", state: "done", startedAt: at(3), endedAt: at(6) },
+      { id: "c", title: "Job c", state: "failed", startedAt: at(4), endedAt: at(5) },
+    ]);
+    expect(states([...batch, resume("b", 7)])).toEqual(["a running", "c failed", "b running"]);
+    expect(states([...batch, end("a", 8, "completed"), launch("d", 9)])).toEqual(["d running"]);
+    expect(states(batch, Date.parse(at(30)))).toEqual(["a failed", "b done", "c failed"]);
+    expect(states([...batch, launch("d", 31)], Date.parse(at(30)))).toEqual(["d running"]);
+    expect(of([end("shell1", 1, "completed")])).toBeUndefined();
+  });
+
+  it("shows a finish notice's summary without its ids and paths", () => {
+    const notice = "<task-notification>\n<task-id>a1b2</task-id>\n<tool-use-id>toolu_9</tool-use-id>\n<output-file>/tmp/a1b2.output</output-file>\n<status>completed</status>\n<summary>Agent \"Check sign-in\" finished</summary>\n<result>long report</result>\n</task-notification>";
+    const { steps } = parseClaudeTranscriptJsonl(JSON.stringify({ type: "user", message: { content: notice } }));
+    expect(steps.map(step => step.content)).toEqual(['<task-notification><summary>Agent "Check sign-in" finished</summary></task-notification>']);
   });
 
   it("parses Claude background job state.json + timeline.jsonl when project JSONL was cleaned up", () => {
@@ -185,8 +267,8 @@ describe("Claude and Codex JSONL parsers", () => {
     const parsed = parseCodexRolloutJsonl(raw);
     expect(parsed.cwd).toBe("/home/yangshuo/project/OpenMontage");
     expect(parsed.tokensUsed).toBe(9876);
-    expect(parsed.steps.map((s) => s.role)).toEqual(["user", "assistant", "tool"]);
-    expect(parsed.steps[2]?.toolName).toBe("exec_command");
+    expect(parsed.steps.map((s) => s.role)).toEqual(["user", "assistant", "assistant"]);
+    expect(parsed.steps[2]).toMatchObject({ toolName: "exec_command", toolCalls: [{ name: "exec_command", detail: "pnpm build" }] });
   });
 
   it("extracts CODEX_CLI_PATH and parses ps -eo pid=,comm=", () => {
@@ -200,6 +282,92 @@ describe("Claude and Codex JSONL parsers", () => {
 });
 
 describe("createClaudeCodexSessionsAdapter", () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 2]);
+  const base64 = (bytes: Buffer) => ({ type: "image", source: { type: "base64", media_type: "image/png", data: bytes.toString("base64") } });
+  const lines = (...rows: object[]) => rows.map(row => JSON.stringify(row) + "\n").join("");
+
+  it("gives every Claude image a ref that returns its own bytes, and nothing for any other ref", async () => {
+    const wslClaudeDir = makeTempDir("omb-claude-images-");
+    const project = join(wslClaudeDir, "projects", claudeProjectSlug("/work"));
+    mkdirSync(join(project, "session-one", "subagents"), { recursive: true });
+    const file = join(project, "session-one.jsonl");
+    writeFileSync(file, lines(
+      { type: "user", message: { content: "先看这个" } },
+      { type: "user", message: { content: [{ type: "text", text: "两张" }, base64(PNG), base64(JPEG)] } },
+    ));
+    writeFileSync(join(project, "session-two.jsonl"), lines({ type: "user", message: { content: [base64(PNG)] } }));
+    writeFileSync(join(project, "session-one", "subagents", "agent-a1.jsonl"), lines({ type: "user", message: { content: [{ type: "tool_result", content: [base64(JPEG)] }] } }));
+    const adapter = createClaudeCodexSessionsAdapter({ wslClaudeDir, winHomeDir: "" });
+    const session = { program: "claude", machine: "wsl", sessionId: "session-one", cwd: "/work" } as const;
+    await adapter.readClaudeSteps("session-one", "/work");
+    appendFileSync(file, lines(
+      { type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt: [{ type: "text", text: "加一张" }, base64(JPEG)] } },
+      { type: "user", message: { content: [{ type: "tool_result", content: [base64(PNG)] }, { type: "tool_result", content: [{ type: "text", text: "shot" }, base64(JPEG)] }] } },
+      { type: "user", message: { content: [{ type: "image", source: { type: "base64", data: Buffer.from("<svg/>").toString("base64") } }] } },
+    ));
+    const { steps } = await adapter.readClaudeSteps("session-one", "/work");
+    expect(JSON.stringify(steps)).not.toContain(PNG.toString("base64"));
+    expect(steps.map(step => [step.role, step.content, step.images?.length ?? 0])).toEqual([
+      ["user", "先看这个", 0], ["user", "两张", 2], ["user", "加一张", 1], ["tool", undefined, 1], ["tool", "shot", 1], ["user", undefined, 1],
+    ]);
+    const refs = steps.flatMap(step => step.images ?? []);
+    const got = await Promise.all(refs.map(ref => adapter.readImage(session, ref)));
+    expect(got.map(image => image && [image.mimeType, image.bytes])).toEqual([
+      ["image/png", PNG], ["image/jpeg", JPEG], ["image/jpeg", JPEG], ["image/png", PNG], ["image/jpeg", JPEG], undefined,
+    ]);
+    for (const ref of ["", "0-0", "nope", `${refs[0]}9`, "../x"]) expect(await adapter.readImage(session, ref)).toBeUndefined();
+    expect(await adapter.readImage({ ...session, sessionId: "session-two" }, refs[0]!)).toBeUndefined();
+
+    const [own] = (await adapter.readSubagentSteps("session-one", "a1", "/work"))!;
+    expect((await adapter.readImage(session, own!.images![0]!, "a1"))?.bytes).toEqual(JPEG);
+    expect(await adapter.readImage(session, own!.images![0]!)).toBeUndefined();
+    for (const id of ["a2", "../a1", ""]) expect(await adapter.readSubagentSteps("session-one", id, "/work")).toBeUndefined();
+  });
+
+  it("gives Codex images refs in the message and beside the call that returned them", async () => {
+    const wslCodexDir = makeTempDir("omb-codex-images-");
+    const day = join(wslCodexDir, "sessions", "2026", "12", "26");
+    mkdirSync(day, { recursive: true });
+    const image = (bytes: Buffer) => ({ type: "input_image", image_url: `data:image/png;base64,${bytes.toString("base64")}` });
+    const item = (payload: object) => ({ type: "response_item", payload });
+    writeFileSync(join(day, "rollout-2026-12-26T00-00-00-thread-1.jsonl"), lines(
+      item({ type: "message", role: "user", content: [{ type: "input_text", text: "<image name=[Image #1]>" }, image(PNG), { type: "input_text", text: "</image>" }, { type: "input_text", text: "看" }] }),
+      item({ type: "custom_tool_call", name: "exec", input: 'await tools.exec_command({cmd:"ls"})' }),
+      item({ type: "custom_tool_call_output", output: [{ type: "input_text", text: "Script completed" }, image(JPEG)] }),
+      item({ type: "function_call_output", output: "plain" }),
+    ));
+    const adapter = createClaudeCodexSessionsAdapter({ wslClaudeDir: "", wslCodexDir, winHomeDir: "" });
+    const { steps } = await adapter.readCodexSteps("thread-1", "wsl");
+    expect(steps.map(step => [step.role, step.content, step.toolCalls?.[0]?.detail, step.images?.length ?? 0])).toEqual([
+      ["user", "看", undefined, 1], ["assistant", undefined, "ls", 0], ["tool", undefined, undefined, 1], ["tool", undefined, undefined, 0],
+    ]);
+    const session = { program: "codex", machine: "wsl", sessionId: "thread-1" } as const;
+    expect((await adapter.readImage(session, steps[0]!.images![0]!))?.bytes).toEqual(PNG);
+    expect((await adapter.readImage(session, steps[2]!.images![0]!))?.mimeType).toBe("image/jpeg");
+  });
+
+  it("counts a session's subagents without opening their files", async () => {
+    const wslClaudeDir = makeTempDir("omb-subagents-");
+    const project = join(wslClaudeDir, "projects", claudeProjectSlug("/work"));
+    mkdirSync(join(project, "s1", "subagents"), { recursive: true });
+    mkdirSync(join(wslClaudeDir, "sessions"));
+    writeFileSync(join(wslClaudeDir, "sessions", "7.json"), JSON.stringify({ sessionId: "s1", cwd: "/work", startedAt: Date.parse("2026-12-26T01:00:00Z") }));
+    const launch = (id: string, timestamp: string) => ({ type: "user", timestamp, toolUseResult: { status: "async_launched", agentId: id, description: id }, message: { content: [] } });
+    writeFileSync(join(project, "s1.jsonl"), lines({ type: "user", message: { content: "派 32 个" } }, launch("dead", "2026-12-26T00:00:00Z"), ...Array.from({ length: 32 }, (_, n) => launch(`n${n}`, "2026-12-26T02:00:00Z"))));
+    for (let n = 0; n < 32; n++) writeFileSync(join(project, "s1", "subagents", `agent-n${n}.jsonl`), lines({ type: "user", message: { content: "go" } }));
+    const adapter = createClaudeCodexSessionsAdapter({ wslClaudeDir, winHomeDir: "" });
+    const opened = () => [...reads.opened, ...reads.files].filter(path => path.includes("/subagents/"));
+    reads.opened = []; reads.files = [];
+    const match = await adapter.correlateTerminal({ machine: "wsl", program: "claude", pid: 7, steps: true });
+    expect(match?.subagents?.map(({ state }) => state)).toEqual(Array(32).fill("running"));
+    expect(opened()).toEqual([]);
+    const ended = await adapter.correlateTerminal({ machine: "wsl", program: "claude", pid: 7, steps: true, ended: true });
+    expect(ended?.subagents?.every(({ state }) => state === "failed")).toBe(true);
+    expect((await adapter.readSubagentSteps("s1", "n3", "/work"))?.map(step => step.content)).toEqual(["go"]);
+    expect(opened()).toEqual([join(project, "s1", "subagents", "agent-n3.jsonl")]);
+  });
+
   it("keeps the compact command and queued turn across incremental Claude reads", async () => {
     const wslClaudeDir = makeTempDir("omb-compact-");
     const cwd = "/work";

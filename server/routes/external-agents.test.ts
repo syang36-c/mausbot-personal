@@ -290,6 +290,33 @@ describe("external-agents routes", () => {
     expect(await screen("5000")).toEqual(steps.slice(-200).map((step) => step.index));
   });
 
+  it("sends the 200 steps before the caller's first one, and a subagent's own steps", async () => {
+    const { base, host } = await startFixture();
+    const steps = Array.from({ length: 300 }, (_, index) => ({ index, role: "assistant" as const, summary: `step ${index}` }));
+    vi.mocked(host.readDetail).mockResolvedValue({ agent: sampleAgent, screenText: "", steps });
+    const screen = async (query: string) => {
+      const res = await fetch(`${base}/api/external-agents/${encodeURIComponent(sampleAgent.id)}/screen?${query}`);
+      return ((await res.json()) as { steps: Array<{ index: number }> }).steps.map((step) => step.index);
+    };
+    expect(await screen("before=250")).toEqual(steps.slice(50, 250).map((step) => step.index));
+    expect(await screen("before=3&limit=2")).toEqual([1, 2]);
+    expect(await screen("before=0")).toEqual([]);
+    await screen("subagent=a1&before=5");
+    expect(host.readDetail).toHaveBeenLastCalledWith(sampleAgent.id, "a1");
+  });
+
+  it("returns an image's bytes by ref, and 404 when the host has none", async () => {
+    const { base, host } = await startFixture();
+    host.readImage = vi.fn(async (_id: string, ref: string) => ref === "12-0" ? { bytes: Buffer.from([1, 2]), mimeType: "image/png" } : undefined);
+    const get = (query: string) => fetch(`${base}/api/external-agents/${encodeURIComponent(sampleAgent.id)}/image?${query}`);
+    const ok = await get("ref=12-0&subagent=a1");
+    expect([ok.status, ok.headers.get("content-type"), ok.headers.get("x-content-type-options")]).toEqual([200, "image/png", "nosniff"]);
+    expect(Buffer.from(await ok.arrayBuffer())).toEqual(Buffer.from([1, 2]));
+    expect(host.readImage).toHaveBeenLastCalledWith(sampleAgent.id, "12-0", "a1");
+    expect((await get("ref=9-9")).status).toBe(404);
+    expect((await get("")).status).toBe(404);
+  });
+
   it("preserves recent user/assistant conversation messages on initial /screen when >200 trailing tool steps follow", async () => {
     const { base, host } = await startFixture();
     const steps = [

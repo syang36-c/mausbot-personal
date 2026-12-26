@@ -9,11 +9,13 @@ import { join, posix } from "node:path";
 import { promisify } from "node:util";
 import type {
   ExternalAgentAttention, ExternalAgentDetail, ExternalAgentInterruptResult,
-  ExternalAgentMachine, ExternalAgentRecord, ExternalAgentSendResult, ExternalAgentStep,
+  ExternalAgentMachine, ExternalAgentRecord, ExternalAgentSendResult, ExternalAgentStep, ExternalAgentToolCall, ExternalSubagent,
 } from "../../../shared/external-agents.ts";
 import { windowsToWslPath, wslToWindowsPath } from "../../harness/wsl-launch.ts";
 import { cleanHarnessStepText } from "./agy-desktop.ts";
-import { appendedJsonl, type JsonlParse } from "./appended-jsonl.ts";
+import { oneLine } from "./agy-transcript.ts";
+import { appendedJsonl, jsonlRows, type JsonlParse } from "./appended-jsonl.ts";
+import { imageRefs, readTranscriptImage, type TranscriptImageFile } from "./transcript-images.ts";
 import { detectWindowsHomeOnWsl, wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
 
 const execFileAsync = promisify(execFileCb);
@@ -26,11 +28,12 @@ const TAIL_SNIFF_BYTES = 16_384;
 const PID_CACHE_TTL_MS = 4_000;
 const DEFAULT_STALE_SESSION_MS = 90_000;
 
-/** `steps`: read the whole transcript for its steps; without it only the session, cost and tokens are read, from the file's end. */
-export interface TerminalCorrelationInput { machine: ExternalAgentMachine; pid?: number; cwd?: string; program?: string; steps?: boolean; }
+/** `steps`: read the whole transcript for its steps; without it only the session, cost and tokens are read, from the file's end.
+ * `ended`: the terminal's program has exited, so nothing it started still runs. */
+export interface TerminalCorrelationInput { machine: ExternalAgentMachine; pid?: number; cwd?: string; program?: string; steps?: boolean; ended?: boolean; }
 export interface TerminalCorrelationMatch {
   program: "claude" | "codex"; sessionId: string; cwd?: string; title?: string;
-  costUsd?: number; tokensUsed?: number; steps: ExternalAgentStep[];
+  costUsd?: number; tokensUsed?: number; steps: ExternalAgentStep[]; subagents?: ExternalSubagent[];
 }
 export interface ClaudeCodexExecResult { stdout: string; stderr: string; }
 
@@ -48,7 +51,7 @@ export interface ListStandaloneOptions {
   excludePids?: ReadonlySet<number>; excludeSessionIds?: ReadonlySet<string>; maxCodexThreadsPerMachine?: number;
 }
 export interface ClaudeStepsResult {
-  steps: ExternalAgentStep[]; costUsd?: number; tokensUsed?: number; cwd?: string; mtimeMs?: number;
+  steps: ExternalAgentStep[]; costUsd?: number; tokensUsed?: number; cwd?: string; mtimeMs?: number; subagentEvents?: SubagentEvent[];
 }
 
 export interface ClaudeCodexSessionsAdapter {
@@ -58,6 +61,10 @@ export interface ClaudeCodexSessionsAdapter {
   getDetail(idOrSessionId: string): Promise<ExternalAgentDetail | null>;
   readClaudeSteps(sessionId: string, cwd?: string): Promise<ClaudeStepsResult>;
   readCodexSteps(threadId: string, machine?: ExternalAgentMachine): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string }>;
+  /** A Claude subagent's own steps, or undefined when the session has no such subagent. */
+  readSubagentSteps(sessionId: string, subagentId: string, cwd?: string): Promise<ExternalAgentStep[] | undefined>;
+  /** The image a ref of this session's own steps, or of its subagent's, names. */
+  readImage(session: Pick<ExternalAgentRecord, "program" | "machine" | "sessionId" | "cwd">, ref: string, subagentId?: string): Promise<TranscriptImageFile | undefined>;
   correlateTerminal(input: TerminalCorrelationInput): Promise<TerminalCorrelationMatch | null>;
   sendMessage(idOrSessionId: string, text: string, options?: { machine?: ExternalAgentMachine; cwd?: string }): Promise<ExternalAgentSendResult>;
   interrupt(idOrSessionId: string): Promise<ExternalAgentInterruptResult>;
@@ -154,63 +161,154 @@ function claudeLocalCommand(content: string): string {
   return name && args !== undefined ? [name, args.trim()].filter(Boolean).join(" ") : content;
 }
 
+/** `command`, else `cmd`: a shell line, or an argument list whose last part is the script. */
+function commandOf(input: Record<string, unknown>): string | undefined {
+  const command = input.command ?? input.cmd;
+  const line = Array.isArray(command) ? command.at(-1) : command;
+  return typeof line === "string" ? line.trim().replace(/^cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+)\s*(?:&&|;)\s*/, "") : undefined;
+}
+
+function toolCallOf(name: string, args: unknown): ExternalAgentToolCall {
+  const input = args && typeof args === "object" ? args as Record<string, unknown> : {};
+  const detail = oneLine(input.description, 160) ?? oneLine(commandOf(input), 160)
+    ?? oneLine(input.pattern ?? input.query ?? input.url ?? input.skill ?? input.summary, 160);
+  const filePath = input.file_path ?? input.notebook_path;
+  const { offset, limit } = input;
+  return {
+    name,
+    ...(detail ? { detail } : {}),
+    ...(typeof filePath === "string" && filePath ? { filePath } : {}),
+    ...(typeof offset === "number" ? { startLine: offset } : {}),
+    ...(typeof limit === "number" ? { endLine: (typeof offset === "number" ? offset : 1) + limit - 1 } : {}),
+  };
+}
+
+/** Codex runs its tools from a script; the shell command in it says more than the script's first line. */
+export function guessCodexCommand(script: string): string {
+  const literal = /\bcmd\s*:\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)/.exec(script)?.[1];
+  return literal ? literal.slice(1, -1).replace(/\\([\s\S])/g, (_, char: string) => (char === "n" || char === "t" ? " " : char)) : script.trim().split("\n")[0]!;
+}
+
+const NOTICE = "<task-notification>";
+const noticeField = (notice: string, field: string) => new RegExp(`<${field}>([\\s\\S]*?)</${field}>`).exec(notice)?.[1]?.trim();
+
+/** A notice that background work ended keeps its summary: its ids and file paths are for the model. */
+function withoutNoticeIds(text: string): string {
+  return text.startsWith(NOTICE) ? `${NOTICE}<summary>${noticeField(text, "summary") ?? ""}</summary></task-notification>` : text;
+}
+
+/** One start (`title` when first launched) or end of a background subagent. */
+interface SubagentEvent { id: string; at: string; title?: string; ended?: "done" | "failed" }
+
+function subagentEventOf(entry: Record<string, unknown>): SubagentEvent | undefined {
+  const at = entry.timestamp;
+  if (typeof at !== "string" || Number.isNaN(Date.parse(at))) return undefined;
+  if (entry.type === "queue-operation") {
+    if (entry.operation !== "enqueue" || typeof entry.content !== "string" || !entry.content.startsWith(NOTICE)) return undefined;
+    const id = noticeField(entry.content, "task-id"), status = noticeField(entry.content, "status");
+    return id && status ? { id, at, ended: status === "completed" ? "done" : "failed" } : undefined;
+  }
+  const result = entry.type === "user" ? entry.toolUseResult as { status?: unknown; agentId?: unknown; description?: unknown; resumedAgentId?: unknown } | undefined : undefined;
+  if (typeof result?.resumedAgentId === "string") return { id: result.resumedAgentId, at };
+  if (result?.status !== "async_launched" || typeof result.agentId !== "string") return undefined;
+  return { id: result.agentId, at, title: typeof result.description === "string" ? result.description : "" };
+}
+
+/** The subagents started since none was last running. One that never reported its end before `aliveSince`, when its Claude process started, died with the last one. */
+export function latestSubagents(events: readonly SubagentEvent[] | undefined, aliveSince = 0): ExternalSubagent[] | undefined {
+  const titles = new Map((events ?? []).flatMap((event) => (event.title === undefined ? [] : [[event.id, event.title] as const])));
+  if (!titles.size) return undefined;
+  const batch = new Map<string, ExternalSubagent>();
+  const running = new Set<string>();
+  const bury = () => {
+    for (const id of running) batch.set(id, { ...batch.get(id)!, state: "failed" });
+    running.clear();
+  };
+  let buried = false;
+  // The end of a short one can be written before its start.
+  for (const { id, at, ended } of [...events!].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    if (!buried && Date.parse(at) >= aliveSince) { bury(); buried = true; }
+    if (!ended) {
+      if (!running.size) batch.clear();
+      batch.delete(id);
+      batch.set(id, { id, title: titles.get(id) || "子代理", state: "running", startedAt: at });
+      running.add(id);
+    } else if (running.delete(id)) {
+      batch.set(id, { ...batch.get(id)!, state: ended, endedAt: at });
+    }
+  }
+  if (!buried) bury();
+  return [...batch.values()];
+}
+
 export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<ClaudeStepsResult>): ClaudeStepsResult {
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
   const metrics = { ...(previous?.value.costUsd !== undefined ? { costUsd: previous.value.costUsd } : {}), ...(previous?.value.tokensUsed !== undefined ? { tokensUsed: previous.value.tokensUsed } : {}), ...parseClaudeCostMetrics(raw) };
+  const subagentEvents: SubagentEvent[] = [...(previous?.value.subagentEvents ?? [])];
   let cwd = previous?.value.cwd;
   let stepIndex = steps.length;
 
-  for (const rawLine of raw.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    let entry: Record<string, unknown>;
-    try { entry = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
+  for (const { entry, offset } of jsonlRows(raw, previous)) {
+    const subagentEvent = subagentEventOf(entry);
+    if (subagentEvent) subagentEvents.push(subagentEvent);
     if (!cwd && typeof entry.cwd === "string" && entry.cwd) cwd = entry.cwd;
-    const type = typeof entry.type === "string" ? entry.type : "";
+    // What the person sends while Claude works is recorded only as this attachment.
+    const queued = entry.type === "attachment" ? entry.attachment as { type?: unknown; commandMode?: unknown; isMeta?: unknown; prompt?: unknown } | undefined : undefined;
+    const sentWhileWorking = queued?.type === "queued_command" && queued.commandMode === "prompt" && queued.isMeta !== true;
+    const type = sentWhileWorking ? "user" : entry.type;
     if (type !== "user" && type !== "assistant") continue;
     if (entry.isCompactSummary === true) continue;
 
     const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : undefined;
-    const rawContent = (entry.message as { content?: unknown } | undefined)?.content ?? entry.content;
+    const rawContent = sentWhileWorking ? queued.prompt : (entry.message as { content?: unknown } | undefined)?.content ?? entry.content;
     if (typeof rawContent === "string") {
       if (entry.isMeta === true && rawContent.startsWith("<local-command-caveat>")) continue;
-      const text = type === "user" && entry.rowSource === "local" ? claudeLocalCommand(rawContent) : rawContent;
+      const text = type === "user" && entry.rowSource === "local" ? claudeLocalCommand(rawContent) : type === "user" ? withoutNoticeIds(rawContent) : rawContent;
       const cleaned = cleanHarnessStepText(text, type);
       if (cleaned) steps.push({ index: stepIndex++, role: type, summary: summarizeLine(cleaned, `${type} message`), content: cleaned, timestamp });
       continue;
     }
-    if (!Array.isArray(rawContent)) continue;
+    if (!Array.isArray(rawContent) || entry.isMeta === true) continue;
 
     const texts: string[] = [];
     const thoughts: string[] = [];
-    const tools: string[] = [];
+    const toolCalls: ExternalAgentToolCall[] = [];
+    const images: string[] = [];
+    const imagesOf = imageRefs(offset);
     for (const block of rawContent as Array<Record<string, unknown>>) {
       if (!block || typeof block !== "object") continue;
       if (block.type === "text" && typeof block.text === "string") {
-        const cleaned = cleanHarnessStepText(block.text, type);
+        if (type === "user" && block.text.startsWith("[Image: source:")) continue;
+        const cleaned = cleanHarnessStepText(type === "user" ? withoutNoticeIds(block.text) : block.text, type);
         if (cleaned) texts.push(cleaned);
       } else if (block.type === "thinking" && typeof block.thinking === "string" && block.thinking.trim()) {
         thoughts.push(block.thinking);
       } else if (block.type === "tool_use" && typeof block.name === "string") {
-        tools.push(block.name);
+        toolCalls.push(toolCallOf(block.name, block.input));
       } else if (block.type === "tool_result") {
         const resText = typeof block.content === "string"
           ? block.content
           : Array.isArray(block.content)
             ? (block.content as Array<Record<string, unknown>>).map((i) => (typeof i?.text === "string" ? i.text : "")).filter(Boolean).join("\n")
             : "";
-        const cleaned = cleanHarnessStepText(resText, "tool");
-        if (cleaned) steps.push({ index: stepIndex++, role: "tool", summary: summarizeLine(cleaned, "Tool result"), content: cleaned, timestamp });
+        const said = cleanHarnessStepText(resText, "tool");
+        const cleaned = block.is_error === true ? said.replace(/^Exit code (?=\d)/, "Command exited with code ") : said;
+        steps.push({ index: stepIndex++, role: "tool", summary: summarizeLine(cleaned, ""), ...(cleaned ? { content: cleaned } : {}), ...imagesOf(block), timestamp });
+      } else {
+        images.push(...(imagesOf(block).images ?? []));
       }
     }
     const content = texts.length ? texts.join("\n") : undefined;
     const thinking = thoughts.length ? thoughts.join("\n") : undefined;
-    const toolName = tools.length ? tools.join(", ") : undefined;
-    if (!content && !thinking && !toolName) continue;
-    const summary = toolName && !content ? `Tool call: ${toolName}` : summarizeLine(content ?? thinking, `${type} step`);
-    steps.push({ index: stepIndex++, role: type, summary, content, thinking, toolName, timestamp });
+    const toolName = toolCalls.length ? toolCalls.map((call) => call.name).join(", ") : undefined;
+    if (!content && !thinking && !toolName && !images.length) continue;
+    const summary = toolName && !content ? `Tool call: ${toolName}` : summarizeLine(content ?? thinking, "");
+    steps.push({
+      index: stepIndex++, role: type, summary, content, thinking, toolName,
+      ...(toolCalls.length ? { toolCalls } : {}), ...(images.length ? { images } : {}), timestamp,
+    });
   }
-  return { steps, ...metrics, ...(cwd ? { cwd } : {}) };
+  return { steps, ...metrics, ...(cwd ? { cwd } : {}), ...(subagentEvents.length ? { subagentEvents } : {}) };
 }
 
 export function parseClaudeJobTimeline(stateRaw: string | undefined, timelineRaw: string | undefined): ClaudeStepsResult {
@@ -249,17 +347,19 @@ export function parseClaudeJobTimeline(stateRaw: string | undefined, timelineRaw
   return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(cwd ? { cwd } : {}) };
 }
 
+function codexArguments(payload: Record<string, unknown>): unknown {
+  if (typeof payload.input === "string") return { command: guessCodexCommand(payload.input) };
+  if (typeof payload.arguments !== "string") return payload.action;
+  try { return JSON.parse(payload.arguments); } catch { return undefined; }
+}
+
 export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexRollout>): CodexRollout {
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
   let tokensUsed = previous?.value.tokensUsed;
   let cwd = previous?.value.cwd;
   let stepIndex = steps.length;
 
-  for (const rawLine of raw.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    let entry: Record<string, unknown>;
-    try { entry = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
+  for (const { entry, offset } of jsonlRows(raw, previous)) {
     const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : undefined;
     const payload = entry.payload as Record<string, unknown> | undefined;
     if (!payload || typeof payload !== "object") continue;
@@ -279,16 +379,18 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
       if (payload.role === "system" || payload.role === "developer") continue;
       const role: ExternalAgentStep["role"] = payload.role === "user" ? "user" : "assistant";
       const blocks = Array.isArray(payload.content) ? (payload.content as Array<Record<string, unknown>>) : [];
-      const text = cleanHarnessStepText(blocks.map((b) => (typeof b?.text === "string" ? b.text : "")).filter(Boolean).join("\n"), role);
-      if (text) steps.push({ index: stepIndex++, role, summary: summarizeLine(text, `${role} message`), content: text, timestamp });
+      const text = cleanHarnessStepText(blocks.map((b) => (typeof b?.text === "string" ? b.text : "")).filter((t) => t && !/^<\/?image\b[^>]*>$/.test(t)).join("\n"), role);
+      const images = imageRefs(offset)(blocks);
+      if (text || images.images) steps.push({ index: stepIndex++, role, summary: summarizeLine(text, ""), ...(text ? { content: text } : {}), ...images, timestamp });
     } else if (pType === "reasoning") {
       const summaries = Array.isArray(payload.summary) ? (payload.summary as Array<Record<string, unknown>>) : [];
       const thinking = summaries.map((s) => (typeof s?.text === "string" ? s.text : "")).filter(Boolean).join("\n").trim();
       if (thinking) steps.push({ index: stepIndex++, role: "assistant", summary: summarizeLine(thinking, "Reasoning"), thinking, timestamp });
     } else if (pType === "function_call" || pType === "custom_tool_call" || pType === "local_shell_call") {
       const toolName = typeof payload.name === "string" && payload.name ? payload.name : pType === "local_shell_call" ? "shell" : "tool";
-      const content = typeof payload.arguments === "string" ? payload.arguments : typeof payload.input === "string" ? payload.input : undefined;
-      steps.push({ index: stepIndex++, role: "tool", summary: `Tool call: ${toolName}`, content, toolName, timestamp });
+      steps.push({ index: stepIndex++, role: "assistant", summary: `Tool call: ${toolName}`, toolName, toolCalls: [toolCallOf(toolName, codexArguments(payload))], timestamp });
+    } else if (pType.endsWith("_call_output")) {
+      steps.push({ index: stepIndex++, role: "tool", summary: "", ...imageRefs(offset)(payload.output), timestamp });
     }
   }
   return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(cwd ? { cwd } : {}) };
@@ -319,7 +421,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   const codexRollouts = appendedJsonl(parseCodexRolloutJsonl);
   const codexHeaderCache = new Map<string, { size: number; mtimeMs: number; cwd?: string; isGuardian?: boolean }>();
   const rolloutPathCache = new Map<string, string>();
-  const claudeMeta = new Map<string, { sessionId: string; bgId?: string; pid?: number; cwd?: string }>();
+  const claudeMeta = new Map<string, { sessionId: string; bgId?: string; pid?: number; cwd?: string; startedAt?: number }>();
 
   let cachedWslPids: { at: number; map: Map<number, string> } | null = null;
   let cachedWinCodexAlive: { at: number; alive: boolean } | null = null;
@@ -534,6 +636,30 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     return await readClaudeJobFallback(meta?.bgId ?? targetId);
   }
 
+  async function findSubagentFile(sessionId: string, subagentId: string, cwd?: string): Promise<string | undefined> {
+    if (!/^[a-zA-Z0-9]+$/.test(subagentId)) return undefined;
+    const parent = await findClaudeFile(sessionId, cwd);
+    const file = parent && join(parent.slice(0, -".jsonl".length), "subagents", `agent-${subagentId}.jsonl`);
+    return file && existsSync(file) ? file : undefined;
+  }
+
+  async function readSubagentSteps(sessionId: string, subagentId: string, cwd?: string): Promise<ExternalAgentStep[] | undefined> {
+    const file = await findSubagentFile(sessionId, subagentId, cwd);
+    return file ? (await readClaudeByPath(file)).steps : undefined;
+  }
+
+  async function readImage(
+    { program, machine, sessionId, cwd }: Pick<ExternalAgentRecord, "program" | "machine" | "sessionId" | "cwd">, ref: string, subagentId?: string,
+  ): Promise<TranscriptImageFile | undefined> {
+    if (!sessionId || (subagentId !== undefined && program !== "claude")) return undefined;
+    const file = subagentId !== undefined ? await findSubagentFile(sessionId, subagentId, cwd)
+      : program === "claude" ? await findClaudeFile(sessionId, cwd)
+        : program === "codex" ? await findCodexRollout(await codexRootFor(machine), sessionId) : undefined;
+    if (!file) return undefined;
+    const { steps } = program === "claude" ? await readClaudeByPath(file) : await readCodexByPath(file);
+    return steps.some((step) => step.images?.includes(ref)) ? readTranscriptImage(file, ref) : undefined;
+  }
+
   async function queryRawClaudeAgents(): Promise<RawClaudeAgentEntry[]> {
     try {
       const { stdout } = await runWslTool("claude", ["agents", "--json", "--all"]);
@@ -568,8 +694,9 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     return await Promise.all(filtered.map(async (item) => {
       const sessionId = (typeof item.sessionId === "string" && item.sessionId ? item.sessionId : item.id)!;
       const key = item.id ?? sessionId;
-      claudeMeta.set(key, { sessionId, bgId: item.id, pid: item.pid, cwd: item.cwd });
-      claudeMeta.set(sessionId, { sessionId, bgId: item.id, pid: item.pid, cwd: item.cwd });
+      const meta = { sessionId, bgId: item.id, pid: item.pid, cwd: item.cwd, startedAt: item.startedAt };
+      claudeMeta.set(key, meta);
+      claudeMeta.set(sessionId, meta);
 
       const transcriptPath = await findClaudeFile(sessionId, item.cwd);
       let mtimeMs: number | undefined;
@@ -842,6 +969,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
           ...(t.tokensUsed !== undefined ? { tokensUsed: t.tokensUsed } : {}),
         },
         steps: t.steps,
+        ...subagentsOf(t, base.attention === "finished" ? Date.now() : claudeMeta.get(sessionId)?.startedAt),
       };
     }
     const machine = parsed.machine ?? agent?.machine ?? "wsl";
@@ -856,6 +984,11 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     return { agent: { ...base, ...(t.tokensUsed !== undefined ? { tokensUsed: t.tokensUsed } : {}) }, steps: t.steps };
   }
 
+  function subagentsOf({ subagentEvents }: ClaudeStepsResult, aliveSince?: number): { subagents?: ExternalSubagent[] } {
+    const subagents = latestSubagents(subagentEvents, aliveSince);
+    return subagents ? { subagents } : {};
+  }
+
   async function correlateTerminal(input: TerminalCorrelationInput): Promise<TerminalCorrelationMatch | null> {
     const prog = (input.program ?? "").toLowerCase();
     const targetCwd = normalizePath(input.cwd);
@@ -868,7 +1001,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
           if (meta.sessionId) {
             if (input.steps) {
               const t = await readClaudeSteps(meta.sessionId, meta.cwd ?? input.cwd);
-              return { program: "claude", sessionId: meta.sessionId, cwd: meta.cwd ?? t.cwd ?? input.cwd, title: meta.name, ...t };
+              return { program: "claude", sessionId: meta.sessionId, cwd: meta.cwd ?? t.cwd ?? input.cwd, title: meta.name, ...t, ...subagentsOf(t, input.ended ? Date.now() : meta.startedAt) };
             }
             const file = await findClaudeFile(meta.sessionId, meta.cwd ?? input.cwd);
             const t = file ? await readClaudeSummaryByPath(file) : {};
@@ -883,8 +1016,8 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
           const stats = await Promise.all(names.map(async (n) => ({ n, full: join(slugDir, n), mtime: (await statAsync(join(slugDir, n))).mtimeMs })));
           const latest = stats.sort((a, b) => b.mtime - a.mtime)[0];
           if (latest) {
-            const t = input.steps ? await readClaudeByPath(latest.full) : { ...(await readClaudeSummaryByPath(latest.full)), steps: [] };
-            return { program: "claude", sessionId: latest.n.replace(/\.jsonl$/, ""), cwd: input.cwd, ...t };
+            const t: ClaudeStepsResult = input.steps ? await readClaudeByPath(latest.full) : { ...(await readClaudeSummaryByPath(latest.full)), steps: [] };
+            return { program: "claude", sessionId: latest.n.replace(/\.jsonl$/, ""), cwd: input.cwd, ...t, ...subagentsOf(t, input.ended ? Date.now() : undefined) };
           }
         } catch { /* ignore */ }
       }
@@ -988,6 +1121,6 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
 
   return {
     listAgents, listClaudeAgents, listCodexAgents, getDetail,
-    readClaudeSteps, readCodexSteps, correlateTerminal, sendMessage, interrupt,
+    readClaudeSteps, readCodexSteps, readSubagentSteps, readImage, correlateTerminal, sendMessage, interrupt,
   };
 }

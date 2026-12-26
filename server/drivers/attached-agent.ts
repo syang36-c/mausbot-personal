@@ -237,7 +237,8 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
       while (state.emittedStepCount < steps.length) {
         const step = steps[state.emittedStepCount]!;
         state.emittedStepCount++;
-        if (step.role === "tool") {
+        if (step.role === "tool" || (step.toolName && !step.content)) {
+          if (!step.toolName && !step.summary) continue;
           const itemId = `step-${step.index}`;
           emit(state.threadId, state.turnId, {
             type: "item.started",

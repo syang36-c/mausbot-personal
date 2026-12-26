@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractBlockedPrompt } from "./prompt-options.ts";
+import { extractBlockedPrompt, extractOpenMenu } from "./prompt-options.ts";
 
 describe("extractBlockedPrompt", () => {
   it("extracts Claude Code numbered cursor menus with relative Up/Down + Enter keys", () => {
@@ -173,5 +173,31 @@ describe("extractBlockedPrompt", () => {
     ].join("\n");
 
     expect(extractBlockedPrompt(prose)).toEqual({ options: [] });
+  });
+});
+
+describe("extractOpenMenu", () => {
+  const picks = (...screen: string[]) => extractOpenMenu(screen.join("\n")).map(({ label, action }) => [label, action.type === "keys" ? action.keys.join(" ") : action.text]);
+
+  it("reads the model menus Claude Code, Codex and Antigravity draw", () => {
+    expect(picks(
+      "  Select model", "  Your pick is the default for new sessions.", "",
+      "    1.  Default (recommended)  For everyday tasks", "  ❯ 2.  Opus 5.6 ✔             For complex work", "    3.  Haiku 5.5              Fastest for quick", "                               answers", "    ▸   More models", "",
+      "  ● High effort ←/→ to adjust", "", "  ↑/↓ to navigate · s to use this session only · enter to", "  save · esc to cancel",
+    )).toEqual([["1. Default (recommended)  For everyday tasks", "Up Enter"], ["2. Opus 5.6 ✔             For complex work", "Enter"], ["3. Haiku 5.5              Fastest for quick", "Down Enter"]]);
+    expect(picks(
+      "  Select Model and Effort", "", "› 1. GPT-6.3 (current)  Our most", "                        capable", "  2. GPT-6.1 Terra      Efficient model that", "                        excels at visual", "                        understanding and computer", "                        use.", "↓", "", "  enter select · esc back",
+    )).toEqual([["1. GPT-6.3 (current)  Our most", "Enter"], ["2. GPT-6.1 Terra      Efficient model that", "Down Enter"]]);
+    expect(picks(
+      "Switch Model", "", "  Search:", "          ────────", "", "> Gemini Neon       (current)", "  Gemini Carbon", "",
+      "  Effort  ◂      ●━━━◉───○      ▸", "                low      high", "            Balanced speed", "", "Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select", "  esc Go Back", "", "                         auto · Gemini Neon",
+    )).toEqual([["Gemini Neon       (current)", "Enter"], ["Gemini Carbon", "Down Enter"]]);
+  });
+
+  it("reads no menu from a reply's list, or when the last lines name no Enter and Esc", () => {
+    expect(picks("● Do this:", "  1. Press enter", "  2. Press esc", "", "❯ ", "  ~/repo (main)", "  ⏵⏵ auto mode on (shift+tab to cycle)")).toEqual([]);
+    expect(picks("❯ 1. Yes", "  2. No", "", "  esc to close")).toEqual([]);
+    expect(picks("press enter or esc")).toEqual([]);
+    expect(picks("")).toEqual([]);
   });
 });

@@ -144,14 +144,16 @@ describe("AttachedAgentDriver", () => {
       {
         steps: [
           { index: 0, role: "assistant", summary: "Ready" },
-          { index: 1, role: "tool", toolName: "Bash", summary: "pnpm test" },
+          { index: 1, role: "assistant", toolName: "Bash", summary: "Tool call: Bash" },
+          { index: 1, role: "tool", summary: "" },
           { index: 2, role: "assistant", summary: "All 14 tests passed.", content: "All 14 tests passed." },
         ],
       },
     );
 
     await vi.waitFor(() => expect(events.some((e) => e.type === "turn.completed")).toBe(true));
-    expect(events.some((e) => e.type === "item.started" && e.title === "Bash")).toBe(true);
+    expect(events.flatMap((e) => (e.type === "item.started" ? [e.title] : []))).toEqual(["Bash"]);
+    expect(events.some((e) => e.type === "content.delta" && e.delta.includes("Tool call"))).toBe(false);
     expect(
       events.some((e) => e.type === "content.delta" && e.delta.includes("All 14 tests passed.")),
     ).toBe(true);

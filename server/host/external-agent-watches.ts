@@ -114,7 +114,7 @@ export function createExternalAgentWatchManager(deps: ExternalAgentWatchManagerD
       agent: detail?.agent ?? agent,
       outcome,
       terminalTail: tailLines(detail?.screenText),
-      recentSteps: (detail?.steps ?? []).slice(-8),
+      recentSteps: (detail?.steps ?? []).filter((step) => step.summary).slice(-8),
     });
   };
 

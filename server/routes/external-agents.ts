@@ -61,7 +61,9 @@ import type {
 export interface ExternalAgentsRouteHost {
   ptyAddress?(id: string): Promise<string>;
   list(): Promise<ExternalAgentsListResponse>;
-  readDetail(id: string): Promise<ExternalAgentDetail | null>;
+  /** With `subagentId`, the steps are that subagent's own; null when there is no such agent or subagent. */
+  readDetail(id: string, subagentId?: string): Promise<ExternalAgentDetail | null>;
+  readImage?(id: string, ref: string, subagentId?: string): Promise<{ bytes: Buffer; mimeType: string } | undefined>;
   readSwarm?(id: string): Promise<AgySwarmSnapshot | null>;
   send(id: string, req: ExternalAgentSendRequest): Promise<ExternalAgentSendResult>;
   sendKeys(id: string, req: ExternalAgentKeysRequest): Promise<ExternalAgentKeysResult>;
@@ -101,7 +103,7 @@ const MIN_CONVERSATION_STEPS = 12;
 
 function isConversationStep(step: ExternalAgentStep): boolean {
   if (step.role === "user") {
-    return Boolean((step.content ?? step.summary ?? "").trim());
+    return Boolean((step.content ?? step.summary ?? "").trim() || step.images?.length);
   }
   if (step.role === "assistant") {
     const text = (step.content ?? "").trim();
@@ -115,7 +117,12 @@ export function selectScreenSteps(
   steps: readonly ExternalAgentStep[],
   after: string | null,
   limit: number = SCREEN_STEPS,
+  before: string | null = null,
 ): ExternalAgentStep[] {
+  if (before !== null) {
+    const end = steps.findIndex((step) => step.index >= Number(before));
+    return steps.slice(0, end < 0 ? undefined : end).slice(-limit);
+  }
   if (after !== null) {
     const anchor = steps.findIndex((step) => step.index === Number(after));
     if (anchor >= 0) {
@@ -497,7 +504,7 @@ export function createExternalAgentsRoutes(
         return json(res, 200, await host.spawn(parsed.data));
       }
 
-      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|swarm|send|keys|interrupt|seen|adopt|close|resize|label|paste-image)$/);
+      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|image|swarm|send|keys|interrupt|seen|adopt|close|resize|label|paste-image)$/);
       if (actionMatch) {
         const agentId = decodeAgentId(actionMatch[1]!);
         const action = actionMatch[2]!;
@@ -520,13 +527,22 @@ export function createExternalAgentsRoutes(
           return json(res, 200, swarm);
         }
         if (action === "screen" && method === "GET") {
-          const detail = await host.readDetail(agentId);
+          const detail = await host.readDetail(agentId, url.searchParams.get("subagent") ?? undefined);
           if (!detail) return json(res, 404, { error: "External agent not found." });
           if (!detail.steps) return json(res, 200, detail);
           const after = url.searchParams.get("after");
           const asked = Number.parseInt(url.searchParams.get("limit") ?? "", 10);
           const limit = asked > 0 ? Math.min(asked, SCREEN_STEPS) : SCREEN_STEPS;
-          return json(res, 200, { ...detail, steps: selectScreenSteps(detail.steps, after, limit) });
+          return json(res, 200, { ...detail, steps: selectScreenSteps(detail.steps, after, limit, url.searchParams.get("before")) });
+        }
+        if (action === "image" && method === "GET") {
+          const image = await host.readImage?.(agentId, url.searchParams.get("ref") ?? "", url.searchParams.get("subagent") ?? undefined);
+          if (!image) return json(res, 404, { error: "Image not found." });
+          res.writeHead(200, {
+            "content-type": image.mimeType, "content-length": String(image.bytes.length),
+            "cache-control": "private, no-store", "x-content-type-options": "nosniff",
+          });
+          return void res.end(image.bytes);
         }
         const replyWithReceipt = (receipt: { ok: boolean }, input: string) =>
           receipt.ok === true

@@ -23,7 +23,7 @@ const agent: ExternalAgentRecord = {
 async function mountStore() {
   vi.useFakeTimers();
   const list = {
-    agents: [agent, { ...agent, id: "other", terminalId: "wsl/t2", subtasks: [{ id: "child", state: "working" }] }],
+    agents: [agent, { ...agent, id: "other", terminalId: "wsl/t2", statusMessage: "working" }],
     herdrConnected: true, agyProjects: [{ id: "project", name: "Project" }],
   };
   const spaces = [{ id: "one", machine: "wsl", name: "One", color: "ansi1", cwd: "/a", version: 1, tabs: [] }];
@@ -91,9 +91,9 @@ it("ignores duplicate agent events and publishes only the changed record", async
   await send(other);
   expect(setSnapshot).not.toHaveBeenCalled();
   expect(view.current).toBe(before);
-  await send({ ...other, subtasks: [{ id: "child", state: "done" }] });
+  await send({ ...other, statusMessage: "done" });
   expect(setSnapshot).toHaveBeenCalledOnce();
-  expect(view.current.agents[1]!.subtasks![0]!.state).toBe("done");
+  expect(view.current.agents[1]!.statusMessage).toBe("done");
   expect(view.current.agents[0]).toBe(before.agents[0]);
   expect(view.current.spaces).toBe(before.spaces);
   const changed = view.current;

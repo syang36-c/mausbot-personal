@@ -168,6 +168,26 @@ describe("UnifiedTranscriptView", () => {
     });
   });
 
+  it("shows a step's images with the message or the call they belong to", () => {
+    const steps: ExternalAgentStep[] = [
+      { index: 0, role: "user", summary: "", images: ["10-0"] },
+      { index: 1, role: "assistant", summary: "Tool call: Bash, Bash, Read", toolName: "Bash, Bash, Read", toolCalls: [
+        { name: "Bash", detail: "Build" }, { name: "Bash", detail: "Test" }, { name: "Read", filePath: "/repo/shot.png", startLine: 3, endLine: 9 },
+      ] },
+      { index: 2, role: "tool", summary: "" },
+      { index: 3, role: "tool", summary: "x", content: "Command exited with code 2\nboom" },
+      { index: 4, role: "tool", summary: "", images: ["20-0", "20-1"] },
+    ];
+    const blocks = buildUnifiedTranscriptBlocks(steps);
+    expect(blocks[0]).toMatchObject({ kind: "user", text: "", images: ["10-0"] });
+    expect(blocks[1]).toMatchObject({ kind: "activity_group", toolsLabel: "Bash ×2 · Read · 2 张图", steps: [
+      { detail: "Build" }, { detail: "Test · 退出码 2" }, { detail: "shot.png · L3-9", images: ["20-0", "20-1"] },
+    ] });
+    const html = renderWithStore(createElement(UnifiedTranscriptView, { agent: sampleAgent, steps, onSendMessage: vi.fn() }));
+    expect(html.match(/<img[^>]*src="[^"]*\/image\?ref=[^"]*"/g)).toHaveLength(3);
+    expect(html).toContain(`/api/external-agents/${encodeURIComponent(sampleAgent.id)}/image?ref=20-1`);
+  });
+
   it("renders ChatView-unified user bubble, ChatMarkdown prose, blocked decision card, and 2-row composer", () => {
     const html = renderWithStore(
       createElement(UnifiedTranscriptView, {

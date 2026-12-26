@@ -1,8 +1,9 @@
 import {
-  useCallback, useEffect, useId, useMemo, useRef, useState,
+  Fragment, useCallback, useEffect, useId, useMemo, useRef, useState,
   type FormEvent, type KeyboardEvent,
 } from "react";
 import { AlertCircle, ArrowUp, ChevronRight, Square } from "lucide-react";
+import { AttachmentThumbnail, imageGalleryLayout, LazyAttachmentPreviewDialog } from "@/components/AttachmentPreview";
 import { ChatMarkdown } from "@/components/ChatMarkdown";
 import { JumpToLatestButton } from "@/components/JumpToLatestButton";
 import { CopyButton, MESSAGE_ROW, messageActionClass } from "@/components/MessageActions";
@@ -23,7 +24,7 @@ import { imeComposing } from "@/lib/send-key";
 import { useColorUserBubbles } from "@/lib/user-bubble-preference";
 import { userBubbleStyle } from "@/lib/user-bubble-tone";
 import { formatTime } from "@/state/store";
-import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
+import type { ExternalAgentRecord, ExternalAgentStep, ExternalAgentToolCall } from "../../../shared/external-agents";
 import { extractBlockedPrompt, type ExternalAgentPromptOption } from "../../../shared/prompt-options";
 import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
 import { openFileReferenceMenu, openFileReferenceOnClick, useWorkspaceFileContext } from "./UniversalFilePreview";
@@ -35,7 +36,7 @@ const MIN_CONVERSATION_STEPS = 12;
 
 function isConversationStep(step: ExternalAgentStep): boolean {
   if (step.role === "user") {
-    return Boolean((step.content ?? step.summary ?? "").trim());
+    return Boolean((step.content ?? step.summary ?? "").trim() || step.images?.length);
   }
   if (step.role === "assistant") {
     const text = cleanHarnessStepText(step.content ?? "").trim();
@@ -150,7 +151,7 @@ export function mergeToolCallAndResultDetail(
     return reqRange ? `${fileLabel} · L${reqRange}` : fileLabel;
   }
 
-  if (toolKey === "run_command") {
+  if (toolKey === "run_command" || toolKey === "Bash") {
     const exitMatch = /(?:^|\r?\n)Command exited with code\s+(-?\d+)/i.exec(stripped);
     if (exitMatch) {
       const code = exitMatch[1]!;
@@ -172,16 +173,23 @@ export function mergeToolCallAndResultDetail(
 }
 
 export type UnifiedTranscriptBlock =
-  | { kind: "user"; index: number; text: string; timestamp?: string }
+  | { kind: "user"; index: number; text: string; timestamp?: string; images?: string[] }
   | { kind: "assistant"; index: number; text: string; timestamp?: string }
-  | { kind: "activity_group"; startIndex: number; totalCount: number; toolsLabel: string; steps: Array<{ index: number; label: string; detail: string; filePath?: string }> };
+  | { kind: "activity_group"; startIndex: number; totalCount: number; toolsLabel: string; steps: ActivityItem[] };
+
+interface ActivityItem { index: number; label: string; detail: string; filePath?: string; images?: string[] }
 
 const FILE_TOOL_NAMES = new Set(["read_file", "view_file", "view_file_outline", "edit_file", "multi_edit", "write_file"]);
 
 interface PendingToolEntry {
   rawName: string;
   initialDetail: string;
-  stepItem: { index: number; label: string; detail: string; filePath?: string };
+  stepItem: ActivityItem;
+}
+
+function fileDetail({ filePath, startLine, endLine }: ExternalAgentToolCall): string {
+  const name = filePath?.split(/[\\/]/).at(-1) ?? "";
+  return name && startLine ? `${name} · L${startLine}${endLine ? `-${endLine}` : "+"}` : name;
 }
 
 export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]): UnifiedTranscriptBlock[] {
@@ -207,7 +215,7 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
     const rawCalls: Array<{ name: string; detail: string; filePath?: string }> =
       structured && structured.length > 0
         ? structured
-            .map((c) => ({ name: c.name.trim(), detail: (c.detail ?? "").trim(), ...(c.filePath ? { filePath: c.filePath } : {}) }))
+            .map((c) => ({ name: c.name.trim(), detail: (c.detail ?? fileDetail(c)).trim(), ...(c.filePath ? { filePath: c.filePath } : {}) }))
             .filter((c) => Boolean(c.name))
         : (step.toolName || fallbackRaw || "")
             .split(",")
@@ -225,7 +233,7 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
         || (FILE_TOOL_NAMES.has(call.name) && call.detail
           ? call.detail.replace(/\s*\(L\d+-\d+\)\s*$/i, "").replace(/^"+|"+$/g, "").trim() || undefined
           : undefined);
-      const stepItem = {
+      const stepItem: ActivityItem = {
         index: step.index,
         label: humanizeToolName(call.name),
         detail: normalizedInitial,
@@ -256,7 +264,7 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
 
     if (step.role === "user") {
       pendingToolQueue = [];
-      if (rawText) blocks.push({ kind: "user", index: step.index, text: rawText, timestamp: step.timestamp });
+      if (rawText || step.images) blocks.push({ kind: "user", index: step.index, text: rawText, timestamp: step.timestamp, ...(step.images ? { images: step.images } : {}) });
       continue;
     }
     if (step.role === "assistant" && !isPureToolCall) {
@@ -273,10 +281,13 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
 
     // Tool result / system activity step
     const strippedRaw = stripToolResultBoilerplate(rawText);
-    if ((!strippedRaw || strippedRaw === "OK") && !step.toolName) continue;
-    const group = ensureActivityGroup(step.index);
+    // Antigravity answers a housekeeping call, which has no row here, with a bare "OK".
+    if (strippedRaw === "OK" && !step.toolName && !step.images) continue;
     const matchedPending = pendingToolQueue.shift();
+    if (!strippedRaw && !step.toolName && !step.images) continue;
+    const group = ensureActivityGroup(step.index);
     if (matchedPending) {
+      if (step.images) matchedPending.stepItem.images = step.images;
       matchedPending.stepItem.detail = mergeToolCallAndResultDetail(
         matchedPending.rawName,
         matchedPending.initialDetail,
@@ -292,11 +303,13 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
       index: step.index,
       label: rawLabel === "tool" ? "执行结果" : humanizeToolName(rawLabel),
       detail,
+      ...(step.images ? { images: step.images } : {}),
     });
   }
 
   for (const block of blocks) {
     if (block.kind !== "activity_group") continue;
+    const images = block.steps.reduce((sum, item) => sum + (item.images?.length ?? 0), 0);
     const counts = new Map<string, number>();
     for (const item of block.steps) {
       if (!item.label || item.label === "执行结果" || item.label === "system" || item.label === "assistant") continue;
@@ -305,6 +318,7 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
     block.toolsLabel = [...counts.entries()]
       .slice(0, 3)
       .map(([name, count]) => (count > 1 ? `${name} ×${count}` : name))
+      .concat(images ? `${images} 张图` : [])
       .join(" · ");
     if (block.totalCount === 0) block.totalCount = block.steps.length;
   }
@@ -319,12 +333,32 @@ function formatStepClock(timestamp: string | undefined): string | null {
 
 const SWARM_STEP_LABELS = new Set(["swarm", "swarm_wait", "post_message", "read_board"].map((name) => FRIENDLY_TOOL_NAMES[name]));
 
+function StepImages({ agentId, refs, className }: { agentId: string; refs: readonly string[]; className?: string }) {
+  const [shown, setShown] = useState<number | null>(null);
+  const images = refs.map((ref, index) => ({
+    src: `/api/external-agents/${encodeURIComponent(agentId)}/image?ref=${encodeURIComponent(ref)}`,
+    name: `图片 ${index + 1}`,
+  }));
+  return (
+    <>
+      <div className={cn("grid max-w-full gap-2", imageGalleryLayout(images.length), className)}>
+        {images.map((image, index) => <AttachmentThumbnail key={image.src} image={image} onPreview={() => setShown(index)} />)}
+      </div>
+      {shown !== null && images[shown] && (
+        <LazyAttachmentPreviewDialog image={images[shown]} images={images} initialIndex={shown} onClose={() => setShown(null)} />
+      )}
+    </>
+  );
+}
+
 function ActivityDisclosure({
+  agentId,
   block,
   defaultOpen = false,
   live = false,
   onOpenSwarm,
 }: {
+  agentId: string;
   block: Extract<UnifiedTranscriptBlock, { kind: "activity_group" }>;
   defaultOpen?: boolean;
   live?: boolean;
@@ -378,10 +412,10 @@ function ActivityDisclosure({
         hidden={!open}
         className="mt-1.5 flex w-full max-w-(--chat-prose-max) flex-col gap-1 rounded-xl border border-hairline/65 bg-raised/30 px-3 py-2"
       >
-        {block.steps.map((item, idx) =>
-          item.filePath ? (
+        {block.steps.map((item, idx) => (
+          <Fragment key={`${item.index}-${idx}`}>
+          {item.filePath ? (
             <button
-              key={`${item.index}-${idx}`}
               type="button"
               dir="auto"
               data-step-file-path={item.filePath}
@@ -402,7 +436,7 @@ function ActivityDisclosure({
               </span>
             </button>
           ) : (
-            <div key={`${item.index}-${idx}`} dir="auto" className="flex items-baseline gap-2 px-1 py-0.5 text-[12px] leading-[18px]">
+            <div dir="auto" className="flex items-baseline gap-2 px-1 py-0.5 text-[12px] leading-[18px]">
               <span className="shrink-0 rounded bg-card px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary ring-1 ring-hairline/60">
                 {item.label}
               </span>
@@ -410,16 +444,19 @@ function ActivityDisclosure({
                 {item.detail || "已完成"}
               </span>
             </div>
-          ),
-        )}
+          )}
+          {item.images && <StepImages agentId={agentId} refs={item.images} className="my-1" />}
+          </Fragment>
+        ))}
       </div>
     </div>
   );
 }
 
 function UserMessageRow({
-  block, join, ownBubbleStyle,
+  agentId, block, join, ownBubbleStyle,
 }: {
+  agentId: string;
   block: Extract<UnifiedTranscriptBlock, { kind: "user" }>;
   join: BubbleJoin;
   ownBubbleStyle: ReturnType<typeof userBubbleStyle> | undefined;
@@ -451,6 +488,7 @@ function UserMessageRow({
           <div className={cn("chat-text", collapsible && "max-h-40 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]")}>
             {block.text}
           </div>
+          {block.images && <StepImages agentId={agentId} refs={block.images} className={cn(block.text && "mt-2")} />}
           {collapsible && (
             <button type="button" onClick={() => setExpanded(true)} className="mt-1 text-[13px] leading-[18px] text-ink-secondary hover:text-ink">{t("chat.showFull")}</button>
           )}
@@ -636,9 +674,9 @@ function ConversationTranscript({
           {clipped && <div role="status" className="text-center text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.transcript.clipped")}</div>}
           {blocks.length > 0 ? (
             blocks.map((block, idx) => {
-              if (block.kind === "user") return <UserMessageRow key={`u-${block.index}`} block={block} join={joins[idx] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
+              if (block.kind === "user") return <UserMessageRow agentId={agent.id} key={`u-${block.index}`} block={block} join={joins[idx] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
               if (block.kind === "assistant") return <AssistantMessageRow key={`a-${block.index}`} block={block} />;
-              return <ActivityDisclosure key={`g-${block.startIndex}`} block={block} defaultOpen={false} live={idx === blocks.length - 1 && agent.attention === "working"} onOpenSwarm={onOpenSwarm} />;
+              return <ActivityDisclosure agentId={agent.id} key={`g-${block.startIndex}`} block={block} defaultOpen={false} live={idx === blocks.length - 1 && agent.attention === "working"} onOpenSwarm={onOpenSwarm} />;
             })
           ) : (
             <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t("externalAgents.noSteps")}</div>

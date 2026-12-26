@@ -13,7 +13,7 @@ import type {
   ExternalAgentKeysResult, ExternalAgentLabelRequest, ExternalAgentMachine, ExternalAgentMachineInfo,
   ExternalAgentMachineManageRequest, ExternalAgentMachineManageResult, ExternalAgentPruneResult,
   ExternalAgentRecord, ExternalAgentResizeResult, ExternalAgentSendResult, ExternalAgentSpawnRequest,
-  ExternalAgentSpawnResult, ExternalAgentSubtask, ExternalAgentTemplateInfo,
+  ExternalAgentSpawnResult, ExternalAgentTemplateInfo,
 } from "../../shared/external-agents.ts";
 import { herdrAddressOfAgentId } from "../../shared/external-agents.ts";
 import {
@@ -466,22 +466,6 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       (program === "antigravity" && shortMsg ? shortMsg : "") || whereLabel || `${program} (${terminal.address})`;
     const statusMessage = statusMsg || statusTitle || (terminal.state === "finished" && terminal.reason ? terminal.reason : undefined);
 
-    const subtasks: ExternalAgentSubtask[] = [];
-    if (terminal.records) {
-      for (const [subId, rec] of Object.entries(terminal.records)) {
-        subtasks.push({ id: subId, state: rec.state, ...(rec.title ? { title: rec.title } : {}), ...(rec.msg ? { message: rec.msg } : {}) });
-      }
-    }
-    for (const child of allTerminals) {
-      if (child.parent === terminal.address && child.state === "live") {
-        subtasks.push({
-          id: child.address, state: child.status?.state ?? "working",
-          title: child.name || child.template || child.title || child.address,
-          ...(child.status?.msg ? { message: child.status.msg } : {}),
-        });
-      }
-    }
-
     const updatedMs = terminal.finished_ms ?? terminal.status_ms ?? terminal.created_ms;
     const updatedAt = typeof updatedMs === "number" && updatedMs > 0 ? new Date(updatedMs).toISOString() : nowIso();
     const isLive = terminal.state === "live" && terminal.reason !== "spawn_pending";
@@ -500,7 +484,6 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       ...(typeof terminal.keep === "boolean" ? { keep: terminal.keep } : {}),
       turn: typeof terminal.turn === "number" ? terminal.turn : 0,
       ...(seenTurn !== undefined ? { seenTurn } : {}), unreadDone,
-      ...(subtasks.length > 0 ? { subtasks } : {}),
       updatedAt, canSend: isLive, canKeys: isLive, canInterrupt: isLive,
     };
   }
