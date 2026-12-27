@@ -118,6 +118,10 @@ function engineAnsweredFailure(error: unknown): boolean {
   try { return object(JSON.parse(stdout))?.success === false; } catch { return false; }
 }
 
+/** agent-browser 0.36 and 0.45 go back and forward by a script in the page, and report the page leaving at once as its failure. */
+const wentBack = (args: string[], error: unknown) => (args[0] === "back" || args[0] === "forward")
+  && engineAnsweredFailure(error) && browserFailureDetail(error).includes("Inspected target navigated or closed");
+
 function browserFailureDetail(error: unknown): string {
   return [
     (error as { stderr?: unknown })?.stderr,
@@ -540,6 +544,7 @@ export class BrowserLive {
       return data;
     } catch (error) {
       if (timedOut(error)) throw new BrowserBusyError();
+      if (wentBack(args, error)) return {};
       console.warn("browser-live:", error);
       const detail = browserFailureDetail(error);
       if (browserLaunchFailure(detail)) {

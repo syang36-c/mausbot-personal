@@ -270,6 +270,16 @@ describe("authenticated browser viewer relay", () => {
     await expect(action({ type: "navigate", url: "https://duckduckgo.com/?q=google" })).resolves.toEqual({ ok: true });
   });
 
+  it("takes a page that left before the engine heard back as gone back, not as a failure", async () => {
+    const { action } = await open();
+    await action({ type: "take" });
+    const left = { stdout: JSON.stringify({ success: false, data: null, error: "CDP error (Runtime.evaluate): Inspected target navigated or closed" }) + "\n", stderr: "" };
+    execute.mockRejectedValueOnce(Object.assign(new Error("Command failed: agent-browser back"), { code: 1, ...left }));
+    await expect(action({ type: "back" })).resolves.toEqual({ ok: true });
+    execute.mockRejectedValueOnce(Object.assign(new Error("Command failed: agent-browser tab new"), { code: 1, ...left }));
+    await expect(action({ type: "tab-new" })).rejects.toMatchObject({ status: 422 });
+  });
+
   it("still treats a command with no answer (killed, aborted) as interrupted, not settled", async () => {
     const { action } = await open();
     await action({ type: "take" });

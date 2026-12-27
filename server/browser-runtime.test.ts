@@ -525,6 +525,21 @@ describe("server-owned browser MCP runtime", () => {
     await expect(failure).rejects.not.toBeInstanceOf(TransportError);
   });
 
+  it("tells a bot in an attached Chrome that its tabs outlived the restart, whoever asked for it", async () => {
+    const value = runtime({ closeBrowser: async () => true });
+    const attached = { ...spec(), env: { ...spec().env, AGENT_BROWSER_CDP: "ws://127.0.0.1:1/devtools/browser/x" } };
+    await value.agentRpc("s", attached, "tools/list", {});
+    await value.take("s", "owner");
+    await value.restart("s", "owner", async () => {});
+    value.release("s", "owner");
+    const next = await value.agentRpc("s", attached, "tools/call", { name: "echo", arguments: { text: "back" } }) as { content: Array<{ text: string }> };
+    expect(next.content[0].text).toMatch(/The person restarted.*tabs and sign-ins are still there/);
+    expect(next.content[0].text).not.toMatch(/are gone/);
+    const own = await value.agentRpc("s", attached, "tools/call", { name: "restart_browser", arguments: {} }) as { content: Array<{ text: string }> };
+    expect(own.content[0].text).toMatch(/tabs and sign-ins are still there/);
+    expect(own.content[0].text).not.toMatch(/were closed/);
+  });
+
   it("returns a stuck-engine tool error after a human timeout, then the same session works after Restart", async () => {
     const value = runtime();
     await value.agentRpc("s", spec(), "tools/list", {});
