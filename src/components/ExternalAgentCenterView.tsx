@@ -558,9 +558,10 @@ export function ExternalAgentCenterView({
       const space = activeSpace;
       const tab = activeTab;
       confirmCloseIfBusy([targetAgentId ? agentsById.get(targetAgentId) : undefined], () => void (async () => {
+        const request = selection.current;
         if (targetAgentId && !(await closeAgents([targetAgentId]))) return;
         if (!space || !tab) {
-          clearWorkspaceSelection();
+          if (request === selection.current) { if (space) selectWorkspaceSpace(space.id, null); else clearWorkspaceSelection(); }
           await refresh();
           return;
         }

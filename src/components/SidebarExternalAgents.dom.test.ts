@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import { setLocale } from "@/lib/i18n";
@@ -326,6 +326,32 @@ it("makes a terminal the coordinator in place of the former one, and leaves both
   fixture.api.mockClear();
   await make();
   await vi.waitFor(() => expect(roles()).toEqual([[agent.id, "coordinator"], [former.id, ""]]));
+});
+
+it("starts a remote machine's space in its home, asking for a folder only on this computer", async () => {
+  const pickFolder = vi.fn(async () => "C:\\repo");
+  vi.stubGlobal("ogb", { pickFolder });
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  fixture.api.mockImplementation(async (path: string) => {
+    if (path === "/api/external-agents") return { agents: [agent], herdrConnected: true };
+    if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
+    if (path === "/api/external-agents/machines") return { machines: [{ name: "gpu-box", state: "connected" }] };
+    return null;
+  });
+  await act(async () => root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" })));
+  const add = (machine: string) => host.querySelector<HTMLButtonElement>(`button[aria-label^="${machine} · "]`);
+  const created = () => fixture.api.mock.calls.filter(([path, init]) => path === "/api/external-agents/spaces" && init?.method === "POST").map(([, init]) => JSON.parse(init.body));
+  const start = async (machine: string, item: number) => {
+    await vi.waitFor(() => expect(add(machine)).not.toBeNull());
+    fixture.api.mockClear();
+    await act(async () => add(machine)!.click());
+    await act(async () => document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] [role^="menuitem"]')[item]!.click());
+    await vi.waitFor(() => expect(created()).toHaveLength(1));
+    return created()[0];
+  };
+  expect(await start("gpu-box", 0)).toEqual({ machine: "gpu-box", coordinator: expect.any(String) });
+  expect(pickFolder).not.toHaveBeenCalled();
+  expect(await start("WSL", 0)).toEqual({ machine: "wsl", cwd: "/mnt/c/repo", coordinator: expect.any(String) });
 });
 
 it("starts Windows Antigravity in the selected Herdr space", async () => {

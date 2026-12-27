@@ -310,10 +310,11 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
     });
   };
 
-  /** Opens a space in the folder picked, or in the machine's home without a picker here, with its coordinator or a plain terminal. */
+  /** Opens a space in the folder picked, or in the machine's home where no picker here reaches its files, with its coordinator or a plain terminal. */
   const startSpace = async (machine: string, coordinator?: CoordinatorEngine) => {
     setMenu(null);
-    const picked = canPickProjectFolder() ? await pickProjectFolder(machine) : { machine, cwd: "" };
+    const local = ["win32", "wsl"].includes(normalizeWorkspaceMachineBucket(machine));
+    const picked = local && canPickProjectFolder() ? await pickProjectFolder(machine) : { machine, cwd: "" };
     if (!picked) return;
     try {
       const res = await api<{ space?: HerdrSpace }>("/api/external-agents/spaces", {

@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   Columns2,
   Maximize2,
@@ -36,6 +36,7 @@ import {
 const DIVIDER = 6;
 const INSET = 6;
 export type PaneSize = { width: number; height: number };
+const CONVERSATION_MINIMUM: PaneSize = { width: 240, height: 240 };
 
 /** A pane's measured minimum is its terminal's: a pane's id changes when it is saved or moved. */
 export const paneGridKey = (pane: HerdrPaneNode) => (pane.kind === "leaf" && pane.terminalId) || pane.id;
@@ -239,6 +240,8 @@ function LeafPaneView({
     (leaf.terminalId ? `herdr:${leaf.terminalId}` : "");
   const canStreamPty = Boolean(leaf.terminalId || agent?.terminalId);
   const viewMode = !canStreamPty ? "chat" : (leaf.viewMode ?? "terminal");
+  const showsTerminal = viewMode === "terminal" && Boolean(effectiveAgentId);
+  useLayoutEffect(() => { if (!showsTerminal) onMinimumSize(CONVERSATION_MINIMUM); }, [showsTerminal, onMinimumSize]);
   const title = agent ? compactSidebarRowTitle(agent, space?.name ?? null) : t("engineSetup.terminal");
   const cwd = agent?.cwd || space?.cwd || "";
 
@@ -257,7 +260,7 @@ function LeafPaneView({
     updatedAt: new Date().toISOString(),
   };
 
-  if (viewMode === "terminal" && effectiveAgentId) {
+  if (showsTerminal) {
     return (
       <HerdrTerminalPane
         key={fallbackAgent.id}

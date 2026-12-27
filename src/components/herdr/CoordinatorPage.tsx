@@ -164,7 +164,7 @@ export function CoordinatorPage({ agent, space, drag, controls, children }: {
   const started = plan.goal !== "" || plan.tasks.length > 0 || peers.length > 0;
   const working = peers.filter((peer) => agentMark(peer) === "working").length;
   const waiting = peers.filter((peer) => agentMark(peer) === "needs").length;
-  const overview = <Overview plan={plan} peers={peers} spaceName={spaceName} onOpen={(peer) => { if (home) revealWorkspaceAgent(home.id, peer.id); }} />;
+  const overview = <Overview plan={plan} peers={peers} spaceName={spaceName} onOpen={(peer) => { setOpen(false); if (home) revealWorkspaceAgent(home.id, peer.id); }} />;
 
   return (
     <div data-coordinator-page="" className="flex min-h-0 flex-1">

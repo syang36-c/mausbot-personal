@@ -7,7 +7,7 @@ import type { HerdrTerminalPaneProps } from "./herdr/HerdrTerminalPane";
 import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import { ExternalAgentCenterView } from "./ExternalAgentCenterView";
-import { restoreWorkspaceAgent, revealWorkspaceAgent, setTerminalsListed, useStagePanes, type StagePanes } from "@/lib/external-agents-store";
+import { clearWorkspaceSelection, getSelectedWorkspaceSpaceId, restoreWorkspaceAgent, revealWorkspaceAgent, setTerminalsListed, useStagePanes, type StagePanes } from "@/lib/external-agents-store";
 import { publishExternalAgentEvent } from "@/lib/live-events";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -262,6 +262,61 @@ it("puts a minimized terminal opened from the sidebar back in the bar without sa
   await render("");
   expect(button("Restore terminal: other")).toBeDefined();
   expect(save).not.toHaveBeenCalled();
+});
+
+it("stays in the space when a minimized terminal opened from the sidebar is closed, unless another was picked meanwhile", async () => {
+  space.tabs.pop();
+  agents[2]!.space = space.id;
+  revealWorkspaceAgent(space.id, "other");
+  await render("other");
+  await act(async () => stage.onClosePane(stage.tab.root.id, "other"));
+  expect(api.mock.calls.some(([path]) => path === "/api/external-agents/other/close")).toBe(true);
+  expect(getSelectedWorkspaceSpaceId()).toBe(space.id);
+  expect(select).toHaveBeenLastCalledWith(space.id, null);
+
+  select.mockClear();
+  const closing = Promise.withResolvers<null>();
+  api.mockImplementation((path: string) => path.endsWith("/close") ? closing.promise : Promise.resolve(null));
+  act(() => stage.onClosePane(stage.tab.root.id, "other"));
+  await render("left");
+  await act(async () => closing.resolve(null));
+  expect(select).not.toHaveBeenCalled();
+  act(() => clearWorkspaceSelection());
+});
+
+it("offers a conversation that was never shown as a terminal the splits it has room for", async () => {
+  agents[2]!.coordinator = true;
+  await render("other");
+  expect(terminals.has("other")).toBe(false);
+  expect(button("Split right")).toBeDefined();
+  expect(button("Split down")).toBeDefined();
+  api.mockResolvedValueOnce({ agent: { ...agents[0], id: "new", terminalId: "wsl/new" } });
+  await click("Split right");
+  expect(save).toHaveBeenCalledExactlyOnceWith(space, [space.tabs[0], expect.objectContaining({
+    root: expect.objectContaining({ kind: "split", direction: "row", first: expect.objectContaining({ agentId: "other" }) }),
+  })], "single");
+});
+
+it("offers a conversation no split without room for two panes", async () => {
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 400, 400));
+  agents[2]!.coordinator = true;
+  await render("other");
+  expect(button("Split right")).toBeUndefined();
+  expect(button("Split down")).toBeUndefined();
+  expect(button("Close terminal")).toBeDefined();
+});
+
+it("folds the coordinator's overview when one of its terminals is opened from it", async () => {
+  agents[0]!.coordinator = true;
+  for (const agent of agents) agent.space = space.id;
+  await render("left");
+  const strip = host.querySelector<HTMLButtonElement>('[data-coordinator-page] button[aria-expanded][aria-controls]')!;
+  const panel = document.getElementById(strip.getAttribute("aria-controls")!)!;
+  act(() => strip.click());
+  expect(panel.hidden).toBe(false);
+  await act(async () => [...panel.querySelectorAll("button")].find(b => b.textContent!.startsWith("right"))!.click());
+  expect(panel.hidden).toBe(true);
+  act(() => clearWorkspaceSelection());
 });
 
 it("returns to the last leaf of a named tab after a file and another tab", async () => {
