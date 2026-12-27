@@ -8,6 +8,7 @@ import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
 import { rowSelectedSurface } from "@/components/SidebarRowMarkers";
 import { stampClock, threadShortAge } from "@/components/SidebarThreadRow";
 import { SIMPLE_ROW_FOCUS, watchSidebarSelection } from "@/components/SidebarSimpleTop";
+import { KeyboardMenu } from "@/components/herdr/KeyboardMenu";
 import { cn } from "@/lib/cn";
 import { agentMark, agentsMark,
   compactSidebarRowTitle,
@@ -57,10 +58,8 @@ function RowMenu({ x, y, items, onClose }: { x: number; y: number; items: (RowMe
     };
   }, [onClose]);
   return createPortal(
-    <div
-      role="menu"
+    <KeyboardMenu
       style={{ left: Math.min(x, window.innerWidth - 210), top: Math.min(y, window.innerHeight - 40 * items.length) }}
-      onMouseDown={(e) => e.stopPropagation()}
       className="fixed z-[80] min-w-[196px] rounded-xl border border-edge bg-card p-1 text-[13px] text-ink shadow-lg"
     >
       {items.map((item, i) => item === "divider" ? <div key={`d${i}`} className="my-1 border-t border-hairline/60" /> : (
@@ -75,7 +74,7 @@ function RowMenu({ x, y, items, onClose }: { x: number; y: number; items: (RowMe
           <span>{item.label}</span>
         </button>
       ))}
-    </div>,
+    </KeyboardMenu>,
     document.body,
   );
 }

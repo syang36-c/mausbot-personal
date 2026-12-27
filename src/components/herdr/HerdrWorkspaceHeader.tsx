@@ -9,6 +9,7 @@ import { SidebarPopoverMenu } from "@/components/SidebarPopoverMenu";
 import { StatusMark } from "@/components/StatusMark";
 import { hasDocDraft, useDocDraftIds, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import type { HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
+import { KeyboardMenu } from "@/components/herdr/KeyboardMenu";
 import { cn } from "@/lib/cn";
 import { coordinatorChoices } from "@/lib/coordinator-start";
 import { agentsMark, compactSidebarRowTitle, openAgentAtelier } from "@/lib/external-agents-store";
@@ -294,8 +295,8 @@ export function HerdrWorkspaceHeader({
       </div>
 
       {spaceMenu && activeSpace && typeof document !== "undefined" && createPortal(
-        <div
-          role="menu" style={{ left: `${spaceMenu.x}px`, top: `${spaceMenu.y}px` }} onMouseDown={(e) => e.stopPropagation()}
+        <KeyboardMenu
+          style={{ left: `${spaceMenu.x}px`, top: `${spaceMenu.y}px` }}
           className="fixed z-[95] min-w-[208px] rounded-xl border border-hairline bg-menu p-1.5 text-[13px] leading-[18px] text-ink shadow-lg"
         >
           {menuTab && menuTab.root.kind === "split" && (
@@ -330,7 +331,7 @@ export function HerdrWorkspaceHeader({
               </button>
             </>
           )}
-        </div>,
+        </KeyboardMenu>,
         document.body,
       )}
     </header>

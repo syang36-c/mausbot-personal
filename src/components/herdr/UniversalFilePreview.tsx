@@ -11,6 +11,7 @@ import { api } from "@/state/api";
 import type { HerdrRevealResponse } from "../../../shared/herdr-workspace-types";
 import { hasDocDraft, HerdrDocumentViewer, type WorkspaceDocItem } from "./HerdrDocumentViewer";
 import { canRevealOnHostClient } from "./HerdrSideInspector";
+import { KeyboardMenu } from "./KeyboardMenu";
 
 export interface ResolvedWorkspaceFile {
   ok: boolean;
@@ -506,9 +507,8 @@ export function UniversalFilePreviewHost() {
       )}
 
       {snap.menu && (
-        <div
-          role="menu" data-testid="universal-file-context-menu" style={{ left: `${snap.menu.x}px`, top: `${snap.menu.y}px` }}
-          onMouseDown={(e) => e.stopPropagation()}
+        <KeyboardMenu
+          data-testid="universal-file-context-menu" style={{ left: `${snap.menu.x}px`, top: `${snap.menu.y}px` }}
           className="fixed z-[110] min-w-[228px] rounded-xl border border-edge bg-card p-1.5 text-[13px] text-ink shadow-xl"
         >
           <button type="button" role="menuitem" onClick={() => void openFileReferencePreview(snap.menu!.rawRef, snap.menu!.ctx)} className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-raised">
@@ -548,7 +548,7 @@ export function UniversalFilePreviewHost() {
             <Copy size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
             <span className="flex-1">{t("attach.copyPath")}</span>
           </button>
-        </div>
+        </KeyboardMenu>
       )}
 
       {(snap.resolving || snap.toast) && (

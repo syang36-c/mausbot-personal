@@ -20,6 +20,7 @@ import {
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { asksBeforeClosing, CloseAgentsDialog } from "@/components/herdr/CloseAgentsDialog";
 import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
+import { KeyboardMenu } from "@/components/herdr/KeyboardMenu";
 import {
   SpawnExternalAgentDialog,
   type SpawnDialogPresets,
@@ -784,14 +785,12 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
 
       {menu && (menu.kind !== "agent" || menuTerminal) &&
         createPortal(
-          <div
-            role="menu"
+          <KeyboardMenu
             aria-label={menu.kind === "newSpace" ? t("externalAgents.herdr.newSpace") : menu.kind === "space" ? menu.space.name : compactSidebarRowTitle(menuTerminal!.agent, null)}
             style={{
               left: Math.min(menu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 210),
               top: Math.min(menu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - (menu.kind === "space" ? 290 : 210)),
             }}
-            onMouseDown={(e) => e.stopPropagation()}
             className="fixed z-[80] min-w-[196px] rounded-xl border border-edge bg-card p-1 text-[13px] text-ink shadow-lg"
           >
             {menu.kind === "newSpace" ? (
@@ -862,7 +861,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
                 </button>
               </>
             )}
-          </div>,
+          </KeyboardMenu>,
           document.body,
         )}
 

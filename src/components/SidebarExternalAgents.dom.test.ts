@@ -282,6 +282,30 @@ describe("a space's agent row", () => {
   });
 });
 
+it.each([
+  ["a space's menu", `[data-sidebar-space-id="${space.id}"] ~ * [aria-haspopup="menu"]`],
+  ["a terminal's menu", `[data-sidebar-external-agent="${agent.id}"] ~ [aria-haspopup="menu"]`],
+])("moves through %s with the arrow keys, and gives the focus back to its button on Escape", async (_, opener) => {
+  await act(async () => root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" })));
+  await vi.waitFor(() => expect(host.querySelector(opener)).not.toBeNull());
+  const trigger = host.querySelector<HTMLButtonElement>(opener)!;
+  await act(async () => { trigger.focus(); trigger.click(); });
+  const items = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
+  const press = (key: string) => act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  expect(items.length).toBeGreaterThan(1);
+  expect(document.activeElement).toBe(items[0]);
+  await press("ArrowDown");
+  expect(document.activeElement).toBe(items[1]);
+  await press("ArrowUp");
+  await press("ArrowUp");
+  expect(document.activeElement).toBe(items.at(-1));
+  await press("Home");
+  expect(document.activeElement).toBe(items[0]);
+  await press("Escape");
+  expect(document.body.querySelector('[role="menu"]')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});
+
 it("finds a coordinator by the name its row shows", async () => {
   const lead = { ...agent, title: "Herdr-core setup", attention: "idle" as const, coordinator: true };
   fixture.api.mockImplementation(async (path: string) => {

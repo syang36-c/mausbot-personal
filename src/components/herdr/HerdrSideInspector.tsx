@@ -9,6 +9,7 @@ import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
 import { api } from "@/state/api";
+import { KeyboardMenu } from "./KeyboardMenu";
 import { openFileReferenceInDefaultApp } from "./UniversalFilePreview";
 import type { ExternalAgentMachine } from "../../../shared/external-agents";
 import type {
@@ -629,8 +630,8 @@ export function HerdrSideInspector({
       )}
 
       {ctxMenu && typeof document !== "undefined" && createPortal(
-        <div
-          role="menu" style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }} onMouseDown={(e) => e.stopPropagation()}
+        <KeyboardMenu
+          style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
           className="fixed z-[95] min-w-[216px] rounded-xl border border-hairline bg-menu p-1.5 text-[13px] leading-[18px] text-ink shadow-lg"
         >
           {!ctxMenu.paths && ((ctxMenu.entry && !ctxMenu.entry.isDir && onOpenFile) || (ctxMenu.change && onOpenDiff)) && (
@@ -680,7 +681,7 @@ export function HerdrSideInspector({
               </button>
             </>
           )}
-        </div>,
+        </KeyboardMenu>,
         document.body,
       )}
     </aside>

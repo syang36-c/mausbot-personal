@@ -22,6 +22,7 @@ import { stageTerminalImage } from "@/lib/terminal-composer";
 import { api } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
 import { externalAgentMachineName, type ExternalAgentRecord } from "../../../shared/external-agents";
+import { KeyboardMenu } from "./KeyboardMenu";
 import { findTerminalFileLinks, openFileReferenceOnClick, useWorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
 import { buildSkinXtermTheme, terminalDisplayColors } from "./xterm-skin-theme";
 
@@ -792,7 +793,7 @@ export function HerdrTerminalPane({
       </div>
 
       {ctxMenu && typeof document !== "undefined" && createPortal(
-        <div role="menu" data-testid="herdr-terminal-context-menu" style={menuStyle} onMouseDown={(e) => e.stopPropagation()}
+        <KeyboardMenu data-testid="herdr-terminal-context-menu" style={menuStyle}
           className="fixed z-[90] max-h-[calc(100dvh-16px)] min-w-[232px] overflow-y-auto rounded-xl border border-hairline bg-card p-1.5 text-[13px] text-ink shadow-lg">
           <button
             type="button"
@@ -856,7 +857,7 @@ export function HerdrTerminalPane({
               {shortcut && <span className="font-mono text-[11px] text-ink-tertiary">ctrl-shift-{shortcut.toLowerCase()}</span>}
             </button>
           ))}
-        </div>,
+        </KeyboardMenu>,
         document.body,
       )}
     </div>
