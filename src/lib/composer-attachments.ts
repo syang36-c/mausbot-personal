@@ -30,6 +30,8 @@ export type ImageAttachment = {
   mime: string;
   previewUrl?: string;
   uploading?: boolean;
+  /** It could not be put where it is read, and can be tried again. */
+  failed?: boolean;
 };
 
 export type Attachment = PasteAttachment | FileAttachment | ImageAttachment | CitationAttachment;

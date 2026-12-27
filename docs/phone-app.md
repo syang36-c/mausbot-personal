@@ -42,6 +42,8 @@ Query parameters only the phone sends: `GET /api/bots?soul=0` drops each bot's `
 - `text` is sent through `/api/external-agents/:id/send` as it stands: `/name`, or `$name` for a Codex skill. A skill's name can hold colons, and an Antigravity one can be long (`/config:..:..:..:.claude:plugins:marketplaces:ponytail:skills:ponytail`).
 - `about` is one line of at most 160 characters: ours in Chinese for `builtin`, the first sentence of the skill's own description, in its own language, for `skill`.
 - `tap`: `send` goes at once, `fill` goes in the box with a space after it, `confirm` is asked about first.
+- With `?now=1`, which only the computer's page asks for, the reply comes at once with what is known already, and `asking: true` while the program is still being asked for the rest.
+- `/send` with a command that opens a panel, such as `/model`, answers as soon as the panel is on the screen, with `opened: true`; `opened: false` means none was seen.
 - `/send` with a command the program does not have, or one Codex refuses while it works, answers 409 with a Chinese `error` to show, and nothing is left in the terminal's box. A panel such as `/usage`, left open over that box, is closed before a message is typed.
 - `/send` takes `now` while the program works. `"new"` sends the text and has it read at once; `"waiting"` does it for one sent before, with the same text. Claude Code moves a running command to the background for it, Codex is interrupted, and Antigravity ends the step it is on first.
 - `/send` without `force` answers 409 while the terminal waits for an answer; `force` says the text is that answer. `/keys` with `"panel": true` presses its keys only while a panel is open.

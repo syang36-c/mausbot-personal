@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as mode from "@/lib/interface-mode";
 import { initialState, StoreContext, type AppState } from "@/state/store";
-import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
+import type { ExternalAgentRecord, ExternalAgentSendResult, ExternalAgentStep } from "../../../shared/external-agents";
 import { unreadMessages, type SentMessage } from "@/lib/terminal-composer";
 import { UnifiedTranscriptView } from "./UnifiedTranscriptView";
 
@@ -165,6 +165,33 @@ it("drops the bubble of an answer to a prompt and of a command run at rest, whic
   expect(bubbles()).toEqual([]);
 });
 
+it("says a command is opening its panel, then that it waits for the terminal, and offers the terminal when no panel was seen", async () => {
+  vi.useFakeTimers();
+  try {
+    let done = (_: ExternalAgentSendResult) => {};
+    const seeTerminal = vi.fn();
+    const view = (screenText?: string) => act(() => root.render(createElement(StoreContext.Provider, { value: store as never }, createElement(UnifiedTranscriptView, {
+      agent: { ...agent("opens"), program: "claude" }, steps: [], screenText, onSwitchToTerminal: seeTerminal, onSendMessage: () => new Promise<ExternalAgentSendResult>((resolve) => { done = resolve; }),
+    }))));
+    const link = () => [...host.querySelectorAll("button")].find((button) => button.textContent === "Open the terminal");
+    view();
+    await send("/usage");
+    expect(host.querySelector("[data-unread]")!.textContent).toBe("Opening…");
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+    expect(host.querySelector("[data-unread]")!.textContent).toBe("Still waiting for the terminalOpen the terminal");
+    await act(async () => done({ ok: true, opened: false }));
+    expect(bubbles()).toEqual([]);
+    expect(host.textContent).toContain("Couldn't see /usage open.");
+    link()!.click();
+    expect(seeTerminal).toHaveBeenCalledTimes(1);
+    view(`${"▔".repeat(60)}\n  Settings  Usage\n\n  Session\n  Esc to cancel`);
+    expect(host.textContent).not.toContain("Couldn't see");
+    await send("/usage");
+    await act(async () => done({ ok: true, opened: true }));
+    expect(host.textContent).not.toContain("Couldn't see");
+  } finally { vi.useRealTimers(); }
+});
+
 it("takes the bubble back when the send fails, and keeps what was typed since", async () => {
   let fail = () => {};
   show("sent-7", () => new Promise<void>((_, reject) => { fail = () => reject(new Error("offline")); }));
@@ -236,7 +263,7 @@ it("sends a picture without words, and shows a recorded path as the picture", as
   expect(host.textContent).not.toContain("openmausbot-clipboard");
 });
 
-it("removes a picture, says when an upload fails, and gives pictures back when the send fails", async () => {
+it("removes a picture, keeps one that was not uploaded to be tried again, and gives pictures back when the send fails", async () => {
   apiMock.mockResolvedValue({ ok: true, path: STAGED, shellText: `${STAGED} ` });
   show("image-fail", () => Promise.reject(new Error("offline")));
   await give("paste", [picture()]);
@@ -248,8 +275,12 @@ it("removes a picture, says when an upload fails, and gives pictures back when t
   store.dispatch.mockReset();
   apiMock.mockRejectedValue(new Error("offline"));
   await give("paste", [picture("two.png")]);
-  expect(thumbs()).toBe(1);
-  expect(store.dispatch).toHaveBeenCalledWith({ type: "error", message: expect.stringContaining("image-fail") });
+  expect([thumbs(), submit().disabled]).toEqual([2, true]);
+  const retry = host.querySelector("form [role=alert] button") as HTMLButtonElement;
+  expect(retry.parentElement!.textContent).toBe("Not uploaded · Retry");
+  apiMock.mockResolvedValue({ ok: true, path: STAGED, shellText: "" });
+  await act(async () => retry.click());
+  expect([thumbs(), submit().disabled, host.querySelector("form [role=alert]")]).toEqual([2, false, null]);
 });
 
 const heard = (index: number, content: string, extra: Partial<ExternalAgentStep> = {}): ExternalAgentStep => ({ index, role: "assistant", summary: content, content, ...extra });

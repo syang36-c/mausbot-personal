@@ -9,7 +9,7 @@ import { readMachineFacts, type TerminalTalk } from "./machine-facts.ts";
 const FRESH_MS = 2_000;
 
 export function createTerminalTalks(herdr: Pick<HerdrClient, "getAgents" | "getTerminal" | "resolveTerminalAddress" | "rpcCall">) {
-  let latest: { at: number; pids: ReadonlyMap<string, number>; talks: Promise<ReadonlyMap<string, TerminalTalk>> } | undefined;
+  let latest: { at: number; answered: boolean; pids: ReadonlyMap<string, number>; talks: Promise<ReadonlyMap<string, TerminalTalk>> } | undefined;
   const last = new Map<string, { pid: number; talk: TerminalTalk }>();
 
   const pidOf = ({ id, machine, program, pid, attention }: ExternalAgentRecord): number | undefined =>
@@ -24,8 +24,11 @@ export function createTerminalTalks(herdr: Pick<HerdrClient, "getAgents" | "getT
       last.set(id, { pid: own, talk });
       return [[id, talk] as const];
     })));
-    latest = { at: Date.now(), pids, talks };
-    return latest;
+    const read: NonNullable<typeof latest> = { at: Date.now(), answered: false, pids, talks };
+    latest = read;
+    const done = () => { read.answered = true; };
+    talks.then(done, done);
+    return read;
   };
 
   return {
@@ -33,7 +36,7 @@ export function createTerminalTalks(herdr: Pick<HerdrClient, "getAgents" | "getT
     async of(agent: ExternalAgentRecord): Promise<TerminalTalk | null | undefined> {
       const pid = pidOf(agent), known = last.get(agent.id);
       if (!pid) return agent.attention === "finished" ? known?.talk : undefined;
-      const read = latest && latest.pids.get(agent.id) === pid && Date.now() - latest.at < FRESH_MS ? latest : readAll(agent, pid);
+      const read = latest && latest.pids.get(agent.id) === pid && (!latest.answered || Date.now() - latest.at < FRESH_MS) ? latest : readAll(agent, pid);
       try {
         return (await read.talks).get(agent.id) ?? (agent.turn ? undefined : null);
       } catch {

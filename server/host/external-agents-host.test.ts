@@ -151,11 +151,6 @@ describe("a message to a terminal with a panel open over its message box", () =>
     await host.sendKeys(id, { keys: ["Escape"] });
     expect(inputs).toHaveLength(3);
   });
-  it("gives the panel as it stands, as reading history waits for a moving one to rest", async () => {
-    const { host, herdr, terminals } = terminal("idle", 1);
-    herdr.getDetail = async (_id, options) => (options?.lines === 0 ? { agent: terminals[0]!, screenText: PANEL } : new Promise(() => {}));
-    expect((await host.readDetail("herdr:win32:t1"))?.screenText).toBe(PANEL);
-  });
   it("leaves a shell's screen alone", async () => {
     const { host, inputs } = terminal("idle", Infinity, "shell");
     await host.send("herdr:win32:t1", { text: "ls" });
@@ -163,16 +158,39 @@ describe("a message to a terminal with a panel open over its message box", () =>
   });
 });
 
-it("shows Codex's screen alone while its welcome moves after /clear, and with its history once that rests", async () => {
-  const { host, herdr, terminals } = terminalShowing("", "idle", "codex");
-  let frame = 0, moving = true;
-  herdr.getDetail = async (_id, options) => {
-    if (options?.lines === 0) return { agent: terminals[0]!, screenText: moving ? `* ${frame++}` : "at rest" };
-    return moving ? new Promise(() => {}) : { agent: terminals[0]!, screenText: "history\nat rest" };
-  };
-  expect((await host.readDetail("herdr:win32:t1"))?.screenText).toMatch(/^\* /);
-  moving = false;
-  expect((await host.readDetail("herdr:win32:t1"))?.screenText).toBe("history\nat rest");
+it("reads the screen alone of an AI whose conversation is on file, as its history takes seconds of scrolling", async () => {
+  for (const [program, lines] of [["claude", 0], ["codex", 0], ["antigravity", 0], ["shell", 160]] as const) {
+    const { host, herdr, terminals } = terminalShowing("", "idle", program);
+    herdr.getDetail = vi.fn(async () => ({ agent: terminals[0]!, screenText: "" }));
+    await host.readDetail("herdr:win32:t1");
+    expect(vi.mocked(herdr.getDetail).mock.calls).toEqual([["herdr:win32:t1", { lines }]]);
+  }
+});
+
+it("does a message, keys and a stop in the order they were asked for, however long one takes", async () => {
+  const { host, herdr, inputs } = terminalShowing("", "idle", "claude");
+  const id = "herdr:win32:t1";
+  herdr.send = async (_id, options) => { await new Promise((done) => setTimeout(done, 40)); inputs.push((options as { text: string }).text); return { ok: true }; };
+  await Promise.all([host.send(id, { text: "one" }), host.sendKeys(id, { keys: ["Up"] }), host.send(id, { text: "two" }), host.interrupt(id), host.sendKeys(id, { keys: ["Down"] })]);
+  expect(inputs).toEqual(["one", ["Up"], "two", "(interrupt)", ["Down"]]);
+});
+
+describe("a command that opens a panel", () => {
+  const MODEL = ["▔".repeat(60), "  Select model", "", "  ❯ 1.  Opus 5.6 ✔", "", "  enter to save · esc to cancel"].join("\n");
+  it("is done once the panel is there, not when herdr-core answers seconds later", async () => {
+    const { host, herdr, terminals } = terminalShowing("", "idle", "claude");
+    let sent = false;
+    herdr.send = () => { sent = true; return new Promise(() => {}); };
+    herdr.getDetail = async () => ({ agent: terminals[0]!, screenText: sent ? MODEL : "" });
+    expect(await host.send("herdr:win32:t1", { text: "/model" })).toEqual({ ok: true, opened: true });
+  });
+  it("says when no panel was seen, and fails when it was not delivered", async () => {
+    const { host, herdr } = terminalShowing("", "idle", "claude");
+    expect(await host.send("herdr:win32:t1", { text: "/usage" })).toEqual({ ok: true, opened: false });
+    expect(await host.send("herdr:win32:t1", { text: "/model opus" })).toEqual({ ok: true });
+    herdr.send = async () => { throw new Error("gone"); };
+    await expect(host.send("herdr:win32:t1", { text: "/usage" })).rejects.toThrow("gone");
+  });
 });
 
 describe("a message an AI's own box would hold back", () => {
@@ -281,7 +299,7 @@ it("asks the terminal's own machine for its commands, and has none for what take
   ] });
   expect(rpcCall).toHaveBeenCalledWith("machine.exec", expect.objectContaining({
     on: "wsl", input: Buffer.from('{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}\n').toString("base64"),
-  }), 6_000);
+  }), 16_000, { lane: "background" });
   expect(await terminalShowing("", "finished", "claude", undefined, "wsl/t1", undefined, false).host.readCommands!("herdr:win32:t1")).toBeNull();
 });
 

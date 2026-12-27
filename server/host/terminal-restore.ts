@@ -90,7 +90,7 @@ export function createTerminalRestore({ dataDir, herdr, isInSplit, changed: tell
     return terminal?.pid && terminal.created_ms ? [{ agent, pid: terminal.pid, created: terminal.created_ms }] : [];
   });
 
-  const read = (agentId: string, pids: number[]): Promise<MachineFacts> => readMachineFacts(herdr, agentId, pids.map(String));
+  const read = (agentId: string, pids: number[]): Promise<MachineFacts> => readMachineFacts(herdr, agentId, pids.map(String), "background");
 
   const watch = (record: Kept, conversation?: Kept["conversation"]) => {
     record.conversation = conversation;

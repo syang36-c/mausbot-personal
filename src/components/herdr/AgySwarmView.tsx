@@ -10,7 +10,7 @@ import {
 import { cn } from "@/lib/cn";
 import { failureText } from "@/lib/failure-text";
 import { t } from "@/lib/i18n";
-import { api } from "@/state/api";
+import { backgroundRead } from "@/lib/background-reads";
 import type { AgySwarmMessage, AgySwarmSnapshot } from "../../../shared/external-agents";
 
 type SwarmTab = "overview" | "board" | "members" | "graph";
@@ -39,7 +39,7 @@ export function AgySwarmView({ agentId, onClose }: { agentId: string; onClose: (
     let timer: ReturnType<typeof setTimeout> | null = null;
     const load = async () => {
       try {
-        const next = await api<AgySwarmSnapshot>(`/api/external-agents/${encodeURIComponent(agentId)}/swarm`, { background: true });
+        const next = await backgroundRead<AgySwarmSnapshot>(`/api/external-agents/${encodeURIComponent(agentId)}/swarm`);
         if (!alive) return;
         setSwarm(next);
         setError(null);

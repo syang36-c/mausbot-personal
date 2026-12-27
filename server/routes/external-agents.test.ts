@@ -433,7 +433,7 @@ describe("createExternalAgentsHost integration", () => {
     const getDetail = vi.fn();
     const host = createExternalAgentsHost({
       dataDir: makeTempDir("omb-compact-screen-"), pollMs: 0,
-      herdr: { start: async () => {}, close: async () => {}, subscribe: () => () => {}, getTerminal: () => null, getAgents: () => [], getDetail } as unknown as HerdrClient,
+      herdr: { start: async () => {}, close: async () => {}, subscribe: () => () => {}, getTerminal: () => null, getAgent: () => idle, getAgents: () => [], getDetail } as unknown as HerdrClient,
       agy: { close: async () => {} } as AgyDesktopAdapter,
       sessions: { correlateTerminal: async () => null } as unknown as ClaudeCodexSessionsAdapter,
     });

@@ -250,7 +250,7 @@ it("shows a conversation opened before at once, never in another terminal, and w
   api.mockImplementation(async (path: string) => path.includes(encodeURIComponent(first)) ? { agent: agents[0], screenText: "old prompt", steps: [step(5, "said in the first")] } : null);
   await render(first);
   expect(host.textContent).toContain("said in the first");
-  api.mockImplementation(() => new Promise(() => {}));
+  api.mockImplementation((_path: string, init?: RequestInit) => new Promise((_resolve, reject) => { init?.signal?.addEventListener("abort", () => reject(new Error("left"))); }));
   await reopen(second);
   expect(host.textContent).not.toContain("said in the first");
   expect(host.textContent).toContain("Loading the conversation");

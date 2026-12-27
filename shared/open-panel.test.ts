@@ -22,6 +22,12 @@ it("reads the panel each program leaves open over its message box", () => {
   ))).toEqual({ text: `  Effort\n\n${" ".repeat(20)}${RULE}\n        low   medium   high`, keys: ["Left", "Right", "Enter"] });
 });
 
+it("reads Claude Code's panel that is taller than the screen, whose key hints are cut off", () => {
+  const usage = screen("❯ /usage", "", "▔".repeat(60), "  Settings  Status   Config   Usage   Stats", "", "  Current week (all models) · 2x", "  Session", `  Estimated cost:         $0.0000${" ".repeat(20)}↓`);
+  expect(bestEffortOpenPanel(usage)).toMatchObject({ text: expect.stringMatching(/^ {2}Settings[^]*\$0\.0000/), keys: ["Up", "Down"] });
+  expect(bestEffortOpenPanel(screen(usage, RULE, "❯ ", RULE, "  ? for shortcuts"))).toBeNull();
+});
+
 it("reads none where the message box is in reach", () => {
   for (const text of [
     "",

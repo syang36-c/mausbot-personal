@@ -7,7 +7,7 @@ import type { MenuMotion } from "./MenuMotion";
 export interface MenuCommand { kind: "command" | "skill" | "file" | "folder"; id: string; label: string; description: string }
 
 /** The list over a composer: room commands like /goal, then the bot's skills; or what a terminal's program takes. */
-export function SlashCommandMenu<C extends MenuCommand>({ listId, listRef, motion, commands, highlight, onPick, onHighlight, title, loading }: {
+export function SlashCommandMenu<C extends MenuCommand>({ listId, listRef, motion, commands, highlight, onPick, onHighlight, title, adding }: {
   listId: string;
   listRef: RefObject<HTMLDivElement | null>;
   motion: MenuMotion;
@@ -16,8 +16,8 @@ export function SlashCommandMenu<C extends MenuCommand>({ listId, listRef, motio
   onPick: (command: C) => void;
   onHighlight: (index: number) => void;
   title?: string;
-  /** The commands are still being read. */
-  loading?: boolean;
+  /** The program is still being asked for what it has besides these. */
+  adding?: boolean;
 }) {
   if (!motion.shown) return null;
   return (
@@ -27,10 +27,10 @@ export function SlashCommandMenu<C extends MenuCommand>({ listId, listRef, motio
       aria-label={title ?? t("composer.commands.aria")}
       className={cn("absolute bottom-full left-2 z-20 mb-2 max-h-80 w-80 max-w-[calc(100%-1rem)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl border border-hairline/40 bg-raised shadow-lg", motion.className)} {...motion.exitProps}
     >
-      <div className="border-b border-hairline/20 px-3 py-2 text-[12px] font-medium text-ink-secondary">
+      <div className="flex items-center justify-between gap-2 border-b border-hairline/20 px-3 py-2 text-[12px] font-medium text-ink-secondary">
         {title ?? t("composer.commands.title")}
+        {adding && <span role="status" className="font-normal text-ink-tertiary">{t("externalAgents.commands.adding")}</span>}
       </div>
-      {loading && <div role="status" className="px-3 py-2.5 text-xs text-ink-secondary">{t("skills.loading")}</div>}
       {commands.map((command, index) => (
         <button
           key={`${command.kind}:${command.id}`}

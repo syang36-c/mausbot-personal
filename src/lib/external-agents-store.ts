@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { newTerminalTab, saveHerdrLayout } from "./herdr-layout";
 import { t } from "@/lib/i18n";
 import { listenExternalAgentEvents, livePhase } from "@/lib/live-events";
+import { backgroundRead } from "@/lib/background-reads";
 import { api } from "@/state/api";
 import { sameJson } from "@/state/same-json";
 import { keepSidebarMode, keepWorkspacePlace, NO_SPACE, readSidebarMode, readWorkspacePlace, type SidebarWorkspaceMode } from "./workspace-place";
@@ -594,8 +595,8 @@ export async function refreshWorkspaceSpaces(): Promise<void> {
   if (spacesInflight) return spacesInflight;
   const before = layoutsSaved;
   spacesInflight = Promise.all([
-    api<HerdrWorkspaceSnapshot>("/api/external-agents/spaces", { background: true }).catch(() => null),
-    api<{ machines?: ExternalAgentMachineInfo[] }>("/api/external-agents/machines", { background: true }).catch(() => null),
+    backgroundRead<HerdrWorkspaceSnapshot>("/api/external-agents/spaces").catch(() => null),
+    backgroundRead<{ machines?: ExternalAgentMachineInfo[] }>("/api/external-agents/machines").catch(() => null),
   ])
     .then(([spacesRes, machinesRes]) => {
       if (spacesRes?.spaces || machinesRes?.machines) {
@@ -756,7 +757,7 @@ function normalizeProviders(raw: Partial<ExternalDesktopProvidersConfig> | undef
 
 async function fetchDesktopProviders(): Promise<void> {
   if (providersInflight) return providersInflight;
-  providersInflight = api<{ providers?: Partial<ExternalDesktopProvidersConfig> }>("/api/external-agents/providers", { background: true })
+  providersInflight = backgroundRead<{ providers?: Partial<ExternalDesktopProvidersConfig> }>("/api/external-agents/providers")
     .then((res) => {
       if (res?.providers) publishProviders(normalizeProviders(res.providers));
     })
@@ -787,7 +788,7 @@ export async function updateExternalDesktopProviders(patch: Partial<ExternalDesk
 
 async function fetchSnapshot(): Promise<void> {
   if (inflight) return inflight;
-  inflight = api<ExternalAgentsListResponse>("/api/external-agents", { background: true })
+  inflight = backgroundRead<ExternalAgentsListResponse>("/api/external-agents")
     .then((res) => {
       if (res && Array.isArray(res.agents)) {
         const available = res.agents.length > 0 || Boolean(res.herdrConnected) || Boolean(res.agyConnected) || snapshot.spaces.length > 0;

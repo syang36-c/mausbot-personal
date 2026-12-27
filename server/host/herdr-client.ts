@@ -5,6 +5,7 @@ import { homedir } from "node:os";
  * notification feed, so live watching uses a dedicated subscriber connection while
  * imperative commands lazily share a separate request/response connection.
  */
+import { createHerdrConnections, type HerdrCallOptions } from "./herdr-connections.ts";
 import { defaultOpenTransport, HerdrRpcError, JsonRpcLineSession } from "./herdr-rpc.ts";
 import { basename } from "node:path";
 import { modelLabel, pickedModel } from "./terminal-model.ts";
@@ -68,7 +69,7 @@ export interface HerdrClientDeps {
 
 export interface HerdrClient {
   start(): Promise<void>; stop(): Promise<void>; close(): Promise<void>;
-  rpcCall<T>(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<T>;
+  rpcCall<T>(method: string, params: Record<string, unknown>, timeoutMs?: number, options?: HerdrCallOptions): Promise<T>;
   readonly wslMachineName: string;
   resolveTerminalAddress(id: string): string;
   isConnected(): boolean; endpoint(): HerdrEndpoint | null;
@@ -428,7 +429,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   const remoteHomeCache = new Map<string, string>();
 
   let activeEndpoint: HerdrEndpoint | null = null, subSession: JsonRpcLineSession | null = null;
-  let rpcSession: JsonRpcLineSession | null = null, rpcConnecting: Promise<JsonRpcLineSession> | null = null;
+  let daemon: Promise<unknown> | null = null;
   let wslMachineName: string | null = null, running = false, connected = false;
   let startup: Promise<void> | undefined;
   let generation = 0;
@@ -479,7 +480,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     classifyHerdrProgram(status?.app, foreground?.argv?.length ? foreground.argv : argv, template);
   const startupWatch = createStartupWatch({
     unreported: () => reducer.allTerminals().flatMap((terminal) => (!terminal.status?.state && isStarting(terminal, programOf(terminal)) ? [terminal.address] : [])),
-    read: async (address) => (await rpcCall<{ text?: string }>("terminal.read", { terminal: address, lines: 0 })).text ?? "",
+    read: async (address) => (await rpcCall<{ text?: string }>("terminal.read", { terminal: address, lines: 0 }, undefined, { lane: "background" })).text ?? "",
     changed: (changedAddress) => emitChange({ changedAddress }),
   });
 
@@ -563,34 +564,25 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     for (const listener of listeners) listener(payload);
   }
 
-  async function ensureRpcSession(): Promise<JsonRpcLineSession> {
-    if (rpcConnecting) return rpcConnecting;
-    if (rpcSession && !rpcSession.isClosed()) return rpcSession;
-    const epoch = generation;
-    rpcConnecting = (async () => {
-      if (autoEnsureDaemon) {
-        await ensureHerdrDaemon({ platform: deps.platform, env: deps.env, resourcesPath: deps.resourcesPath }).catch(() => {});
-      }
-      const endpoint = activeEndpoint ?? resolveEndpoint();
-      if (!endpoint || epoch !== generation) throw new HerdrRpcError("herdr-core unavailable", { kind: "unavailable" });
-      activeEndpoint = endpoint;
-      const session = new JsonRpcLineSession(await openTransport(endpoint));
-      try {
-        if (epoch !== generation) throw new HerdrRpcError("herdr stopped", { kind: "unavailable" });
-        rpcSession = session;
-        session.onClose(() => { if (rpcSession === session) rpcSession = null; });
-        await session.call<HerdrHelloResult>("hello", { generation: 1 }, callTimeoutMs);
-        return session;
-      } catch (error) {
-        session.close();
-        throw error;
-      }
-    })();
-    try { return await rpcConnecting; } finally { if (epoch === generation) rpcConnecting = null; }
-  }
+  const connections = createHerdrConnections(async () => {
+    if (autoEnsureDaemon && !connections.any()) {
+      await (daemon ??= ensureHerdrDaemon({ platform: deps.platform, env: deps.env, resourcesPath: deps.resourcesPath }).catch(() => {}).finally(() => { daemon = null; }));
+    }
+    const endpoint = activeEndpoint ?? resolveEndpoint();
+    if (!endpoint) throw new HerdrRpcError("herdr-core unavailable", { kind: "unavailable" });
+    activeEndpoint = endpoint;
+    const session = new JsonRpcLineSession(await openTransport(endpoint));
+    try {
+      await session.call<HerdrHelloResult>("hello", { generation: 1 }, callTimeoutMs);
+      return session;
+    } catch (error) {
+      session.close();
+      throw error;
+    }
+  });
 
-  const rpcCall = async <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs = callTimeoutMs): Promise<T> =>
-    (await ensureRpcSession()).call<T>(method, params, timeoutMs);
+  const rpcCall = <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs = callTimeoutMs, options?: HerdrCallOptions): Promise<T> =>
+    connections.call<T>(method, params, timeoutMs, options);
 
   function scheduleReconnect(): void {
     if (!running || reconnectTimer) return;
@@ -674,10 +666,10 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   }
 
   async function stop(): Promise<void> {
-    generation++; startup = undefined; rpcConnecting = null;
+    generation++; startup = undefined;
     running = false; connected = false;
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-    startupWatch.stop(); sizer.close(); subSession?.close(); subSession = null; rpcSession?.close(); rpcSession = null;
+    startupWatch.stop(); sizer.close(); subSession?.close(); subSession = null; connections.close();
   }
 
   return {

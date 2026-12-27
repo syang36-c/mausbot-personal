@@ -1,12 +1,13 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useMenuMotion } from "@/components/MenuMotion";
 import { SlashCommandMenu, type MenuCommand } from "@/components/SlashCommandMenu";
+import { backgroundRead } from "@/lib/background-reads";
 import { t } from "@/lib/i18n";
 import { imeComposing } from "@/lib/send-key";
 import { api } from "@/state/api";
+import { BUILTIN_COMMANDS } from "../../../shared/agent-commands";
 import { externalAgentMachineName, type ExternalAgentCommand, type ExternalAgentCommandsResponse, type ExternalAgentRecord } from "../../../shared/external-agents";
-import { PANEL_PROGRAMS } from "../../../shared/open-panel";
 import type { HerdrDirectoryResponse, HerdrFileEntry } from "../../../shared/herdr-workspace-types";
 
 interface Trigger { kind: "command" | "skill" | "file"; query: string; start: number; end: number }
@@ -31,8 +32,9 @@ function best<T>(all: readonly T[], query: string, texts: (each: T) => string[])
 }
 
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
-/** The last answer for a terminal, shown while it is asked for again. */
-const known = new Map<string, readonly ExternalAgentCommand[]>();
+/** The last answer for a terminal's program, shown while it is asked for again. */
+const known = new Map<string, ExternalAgentCommandsResponse>();
+const ASK_AGAIN_MS = 1_000;
 
 interface Row extends MenuCommand { text: string; tap: ExternalAgentCommand["tap"] | "open" }
 
@@ -57,7 +59,9 @@ export function useTerminalComposerMenu({ agent, text, said, inputRef, setText, 
   const [highlight, setHighlight] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
-  const [commands, setCommands] = useState(() => known.get(agent.id));
+  const [, told] = useReducer((times: number) => times + 1, 0);
+  const program = `${agent.id}\n${agent.program}`;
+  const commands = known.get(program)?.commands ?? BUILTIN_COMMANDS[agent.program] ?? [];
   const [files, setFiles] = useState<{ folder: string; entries: readonly HerdrFileEntry[] } | null>(null);
   const caretAfterPick = useRef<number | null>(null);
   const recalled = useRef(said.length);
@@ -73,30 +77,32 @@ export function useTerminalComposerMenu({ agent, text, said, inputRef, setText, 
 
   useEffect(() => {
     if (!wantsCommands) return;
-    let live = true;
-    api(`/api/external-agents/${encodeURIComponent(agent.id)}/commands`, { background: true })
-      .then((answer) => {
-        const list = (answer as ExternalAgentCommandsResponse).commands;
-        known.set(agent.id, list);
-        if (live) setCommands(list);
-      }, () => { if (live) setCommands((now) => now ?? []); });
-    return () => { live = false; };
-  }, [agent.id, wantsCommands]);
+    const left = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async () => {
+      const answer = await backgroundRead<ExternalAgentCommandsResponse>(`/api/external-agents/${encodeURIComponent(agent.id)}/commands?now=1`, { signal: left.signal });
+      if (left.signal.aborted) return;
+      known.set(program, answer);
+      told();
+      if (answer.asking) timer = setTimeout(() => void ask().catch(() => {}), ASK_AGAIN_MS);
+    };
+    void ask().catch(() => {});
+    return () => { left.abort(); clearTimeout(timer); };
+  }, [agent.id, program, wantsCommands]);
 
   useEffect(() => {
     if (folder === null) return;
-    let live = true;
+    const left = new AbortController();
     const query = new URLSearchParams({ cwd: agent.cwd!, machine, ...(folder ? { path: folder.slice(0, -1) } : {}), ...(wantsHidden ? { includeHidden: "1" } : {}) });
-    api(`/api/external-agents/fs/tree?${query}`, { background: true })
-      .then((answer) => { if (live) setFiles({ folder, entries: (answer as HerdrDirectoryResponse).entries }); }, () => { if (live) setFiles(null); });
-    return () => { live = false; };
+    api<HerdrDirectoryResponse>(`/api/external-agents/fs/tree?${query}`, { background: true, signal: left.signal })
+      .then(({ entries }) => { if (!left.signal.aborted) setFiles({ folder, entries }); }, () => { if (!left.signal.aborted) setFiles(null); });
+    return () => left.abort();
   }, [agent.cwd, machine, folder, wantsHidden]);
 
-  const rows: Row[] = wantsCommands ? best((commands ?? []).filter((command) => trigger!.kind === "command" || command.group === "skill"), trigger!.query, (command) => [command.text.slice(1), command.about]).map(commandRow)
+  const rows: Row[] = wantsCommands ? best(commands.filter((command) => trigger!.kind === "command" || command.group === "skill"), trigger!.query, (command) => [command.text.slice(1), command.about]).map(commandRow)
     : folder !== null && files?.folder === folder ? best(files.entries, trigger!.query.slice(folder.length), (entry) => [entry.name]).map((entry) => fileRow(entry, folder))
       : [];
-  const loading = wantsCommands && !commands;
-  const open = rows.length > 0 || loading;
+  const open = rows.length > 0;
   const at = Math.min(highlight, rows.length - 1);
   const motion = useMenuMotion(open);
 
@@ -130,7 +136,7 @@ export function useTerminalComposerMenu({ agent, text, said, inputRef, setText, 
 
   /** Asks about a command typed out that throws something away, as about one picked. */
   const asksFirst = (typed: string): boolean => {
-    const tap = commands ? commands.find((command) => command.text === typed)?.tap : PANEL_PROGRAMS.has(agent.program) && typed === "/clear" ? "confirm" : undefined;
+    const tap = commands.find((command) => command.text === typed)?.tap;
     if (tap === "confirm") setAsking(typed);
     return tap === "confirm";
   };
@@ -169,9 +175,9 @@ export function useTerminalComposerMenu({ agent, text, said, inputRef, setText, 
     aria: { "aria-autocomplete": open ? "list" : undefined, "aria-controls": open ? listId : undefined, "aria-activedescendant": rows.length ? `${listId}-${at}` : undefined },
     menu: (
       <>
-        <SlashCommandMenu listId={listId} listRef={listRef} motion={motion} commands={rows} highlight={at} loading={loading}
+        <SlashCommandMenu listId={listId} listRef={listRef} motion={motion} commands={rows} highlight={at} adding={wantsCommands && known.get(program)?.asking}
           title={trigger?.kind === "file" ? t("externalAgents.herdr.files") : undefined} onPick={(row) => pick(row)} onHighlight={setHighlight} />
-        <ConfirmDialog open={asking !== null} title={asking ?? ""} body={commands?.find((command) => command.text === asking)?.about ?? ""}
+        <ConfirmDialog open={asking !== null} title={asking ?? ""} body={commands.find((command) => command.text === asking)?.about ?? ""}
           confirmLabel={t("externalAgents.send")} returnFocusRef={inputRef}
           onCancel={() => setAsking(null)} onConfirm={() => { setAsking(null); send(asking!); }} />
       </>

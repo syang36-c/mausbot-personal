@@ -148,6 +148,8 @@ export interface ExternalAgentCommand {
 /** `GET /api/external-agents/:id/commands`, in the order to show. */
 export interface ExternalAgentCommandsResponse {
   commands: ExternalAgentCommand[];
+  /** With `?now=1`: the program is still being asked, so there may be more soon. */
+  asking?: boolean;
 }
 
 /** An Antigravity project, listed even when it has no conversations, as Antigravity's own sidebar does. */
@@ -244,6 +246,8 @@ export interface ExternalAgentSendResult {
   turn?: number;
   started?: boolean | null;
   status?: string | null;
+  /** Whether a command that opens a panel, such as `/model`, has it open; absent for any other text. */
+  opened?: boolean;
 }
 
 export interface ExternalAgentKeysRequest {

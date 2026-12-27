@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createAgentCommands, type AgentCommandsExec, type CommandTerminal } from "./agent-commands.ts";
 
@@ -30,7 +33,7 @@ describe("a terminal's commands", () => {
       { text: "/short", about: "One sentence", group: "skill", tap: "fill" },
       { text: "/ponytail:ponytail", about: "Lazy mode: do less.", group: "skill", tap: "fill" },
     ]);
-    expect(exec).toHaveBeenCalledWith(expect.objectContaining({ on: "wsl", cwd: "/repo", timeout: 5 }));
+    expect(exec).toHaveBeenCalledWith(expect.objectContaining({ on: "wsl", cwd: "/repo", timeout: 15 }));
   });
 
   it("shows Codex's enabled skills with a dollar sign", async () => {
@@ -81,7 +84,7 @@ describe("a terminal's commands", () => {
   it("falls back to the built-in commands when the program does not answer, and asks again soon", async () => {
     let now = 0;
     const exec = vi.fn<AgentCommandsExec>(async () => { throw new Error("timeout"); });
-    const commandsOf = createAgentCommands(exec, () => now).list;
+    const commandsOf = createAgentCommands(exec, { now: () => now }).list;
     const builtins = ["/compact", "/model", "/clear", "/effort", "/context", "/usage", "/goal", "/loop", "/simplify", "/security-review", "/init", "/recap"];
     expect(texts(await commandsOf(CLAUDE))).toEqual(builtins);
     await commandsOf(CLAUDE);
@@ -96,7 +99,7 @@ describe("a terminal's commands", () => {
     let now = 0;
     const waiting: Array<(answer: string) => void> = [];
     const exec = vi.fn<AgentCommandsExec>(() => new Promise((resolve) => { waiting.push(resolve); }));
-    const commandsOf = createAgentCommands(exec, () => now).list;
+    const commandsOf = createAgentCommands(exec, { now: () => now }).list;
     const all = [commandsOf(CLAUDE), commandsOf(CLAUDE), commandsOf({ ...CLAUDE, cwd: "/other" })];
     await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(1));
     waiting[0]!(claudeSays());
@@ -115,5 +118,43 @@ describe("a terminal's commands", () => {
     const exec = answering();
     expect(await createAgentCommands(exec).list({ program: "shell", on: "wsl" })).toEqual([]);
     expect(exec).not.toHaveBeenCalled();
+  });
+
+  it("gives a program's own commands at once while it is asked, then its skills, and the last answer after a restart", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agent-commands-")), file = join(dir, "commands.json");
+    try {
+      let answer = (_: string) => {};
+      const exec = vi.fn<AgentCommandsExec>(() => new Promise((resolve) => { answer = resolve; }));
+      const commands = createAgentCommands(exec, { file });
+      const first = commands.known(CLAUDE);
+      expect(first).toMatchObject({ asking: true });
+      expect(texts(first.commands)).toContain("/model");
+      await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(1));
+      expect(commands.known(CLAUDE).asking).toBe(true);
+      answer(claudeSays({ name: "model", builtin: true }, { name: "docx", description: "Word." }));
+      await vi.waitFor(() => expect(commands.known(CLAUDE).asking).toBe(false));
+      expect(texts(commands.known(CLAUDE).commands)).toEqual(["/model", "/docx"]);
+      expect(exec).toHaveBeenCalledTimes(1);
+
+      const again = createAgentCommands(exec, { file }).known(CLAUDE);
+      expect(again.asking).toBe(true);
+      expect(texts(again.commands)).toEqual(["/model", "/docx"]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("asks before a command is sent only about one it was not told of", async () => {
+    const exec = answering(claudeSays({ name: "docx" }), claudeSays({ name: "docx" }, { name: "fresh" }), claudeSays({ name: "docx" }), "");
+    const { lacks } = createAgentCommands(exec);
+    expect(await lacks(CLAUDE, "/model")).toBe(false);
+    expect(await lacks(CLAUDE, "/ide")).toBe(false);
+    expect(exec).not.toHaveBeenCalled();
+    expect(await lacks(CLAUDE, "/docx report")).toBe(false);
+    expect(await lacks(CLAUDE, "/docx")).toBe(false);
+    expect(exec).toHaveBeenCalledTimes(1);
+    expect(await lacks(CLAUDE, "/fresh")).toBe(false);
+    expect(await lacks(CLAUDE, "/nosuch")).toBe(true);
+    // One that does not answer is not sure.
+    expect(await lacks(CLAUDE, "/nosuch")).toBe(false);
+    expect(exec).toHaveBeenCalledTimes(4);
   });
 });

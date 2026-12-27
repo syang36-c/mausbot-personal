@@ -23,7 +23,8 @@ import { agentMark, compactSidebarRowTitle, nameToEdit, shortenAgentHomePath } f
 import { draggedHerdrPane, endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import type { MausColor } from "@/lib/mascot";
-import { isCoordinatorDown, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest } from "../../../shared/external-agents";
+import type { SendsMessage } from "@/lib/terminal-composer";
+import { isCoordinatorDown, type ExternalAgentDetail, type ExternalAgentRecord } from "../../../shared/external-agents";
 import {
   findHerdrPane,
   type HerdrLeafPane,
@@ -113,7 +114,7 @@ export interface HerdrSplitStageProps {
   /** Absent outside a space, where a pane's view mode is not kept. */
   onToggleViewMode?: (paneId: string, mode: "terminal" | "chat") => void;
   onCommitSplitRatio: (splitId: string, ratio: number) => void;
-  onSendMessage: (agentId: string, text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now">) => Promise<void> | void;
+  onSendMessage: (agentId: string, ...message: Parameters<SendsMessage>) => ReturnType<SendsMessage>;
   onSendKeys: (agentId: string, keys: string[], panel?: boolean) => Promise<void> | void;
   onInterrupt: (agentId: string) => Promise<void> | void;
   /** The last send, keys or stop that failed, shown in that agent's conversation view. */
@@ -238,7 +239,7 @@ function LeafPaneView({
   onClose: () => void;
   onMinimize: (() => void) | undefined;
   onToggleViewMode: ((mode: "terminal" | "chat") => void) | undefined;
-  onSendMessage: (text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now">) => Promise<void> | void;
+  onSendMessage: SendsMessage;
   onSendKeys: (keys: string[], panel?: boolean) => Promise<void> | void;
   onInterrupt: () => Promise<void> | void;
 }) {

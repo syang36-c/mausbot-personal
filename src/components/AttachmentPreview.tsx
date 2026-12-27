@@ -474,7 +474,7 @@ export function AttachmentThumbnail({
       style={sized}
       className={cn("group/image relative block aspect-[4/3] min-w-0 overflow-hidden rounded-xl border border-hairline/40 bg-inset", className)}
     >
-      {state === "loading" && <ImageLoading name={image.name} className="absolute inset-0 bg-raised/65" />}
+      {state === "loading" && <ImageLoading key={attempt} name={image.name} className="absolute inset-0 bg-raised/65" onRetry={() => setAttempt((value) => value + 1)} />}
       {state === "failed" ? (
         <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-3 text-center text-ink-secondary" role="alert">
           <ImageOff size={22} />

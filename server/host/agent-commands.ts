@@ -1,8 +1,11 @@
 /** The commands and skills a terminal's program takes: a short table of its own, and the skills it reports or, for Antigravity, mounts. */
+import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { BUILTIN_COMMANDS } from "../../shared/agent-commands.ts";
 import type { ExternalAgentCommand } from "../../shared/external-agents.ts";
+import { writeFileAtomic } from "../atomic.ts";
 import { oneLine } from "./adapters/agy-transcript.ts";
 
 /** Where a program runs: `on` as herdr-core names the machine, absent for the one the core is on. A program on Windows itself is not asked: Codex 0.178 took over 5 s there. */
@@ -13,34 +16,7 @@ export type AgentCommandsExec = (params: { argv: string[]; input?: string; on?: 
 
 const KEPT_MS = 5 * 60_000;
 const KEPT_UNANSWERED_MS = 30_000;
-const ANSWER_SECONDS = 5;
-
-const builtin = (name: string, about: string, tap: ExternalAgentCommand["tap"] = "send"): ExternalAgentCommand => ({ text: `/${name}`, about, group: "builtin", tap });
-const COMPACT = builtin("compact", "压缩对话，腾出空间");
-const CLEAR = builtin("clear", "清空对话，从头开始", "confirm");
-const MENUS = [
-  COMPACT, builtin("model", "换模型"), CLEAR, builtin("effort", "调思考强度"),
-  builtin("context", "看上下文用了多少"), builtin("usage", "看额度还剩多少"),
-];
-
-/** Checked against Claude Code 2.1.358, Codex 0.180.0 and Antigravity 1.6.4. Codex sets the effort in `/model`. */
-const BUILTIN: Readonly<Record<string, readonly ExternalAgentCommand[]>> = {
-  claude: [
-    ...MENUS, builtin("goal", "定个目标，做到为止", "fill"), builtin("loop", "隔一段时间重复做一件事", "fill"),
-    builtin("simplify", "精简改过的代码", "fill"), builtin("security-review", "检查改动的安全问题", "fill"),
-    builtin("init", "给项目写 CLAUDE.md", "fill"), builtin("recap", "一句话说说做到哪了"),
-  ],
-  codex: [
-    COMPACT, builtin("model", "换模型和思考强度"), CLEAR, builtin("status", "看上下文、额度和当前设置"),
-    builtin("review", "审查改动"), builtin("init", "给项目写 AGENTS.md", "fill"),
-  ],
-  antigravity: [
-    ...MENUS, builtin("plan", "先想好方案再动手", "fill"), builtin("goal", "定个目标，做到为止", "fill"),
-    builtin("grill-me", "反复提问，把方案问清楚", "fill"), builtin("browser", "用浏览器办事", "fill"),
-    builtin("schedule", "定时或重复做一件事", "fill"), builtin("teamwork", "让几个 AI 一起做大项目", "fill"),
-    builtin("learn", "把刚学到的记成规则或技能", "fill"), builtin("boost", "多个 AI 合力解决难题", "fill"),
-  ],
-};
+const ANSWER_SECONDS = 15;
 
 const SENTENCES = new Intl.Segmenter("en", { granularity: "sentence" });
 
@@ -80,7 +56,7 @@ async function askClaude(exec: AgentCommandsExec, at: CommandTerminal): Promise<
   const { commands } = claudeAnswer.parse(JSON.parse(answer)).response.response;
   const own = new Set(commands.flatMap((command) => (command.builtin ? [`/${command.name}`] : [])));
   const listed = [
-    ...BUILTIN.claude!.filter((command) => own.has(command.text)),
+    ...BUILTIN_COMMANDS.claude!.filter((command) => own.has(command.text)),
     ...commands.filter((command) => !command.builtin && !command.name.startsWith("__")).map(({ name, description }) => {
       const plugin = `(${name.split(":")[0]}) `;
       return skillCommand(`/${name}`, (description.startsWith(plugin) ? description.slice(plugin.length) : description).replace(CLAUDE_SOURCE, ""));
@@ -104,7 +80,7 @@ async function askCodex(exec: AgentCommandsExec, at: CommandTerminal): Promise<E
     input, on: at.on, cwd: at.cwd, timeout: ANSWER_SECONDS,
   });
   const skills = codexAnswer.parse(JSON.parse(answer)).result.data.flatMap((folder) => folder.skills);
-  return [...BUILTIN.codex!, ...skills.filter((skill) => skill.enabled).map((skill) => skillCommand(`$${skill.name}`, skill.description))];
+  return [...BUILTIN_COMMANDS.codex!, ...skills.filter((skill) => skill.enabled).map((skill) => skillCommand(`$${skill.name}`, skill.description))];
 }
 
 const AGY_CONFIG = `printf '%s\\0' "$HOME"; for f in config skills; do cat "$HOME/.gemini/config/$f.json" 2>/dev/null; printf '\\0'; done`;
@@ -145,7 +121,7 @@ async function readAgy(exec: AgentCommandsExec, at: CommandTerminal): Promise<Ex
       : entry && mount.split("/").includes("plugins") ? `/config:${posix.relative(`${root}/skills`, mount).replaceAll("/", ":")}:${name}` : `/${name}`;
     if (!skills.has(text)) skills.set(text, skillCommand(text, description));
   }
-  return [...BUILTIN.antigravity!, ...skills.values()];
+  return [...BUILTIN_COMMANDS.antigravity!, ...skills.values()];
 }
 
 function frontMatter(text: string): unknown {
@@ -159,42 +135,70 @@ async function ask(exec: AgentCommandsExec, at: CommandTerminal): Promise<Answer
   return { commands: await (at.program === "codex" ? askCodex(exec, at) : readAgy(exec, at)) };
 }
 
-/** Answers are kept per machine, program and folder, and one program is asked at a time: Claude takes 300 MB to start. */
-export function createAgentCommands(exec: AgentCommandsExec, now: () => number = Date.now) {
-  const kept = new Map<string, { until: number; answer: Promise<Answer> }>();
+const keptSchema = z.array(z.object({
+  key: z.string(), commands: z.array(z.object({ text: z.string(), about: z.string(), group: z.enum(["builtin", "skill"]), tap: z.enum(["send", "fill", "confirm"]) })),
+  names: z.array(z.string()).optional(),
+}));
+/** A folder's answer can hold hundreds of skills. */
+const MOST_KEPT = 20;
+
+/** Answers are kept per machine, program and folder, in `file` too, and an old one is given while the program is asked
+ * again. One program is asked at a time: Claude takes 300 MB to start. */
+export function createAgentCommands(exec: AgentCommandsExec, { file, now = Date.now }: { file?: string; now?: () => number } = {}) {
+  const kept = new Map<string, Answer & { until: number }>(), asking = new Map<string, Promise<boolean>>();
   let last: Promise<unknown> = Promise.resolve();
   const keyOf = (at: CommandTerminal) => JSON.stringify([at.on, at.program, at.cwd]);
-
-  const read = (at: CommandTerminal): Promise<Answer> => {
-    const table = BUILTIN[at.program];
-    if (!table) return Promise.resolve({ commands: [] });
-    const hit = kept.get(keyOf(at));
-    if (hit && hit.until > now()) return hit.answer;
-    const entry = { until: Infinity, answer: last.then(async (): Promise<Answer> => {
-      try {
-        const answered = await ask(exec, at);
-        entry.until = now() + KEPT_MS;
-        return answered ?? { commands: [...table] };
-      } catch {
-        entry.until = now() + KEPT_UNANSWERED_MS;
-        return { commands: [...table] };
-      }
-    }) };
-    kept.set(keyOf(at), entry);
-    last = entry.answer;
-    return entry.answer;
+  try {
+    for (const { key, commands, names } of keptSchema.parse(JSON.parse(readFileSync(file ?? "", "utf8")))) kept.set(key, { commands, ...(names ? { names: new Set(names) } : {}), until: 0 });
+  } catch { /* nothing kept yet */ }
+  const save = () => {
+    if (!file) return;
+    for (const key of [...kept.keys()].slice(0, -MOST_KEPT)) kept.delete(key);
+    const rows = [...kept].map(([key, { commands, names }]) => ({ key, commands, ...(names ? { names: [...names] } : {}) }));
+    try { writeFileAtomic(file, `${JSON.stringify(rows)}\n`, { mode: 0o600 }); } catch { /* asked again after a restart */ }
   };
 
+  /** Asks the program, or joins the asking that goes on. False when it does not answer. */
+  const refresh = (at: CommandTerminal): Promise<boolean> => {
+    const key = keyOf(at), running = asking.get(key);
+    if (running) return running;
+    const mine = last.then(async () => {
+      const answered = await ask(exec, at).catch(() => null);
+      const before = kept.get(key);
+      kept.delete(key);
+      if (answered === null) kept.set(key, { commands: before?.commands ?? [...BUILTIN_COMMANDS[at.program]!], names: before?.names, until: now() + KEPT_UNANSWERED_MS });
+      else {
+        kept.set(key, { ...(answered ?? { commands: [...BUILTIN_COMMANDS[at.program]!] }), until: now() + KEPT_MS });
+        save();
+      }
+      return answered !== null;
+    }).finally(() => asking.delete(key));
+    asking.set(key, mine);
+    last = mine;
+    return mine;
+  };
+  const isOld = (at: CommandTerminal) => (kept.get(keyOf(at))?.until ?? 0) <= now();
+  const listed = (at: CommandTerminal): readonly ExternalAgentCommand[] => kept.get(keyOf(at))?.commands ?? BUILTIN_COMMANDS[at.program] ?? [];
+
   return {
-    list: async (at: CommandTerminal): Promise<readonly ExternalAgentCommand[]> => (await read(at)).commands,
-    /** Whether the program is sure not to have the command `text` starts with. Only Claude Code tells all it has. */
+    async list(at: CommandTerminal): Promise<readonly ExternalAgentCommand[]> {
+      if (BUILTIN_COMMANDS[at.program] && isOld(at)) await refresh(at);
+      return listed(at);
+    },
+    /** What is known at once. `asking`: the program is being asked, and there may be more to it soon. */
+    known(at: CommandTerminal): { commands: readonly ExternalAgentCommand[]; asking: boolean } {
+      const old = Boolean(BUILTIN_COMMANDS[at.program]) && isOld(at);
+      if (old) void refresh(at);
+      return { commands: listed(at), asking: old };
+    },
+    /** Whether the program is sure not to have the command `text` starts with. Only Claude Code tells all it has, and it
+     * is asked only about one it has not told of. */
     async lacks(at: CommandTerminal, text: string): Promise<boolean> {
       const name = /^\/([\w:.-]+)(?=\s|$)/.exec(text)?.[1];
       if (at.program !== "claude" || !name || name.startsWith("mcp__") || CLAUDE_TERMINAL_ONLY.has(name)) return false;
-      const missing = async () => { const { names } = await read(at); return Boolean(names && !names.has(name)); };
-      if (!await missing()) return false;
-      kept.delete(keyOf(at));
-      return missing();
+      if (kept.get(keyOf(at))?.names?.has(name) || BUILTIN_COMMANDS.claude!.some((command) => command.text === `/${name}`)) return false;
+      const answered = await refresh(at), names = kept.get(keyOf(at))?.names;
+      return answered && Boolean(names && !names.has(name));
     },
   };
 }

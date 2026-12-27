@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { keptArgs, type Conversation, type ResumableProgram } from "./agent-resume.ts";
 import type { HerdrClient } from "./herdr-client.ts";
+import type { HerdrLane } from "./herdr-connections.ts";
 
 /** Prints the facts, one a line; its arguments are the process ids of the terminals' own processes. After `under` it
  * looks at those and what runs below them alone, and leaves out command lines and typing.
@@ -52,10 +53,10 @@ exit 0
 `;
 
 /** Runs the script on the machine a terminal is on. */
-export async function readMachineFacts(herdr: Pick<HerdrClient, "resolveTerminalAddress" | "rpcCall">, agentId: string, args: readonly string[]): Promise<MachineFacts> {
+export async function readMachineFacts(herdr: Pick<HerdrClient, "resolveTerminalAddress" | "rpcCall">, agentId: string, args: readonly string[], lane?: HerdrLane): Promise<MachineFacts> {
   const [on, local] = herdr.resolveTerminalAddress(agentId).split("/");
   const { stdout } = await herdr.rpcCall<{ stdout?: string }>(
-    "machine.exec", { ...(local === undefined ? {} : { on }), argv: ["sh", "-c", MACHINE_FACTS_SCRIPT, "sh", ...args], timeout: 10 }, 12_000);
+    "machine.exec", { ...(local === undefined ? {} : { on }), argv: ["sh", "-c", MACHINE_FACTS_SCRIPT, "sh", ...args], timeout: 10 }, 12_000, ...(lane ? [{ lane }] : []));
   return parseMachineFacts(Buffer.from(stdout ?? "", "base64").toString("utf8"));
 }
 

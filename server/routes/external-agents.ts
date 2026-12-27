@@ -1,4 +1,5 @@
 /** HTTP, SSE, and WebSocket routes for external agents, live PTY streaming, Herdr Spaces/Tabs/Splits, Files, and Git Changes. */
+import type { ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
 import { parseAudioRange } from "../attachments.ts";
 import { WebSocketServer } from "ws";
@@ -73,7 +74,8 @@ export interface ExternalAgentsRouteHost {
   readImage?(id: string, ref: string, subagentId?: string): Promise<{ bytes: Buffer; mimeType: string } | undefined>;
   readSwarm?(id: string): Promise<AgySwarmSnapshot | null>;
   /** What the program in a terminal takes from its command list; null when `id` is no terminal that takes keys. */
-  readCommands?(id: string): Promise<ExternalAgentCommandsResponse | null>;
+  /** `now`: what is known already, with `asking` while there may be more. */
+  readCommands?(id: string, now?: boolean): Promise<ExternalAgentCommandsResponse | null>;
   send(id: string, req: ExternalAgentSendRequest): Promise<ExternalAgentSendResult>;
   sendKeys(id: string, req: ExternalAgentKeysRequest): Promise<ExternalAgentKeysResult>;
   interrupt(id: string): Promise<ExternalAgentInterruptResult>;
@@ -96,17 +98,17 @@ export interface ExternalAgentsRouteHost {
   updateSpace?(spaceId: string, req: HerdrUpdateSpaceRequest): Promise<HerdrSpace>;
   deleteSpace?(spaceId: string, opts?: { closeTerminals?: boolean }): Promise<{ ok: boolean; removed?: string }>;
   createWorktreeSpace?(req: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult>;
-  listDirectory?(opts: { machine?: string; cwd: string; path?: string; includeHidden?: boolean }): Promise<HerdrDirectoryResponse>;
+  listDirectory?(opts: { machine?: string; cwd: string; path?: string; includeHidden?: boolean; signal?: AbortSignal }): Promise<HerdrDirectoryResponse>;
   resolveFile?(req: HerdrResolveFileRequest): Promise<HerdrResolveFileResponse>;
-  readFileContent?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
+  readFileContent?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number; signal?: AbortSignal }): Promise<HerdrFileContentResponse>;
   readRawFile?(opts: { machine?: string; cwd?: string; path: string }): Promise<HerdrRawFileResponse>;
   writeFileContent?(opts: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   writeCoordinatorRules?(opts: { machine: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   listModels?(at: { machine?: string; program: string }): Promise<TerminalModels>;
   revealInExplorer?(opts: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext?(opts: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
-  getGitChanges?(opts: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
-  getGitDiff?(opts: { machine?: string; cwd?: string; path: string; group?: HerdrGitChangeGroup }): Promise<HerdrGitDiffResponse>;
+  getGitChanges?(opts: { machine?: string; cwd: string; signal?: AbortSignal }): Promise<HerdrGitStatusResponse>;
+  getGitDiff?(opts: { machine?: string; cwd?: string; path: string; group?: HerdrGitChangeGroup; signal?: AbortSignal }): Promise<HerdrGitDiffResponse>;
   subscribe(listener: (event: ExternalAgentUpdatedEvent) => void): () => void;
 }
 
@@ -262,6 +264,13 @@ const writeFileSchema = z.object({
 }).strict();
 
 const coordinatorRulesSchema = writeFileSchema.pick({ content: true, base: true }).extend({ machine: z.string().min(1).max(120) }).strict();
+
+/** Aborts when the page that asked is gone before it has its answer. */
+function untilGone(res: ServerResponse): AbortSignal {
+  const gone = new AbortController();
+  res.once("close", () => { if (!res.writableFinished) gone.abort(); });
+  return gone.signal;
+}
 
 function decodeAgentId(raw: string): string | null {
   try {
@@ -429,7 +438,7 @@ export function createExternalAgentsRoutes(
         const hiddenFlag = url.searchParams.get("includeHidden") ?? url.searchParams.get("hidden") ?? url.searchParams.get("showHidden");
         const includeHidden = hiddenFlag === "1" || hiddenFlag === "true";
         if (!cwd) return json(res, 400, { error: "cwd query parameter is required." });
-        return json(res, 200, await host.listDirectory({ machine, cwd, path: relPath, includeHidden }));
+        return json(res, 200, await host.listDirectory({ machine, cwd, path: relPath, includeHidden, signal: untilGone(res) }));
       }
       if (path === "/api/external-agents/fs/file" && method === "PUT") {
         if (req.headers.origin && !isSameOrigin(req)) {
@@ -461,7 +470,7 @@ export function createExternalAgentsRoutes(
         const cwd = url.searchParams.get("cwd") || url.searchParams.get("root") || undefined;
         const filePath = url.searchParams.get("path") || url.searchParams.get("file") || "";
         if (!filePath) return json(res, 400, { error: "path query parameter is required." });
-        return json(res, 200, await host.readFileContent({ machine, cwd, path: filePath }));
+        return json(res, 200, await host.readFileContent({ machine, cwd, path: filePath, signal: untilGone(res) }));
       }
       if (path === "/api/external-agents/fs/raw" && method === "GET") {
         if (!host.readRawFile) return json(res, 501, { error: "Raw file reader unavailable." });
@@ -521,7 +530,7 @@ export function createExternalAgentsRoutes(
         const machine = url.searchParams.get("machine") || undefined;
         const cwd = url.searchParams.get("cwd") || url.searchParams.get("root") || url.searchParams.get("path") || "";
         if (!cwd) return json(res, 400, { error: "cwd query parameter is required." });
-        return json(res, 200, await host.getGitChanges({ machine, cwd }));
+        return json(res, 200, await host.getGitChanges({ machine, cwd, signal: untilGone(res) }));
       }
       if (path === "/api/external-agents/git/diff" && method === "GET") {
         if (!host.getGitDiff) return json(res, 501, { error: "Git diff unavailable." });
@@ -531,7 +540,7 @@ export function createExternalAgentsRoutes(
         if (!filePath) return json(res, 400, { error: "path query parameter is required." });
         const groupParam = url.searchParams.get("group");
         const group = groupParam === "index" || groupParam === "workingTree" || groupParam === "merge" ? groupParam : undefined;
-        return json(res, 200, await host.getGitDiff({ machine, cwd, path: filePath, ...(group ? { group } : {}) }));
+        return json(res, 200, await host.getGitDiff({ machine, cwd, path: filePath, ...(group ? { group } : {}), signal: untilGone(res) }));
       }
       if (path === "/api/external-agents/git/worktree" && method === "POST") {
         if (!host.createWorktreeSpace) return json(res, 501, { error: "Worktree creation unavailable." });
@@ -577,7 +586,7 @@ export function createExternalAgentsRoutes(
           return json(res, 200, swarm);
         }
         if (action === "commands" && method === "GET") {
-          const commands = await host.readCommands?.(agentId);
+          const commands = await host.readCommands?.(agentId, url.searchParams.get("now") === "1");
           return commands ? json(res, 200, commands) : json(res, 404, { error: "This terminal takes no commands." });
         }
         if (action === "screen" && method === "GET") {

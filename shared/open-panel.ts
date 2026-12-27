@@ -13,11 +13,25 @@ const HINTED: readonly [RegExp, readonly string[]][] = [[/←\/→/, ["Left", "R
 /** The programs whose panels are known here. */
 export const PANEL_PROGRAMS: ReadonlySet<string> = new Set(["claude", "codex", "antigravity"]);
 
+const OPENS: Readonly<Record<string, readonly string[]>> = {
+  claude: ["/model", "/effort", "/usage"], codex: ["/model", "/status", "/review"], antigravity: ["/model", "/effort", "/usage", "/context"],
+};
+/** Whether `text` is a command that opens a panel in `program`; with a word after it, it does its work without one. */
+export const opensPanel = (program: string, text: string): boolean => Boolean(OPENS[program]?.includes(text.trim()));
+
 export interface OpenPanel {
   /** The panel without its key hints. */
   text: string;
   /** The keys its hints name besides Esc. */
   keys: string[];
+}
+
+/** Claude Code 2.1 draws `▔` over a panel alone, and cuts one taller than the screen at its bottom, key hints first. */
+function cutOffPanel(lines: readonly string[]): OpenPanel | null {
+  const edge = lines.findLastIndex((line) => /^▔{20}/.test(line));
+  if (edge < 0 || lines.slice(edge + 1).some((line) => ACROSS.test(line))) return null;
+  const text = lines.slice(edge + 1).join("\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  return text ? { text, keys: ["Up", "Down"] } : null;
 }
 
 /** What a program shows over its message box, such as `/model` or `/usage`; null when the box is in reach.
@@ -26,7 +40,7 @@ export function bestEffortOpenPanel(screenText: string): OpenPanel | null {
   const lines = screenText.split("\n").map((line) => line.trimEnd());
   const filled = lines.flatMap((line, index) => (line.trim() ? [index] : []));
   const bottom = filled.slice(-3);
-  if (!LEAVES.test(bottom.map((index) => lines[index]!.trim()).join(" "))) return null;
+  if (!LEAVES.test(bottom.map((index) => lines[index]!.trim()).join(" "))) return cutOffPanel(lines);
   const hinted = bottom.find((index) => /\besc\b|\benter\b|[←→↑↓]/i.test(lines[index]!))!;
   const above = lines.slice(0, hinted);
   const edge = above.findLastIndex((line) => ACROSS.test(line) || BUSY.test(line));

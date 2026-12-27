@@ -18,17 +18,17 @@ import { conversationReading, UnifiedTranscriptView } from "@/components/herdr/U
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
 import { coordinatorChoices, openedTerminal, startCoordinator } from "@/lib/coordinator-start";
+import { useTerminalDetails } from "@/lib/use-terminal-details";
 import { failureText as errorText, isUnreachedText } from "@/lib/failure-text";
 import { keepZoomedPanes, newLayoutId, newTerminalPane, newTerminalTab, readZoomedPanes } from "@/lib/herdr-layout";
-import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, getSelectedWorkspaceSpaceId, keepOpenedConversation, normalizeWorkspaceMachineBucket, openedConversation, removeWorkspaceSpace, renameExternalAgent, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
+import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, getSelectedWorkspaceSpaceId, normalizeWorkspaceMachineBucket, openedConversation, removeWorkspaceSpace, renameExternalAgent, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { usePageVisible } from "@/lib/page-visible";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { useAdvancedMode } from "@/lib/interface-mode";
-import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import { externalAgentMachineName, isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest, type ExternalAgentSpawnResult, type TerminalModelChoice } from "../../shared/external-agents";
+import { externalAgentMachineName, isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest, type ExternalAgentSendResult, type ExternalAgentSpawnResult, type TerminalModelChoice } from "../../shared/external-agents";
 import { collectHerdrLeafPanes, findHerdrAgentPane, findHerdrPane, herdrSpaceTerminals, mapHerdrLeaves, minimizeHerdrPane, placeHerdrAgentPane, shownHerdrTabs, splitHerdrPane, swapHerdrPanes, updateHerdrSplitRatio, withoutHerdrPanes, type CoordinatorEngine, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneSide, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
 /** The tab a space shows: the one holding the chosen agent, none for a chosen terminal kept out of every tab (minimized,
@@ -51,12 +51,6 @@ export function activeHerdrTab(
     if (agentsById.get(agentId)?.source === "herdr") return null;
   }
   return space.tabs.find((tab) => tab.id === space.activeTabId) ?? space.tabs[0] ?? null;
-}
-
-export function resolveDetailScreenPollMs(targets: ReadonlyArray<Pick<ExternalAgentRecord, "source" | "attention">>): number {
-  if (targets.length === 0) return 25_000;
-  if (targets.some((a) => a.attention === "working" || a.attention === "blocked")) return 5_000;
-  return targets.every((a) => a.source === "agy-desktop") ? 25_000 : 15_000;
 }
 
 const QUICK_LAUNCH = [
@@ -390,61 +384,7 @@ export function ExternalAgentCenterView({
     }, 800);
     return () => clearTimeout(timer);
   }, [activeAgent, agentVisible, detailAgentIds, detailsById]);
-  const detailReads = useRef(new Map<string, Promise<void>>());
-  const pendingDetails = useRef(new Set<string>());
-  /** `opening`: first what the server has at hand, then the whole of it. */
-  const fetchAgentDetail = useCallback(function fetchDetail(targetId: string, opening = false): Promise<void> {
-    const running = detailReads.current.get(targetId);
-    if (running) {
-      pendingDetails.current.add(targetId);
-      return running;
-    }
-    const read = api<ExternalAgentDetail>(`/api/external-agents/${encodeURIComponent(targetId)}/screen${opening ? "?quick=1" : ""}`, { background: true })
-      .then((d) => {
-        if (!d) return;
-        reachedAgain();
-        const current = !opening && !pendingDetails.current.has(targetId);
-        if (current && d.agent) upsertExternalAgentSnapshot(d.agent);
-        const held = openedConversation(targetId);
-        const next = d.stepsUnread || (d.recentOnly && held?.steps?.length) ? { ...d, steps: held?.steps } : d;
-        keepOpenedConversation(targetId, next);
-        setDetailsById((prev) => ({ ...prev, [targetId]: current ? next : { ...next, screenText: prev[targetId]?.screenText } }));
-        return Boolean(d.stepsUnread);
-      }, () => true)
-      .then((failed) => {
-        if (!opening) setFailedReads((prev) => prev.has(targetId) === Boolean(failed) ? prev : new Set(failed ? [...prev, targetId] : [...prev].filter((id) => id !== targetId)));
-      })
-      .finally(() => {
-        detailReads.current.delete(targetId);
-        if (pendingDetails.current.delete(targetId) || opening) return fetchDetail(targetId);
-      });
-    detailReads.current.set(targetId, read);
-    return read;
-  }, []);
-  const detailsRead = useRef(new Set<string>());
-  const detailPollMs = useMemo(() => resolveDetailScreenPollMs(detailAgentIds.flatMap((id) => agentsById.get(id) ?? [])),
-    [detailAgentIds, agentsById]);
-  useEffect(() => {
-    for (const id of detailsRead.current) if (!detailAgentIds.includes(id)) detailsRead.current.delete(id);
-    for (const id of detailAgentIds) if (!detailsRead.current.has(id)) { detailsRead.current.add(id); void fetchAgentDetail(id, agentsById.get(id)?.source === "herdr"); }
-  }, [detailAgentIds, agentsById, fetchAgentDetail]);
-  useEffect(() => {
-    if (detailAgentIds.length === 0) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleNext = () => {
-      timer = setTimeout(async () => {
-        if (cancelled) return;
-        await Promise.all(detailAgentIds.map((id) => fetchAgentDetail(id)));
-        if (!cancelled) scheduleNext();
-      }, detailPollMs);
-    };
-    scheduleNext();
-    const unsub = listenExternalAgentEvents((ev) => {
-      if (ev.agent && detailAgentIds.includes(ev.agent.id)) void fetchAgentDetail(ev.agent.id);
-    });
-    return () => { cancelled = true; if (timer) clearTimeout(timer); unsub(); };
-  }, [detailAgentIds, detailPollMs, fetchAgentDetail]);
+  const fetchAgentDetail = useTerminalDetails({ ids: detailAgentIds, agentsById, setDetailsById, setFailedReads, onRead: reachedAgain });
   const persistSpaceTabs = useCallback(
     (space: HerdrSpace, nextTabs: HerdrTab[], nextActiveTabId?: string) =>
       saveWorkspaceSpaceTabs(space, nextTabs, nextActiveTabId).catch(reportError),
@@ -742,8 +682,9 @@ export function ExternalAgentCenterView({
       // herdr-core answers a send up to 5 s later, when no turn starts.
       const looks = action === "send" ? [look(800), look(2_500)] : (setBusyActionAgentId(targetAgentId), []);
       setActionError(null);
+      let result: ExternalAgentSendResult | undefined;
       try {
-        await api(`/api/external-agents/${encodeURIComponent(targetAgentId)}/${action}`, { method: "POST", body: JSON.stringify(body) });
+        result = await api(`/api/external-agents/${encodeURIComponent(targetAgentId)}/${action}`, { method: "POST", body: JSON.stringify(body) });
       } catch (err) {
         looks.forEach(clearTimeout);
         setActionError({ agentId: targetAgentId, message: errorText(err, action === "send") });
@@ -753,8 +694,10 @@ export function ExternalAgentCenterView({
         if (action !== "send") setBusyActionAgentId(null);
       }
       if (action === "keys") look(400);
+      if (result?.opened === false) { look(1_500); look(5_000); }
       await fetchAgentDetail(targetAgentId);
-      await refresh();
+      void refresh();
+      return result;
     },
     [fetchAgentDetail, refresh],
   );
@@ -763,8 +706,8 @@ export function ExternalAgentCenterView({
       runAgentAction(targetAgentId, "send", { text, ...(options?.force ? { force: true } : {}), ...(options?.now ? { now: options.now } : {}) }),
     [runAgentAction],
   );
-  const handleSendKeys = useCallback((targetAgentId: string, keys: string[], panel?: boolean) => runAgentAction(targetAgentId, "keys", { keys, ...(panel ? { panel } : {}) }), [runAgentAction]);
-  const handleInterrupt = useCallback((targetAgentId: string) => runAgentAction(targetAgentId, "interrupt", {}), [runAgentAction]);
+  const handleSendKeys = useCallback(async (targetAgentId: string, keys: string[], panel?: boolean) => { await runAgentAction(targetAgentId, "keys", { keys, ...(panel ? { panel } : {}) }); }, [runAgentAction]);
+  const handleInterrupt = useCallback(async (targetAgentId: string) => { await runAgentAction(targetAgentId, "interrupt", {}); }, [runAgentAction]);
   const handleAdopt = useCallback(async () => {
     const target = activeAgent;
     if (!target || adopting) return;

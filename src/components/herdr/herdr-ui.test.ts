@@ -45,7 +45,8 @@ import {
 } from "./UniversalFilePreview";
 import { ChatMarkdown } from "../ChatMarkdown";
 import { filterWorkspaceSidebarAgents, resolveStoreFallbackPollMs } from "@/lib/external-agents-store";
-import { activeHerdrTab, resolveDetailScreenPollMs } from "../ExternalAgentCenterView";
+import { resolveDetailScreenPollMs } from "@/lib/use-terminal-details";
+import { activeHerdrTab } from "../ExternalAgentCenterView";
 
 function renderWithStore(node: ReactElement): string {
   return renderToStaticMarkup(

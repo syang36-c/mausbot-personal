@@ -24,7 +24,7 @@ import { formatAgyConversationTitle, newestMessage, stoppedOnScreen } from "./ad
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import type { TerminalTalk } from "./machine-facts.ts";
 import { switchModel } from "./terminal-model.ts";
-import { closeOpenPanel, conflict, offeredChoices, pickPromptOption, pressPanelKeys, readTerminal, refusedCommand, sendNow, staysBlocked, stopTerminal, typedText } from "./terminal-panel.ts";
+import { closeOpenPanel, conflict, inOrder, offeredChoices, pickPromptOption, pressPanelKeys, readTerminal, refusedCommand, sendCommand, sendNow, staysBlocked, stopTerminal, typedText } from "./terminal-panel.ts";
 import { createTerminalRestore } from "./terminal-restore.ts";
 import { createTerminalTalks } from "./terminal-talks.ts";
 import { createTerminalTitles } from "./terminal-titles.ts";
@@ -37,6 +37,7 @@ import { createHerdrClient, HerdrRpcError, type HerdrClient } from "./herdr-clie
 import { stageClipboardPasteImage } from "./herdr-fs-resolve.ts";
 import { createHerdrWorkspaceHost, type HerdrWorkspaceHost } from "./herdr-workspace.ts";
 import { holdUntilReady } from "./startup-questions.ts";
+import { opensPanel } from "../../shared/open-panel.ts";
 import { bestEffortPermissionRequest } from "../../shared/permission-request.ts";
 
 const WAITS_FOR_ANSWER = "它正停下来等你回答，这条没有发送。先回答它，再发一次。";
@@ -165,9 +166,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const talks = createTerminalTalks(herdr);
   const agentCommands = createAgentCommands(async ({ input, ...params }) => {
     const { stdout } = await herdr.rpcCall<{ stdout?: string }>(
-      "machine.exec", { ...params, ...(input ? { input: Buffer.from(input).toString("base64") } : {}) }, (params.timeout + 1) * 1000);
+      "machine.exec", { ...params, ...(input ? { input: Buffer.from(input).toString("base64") } : {}) }, (params.timeout + 1) * 1000, { lane: "background" });
     return Buffer.from(stdout ?? "", "base64").toString("utf8");
-  });
+  }, { file: join(dataDir, "terminal-commands.json") });
   const waits = createTerminalWaits({ dataDir, connected: () => herdr.isConnected(), send: (frame) => deps.onWait?.(frame) });
   const titles = createTerminalTitles({ dataDir, herdr });
   const restore = createTerminalRestore({ dataDir, herdr, isInSplit: (id) => workspace.isInSplit(herdr.resolveTerminalAddress(id)), changed: (id) => {
@@ -575,11 +576,14 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     const at = local === undefined ? { windows: agent.machine === "win32" } : { on };
     return { ...at, program: agent.program, ...(agent.cwd ? { cwd: agent.cwd } : {}) };
   };
-  const readCommands = async (id: string) => {
+  const readCommands = async (id: string, now = false) => {
     if (!enabled) return null;
     await ensureStarted();
     const agent = herdr.getAgent(id);
-    return agent?.canKeys ? { commands: [...await agentCommands.list(commandTerminal(agent))] } : null;
+    if (!agent?.canKeys) return null;
+    if (!now) return { commands: [...await agentCommands.list(commandTerminal(agent))] };
+    const { commands, asking } = agentCommands.known(commandTerminal(agent));
+    return { commands: [...commands], asking };
   };
 
   const readDetail = async (id: string, subagentId?: string, quick = false): Promise<ExternalAgentDetail | null> => {
@@ -693,7 +697,8 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       throw conflict(`Claude Code 没有 ${req.text.split(/\s/, 1)[0]} 这个命令，收不到这条，所以没有发送。想当普通话说，就去掉开头的“/”。`);
     }
     const result = req.now ? await sendNow(herdr, id, req.text, false)
-      : await herdr.send(id, { text: typedText(agent?.program, req.text), force, wait: req.wait });
+      : opensPanel(agent?.program ?? "", req.text) ? await sendCommand(herdr, id, { text: req.text, force })
+        : await herdr.send(id, { text: typedText(agent?.program, req.text), force, wait: req.wait });
     const refusal = await refusedCommand(herdr, id, req.text, !req.now && agent?.attention === "working");
     if (refusal) throw conflict(refusal);
     return result;
@@ -709,7 +714,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       result = await sessions.sendMessage(id, req.text);
     } else {
       try {
-        result = await sendToTerminal(id, req);
+        result = await inOrder(id, () => sendToTerminal(id, req));
       } catch (error) {
         if (error instanceof HerdrRpcError && error.kind === "blocked") {
           throw conflict(WAITS_FOR_ANSWER);
@@ -727,7 +732,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     if (id.startsWith(AGY_AGENT_ID_PREFIX) || id.startsWith(CLAUDE_STANDALONE_PREFIX) || id.startsWith(CODEX_STANDALONE_PREFIX)) {
       return { ok: false, status: "unsupported" };
     }
-    const result = await (req.panel ? pressPanelKeys(herdr, id, req.keys) : herdr.sendKeys(id, req.keys));
+    const result = await inOrder(id, () => (req.panel ? pressPanelKeys(herdr, id, req.keys) : herdr.sendKeys(id, req.keys)));
     void notifyAgentChanged(id);
     return result;
   };
@@ -735,7 +740,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const switchTerminalModel = async (id: string, choice: TerminalModelChoice): Promise<void> => {
     if (!enabled) throw conflict("External agents bridge is disabled.");
     await ensureStarted();
-    await switchModel(herdr, id, choice);
+    await inOrder(id, () => switchModel(herdr, id, choice));
     void notifyAgentChanged(id);
   };
 
@@ -748,7 +753,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     } else if (id.startsWith(CLAUDE_STANDALONE_PREFIX) || id.startsWith(CODEX_STANDALONE_PREFIX)) {
       result = await sessions.interrupt(id);
     } else {
-      result = await stopTerminal(herdr, id);
+      result = await inOrder(id, () => stopTerminal(herdr, id));
     }
     void notifyAgentChanged(id);
     return result;

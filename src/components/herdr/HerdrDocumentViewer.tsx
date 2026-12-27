@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { failureText } from "@/lib/failure-text";
 import { useCopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
+import { useSlow } from "@/lib/use-slow";
 import { api, ApiError } from "@/state/api";
 import type {
   HerdrFileContentResponse, HerdrGitChangeGroup, HerdrGitChangeStatus, HerdrGitDiffResponse,
@@ -188,7 +189,11 @@ function DocumentView({
   const shownDocId = useRef(doc.id);
   shownDocId.current = doc.id;
 
+  /** Ends what is still being read for a file that is no longer shown. */
+  const left = useRef(new AbortController());
+  const slow = useSlow(loading);
   const loadDocument = useCallback(async (force = false) => {
+    const { signal } = left.current;
     if (force) setRawEpoch((n) => n + 1);
     if (!force && initialContent !== undefined) {
       setPayload({ text: initialContent, binary: false, truncated: false });
@@ -226,7 +231,7 @@ function DocumentView({
       if (doc.kind === "file") {
         const res = fetchFileImpl
           ? await fetchFileImpl({ cwd: doc.cwd, path: doc.path, machine: doc.machine })
-          : ((await api(`/api/external-agents/fs/file?${query.toString()}`, { background: true })) as ExtendedFileResponse | string);
+          : ((await api(`/api/external-agents/fs/file?${query.toString()}`, { background: true, signal })) as ExtendedFileResponse | string);
         const next: CachedDocPayload = typeof res === "string"
           ? { text: res, binary: false, truncated: false }
           : {
@@ -241,7 +246,7 @@ function DocumentView({
       } else {
         const res = fetchDiffImpl
           ? await fetchDiffImpl({ cwd: doc.cwd, path: doc.path, machine: doc.machine })
-          : ((await api(`/api/external-agents/git/diff?${query.toString()}`, { background: true })) as (Partial<HerdrGitDiffResponse> & { text?: string }) | string);
+          : ((await api(`/api/external-agents/git/diff?${query.toString()}`, { background: true, signal })) as (Partial<HerdrGitDiffResponse> & { text?: string }) | string);
         const next: CachedDocPayload = typeof res === "string"
           ? { text: res, binary: false, truncated: false }
           : {
@@ -254,15 +259,17 @@ function DocumentView({
         show(next);
       }
     } catch (err) {
-      if (!isDirectMedia && shownDocId.current === id) setError(failureText(err));
+      if (!isDirectMedia && !signal.aborted && shownDocId.current === id) setError(failureText(err));
     } finally {
-      if (shownDocId.current === id) setLoading(false);
+      if (!signal.aborted && shownDocId.current === id) setLoading(false);
     }
   }, [doc.id, doc.kind, doc.cwd, doc.path, doc.machine, initialContent, isDirectMedia, fetchFileImpl, fetchDiffImpl]);
 
   useEffect(() => {
     setSaveError(null);
+    const mine = left.current = new AbortController();
     void loadDocument(false);
+    return () => mine.abort();
   }, [loadDocument]);
 
   // An agent writes the open file from a terminal in this same window: read it again while it is on screen.
@@ -646,7 +653,7 @@ function DocumentView({
           />
         ) : loading && !payload ? (
           <div className="flex h-full items-center justify-center p-6 text-[13px] leading-[18px] text-ink-tertiary">
-            {t("common.checking")}
+            {t(slow ? "externalAgents.stillWaiting" : "common.checking")}
           </div>
         ) : isUnhandledBinary ? (
           <div className="flex h-full items-center justify-center p-6 text-[13px] leading-[18px] text-ink-tertiary">

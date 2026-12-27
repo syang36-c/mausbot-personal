@@ -18,6 +18,7 @@ import { FileTypeIcon } from "./FileTypeIcon";
 import { CitationBadge } from "./CitationUI";
 import type { CitationAttachment } from "@/lib/citations";
 import { t } from "@/lib/i18n";
+import { useSlow } from "@/lib/use-slow";
 import { intakeFilesWithNotice, pasteSummaryText, sizeText } from "@/lib/attach-notice";
 
 /** Electron 32 removed File.path — only the preload can name a file. */
@@ -260,12 +261,14 @@ export function ComposerAttachments(props: FileTarget & {
 
 const CHIP_LABEL = { PASTED: "composer.chip.pasted", IMAGE: "composer.chip.image", FILE: "composer.chip.file" } as const;
 
-export function ImageChip({ image, src, onPreview, onRemove }: {
+export function ImageChip({ image, src, onPreview, onRemove, onRetry }: {
   image: ImageAttachment;
   src: string | undefined;
   onPreview: () => void;
   onRemove: () => void;
+  onRetry?: () => void;
 }) {
+  const slow = useSlow(Boolean(image.uploading));
   return (
     <Chip label="IMAGE" title={image.name} onRemove={onRemove}>
       <button
@@ -290,7 +293,11 @@ export function ImageChip({ image, src, onPreview, onRemove }: {
         )}
       </button>
       <div className="mt-1 truncate text-[11px] text-ink-tertiary">
-        {image.uploading ? t("composer.chip.uploading") : image.size ? sizeText(image.size) : image.name}
+        {image.failed ? (
+          <span role="alert" className="text-danger">
+            {t("composer.chip.uploadFailed")} · <button type="button" onClick={onRetry} className="underline underline-offset-2">{t("chat.retry")}</button>
+          </span>
+        ) : image.uploading ? t(slow ? "externalAgents.stillWaiting" : "composer.chip.uploading") : image.size ? sizeText(image.size) : image.name}
       </div>
     </Chip>
   );

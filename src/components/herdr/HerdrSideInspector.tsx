@@ -9,6 +9,7 @@ import { failureText } from "@/lib/failure-text";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
+import { useSlow } from "@/lib/use-slow";
 import { api } from "@/state/api";
 import { KeyboardMenu } from "./KeyboardMenu";
 import { openFileReferenceInDefaultApp } from "./UniversalFilePreview";
@@ -259,6 +260,9 @@ export function HerdrSideInspector({
   const [gitStatus, setGitStatus] = useState<HerdrGitStatusResponse>({ isRepo: true, changes: [] });
   const [loadingGit, setLoadingGit] = useState(mode === "changes");
   const [gitError, setGitError] = useState<string | null>(null);
+  const slow = useSlow(loadingTree || loadingGit);
+  /** Ends what is still being read for a folder or list that is no longer shown. */
+  const left = useRef(new AbortController());
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   const [worktreeBranch, setWorktreeBranch] = useState("");
   const [creatingWorktree, setCreatingWorktree] = useState(false);
@@ -308,7 +312,7 @@ export function HerdrSideInspector({
     try {
       const raw = fetchTreeImpl
         ? await fetchTreeImpl({ cwd: rootPath, path: dirPath, machine: machineParam })
-        : await api(`/api/external-agents/fs/tree?${query.toString()}`, { background: true });
+        : await api(`/api/external-agents/fs/tree?${query.toString()}`, { background: true, signal: left.current.signal });
       const entries = normalizeFileEntries(raw, dirPath);
       const clipped = (raw as { truncated?: unknown } | null)?.truncated === true;
       setDirMap((prev) => prev.get(dirPath)?.state === request
@@ -329,14 +333,15 @@ export function HerdrSideInspector({
     if (!rootPath) return;
     setLoadingGit(true);
     setGitError(null);
+    const { signal } = left.current;
     try {
       const query = new URLSearchParams({ cwd: rootPath, ...(machineParam ? { machine: machineParam } : {}) });
       const raw = fetchChangesImpl
         ? await fetchChangesImpl({ cwd: rootPath, machine: machineParam })
-        : await api(`/api/external-agents/git/changes?${query.toString()}`, { background: true });
+        : await api(`/api/external-agents/git/changes?${query.toString()}`, { background: true, signal });
       if (rootPathRef.current === rootPath) setGitStatus(normalizeGitStatus(raw));
-    } catch (err) { setGitError(failureText(err)); }
-    finally { setLoadingGit(false); }
+    } catch (err) { if (!signal.aborted) setGitError(failureText(err)); }
+    finally { if (!signal.aborted) setLoadingGit(false); }
   }, [rootPath, machineParam, fetchChangesImpl]);
 
   useEffect(() => {
@@ -344,9 +349,12 @@ export function HerdrSideInspector({
     setDirMap(new Map());
     setGitStatus({ isRepo: true, changes: [] });
     setChangesFilter("");
+    setLoadingGit(false);
     if (!rootPath) return;
+    const mine = left.current = new AbortController();
     if (mode === "files") refreshRootTree();
     else void refreshGitChanges();
+    return () => mine.abort();
   }, [rootPath, machineParam, mode, refreshRootTree, refreshGitChanges]);
 
   const toggleDirectory = (entry: HerdrFileEntry) => {
@@ -429,7 +437,7 @@ export function HerdrSideInspector({
     });
     const dir = dirMap.get(dirPath);
     const indent = { paddingInlineStart: `${treeIndent(depth) + 16}px` };
-    const message = !dir || typeof dir.state === "symbol" ? t("externalAgents.inspector.reading")
+    const message = !dir || typeof dir.state === "symbol" ? t(slow ? "externalAgents.stillWaiting" : "externalAgents.inspector.reading")
       : dir.state === "failed" ? t(dir.entries ? "externalAgents.inspector.notUpdated" : "externalAgents.inspector.readFailed")
       : entries.length ? null
       : needle ? t("externalAgents.inspector.noExpandedMatches")
@@ -592,13 +600,16 @@ export function HerdrSideInspector({
             <div role="alert" className="m-3 flex items-center gap-1.5 rounded-lg bg-danger/10 px-2.5 py-1.5 text-[12px] leading-4 text-danger">
               <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{gitError}</span>
+              <button type="button" onClick={() => void refreshGitChanges()} className="shrink-0 underline underline-offset-2">{t("chat.retry")}</button>
             </div>
           )}
           {gitStatus.truncated && (
             <div role="status" className="shrink-0 border-b border-hairline bg-warning/10 px-3 py-1.5 text-[12px] leading-4 text-ink-secondary">{t("externalAgents.inspector.changesTruncated")}</div>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto py-2">
-            {filteredChanges.length === 0 && !loadingGit && !gitError ? (
+            {loadingGit && gitStatus.changes.length === 0 ? (
+              <div role="status" className="py-8 text-center text-[13px] leading-[18px] text-ink-tertiary">{t(slow ? "externalAgents.stillWaiting" : "externalAgents.inspector.reading")}</div>
+            ) : filteredChanges.length === 0 && !loadingGit && !gitError ? (
               <div className="py-8 text-center text-[13px] leading-[18px] text-ink-tertiary">{t(gitStatus.changes.length ? "externalAgents.inspector.noMatches" : "externalAgents.inspector.noChanges")}</div>
             ) : (
               groupGitChanges(filteredChanges).map(({ group, label, changes }) => {

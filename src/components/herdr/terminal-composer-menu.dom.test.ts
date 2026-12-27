@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setSendKey } from "@/lib/send-key";
 import { updateTerminalComposer } from "@/lib/terminal-composer";
 import { initialState, StoreContext } from "@/state/store";
+import { BUILTIN_COMMANDS } from "../../../shared/agent-commands";
 import type { ExternalAgentCommand, ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
 import { UnifiedTranscriptView } from "./UnifiedTranscriptView";
 
@@ -83,6 +84,23 @@ for (const program of ["claude", "codex", "antigravity"]) for (const attention o
     expect(box().value).toBe("");
   });
 }
+
+it("lists the program's own commands before anything answers, and adds the skills once they are told", async () => {
+  vi.useFakeTimers();
+  try {
+    await show("claude");
+    let answer = (_: unknown) => {};
+    apiMock.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    await type("/");
+    expect(labels()).toEqual(BUILTIN_COMMANDS.claude!.map((command) => command.text));
+    await act(async () => answer({ commands: BUILTIN_COMMANDS.claude, asking: true }));
+    expect(host.querySelector("[role=listbox] [role=status]")?.textContent).toBe("Adding your skills…");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    await act(async () => answer({ commands: COMMANDS.claude }));
+    expect(labels()).toEqual(COMMANDS.claude!.map((command) => command.text));
+    expect(host.querySelector("[role=listbox] [role=status]")).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
 
 it("narrows as a name is typed, names that start with it first, and wraps around with the arrow keys", async () => {
   await show("claude");

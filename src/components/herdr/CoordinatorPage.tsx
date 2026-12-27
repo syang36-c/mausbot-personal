@@ -16,7 +16,7 @@ import {
   useExternalAgentsStore,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
-import { inTurn, updateTerminalComposer } from "@/lib/terminal-composer";
+import { inTurn, updateTerminalComposer, type SendsMessage } from "@/lib/terminal-composer";
 import { useCoordinatorPlan } from "@/lib/use-coordinator-plan";
 import { ApiError } from "@/state/api";
 import { externalAgentMachineName, isCoordinatorDown, type ExternalAgentRecord, type ExternalAgentStep } from "../../../shared/external-agents";
@@ -280,7 +280,7 @@ function Overview({ plan, rows, onToggleSaid, ...actions }: { plan: CoordinatorP
 /** A space's coordinator: the conversation with it, beside its task list and the terminals it started. */
 export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, nameField, onSendMessage, children }: {
   agent: ExternalAgentRecord; /** What its session file last names. */ runsOn: ModelInUse; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: (lead: SidebarMenuItem[]) => ReactNode; /** Stands in for its name while that is changed. */ nameField?: ReactNode;
-  onSendMessage: (text: string) => Promise<void> | void; children: ReactNode;
+  onSendMessage: SendsMessage; children: ReactNode;
 }) {
   const { agents, spaces, herdrConnected, loading, loadFailed } = useExternalAgentsStore();
   const plan = useCoordinatorPlan(agent);

@@ -700,7 +700,7 @@ describe("createHerdrClient", () => {
     }
   });
 
-  it("shares the command connection through daemon checks and closes all pipes", async () => {
+  it("checks the daemon once for requests made together, and closes all pipes", async () => {
     const fake = new FakeHerdrCore();
     const ensure = vi.spyOn(daemon, "ensureHerdrDaemon").mockResolvedValue({ ok: true, started: false });
     const client = createHerdrClient({
@@ -710,7 +710,9 @@ describe("createHerdrClient", () => {
     try {
       await client.start();
       await Promise.all([client.listMachines(), client.listMachines()]);
-      expect(fake.connections).toHaveLength(2);
+      expect(ensure).toHaveBeenCalledTimes(2);
+      await client.listMachines();
+      expect(fake.connections).toHaveLength(3);
     } finally {
       ensure.mockRestore();
       await client.stop();

@@ -3,26 +3,12 @@ import { bestEffortOpenPanel, PANEL_PROGRAMS } from "../../shared/open-panel.ts"
 import type { ExternalAgentDetail, ExternalAgentInterruptResult, ExternalAgentKeysResult, ExternalAgentRecord, ExternalAgentSendResult } from "../../shared/external-agents.ts";
 import { extractBlockedPrompt, extractOpenMenu, type ExternalAgentPromptOption } from "../../shared/prompt-options.ts";
 import { OPENS_BOX_RE, TYPING_ROW_RE } from "../../shared/prompt-card.ts";
-import type { HerdrClient } from "./herdr-client.ts";
+import type { HerdrClient, HerdrSendOptions } from "./herdr-client.ts";
 
-const isPanelOpen = (detail: ExternalAgentDetail | null): boolean =>
-  Boolean(detail?.screenText && PANEL_PROGRAMS.has(detail.agent.program) && bestEffortOpenPanel(detail.screenText));
-
-/** Codex 0.180 redraws its moving welcome, shown for 16 s after it starts and after `/clear`, at least this often. */
-const WELCOME_FRAME_MS = 250;
-
-/** A terminal with some of its history, or with its screen alone while that moves: herdr-core 0.1 reads the history of one
- * at rest only once its screen stands still, and Claude Code's `/usage` moves for as long as it is open. */
-export async function readTerminal(herdr: HerdrClient, id: string): Promise<ExternalAgentDetail | null> {
-  const now = await herdr.getDetail(id, { lines: 0 });
-  if (isPanelOpen(now)) return now;
-  if (now?.agent.program === "codex" && now.agent.attention !== "working") {
-    await delay(WELCOME_FRAME_MS);
-    const next = await herdr.getDetail(id, { lines: 0 });
-    if (next?.screenText !== now.screenText) return next;
-  }
-  return herdr.getDetail(id, { lines: 160 });
-}
+/** A terminal as its screen stands. Some history comes with it for a program whose conversation is not read from a file:
+ * herdr-core 0.1 scrolls a full-screen program for 2 to 3 s to read its history. */
+export const readTerminal = (herdr: HerdrClient, id: string): Promise<ExternalAgentDetail | null> =>
+  herdr.getDetail(id, { lines: PANEL_PROGRAMS.has(herdr.getAgent(id)?.program ?? "") ? 0 : 160 });
 
 export function conflict(message: string): Error {
   return Object.assign(new Error(message), { status: 409 });
@@ -147,35 +133,49 @@ async function pressInPanel(herdr: HerdrClient, id: string, keys: string[], titl
   return { result, open };
 }
 
-const inPanel = new Map<string, Promise<unknown>>();
+const using = new Map<string, Promise<unknown>>();
 
-/** One use of a terminal's panel at a time: an Esc more than it takes to close one stops a working AI. */
-function oneAtATime<T>(id: string, use: () => Promise<T>): Promise<T> {
-  const mine = (inPanel.get(id) ?? Promise.resolve()).then(use, use);
-  inPanel.set(id, mine);
-  const done = () => { if (inPanel.get(id) === mine) inPanel.delete(id); };
+/** Runs what a person does to a terminal in the order they did it. */
+export function inOrder<T>(id: string, use: () => Promise<T>): Promise<T> {
+  const mine = (using.get(id) ?? Promise.resolve()).then(use, use);
+  using.set(id, mine);
+  const done = () => { if (using.get(id) === mine) using.delete(id); };
   mine.then(done, done);
   return mine;
 }
 
+/** Sends a command, and is done once the panel it opens is there: herdr-core 0.1 holds the answer to a send for 5 s when
+ * no turn starts. */
+export async function sendCommand(herdr: HerdrClient, id: string, options: HerdrSendOptions): Promise<ExternalAgentSendResult> {
+  let answered = false;
+  const sent = herdr.send(id, options).finally(() => { answered = true; });
+  const isOpen = async () => await openPanelTitle(herdr, id) !== null;
+  while (!answered) {
+    await Promise.race([sent, delay(REDRAW_MS)]);
+    if (!answered && await isOpen()) {
+      sent.catch(() => {});
+      return { ok: true, opened: true };
+    }
+  }
+  return { ...await sent, opened: await isOpen() };
+}
+
 /** Presses keys meant for an open panel, and drops them when there is none. */
-export const pressPanelKeys = (herdr: HerdrClient, id: string, keys: string[]): Promise<ExternalAgentKeysResult> => oneAtATime(id, async () => {
+export const pressPanelKeys = async (herdr: HerdrClient, id: string, keys: string[]): Promise<ExternalAgentKeysResult> => {
   const title = await openPanelTitle(herdr, id);
   return title === null ? { ok: true } : (await pressInPanel(herdr, id, keys, title)).result;
-});
+};
 
 /** Closes what an AI has open over its message box, such as `/model` or `/usage`: it would take a message typed now as its own
  * keys, and its Enter as a pick. False when it stays open. A prompt the terminal waits on is not closed. */
 export async function closeOpenPanel(herdr: HerdrClient, id: string): Promise<boolean> {
   const agent = herdr.getAgent(id);
   if (!agent || !PANEL_PROGRAMS.has(agent.program) || agent.attention === "blocked") return true;
-  return oneAtATime(id, async () => {
-    let open = await openPanelTitle(herdr, id);
-    for (let level = 0; open !== null && level < MOST_LEVELS; level++) {
-      const title = open;
-      ({ open } = await pressInPanel(herdr, id, ["Escape"], title));
-      if (open === title) return false;
-    }
-    return open === null;
-  });
+  let open = await openPanelTitle(herdr, id);
+  for (let level = 0; open !== null && level < MOST_LEVELS; level++) {
+    const title = open;
+    ({ open } = await pressInPanel(herdr, id, ["Escape"], title));
+    if (open === title) return false;
+  }
+  return open === null;
 }

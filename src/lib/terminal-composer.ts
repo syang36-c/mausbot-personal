@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { ImageAttachment } from "@/lib/composer-attachments";
 import { cleanHarnessStepText } from "@/lib/external-agents-store";
 import { api } from "@/state/store";
-import { PASTE_WRAPPER, type ExternalAgentPasteImageResult, type ExternalAgentStep } from "../../shared/external-agents";
+import { PASTE_WRAPPER, type ExternalAgentPasteImageResult, type ExternalAgentSendRequest, type ExternalAgentSendResult, type ExternalAgentStep } from "../../shared/external-agents";
 
 export function encodeBytesToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -24,13 +24,14 @@ function normalizeImageMimeType(rawType: string | undefined, fileName?: string):
   return "image/png";
 }
 
+const STAGE_TIMEOUT_MS = 60_000;
 /** Puts a picture where the terminal's machine reads it. */
 export async function stageTerminalImage(agentId: string, image: Blob, signal?: AbortSignal): Promise<ExternalAgentPasteImageResult> {
   const fileName = image instanceof File ? image.name : undefined;
   const dataBase64 = encodeBytesToBase64(new Uint8Array(await image.arrayBuffer()));
   signal?.throwIfAborted();
   return api<ExternalAgentPasteImageResult>(`/api/external-agents/${encodeURIComponent(agentId)}/paste-image`, {
-    method: "POST", signal,
+    method: "POST", signal, timeoutMs: STAGE_TIMEOUT_MS,
     body: JSON.stringify({ mimeType: normalizeImageMimeType(image.type, fileName), dataBase64, fileName }),
   });
 }
@@ -60,7 +61,11 @@ export interface SentMessage {
   after: number;
   /** The AI was told to read it at once. */
   hurried?: boolean;
+  /** Its conversation may never record it: a command that opens a panel, or another the program runs there and then. */
+  passing?: "opens" | "runs";
 }
+
+export type SendsMessage = (text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now">) => Promise<ExternalAgentSendResult | void> | void;
 
 const UNKNOWN_COMMAND = /^Unknown command: (\/[^\s.]+)/;
 
@@ -95,7 +100,7 @@ export const isUnread = (agentId: string, { id }: SentMessage): boolean => Boole
 const sending = new Map<string, Promise<unknown>>();
 
 /** Sends a terminal's messages one after another, in the order they were written. */
-export function inTurn(agentId: string, send: () => unknown): Promise<unknown> {
+export function inTurn<T>(agentId: string, send: () => T | Promise<T>): Promise<T> {
   const before = sending.get(agentId);
   const mine = before ? before.then(send, send) : Promise.resolve(send());
   sending.set(agentId, mine);

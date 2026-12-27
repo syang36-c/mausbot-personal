@@ -22,6 +22,7 @@ import {
 } from "../../shared/herdr-workspace-types.ts";
 import { parseGitPorcelainZ, treeStatusForChanges } from "./git-porcelain.ts";
 import type { HerdrClient } from "./herdr-client.ts";
+import type { HerdrCallOptions } from "./herdr-connections.ts";
 import { discoverHerdrEndpoint } from "./herdr-daemon.ts";
 import {
   mapWorkspacePathToHostFs,
@@ -52,7 +53,7 @@ interface GitPlaceCacheEntry {
 
 export interface HerdrWorkspaceHostDeps {
   herdrClient: Pick<HerdrClient, "listAgents" | "listMachines" | "spawn" | "announceClosing" | "closeAgent" | "labelAgent" | "endpoint" | "wslMachineName">;
-  rpcCall: <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<T>;
+  rpcCall: <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs?: number, options?: HerdrCallOptions) => Promise<T>;
   spawnExplorerImpl?: typeof spawnChild;
   gitCacheTtlMs?: number;
   now?: () => number;
@@ -67,9 +68,9 @@ export interface HerdrWorkspaceHost {
   isInSplit(address: string): Promise<boolean>;
   deleteSpace(spaceId: string, options?: { closeTerminals?: boolean }): Promise<{ ok: boolean; removed: string }>;
   createWorktreeSpace(request: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult>;
-  listDirectory(options: { machine?: string; cwd: string; path?: string; includeHidden?: boolean }): Promise<HerdrDirectoryResponse>;
+  listDirectory(options: { machine?: string; cwd: string; path?: string; includeHidden?: boolean; signal?: AbortSignal }): Promise<HerdrDirectoryResponse>;
   resolveFile(request: HerdrResolveFileRequest): Promise<HerdrResolveFileResponse>;
-  readFileContent(options: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
+  readFileContent(options: { machine?: string; cwd?: string; path: string; maxBytes?: number; signal?: AbortSignal }): Promise<HerdrFileContentResponse>;
   readRawFile(options: { machine?: string; cwd?: string; path: string }): Promise<HerdrRawFileResponse>;
   writeFileContent(options: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   /** Saves the one file coordinators work by, keeping what stood there beside it as `.previous`. */
@@ -77,9 +78,9 @@ export interface HerdrWorkspaceHost {
   writeCoordinatorRules(options: { machine: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   revealInExplorer(options: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext(options: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
-  getGitChanges(options: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
+  getGitChanges(options: { machine?: string; cwd: string; signal?: AbortSignal }): Promise<HerdrGitStatusResponse>;
   /** `group` picks VS Code's diff: Staged Changes compare HEAD with the index, Changes the index with the working tree; none compares HEAD with the working tree. */
-  getGitDiff(options: { machine?: string; cwd: string; path: string; group?: HerdrGitChangeGroup }): Promise<HerdrGitDiffResponse>;
+  getGitDiff(options: { machine?: string; cwd: string; path: string; group?: HerdrGitChangeGroup; signal?: AbortSignal }): Promise<HerdrGitDiffResponse>;
 }
 
 const GIT_READ_FLAGS = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
@@ -229,13 +230,13 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
   };
 
   const modelsOf = createTerminalModels(async ({ input, ...params }) => {
-    const { stdout } = await rpcCall<ExecResultWire>("machine.exec", { ...params, ...(input ? { input: Buffer.from(input).toString("base64") } : {}) }, (params.timeout + 1) * 1000);
+    const { stdout } = await rpcCall<ExecResultWire>("machine.exec", { ...params, ...(input ? { input: Buffer.from(input).toString("base64") } : {}) }, (params.timeout + 1) * 1000, { lane: "background" });
     return Buffer.from(stdout ?? "", "base64").toString("utf8");
   });
 
-  async function execCmd(machine: string | undefined, prog: string, args: string[], cwd?: string, timeoutSec = 20) {
+  async function execCmd(machine: string | undefined, prog: string, args: string[], cwd?: string, timeoutSec = 20, options: HerdrCallOptions = { lane: "files" }) {
     const on = machineToOn(machine);
-    const res = await rpcCall<ExecResultWire>("machine.exec", { argv: [prog, ...args], ...(cwd ? { cwd } : {}), ...(on ? { on } : {}), timeout: timeoutSec }, (timeoutSec + 5) * 1000);
+    const res = await rpcCall<ExecResultWire>("machine.exec", { argv: [prog, ...args], ...(cwd ? { cwd } : {}), ...(on ? { on } : {}), timeout: timeoutSec }, (timeoutSec + 5) * 1000, options);
     return {
       code: typeof res.code === "number" ? res.code : 1,
       stdout: res.stdout ? Buffer.from(res.stdout, "base64").toString("utf8") : "",
@@ -306,7 +307,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     const cached = gitCache.get(cacheKey);
     if (cached && now() - cached.at < gitCacheTtlMs) return cached;
     try {
-      const head = await execCmd(machine, "git", [...GIT_READ_FLAGS, "symbolic-ref", "-q", "--short", "HEAD"], cwd, 6);
+      const head = await execCmd(machine, "git", [...GIT_READ_FLAGS, "symbolic-ref", "-q", "--short", "HEAD"], cwd, 6, { lane: "background" });
       const entry: GitPlaceCacheEntry = head.code === 0 ? { at: now(), branch: head.stdout.trim() }
         : head.code === 1 ? { at: now(), branch: "detached", detached: true } : { at: now() };
       gitCache.set(cacheKey, entry);
@@ -584,6 +585,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     },
 
     async listDirectory(options): Promise<HerdrDirectoryResponse> {
+      const run = (prog: string, args: string[], cwd?: string, timeoutSec?: number) => execCmd(options.machine || "wsl", prog, args, cwd, timeoutSec, { lane: "files", signal: options.signal });
       const machine = (options.machine || "wsl").trim(), includeHidden = Boolean(options.includeHidden), isWinTarget = machine === "win32";
       const resolvedCwd = await resolveMachineCwd(machine, options.cwd);
       const rel = stripCwdPrefix(options.path, options.cwd, resolvedCwd, isWinTarget);
@@ -593,13 +595,13 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       if (isWinTarget) {
         const escaped = targetDir.replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&");
         const ps = `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); @(Get-ChildItem -LiteralPath '${escaped}' -Force -ErrorAction Stop | Where-Object { $_.Name -notin '.git','.svn','.hg','CVS','.DS_Store','Thumbs.db' } | Select-Object -First 501 | ForEach-Object { @{ name=$_.Name; isDir=[bool]$_.PSIsContainer; size=if($_.PSIsContainer){0}else{[int64]$_.Length} } }) | ConvertTo-Json -Compress`;
-        const res = await execCmd(machine, "powershell.exe", ["-NoProfile", "-Command", ps], undefined, 15);
+        const res = await run("powershell.exe", ["-NoProfile", "-Command", ps], undefined, 15);
         if (res.code !== 0) throw new Error(res.stderr.trim() || "Cannot list directory.");
         const parsed = JSON.parse(res.stdout.trim() || "[]") as unknown;
         rawEntries = (Array.isArray(parsed) ? parsed : [parsed]).filter(Boolean) as typeof rawEntries;
       } else {
         const sh = 'case "$1" in "~") d="$HOME";; "~/"*) d="$HOME/${1#~/}";; *) d="$1";; esac; n=0; for p in "$d"/* "$d"/.[!.]* "$d"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; case "$name" in .git|.svn|.hg|CVS|.DS_Store|Thumbs.db) continue;; esac; if [ -d "$p" ]; then printf "d\\0000\\000%s\\000" "$name"; else sz=$(wc -c < "$p" 2>/dev/null || echo 0); printf "f\\000%s\\000%s\\000" "$sz" "$name"; fi; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$d"';
-        const res = await execCmd(machine, "sh", ["-c", sh, "files", targetDir], undefined, 15);
+        const res = await run("sh", ["-c", sh, "files", targetDir], undefined, 15);
         if (res.code !== 0) throw new Error(res.stderr.trim() || "Cannot list directory.");
         const parts = res.stdout.split("\0");
         for (let i = 0; i + 2 < parts.length; i += 3) {
@@ -610,14 +612,14 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const shown = rawEntries.slice(0, 500).filter((e) => includeHidden || !e.name.startsWith("."));
       let gitMarks = new Map<string, HerdrGitChangeStatus>();
       const [topRes, ignoreRes] = await Promise.all([
-        execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 5).catch(() => null),
+        run("git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 5).catch(() => null),
         // VS Code greys out what .gitignore covers; exit 1 means nothing is ignored, 128 not a repo.
-        shown.length ? execCmd(machine, "git", [...GIT_READ_FLAGS, "-c", "core.quotePath=false", "check-ignore", "--", ...shown.map((e) => e.name)], targetDir, 5).catch(() => null) : null,
+        shown.length ? run("git", [...GIT_READ_FLAGS, "-c", "core.quotePath=false", "check-ignore", "--", ...shown.map((e) => e.name)], targetDir, 5).catch(() => null) : null,
       ]);
       const ignored = new Set(ignoreRes?.code === 0 ? ignoreRes.stdout.split(/\r?\n/).filter(Boolean) : []);
       if (topRes?.code === 0) {
         const repoRoot = topRes.stdout.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-        const stRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "status", "--porcelain=v1", "-z", "--untracked-files=all"], repoRoot, 8).catch(() => null);
+        const stRes = await run("git", [...GIT_READ_FLAGS, "status", "--porcelain=v1", "-z", "--untracked-files=all"], repoRoot, 8).catch(() => null);
         if (stRes?.code === 0) {
           gitMarks = new Map([...treeStatusForChanges(parseGitPorcelainZ(stRes.stdout).changes)].map(([p, mark]) => [`${repoRoot}/${p}`, mark]));
         }
@@ -675,7 +677,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const rpcPath = target.outsideCwd ? target.absolutePath : target.relPath;
       const rpcCwd = target.outsideCwd ? undefined : (target.resolvedCwd || undefined);
       try {
-        const res = await rpcCall<{ text: string; lines: number }>("file.read", { path: rpcPath, ...(rpcCwd ? { cwd: rpcCwd } : {}), ...(on ? { on } : {}), limit: 4000 }, 10_000);
+        const res = await rpcCall<{ text: string; lines: number }>("file.read", { path: rpcPath, ...(rpcCwd ? { cwd: rpcCwd } : {}), ...(on ? { on } : {}), limit: 4000 }, 10_000, { lane: "files", signal: options.signal });
         const text = res.text ?? "";
         if (text.includes("\0")) {
           return { path: shownPath, relativePath: target.relPath || shownPath, absolutePath: target.absolutePath, mimeType, content: "", size: await statSize(), binary: true, truncated: false };
@@ -797,16 +799,17 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     },
 
     async getGitChanges(options): Promise<HerdrGitStatusResponse> {
+      const run = (prog: string, args: string[], cwd?: string, timeoutSec?: number) => execCmd(options.machine || "wsl", prog, args, cwd, timeoutSec, { lane: "files", signal: options.signal });
       const machine = (options.machine || "wsl").trim();
       const resolvedCwd = await resolveMachineCwd(machine, options.cwd);
-      const topRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 8);
+      const topRes = await run("git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 8);
       if (topRes.code !== 0) return { isRepo: false, changes: [] };
       const root = topRes.stdout.trim();
       const [symRes, commonRes, countsRes, statusRes] = await Promise.all([
-        execCmd(machine, "git", [...GIT_READ_FLAGS, "symbolic-ref", "-q", "HEAD"], root, 8),
-        execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--path-format=absolute", "--git-common-dir"], root, 8),
-        execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-list", "--left-right", "--count", "HEAD...@{upstream}"], root, 8),
-        execCmd(machine, "git", [...GIT_READ_FLAGS, "status", "--porcelain=v1", "-z", "--untracked-files=all"], root, 15),
+        run("git", [...GIT_READ_FLAGS, "symbolic-ref", "-q", "HEAD"], root, 8),
+        run("git", [...GIT_READ_FLAGS, "rev-parse", "--path-format=absolute", "--git-common-dir"], root, 8),
+        run("git", [...GIT_READ_FLAGS, "rev-list", "--left-right", "--count", "HEAD...@{upstream}"], root, 8),
+        run("git", [...GIT_READ_FLAGS, "status", "--porcelain=v1", "-z", "--untracked-files=all"], root, 15),
       ]);
       const detached = symRes.code !== 0, branch = detached ? "detached" : symRes.stdout.trim().replace(/^refs\/heads\//, "");
       const normTop = root.replace(/\\/g, "/").replace(/\/+$/, ""), normCommon = commonRes.stdout.trim().replace(/\\/g, "/").replace(/\/+$/, "");
@@ -820,14 +823,15 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     },
 
     async getGitDiff(options): Promise<HerdrGitDiffResponse> {
+      const run = (prog: string, args: string[], cwd?: string, timeoutSec?: number) => execCmd(options.machine || "wsl", prog, args, cwd, timeoutSec, { lane: "files", signal: options.signal });
       const machine = (options.machine || "wsl").trim(), isWinTarget = machine === "win32";
       const resolvedCwd = await resolveMachineCwd(machine, options.cwd);
-      const topRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 8);
+      const topRes = await run("git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 8);
       if (topRes.code !== 0) throw new Error("Not a git repository.");
       const root = topRes.stdout.trim(), filePath = stripCwdPrefix(options.path, resolvedCwd, root, isWinTarget);
-      const trackedRes = options.group !== "index" && await execCmd(machine, "git", [...GIT_READ_FLAGS, "ls-files", "--error-unmatch", "--", filePath], root, 6);
+      const trackedRes = options.group !== "index" && await run("git", [...GIT_READ_FLAGS, "ls-files", "--error-unmatch", "--", filePath], root, 6);
       if (trackedRes && trackedRes.code !== 0) {
-        const preview = await this.readFileContent({ machine, cwd: root, path: filePath, maxBytes: MAX_PREVIEW_BYTES });
+        const preview = await this.readFileContent({ machine, cwd: root, path: filePath, maxBytes: MAX_PREVIEW_BYTES, signal: options.signal });
         if (preview.binary) return { path: filePath, diff: "Binary file · no text diff", additions: 0, deletions: 0, binary: true, truncated: false };
         const lines = preview.content.replace(/\n$/, "").split("\n");
         const additions = preview.content ? lines.length : 0;
@@ -836,9 +840,9 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       }
       const base = options.group === "index" ? ["--cached"]
         : options.group ? []
-        : (await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--verify", "HEAD"], root, 6)).code === 0 ? ["HEAD"] : ["--cached"];
+        : (await run("git", [...GIT_READ_FLAGS, "rev-parse", "--verify", "HEAD"], root, 6)).code === 0 ? ["HEAD"] : ["--cached"];
       const diffArgs = [...GIT_READ_FLAGS, "diff", ...base, "--no-ext-diff", "--no-textconv", "--no-color", "--", filePath];
-      const diffRes = await execCmd(machine, "git", diffArgs, root, 15);
+      const diffRes = await run("git", diffArgs, root, 15);
       if (diffRes.code !== 0) throw new Error(diffRes.stderr.trim() || "Cannot read Git diff.");
       const rawDiff = diffRes.stdout;
       if (/^Binary files .* differ$/m.test(rawDiff)) return { path: filePath, diff: "Binary file changed", additions: 0, deletions: 0, binary: true, truncated: false };
