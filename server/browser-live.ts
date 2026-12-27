@@ -1,4 +1,4 @@
-import { userError, userErrorFields } from "./user-errors.ts";
+import { userError, userErrorFields, type UserErrorKey } from "./user-errors.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
@@ -12,9 +12,8 @@ import { relay } from "./browser-relay.ts";
 import { HOLD_LIMITS, HoldClock, type HoldLimits } from "./browser/hold.ts";
 import { BrowserLiveError, INPUT_BATCH_LIMIT, integer, number, object, parseBrowserLiveAction, RequestOnce, text, type ObjectValue } from "./browser/live-action.ts";
 import { EngineProgress, engineDaemonAlive, statusReadMs } from "./browser/live-start.ts";
-import { activeTargetOf, keyEvent, LivePage, pressChord, pressedAtOnce, type OpenSelect } from "./browser/live-page.ts";
+import { activeTargetOf, keyEvent, LivePage, pressChord, pressedAtOnce, tabsByTarget, type OpenSelect } from "./browser/live-page.ts";
 import type { PersonReason } from "./browser/input-log.ts";
-import { BROWSER_HELD_ELSEWHERE } from "../shared/browser-held.ts";
 import { BrowserHostError, sandboxRefused } from "./browser/chrome/host-setup.ts";
 import { subscribeHeartbeat } from "./sse-fanout.ts";
 
@@ -27,8 +26,12 @@ const HEARTBEAT_MS = 10_000;
 const COMMAND_TIMEOUT_MS = 30_000;
 const BUSY_RETRY_MS = [1_000, 2_000, 5_000];
 const BUSY_LIMIT_MS = 10 * 60_000;
-const RESTART_NEEDED = "A browser action was interrupted. Choose Restart browser… in the browser menu before continuing.";
-const restartedNote = (keepsSignIns: boolean) => `The page stopped responding, so the browser was restarted. ${keepsSignIns ? "Your sign-ins are kept; open" : "It is a temporary browser, so its sign-ins are gone; open"} the page again.`;
+const REFOLLOW_MS = 1_000;
+/** How long the engine gets to show another tab by itself once the shown one closed. */
+const TAB_GONE_MS = 100;
+/** When the engine is asked to look for a window a page opens: at once, and again for one slow to come. */
+const NEW_WINDOW_MS = [100, 1_000];
+const restartedKey = (env: NodeJS.ProcessEnv | undefined): UserErrorKey => env?.AGENT_BROWSER_RESTORE_SAVE === "never" ? "serverError.browser.restartedTemporary" : "serverError.browser.restartedKept";
 const INPUT_RELAY = { timeoutMs: 30_000, maxBytes: 65_536 };
 /** Frames a view may have on its way without acknowledging them: over a slow link one acknowledgement round trip per frame
  * held a Cloud's panel to a few frames a second. */
@@ -42,20 +45,27 @@ export const BROWSER_WAITING = { type: "waiting", reason: "busy" };
 const BROWSER_STARTING = { type: "waiting", reason: "starting" };
 export { BrowserLiveError, INPUT_BATCH_LIMIT, parseBrowserLiveAction } from "./browser/live-action.ts";
 
-export class BrowserActionFailedError extends BrowserLiveError {
+/** A refusal the person reads, in their language. */
+class SaidError extends BrowserLiveError {
+  constructor(key: UserErrorKey, status?: number, reason?: PersonReason) {
+    const said = userError(key);
+    super(said.error, status, reason);
+    Object.assign(this, userErrorFields(said));
+  }
+}
+
+export class BrowserActionFailedError extends SaidError {
   readonly settled = true;
   constructor(args: readonly string[]) {
     const opening = args[0] === "open" || (args[0] === "tab" && args[1] === "new" && args.length > 2);
-    super(opening ? "This page could not be opened. Check the address and try again." : "The browser could not do that. Try again.", 422, "action_failed");
+    super(opening ? "serverError.browser.pageNotOpened" : "serverError.browser.actionFailed", 422, "action_failed");
     this.name = "BrowserActionFailedError";
   }
 }
 
 /** Another command, usually the bot's own, holds the session; not a missing engine. */
-export class BrowserBusyError extends BrowserLiveError {
-  constructor(message = "The browser is busy with another action and did not answer in time. Try again shortly.") {
-    super(message, 503, "busy"); this.name = "BrowserBusyError";
-  }
+export class BrowserBusyError extends SaidError {
+  constructor(key: UserErrorKey = "serverError.browser.busy") { super(key, 503, "busy"); this.name = "BrowserBusyError"; }
 }
 
 /** Chrome cannot start on this host; the view gets the setup steps. */
@@ -67,23 +77,22 @@ class BrowserHostStepsError extends BrowserLiveError {
 class BrowserStartingError extends BrowserBusyError {}
 
 /** The engine left a status read unanswered with no bot or person working in it: it hung, and its session is being reset. */
-class BrowserUnresponsiveError extends BrowserLiveError {
-  constructor() { super("The browser stopped responding, so it is being restarted. The live view reconnects by itself.", 503); this.name = "BrowserUnresponsiveError"; Object.assign(this, userErrorFields(userError("serverError.browser.restartingUnresponsive"))); }
+class BrowserUnresponsiveError extends SaidError {
+  constructor() { super("serverError.browser.restartingUnresponsive", 503); this.name = "BrowserUnresponsiveError"; }
 }
 
 /** A person's input or command went unanswered, but the engine answered a read queued behind it, so it has ended. */
-export class BrowserSlowActionError extends BrowserLiveError {
+export class BrowserSlowActionError extends SaidError {
   readonly settled = true;
-  constructor() { super("The browser was slow to take that. Check the page before you repeat it.", 409, "slow"); this.name = "BrowserSlowActionError"; }
+  constructor() { super("serverError.browser.slow", 409, "slow"); this.name = "BrowserSlowActionError"; }
 }
 
 /** The browser answered that it did not take an input, which therefore had no effect. */
 class BrowserInputRefusedError extends Error {}
-const INPUT_REFUSED = "The page did not take some of your input. Check the page, then try again.";
 
 /** An input, or the release of a key or button, the browser never confirmed: its state in the page is unknown. */
-class BrowserInputUnconfirmedError extends BrowserLiveError {
-  constructor() { super("The browser could not confirm this input. Choose Restart browser… in the browser menu before continuing.", 503, "unconfirmed"); this.name = "BrowserInputUnconfirmedError"; }
+class BrowserInputUnconfirmedError extends SaidError {
+  constructor() { super("serverError.browser.unconfirmed", 503, "unconfirmed"); this.name = "BrowserInputUnconfirmedError"; }
 }
 
 /** execFile's own timeout killed a command that had not exited (not a missing binary, a failure, an abort or an overflow). */
@@ -218,6 +227,7 @@ interface Viewer extends OpenOptions {
   page: LivePage;
   /** The active tab's target, from the stream's tab list. */
   target: string | null;
+  tabTargets: Map<string, string>;
   tabIds?: string[];
   /** The dropdown list this view drew for its last press on one; that press's release never reaches the page. */
   select?: OpenSelect & { releasing: boolean };
@@ -536,7 +546,7 @@ export class BrowserLive {
         // A daemon holding a launch config Chrome cannot satisfy here (headed, no display) fails every command until killed, so discard the session once.
         this.resetSession(viewer, "a failed browser launch");
         if (process.platform === "linux" && sandboxRefused(detail)) throw new BrowserHostStepsError(new BrowserHostError("sandbox"));
-        throw new BrowserLiveError("The browser could not start on this server. Reconnect to retry with a fresh browser session.", 503);
+        throw new SaidError("serverError.browser.notStarted", 503);
       }
       if (person && engineAnsweredFailure(error)) throw new BrowserActionFailedError(args);
       throw new BrowserLiveError("The browser could not complete this action. Check that the browser engine is installed, then reconnect.", 503);
@@ -599,12 +609,12 @@ export class BrowserLive {
       try { return await this.connect(viewer); }
       catch (error) {
         if (!(error instanceof BrowserBusyError) || !this.current(viewer)) throw error;
-        if (Date.now() >= deadline) throw new BrowserBusyError("The bot is still using this browser. Reconnect when it has finished.");
+        if (Date.now() >= deadline) throw new BrowserBusyError("serverError.browser.stillUsed");
         starting = error instanceof BrowserStartingError;
       }
       viewer.waiting = true;
       this.startEvents(viewer);
-      this.send(viewer, starting ? BROWSER_STARTING : BROWSER_WAITING);
+      this.send(viewer, starting || !this.runtime.botWorking(viewer.session) ? BROWSER_STARTING : BROWSER_WAITING);
       await new Promise<void>((resolve) => {
         const done = () => { clearTimeout(timer); viewer.abort.signal.removeEventListener("abort", done); resolve(); };
         const timer = setTimeout(done, BUSY_RETRY_MS[Math.min(attempt, BUSY_RETRY_MS.length - 1)]);
@@ -654,6 +664,7 @@ export class BrowserLive {
     let confirmed: boolean;
     try { confirmed = await this.sendInput(viewer, viewer.port, command, releases, keys); }
     catch (error) {
+      if (releases) { if (type === "input_mouse") viewer.pressedButtons.delete(String(fields.button)); else viewer.pressedKeys.delete(key); }
       if (error instanceof BrowserInputRefusedError) {
         if (command.action === "input_keyboard" && eventType === "keyDown") viewer.pressedKeys.delete(key);
         if (type === "input_mouse" && eventType === "mousePressed") viewer.pressedButtons.delete(String(fields.button));
@@ -682,23 +693,37 @@ export class BrowserLive {
    * event the daemon refused had no effect, and a release may repeat, so each is sent once more; a press is two events. Chrome
    * holds an input that opened the page's own question until it is answered, then delivers it. */
   private async sendInput(viewer: Viewer, port: number, command: ObjectValue, releases: boolean, keys?: ObjectValue[]): Promise<boolean> {
-    const send = async () => (keys && await viewer.page.keys(keys)) ?? relay(port, command, INPUT_RELAY).then((answer) => answer.success);
+    const attached = attachesToChrome(viewer.spec.env ?? {});
+    const { action, ...event } = command;
+    const toPage = () => keys ? viewer.page.keys(keys) : attached && action === "input_mouse" ? viewer.page.mouse(event) : null;
+    const send = async () => await toPage() ?? relay(port, command, INPUT_RELAY).then((answer) => answer.success);
     const watch = this.dialogs.get(viewer.session)?.watch;
     const before = watch?.opened ?? 0;
     const asked = () => !!watch && (watch.dialog !== null || watch.opened !== before);
-    const answered = async () => { await watch!.settled(viewer.abort.signal); return !viewer.abort.signal.aborted; };
+    const answered = async () => {
+      await watch!.settled(viewer.abort.signal);
+      // The page's question outlives the view: Chrome still delivers the input once it is answered.
+      if (viewer.abort.signal.aborted) throw new BrowserSlowActionError();
+      return true;
+    };
     try {
       if (await send()) return true;
       if (asked()) return await answered();
       if (command.action !== "press" && (keys?.length ?? 0) < 2 && await send()) return true;
     } catch {
       if (asked()) return await answered();
+      if (attached) {
+        // The person's own Chrome: a page that does not answer is no reason to close anything of it, and Chrome holds an
+        // input for its page until the page takes it.
+        if (releases && await send().catch(() => false)) return true;
+        throw new BrowserSlowActionError();
+      }
       if (!await this.ended(port)) return false;
       if (!releases) throw new BrowserSlowActionError();
       return send().catch(() => false);
     }
     // A press is a key-down and key-up in one command: refused, its key may still be down.
-    if (releases || command.action === "press") return false;
+    if (!attached && (releases || command.action === "press")) return false;
     throw new BrowserInputRefusedError();
   }
 
@@ -710,18 +735,61 @@ export class BrowserLive {
     const port = viewer.port;
     const join = () => {
       const entry = this.dialogs.get(viewer.session);
-      if (!entry || entry.watch.closed) return false;
+      // A follow that dropped is opened again for the same views, this one with them.
+      if (!entry || (entry.watch.closed && !attachesToChrome(env))) return false;
       if (this.current(viewer)) entry.views.add(viewer.id);
       return true;
     };
     if (join()) return;
     const url = localDevToolsUrl(await devTools.url(port).catch(() => null));
     if (join() || !url || !this.current(viewer)) return;
-    const session = viewer.session;
-    const measured = () => { for (const view of this.viewers.values()) if (view.session === session && view.lastFrame) this.measuredFrame(view, view.lastFrame); };
-    const watch = new DialogWatch(() => this.control(session), attachesToChrome(env) ? measured : undefined);
-    this.dialogs.set(session, { watch, views: new Set([viewer.id]) });
-    await watch.start(url, devTools.connect).catch(() => watch.close());
+    await this.startWatch(viewer.session, url, attachesToChrome(env), new Set([viewer.id]));
+  }
+
+  private viewsWatching(views: Set<string>): Viewer[] {
+    return [...views].flatMap((id) => this.viewers.get(id) ?? []);
+  }
+
+  /** `follows`: the browser is an attached Chrome, whose shown tab takes input only while this connection follows it, so a
+   * dropped one is opened again for as long as a view is open. */
+  private async startWatch(session: string, url: string, follows: boolean, views: Set<string>): Promise<void> {
+    const lost = () => {
+      if (!views.size) return;
+      console.warn(`browser-live: the connection that follows ${session}'s tab closed; opening it again`);
+      setTimeout(() => { if (views.size && this.dialogs.get(session)?.watch === watch) void this.startWatch(session, url, follows, views); }, REFOLLOW_MS).unref();
+    };
+    const watch = new DialogWatch(() => this.control(session), follows ? {
+      page: () => { for (const view of this.viewsWatching(views)) if (view.lastFrame) this.measuredFrame(view, view.lastFrame); },
+      // agent-browser 0.36 finds a new window only as it runs its next command, and a person's mouse is none.
+      opens: () => { for (const ms of NEW_WINDOW_MS) setTimeout(() => { const port = this.viewsWatching(views)[0]?.port; if (port) void this.ended(port); }, ms).unref(); },
+      gone: (target, opener) => this.tabGone(session, target, opener),
+      lost,
+    } : undefined);
+    this.dialogs.set(session, { watch, views });
+    try {
+      await watch.start(url, this.devTools?.connect);
+      const target = this.viewsWatching(views).find((view) => view.target)?.target;
+      if (target) watch.follow(target);
+    } catch {
+      watch.close();
+      if (follows) lost();
+    }
+  }
+
+  private tabGone(session: string, target: string, opener: string | null): void {
+    setTimeout(() => void this.leaveClosedTab(session, target, opener), TAB_GONE_MS).unref();
+  }
+
+  /** Once a tab closed itself, as a sign-in popup does, agent-browser 0.36 goes on showing it and 0.45 any other tab: the
+   * engine is asked for the tab that opened it, else for the newest one left. A bot at work moves the browser on by itself. */
+  private async leaveClosedTab(session: string, target: string, opener: string | null): Promise<void> {
+    const viewer = [...this.viewers.values()].find((view) => view.session === session && view.target);
+    if (!viewer || viewer.target === opener || this.runtime.botWorking(session)) return;
+    const newest = [...viewer.tabTargets.keys()].filter((id) => id !== target && id !== opener).reverse();
+    for (const next of [opener, ...viewer.target === target ? newest : []]) {
+      const tabId = viewer.tabTargets.get(next ?? "");
+      if (tabId && await this.command(viewer, ["tab", tabId]).then(() => true, () => false)) return;
+    }
   }
 
   private unwatchDialogs(viewer: Viewer): void {
@@ -740,7 +808,8 @@ export class BrowserLive {
         const env = browserRuntimeEnv({ ...viewer.spec.env, AGENT_BROWSER_SESSION: viewer.session });
         if (!await closeBrowserSession(viewer.spec.command, env)) throw new Error("browser close failed");
       });
-      const note = { type: "error", retryable: true, message: restartedNote(viewer.spec.env?.AGENT_BROWSER_RESTORE_SAVE !== "never") };
+      const { error: message, ...fields } = userError(restartedKey(viewer.spec.env));
+      const note = { type: "error", retryable: true, message, ...fields };
       for (const other of this.viewers.values()) if (other.session === viewer.session) this.send(other, note);
       this.closeForSession(viewer.session);
       return true;
@@ -758,9 +827,9 @@ export class BrowserLive {
     const replaced = options.resume ? this.viewers.get(options.resume) : undefined;
     if (replaced && replaced.owner === options.owner && replaced.botId === options.botId) this.close(replaced, true, true);
     if (this.viewers.size >= 8 || [...this.viewers.values()].filter((v) => v.session === options.session).length >= 2) {
-      throw new BrowserLiveError("Too many browser views are open. Close another browser panel first.", 429);
+      throw new SaidError("serverError.browser.tooManyViews", 429);
     }
-    const viewer: Viewer = { ...options, id: randomUUID(), person: options.person ?? options.owner, closed: false, blocked: false, pendingActions: 0, restarting: false, pressedKeys: new Map(), pressedButtons: new Set(), pointer: { x: 0, y: 0 }, unacked: new Map(), waiting: false, abort: new AbortController(), unwatch: () => {}, target: null,
+    const viewer: Viewer = { ...options, id: randomUUID(), person: options.person ?? options.owner, closed: false, blocked: false, pendingActions: 0, restarting: false, pressedKeys: new Map(), pressedButtons: new Set(), pointer: { x: 0, y: 0 }, unacked: new Map(), waiting: false, abort: new AbortController(), unwatch: () => {}, target: null, tabTargets: new Map(),
       page: new LivePage(() => this.dialogs.get(options.session)?.watch, () => viewer.target) };
     if (!this.current(viewer)) throw new BrowserLiveError("This browser view is no longer available.", 409);
     // A view that opens while another holds the browser leaves the holder's page as it is.
@@ -795,8 +864,12 @@ export class BrowserLive {
         this.progress.answered(viewer.session);
         const target = activeTargetOf(raw);
         if (target !== undefined) {
+          const watch = this.dialogs.get(viewer.session)?.watch;
+          const before = viewer.target;
           viewer.target = target;
-          this.dialogs.get(viewer.session)?.watch.follow(target);
+          viewer.tabTargets = tabsByTarget(raw!);
+          if (before && watch?.opener && !viewer.tabTargets.has(before)) this.tabGone(viewer.session, before, watch.opener);
+          watch?.follow(target);
         }
         if (message?.type === "tabs") viewer.tabIds = (message.tabs as Array<{ tabId: string }>).map((tab) => tab.tabId);
         if (!message) { if (raw?.type === "frame") this.close(viewer); return; }
@@ -858,7 +931,7 @@ export class BrowserLive {
         this.end(left.viewer.session, left.viewer.person);
         return { ok: true };
       }
-      throw new BrowserLiveError("This browser view is no longer available. Reopen the browser panel.", 404, "view_gone");
+      throw new SaidError("serverError.browser.viewGone", 404, "view_gone");
     }
     const action = parseBrowserLiveAction(body);
     if (action.type === "restart") {
@@ -874,7 +947,7 @@ export class BrowserLive {
         await restarting;
         this.closeForSession(viewer.session);
         return { ok: true };
-      } catch { throw new BrowserLiveError("The browser could not restart. Wait for active work to finish and try again.", 409); }
+      } catch { throw new SaidError("serverError.browser.notRestarted", 409); }
       finally { viewer.restarting = false; if (viewer.closed) this.runtime.release(viewer.session, viewer.person); this.control(viewer.session); }
     }
     if (action.type === "ack") {
@@ -912,10 +985,10 @@ export class BrowserLive {
           this.clock(viewer.session).watched(true);
         }
         return { ok: true, waited: waited === true };
-      } catch { throw this.refusal(viewer, "Another browser view or bot action is using this browser. Try again shortly.", "take_refused"); }
+      } catch { throw this.refusal(viewer, "serverError.browser.takeRefused", "take_refused"); }
       finally { this.control(viewer.session); }
     }
-    if (!this.controlling(viewer)) throw this.refusal(viewer, "Browser control changed. Try again.");
+    if (!this.controlling(viewer)) throw this.refusal(viewer, "serverError.browser.controlChanged");
     this.clock(viewer.session).used();
     if (action.type === "dialog") {
       const watch = this.dialogs.get(viewer.session)?.watch;
@@ -949,12 +1022,14 @@ export class BrowserLive {
           await run(action.args);
         }
       });
-      return refused ? { ok: true, notice: INPUT_REFUSED } : { ok: true };
+      if (!refused) return { ok: true };
+      const { error: notice, ...fields } = userError("serverError.browser.inputRefused");
+      return { ok: true, notice, ...fields };
     } catch (error) {
       if (error instanceof BrowserInputUnconfirmedError && viewer.pendingActions === 1 && await this.restartUnresponsive(viewer)) {
-        throw new BrowserLiveError(restartedNote(viewer.spec.env?.AGENT_BROWSER_RESTORE_SAVE !== "never"), 503, "browser_restarted");
+        throw new SaidError(restartedKey(viewer.spec.env), 503, "browser_restarted");
       }
-      throw error instanceof BrowserLiveError ? error : this.refusal(viewer, "Browser control changed. Try again.");
+      throw error instanceof BrowserLiveError ? error : this.refusal(viewer, "serverError.browser.controlChanged");
     }
     finally {
       viewer.pendingActions -= 1;
@@ -963,10 +1038,10 @@ export class BrowserLive {
     }
   }
 
-  private refusal(viewer: Viewer, otherwise: string, reason: PersonReason = "not_controlling"): BrowserLiveError {
+  private refusal(viewer: Viewer, otherwise: UserErrorKey, reason: PersonReason = "not_controlling"): BrowserLiveError {
     const holder = this.runtime.heldBy(viewer.session);
-    if (holder && holder !== viewer.person) return new BrowserLiveError(BROWSER_HELD_ELSEWHERE, 409, "held_elsewhere");
-    return this.runtime.interrupted(viewer.session) ? new BrowserLiveError(RESTART_NEEDED, 409, "restart_needed") : new BrowserLiveError(otherwise, 409, reason);
+    if (holder && holder !== viewer.person) return new SaidError("serverError.browser.heldElsewhere", 409, "held_elsewhere");
+    return this.runtime.interrupted(viewer.session) ? new SaidError("serverError.browser.restartNeeded", 409, "restart_needed") : new SaidError(otherwise, 409, reason);
   }
 
   /** Done on a sign-in card, from any window or device: whoever holds this browser hands it back. */

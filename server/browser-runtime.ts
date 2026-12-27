@@ -828,6 +828,12 @@ export class BrowserRuntime {
     return Boolean(gate && (gate.calls || gate.agents || gate.humans || gate.owner !== null || gate.closing || gate.releasing || this.lanes.held(session)));
   }
 
+  /** A bot call is under way in this session's browser, whatever the person does in it. */
+  botWorking(session: string): boolean {
+    const gate = this.gates.get(session);
+    return Boolean(gate && (gate.calls || gate.agents > gate.probes)) || this.lanes.held(session);
+  }
+
   /** Told just before an idle close stops a session's browser. */
   onIdleClose(listener: (session: string) => void): void { this.idleCloseListeners.add(listener); }
 

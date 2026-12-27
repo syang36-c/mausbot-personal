@@ -68,6 +68,12 @@ export function activeTargetOf(message: unknown): string | null | undefined {
   return typeof active?.targetId === "string" && /^[\w-]{1,128}$/u.test(active.targetId) ? active.targetId : null;
 }
 
+/** Each tab's engine id by its target, in the stream's `tabs` message. */
+export function tabsByTarget(message: ObjectValue): Map<string, string> {
+  const tabs = Array.isArray(message.tabs) ? message.tabs.map(object) : [];
+  return new Map(tabs.flatMap((tab) => typeof tab?.targetId === "string" && typeof tab.tabId === "string" && /^t[1-9]\d{0,8}$/u.test(tab.tabId) ? [[tab.targetId, tab.tabId] as const] : []));
+}
+
 /** A dropdown list the view drew, and the tab it is in. */
 export interface OpenSelect { id: string; target: string }
 
@@ -89,11 +95,16 @@ export class LivePage {
   }
 
   /** Dispatches the key events in order, each confirmed by Chrome; null when no page is reachable this way. */
-  async keys(events: ObjectValue[]): Promise<boolean | null> {
+  keys(events: ObjectValue[]): Promise<boolean | null> { return this.#dispatch("Input.dispatchKeyEvent", events); }
+
+  /** As `keys`, for one mouse or wheel event. */
+  mouse(event: ObjectValue): Promise<boolean | null> { return this.#dispatch("Input.dispatchMouseEvent", [event]); }
+
+  async #dispatch(method: string, events: ObjectValue[]): Promise<boolean | null> {
     const page = this.#page();
     if (!page) return null;
     for (const [at, event] of events.entries()) {
-      const answer = await page.watch.toPage(page.target, "Input.dispatchKeyEvent", event).catch((error: unknown) => {
+      const answer = await page.watch.toPage(page.target, method, event).catch((error: unknown) => {
         if (at === 0 && page.watch.closed) return null;
         throw error;
       });

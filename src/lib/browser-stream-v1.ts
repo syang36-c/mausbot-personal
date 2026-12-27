@@ -4,6 +4,7 @@ import type { ControlTransport } from "./browser-control";
 import { createInputDropReport, type InputDropReason } from "./browser-input-drops";
 import { delta, liveAction } from "./browser-live-action";
 import { t } from "./i18n";
+import { serverErrorText } from "./server-error";
 import { withBrowserScope } from "./team-browser";
 import type { PreviewStreamClient, PreviewStreamControl, PreviewStreamEvents, PreviewStreamInput } from "./browser-stream-client";
 
@@ -65,8 +66,8 @@ export function transientFailure(cause: unknown): boolean {
 /**
  * One request at a time: key and button order is kept, movement coalesced, and a reconnect never replays old input. Where
  * the server takes batches (`batchLimit` above 1), every input queued behind a request goes in the next one. Each request
- * carries a number, and a transient failure repeats it, head of line, under the same number. A failure that stays halts
- * input (releases and toolbar actions still go) and says so through `onHalted`, until a request gets through again or
+ * carries a number, and a transient failure repeats it, head of line, under the same number. An input's failure that stays
+ * halts input (releases and toolbar actions still go) and says so through `onHalted`, until a request gets through again or
  * `resume` is called once the person holds the browser again. `onHalted` also tells of input left unanswered meanwhile.
  */
 export function createLiveInputQueue(send: (body: Body, requestId: number) => Promise<unknown>, onError: (cause: unknown) => void, batchLimit: () => number = () => 1, onDrop: (reason: InputDropReason) => void = () => {}, options: { onHalted?: (halted: boolean) => void; delays?: readonly number[] } = {}) {
@@ -134,7 +135,10 @@ export function createLiveInputQueue(send: (body: Body, requestId: number) => Pr
           // The server stops a batch at its first failure, so its later releases may never have been sent.
           if (taken.length > 1) queue.unshift(...taken.slice(1).filter(releases));
           onDrop("send_failed");
-          halt(cause);
+          if (!batchable(taken[0]!)) onError(cause);
+          // A lost move or scroll changes nothing the next one builds on.
+          else if (taken.every(movement)) tell(true);
+          else halt(cause);
         } finally { clearTimeout(unanswered); }
       }
     })().finally(() => { active = null; run(); });
@@ -215,6 +219,12 @@ export function createLiveStreamClient(botId: string, events: PreviewStreamEvent
   /** The size on its way to the open view; a newer one waits for its answer. */
   let sizing: { width: number; height: number } | null = null;
 
+  let waitsForBot = false;
+  const waitForBot = (waiting: boolean) => {
+    if (waitsForBot === waiting) return;
+    waitsForBot = waiting;
+    events.onMessage?.({ type: "starting", waiting });
+  };
   const dropped = (live: EventSource, retryable: boolean) => {
     live.close();
     source = null;
@@ -224,6 +234,7 @@ export function createLiveStreamClient(botId: string, events: PreviewStreamEvent
     control = null;
     queue.clear();
     if (wasConnected) events.onConnectedChange(false);
+    else waitForBot(false);
     if (stopped) return;
     const delay = retryable ? RECONNECT_DELAYS[attempts++] : undefined;
     if (delay === undefined) {
@@ -245,7 +256,7 @@ export function createLiveStreamClient(botId: string, events: PreviewStreamEvent
   /** A reply's notice: input the page did not take, which needs no reconnect. */
   const noticed = (reply: unknown) => {
     const message = (reply as { notice?: unknown } | null)?.notice;
-    if (typeof message === "string" && message) notice(message);
+    if (typeof message === "string" && message) notice(serverErrorText(reply, message));
   };
   const drops = createInputDropReport((counts) => post({ type: "client_drops", counts }, viewerId), () => viewerId !== "");
   const queue = createLiveInputQueue((body, requestId) => (viewerId ? postTo({ ...body, requestId }, viewerId).then(noticed) : Promise.reject(new Error(t("browser.panel.connectionFirst")))), (cause) => {
@@ -284,10 +295,11 @@ export function createLiveStreamClient(botId: string, events: PreviewStreamEvent
       try { handler(JSON.parse((event as MessageEvent).data) as Record<string, unknown>); } catch {}
     });
     // A browser slow to start keeps the view's "opening" wait; any other wait is the bot's.
-    listen("waiting", (data) => { if (data.reason !== "starting") events.onMessage?.({ type: "starting" }); });
+    listen("waiting", (data) => waitForBot(data.reason !== "starting"));
     listen("ready", (data) => {
       if (typeof data.viewerId !== "string" || !data.viewerId) return;
       viewerId = data.viewerId;
+      waitsForBot = false;
       inputBatch = Number.isSafeInteger(data.inputBatch) ? Math.max(1, Math.min(Number(data.inputBatch), 64)) : 1;
       resume.viewer = "";
       events.onConnectedChange(true);

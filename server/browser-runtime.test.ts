@@ -67,6 +67,7 @@ describe("browser takeover gate", () => {
     expect(value.heldBy("s")).toBe("owner");
     const typed = deferred();
     const human = value.withHumanAction("s", "owner", () => typed.promise);
+    expect([value.working("s"), value.botWorking("s")]).toEqual([true, false]);
     value.release("s", "owner");
     expect(value.canControl("s", "owner")).toBe(false);
     expect(value.heldBy("s")).toBe("owner");

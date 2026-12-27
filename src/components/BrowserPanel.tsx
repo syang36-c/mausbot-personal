@@ -20,7 +20,6 @@ import { resolveAddressBarInput } from "@/lib/browser-address";
 import { closeBrowserPictureInPicture, openBrowserPictureInPicture, supportsBrowserPictureInPicture, useBrowserPictureInPicture } from "@/lib/browser-pip";
 import { browserStreamAccess, createPreviewStreamClient, type PreviewStreamClient, type PreviewStreamControl, type PreviewStreamInput, type PreviewViewportSetting } from "@/lib/browser-stream-client";
 import { createLiveStreamClient, type LiveResume, type LiveStreamClient } from "@/lib/browser-stream-v1";
-import { BROWSER_HELD_ELSEWHERE } from "../../shared/browser-held";
 import { passkeyWallAt } from "../../shared/passkey-wall";
 import { browserScope, withBrowserScope } from "@/lib/team-browser";
 import { followBounds } from "@/lib/follow-bounds";
@@ -165,6 +164,7 @@ export function LiveBrowser({ bot, signIn, page, wakeAttempts, onConsumed }: Bro
   // Another profile may run on the other engine: it gets the stream again if it has one.
   useEffect(() => { setFallback(false); setNoDesktop(false); }, [bot.id, bot.browserProfile, scopedThread]);
   useEffect(() => {
+    setConnected(false);
     setTabs([]);
     setExtensions(null);
     setNav(stream ? NO_NAV : { ...NO_NAV, canGoBack: true, canGoForward: true });
@@ -190,7 +190,7 @@ export function LiveBrowser({ bot, signIn, page, wakeAttempts, onConsumed }: Bro
   const interact = useCallback((input: PreviewStreamInput) => {
     if (controlRef.current?.controller === "another-viewer") {
       if (startsInteraction(input)) (clientRef.current as Partial<LiveStreamClient> | null)?.transport?.dropped?.("held_elsewhere");
-      setError(BROWSER_HELD_ELSEWHERE);
+      setError(t("serverError.browser.heldElsewhere"));
       return;
     }
     browserControl.current?.interact(input);
@@ -206,7 +206,7 @@ export function LiveBrowser({ bot, signIn, page, wakeAttempts, onConsumed }: Bro
       : streamTransport(client, {
         current: () => controlRef.current,
         watch: (listener) => { controlListeners.current.add(listener); return () => { controlListeners.current.delete(listener); }; },
-      }, BROWSER_HELD_ELSEWHERE);
+      }, t("serverError.browser.heldElsewhere"));
     const created = createBrowserControl({
       transport,
       owned: () => controlRef.current?.controller === "you",
@@ -256,7 +256,7 @@ export function LiveBrowser({ bot, signIn, page, wakeAttempts, onConsumed }: Bro
     } else if (message.type === "inputHalted") {
       setNotReaching(message.halted === true);
     } else if (message.type === "starting") {
-      setStarting(true);
+      setStarting(message.waiting !== false);
     } else if (message.type === "picked" && typeof message.id === "string") {
       pickAnswers.current.get(message.id)?.(pagePickFrom(message.pick));
     } else if (message.type === "asleep" || message.type === "awake") {
@@ -377,7 +377,7 @@ export function LiveBrowser({ bot, signIn, page, wakeAttempts, onConsumed }: Bro
   }, [maximized, fullscreen, desktopAdvanced]);
 
   const restart = () => {
-    if (!window.confirm(t("browser.panel.confirmRestart"))) return;
+    if (!window.confirm(t(profile?.browser === "chrome" ? "browser.panel.confirmRestartAttached" : "browser.panel.confirmRestart"))) return;
     setError("");
     if (!clientRef.current?.send({ type: "restart" })) setError(t("browser.panel.notConnected"));
   };
@@ -501,7 +501,7 @@ export function LiveBrowser({ bot, signIn, page, wakeAttempts, onConsumed }: Bro
       {asleep || heldElsewhere || gone || !connected || starting ? (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-card/95 p-6 text-center text-[13px] text-ink-secondary">
           {asleep ? <Moon size={24} /> : heldElsewhere ? <Hand size={24} /> : gone ? <Globe size={24} /> : <Loader2 size={24} className="animate-spin" />}
-          <span role="status">{asleep ? t(wakeFailed ? "browser.panel.wakeFailed" : "browser.panel.asleep") : heldElsewhere ? BROWSER_HELD_ELSEWHERE : gone ? t("browser.panel.disconnected") : !starting ? t("browser.panel.opening") : stream ? t("browser.panel.starting") : t("browser.live.botBusy", { name: bot.name })}</span>
+          <span role="status">{asleep ? t(wakeFailed ? "browser.panel.wakeFailed" : "browser.panel.asleep") : heldElsewhere ? t("serverError.browser.heldElsewhere") : gone ? t("browser.panel.disconnected") : !starting ? t("browser.panel.opening") : stream ? t("browser.panel.starting") : t("browser.live.botBusy", { name: bot.name })}</span>
           {asleep ? <button type="button" disabled={asleep === "waking"} className="rounded-lg border border-hairline px-3 py-1.5 text-[12px] text-ink hover:bg-inset disabled:opacity-60" onClick={wake}>{t(asleep === "waking" ? "browser.panel.waking" : wakeFailed ? "browser.panel.wakeAgain" : "browser.panel.wake")}</button>
             : gone ? <button type="button" className="rounded-lg border border-hairline px-3 py-1.5 text-[12px] text-ink hover:bg-inset" onClick={reconnect}>{t("browser.panel.reconnect")}</button> : null}
         </div>

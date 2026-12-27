@@ -79,6 +79,7 @@ beforeEach(() => {
     onIdleClose: vi.fn(),
     settled: vi.fn(async () => {}),
     working: vi.fn(() => true),
+    botWorking: vi.fn(() => true),
     launchReady: vi.fn(async () => {}),
     launched: vi.fn(async () => {}),
     pageSizes: { resize: vi.fn(async () => {}) },
@@ -491,7 +492,7 @@ describe("authenticated browser viewer relay", () => {
       { type: "input_keyboard", eventType: "char", text: "a" },
       { type: "input_keyboard", eventType: "char", text: "b" },
       { type: "input_keyboard", eventType: "char", text: "c" },
-    ] })).resolves.toEqual({ ok: true, notice: expect.stringContaining("did not take") });
+    ] })).resolves.toEqual({ ok: true, notice: expect.stringContaining("did not take"), errorKey: "serverError.browser.inputRefused" });
     expect(nativeInput.mock.calls.map((call) => JSON.parse(call[1].body).text)).toEqual(["a", "b", "b", "c"]);
   });
   it("stops a batch at the first release the browser does not confirm, and sends nothing after it", async () => {
@@ -776,7 +777,7 @@ describe("authenticated browser viewer relay", () => {
     expect(runtime.interrupted("profile-a")).toBe(false);
     await a.action({ ...click, eventType: "mouseReleased" });
     nativeInput.mockImplementationOnce(async () => Response.json({ success: false })).mockImplementationOnce(async () => Response.json({ success: false }));
-    await expect(a.action({ type: "input_keyboard", eventType: "char", text: "ada" })).resolves.toEqual({ ok: true, notice: expect.stringContaining("did not take") });
+    await expect(a.action({ type: "input_keyboard", eventType: "char", text: "ada" })).resolves.toEqual({ ok: true, notice: expect.stringContaining("did not take"), errorKey: "serverError.browser.inputRefused" });
     expect(runtime.interrupted("profile-a")).toBe(false);
     // A refused key-down never counts as held.
     nativeInput.mockImplementationOnce(async () => Response.json({ success: false })).mockImplementationOnce(async () => Response.json({ success: false }));
@@ -827,7 +828,7 @@ describe("authenticated browser viewer relay", () => {
       const url = vi.fn(async () => URL);
       const connect = vi.fn(async (_url: string, _timeout: number, given: CdpListeners) => { listeners = given; return cdp; });
       const emit = (method: string, params: Record<string, unknown>, sessionId?: string) => listeners.event?.({ method, params, sessionId });
-      return { sent, cdp, url, connect, emit, answer };
+      return { sent, cdp, url, connect, emit, answer, drop: () => listeners.closed?.() };
     }
     const confirm = { type: "confirm", message: "Leave this page?", defaultPrompt: "" };
 
@@ -933,6 +934,107 @@ describe("authenticated browser viewer relay", () => {
         measured("page-1", 900, 600);
         socket.receive({ ...frame, seq: 2 });
         expect(sizes(res)).toEqual([[780, 437], [900, 600], [900, 600]]);
+      });
+
+      const mouse = (eventType: string, more: Record<string, unknown> = {}) => ({ type: "input_mouse", eventType, x: 200, y: 250, button: "none", ...more });
+      const pageMouse = (tools: ReturnType<typeof devTools>) => tools.sent.filter((call) => call.method === "Input.dispatchMouseEvent").map((call) => [call.sessionId, call.params?.type, call.params?.deltaY]);
+
+      it("scrolls, moves and clicks on the page's own connection, so an input the page never answers cannot hold up the engine", async () => {
+        const tools = devTools();
+        const { socket, attach, action } = await attached(tools);
+        socket.receive(tabs("TARGET-1")); attach("page-1", "TARGET-1");
+        await action({ type: "take" });
+        nativeInput.mockClear();
+        await action(mouse("mouseWheel", { deltaY: 100 }));
+        for (const eventType of ["mouseMoved", "mousePressed", "mouseReleased"]) await action(mouse(eventType, eventType === "mouseMoved" ? {} : { button: "left", clickCount: 1 }));
+        expect(pageMouse(tools)).toEqual([["page-1", "mouseWheel", 100], ["page-1", "mouseMoved", 0], ["page-1", "mousePressed", 0], ["page-1", "mouseReleased", 0]]);
+        expect(nativeInput).not.toHaveBeenCalled();
+      });
+
+      it.each(["mouseWheel", "mouseReleased"])("never restarts the browser over a %s the page did not answer, and leaves nothing held", async (unanswered) => {
+        const tools = devTools((method, params) => { if (method === "Input.dispatchMouseEvent" && params?.type === unanswered) throw new Error("The running browser did not answer."); return {}; });
+        runtime = new BrowserRuntime();
+        const { socket, attach, action, res } = await attached(tools);
+        socket.receive(tabs("TARGET-1")); attach("page-1", "TARGET-1");
+        await action({ type: "take" });
+        await action(mouse("mousePressed", { button: "left", clickCount: 1 }));
+        if (unanswered === "mouseWheel") await action(mouse("mouseReleased", { button: "left", clickCount: 1 }));
+        await expect(action(mouse(unanswered, { button: unanswered === "mouseWheel" ? "none" : "left", clickCount: 1, deltaY: 100 }))).rejects.toMatchObject({ settled: true, status: 409, errorKey: "serverError.browser.slow" });
+        expect(nativeClose).not.toHaveBeenCalled();
+        expect(res.writableEnded).toBe(false);
+        await action({ type: "release" });
+        await expect(runtime.withAgentAction("shared", async () => true)).resolves.toBe(true);
+      });
+
+      it("never restarts the browser when the engine itself leaves typing unanswered", async () => {
+        const tools = devTools();
+        runtime = new BrowserRuntime();
+        const { action } = await attached(tools);
+        await action({ type: "take" });
+        nativeInput.mockImplementation(async () => { throw new Error("relay timed out"); });
+        await expect(action({ type: "input_keyboard", eventType: "char", text: "x" })).rejects.toMatchObject({ settled: true, errorKey: "serverError.browser.slow" });
+        await expect(action({ type: "input_keyboard", eventType: "keyDown", key: "Enter" })).rejects.toMatchObject({ settled: true });
+        expect(nativeClose).not.toHaveBeenCalled();
+      });
+
+      it("follows the tab again, at the size it had, when its connection drops", async () => {
+        const tools = devTools();
+        const { res, socket, attach, measured, action } = await attached(tools);
+        socket.receive(tabs("TARGET-1")); attach("page-1", "TARGET-1"); socket.receive(frame); measured("page-1", 780, 437);
+        vi.useFakeTimers();
+        tools.drop();
+        const second = new ResponseFixture();
+        await live.open({ botId: "bot-a", session: "shared", owner: "admin-a", isCurrent: () => true, res: second as unknown as ServerResponse,
+          spec: { command: "/trusted/agent-browser", env: { AGENT_BROWSER_SESSION: "shared", AGENT_BROWSER_CDP: URL } } });
+        expect(tools.connect).toHaveBeenCalledOnce();
+        socket.receive({ ...frame, seq: 2 });
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(tools.connect).toHaveBeenCalledTimes(2);
+        expect(tools.url).toHaveBeenCalledOnce();
+        expect(tools.sent.filter((call) => call.method === "Target.attachToTarget")).toHaveLength(2);
+        attach("page-2", "TARGET-1"); measured("page-2", 780, 437);
+        expect(sizes(res).every(([width, height]) => width === 780 && height === 437)).toBe(true);
+        await action({ type: "take" });
+        await action(mouse("mouseWheel", { deltaY: 40 }));
+        expect(pageMouse(tools)).toEqual([["page-2", "mouseWheel", 40]]);
+        vi.mocked(tools.cdp.close).mockClear();
+        second.destroy();
+        expect(tools.cdp.close).not.toHaveBeenCalled();
+        res.destroy();
+        expect(tools.cdp.close).toHaveBeenCalledOnce();
+        tools.drop();
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(tools.connect).toHaveBeenCalledTimes(2);
+      });
+
+      it("has the engine look for the window a page opens, which agent-browser 0.36 finds only at its next command", async () => {
+        const tools = devTools();
+        const { socket, attach } = await attached(tools);
+        socket.receive(tabs("TARGET-1")); attach("page-1", "TARGET-1");
+        nativeInput.mockClear();
+        vi.useFakeTimers();
+        tools.emit("Page.windowOpen", { url: "https://example.com/sign-in" }, "page-1");
+        await vi.advanceTimersByTimeAsync(100);
+        expect(nativeInput.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([{ action: "stream_status" }]);
+      });
+
+      it.each(["0.36 goes on showing the popup", "0.45 shows another tab"])("shows the tab that opened a popup once the popup closes itself, where agent-browser %s", async (engine) => {
+        const tools = devTools();
+        const { socket, attach } = await attached(tools);
+        vi.useFakeTimers();
+        const list = (active: string) => ({ type: "tabs", tabs: ["OTHER", "OPENER", "POPUP"].map((targetId, at) => ({ tabId: `t${at + 1}`, targetId, title: "", url: "https://example.com/", active: targetId === active })) });
+        const selected = () => execute.mock.calls.map((call) => call[1] as string[]).filter((args) => args[0] === "tab").map((args) => args[1]);
+        socket.receive(list("OPENER")); attach("page-1", "OPENER");
+        socket.receive(list("POPUP"));
+        tools.emit("Target.detachedFromTarget", { sessionId: "page-1" });
+        tools.emit("Target.attachedToTarget", { sessionId: "page-2", targetInfo: { type: "page", targetId: "POPUP", openerId: "OPENER" } });
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(selected()).toEqual([]);
+        vi.mocked(runtime.botWorking).mockReturnValue(false);
+        if (engine.startsWith("0.45")) socket.receive({ type: "tabs", tabs: list("OTHER").tabs.slice(0, 2) });
+        tools.emit("Target.detachedFromTarget", { sessionId: "page-2" });
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(selected()).toEqual(["t2"]);
       });
 
       it("shows the frames as the engine sends them when the tab cannot be attached", async () => {
@@ -1492,6 +1594,17 @@ describe("opening a view while the bot holds the browser", () => {
     expect(nativeClose).not.toHaveBeenCalled();
   });
 
+  it("waits as opening, not as a busy bot, while it is the person's own input that holds the browser", async () => {
+    vi.useFakeTimers();
+    vi.mocked(runtime.botWorking).mockReturnValue(false);
+    execute.mockRejectedValueOnce(busy()).mockResolvedValue(output(ready));
+    const { res, opening } = start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await opening;
+    expect(res.events("waiting")).toEqual([{ reason: "starting" }]);
+    expect(nativeClose).not.toHaveBeenCalled();
+  });
+
   it("does not show a peer's control changes before it is ready", async () => {
     vi.useFakeTimers();
     const a = await open();
@@ -1527,7 +1640,7 @@ describe("opening a view while the bot holds the browser", () => {
     const { res, opening } = start();
     await vi.advanceTimersByTimeAsync(11 * 60_000);
     await opening;
-    expect(res.events("error")).toEqual([{ retryable: false, message: "The bot is still using this browser. Reconnect when it has finished." }]);
+    expect(res.events("error")).toEqual([{ retryable: false, message: "The bot is still using this browser. Reconnect when it has finished.", errorKey: "serverError.browser.stillUsed" }]);
     expect(res.writableEnded).toBe(true);
     const delays = execute.mock.calls.length;
     await vi.advanceTimersByTimeAsync(60_000);

@@ -202,3 +202,26 @@ describe("input that does not reach the page", () => {
     expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 });
+
+describe("a panel whose view is not open yet", () => {
+  const overlay = () => host.querySelector('[data-browser-page] [role="status"]')?.textContent;
+  const newTab = () => host.querySelector<HTMLButtonElement>('[aria-label="New tab"]');
+  it("opens again after Reconnect: the toolbar waits for the new view instead of failing against the old one", async () => {
+    flushSync(() => surface.props?.onConnectedChange?.(true));
+    expect(newTab()?.disabled).toBe(false);
+    flushSync(() => surface.props?.onMessage?.({ type: "inputHalted", halted: true }));
+    click([...host.querySelectorAll('[role="alert"] button')].find((button) => button.textContent === "Reconnect") ?? null);
+    await settle();
+    expect(newTab()?.disabled).toBe(true);
+    expect(overlay()).toBe("Opening the live browser…");
+    flushSync(() => surface.props?.onConnectedChange?.(true));
+    expect(newTab()?.disabled).toBe(false);
+  });
+
+  it("stops saying the bot uses the browser once that is over", () => {
+    flushSync(() => surface.props?.onMessage?.({ type: "starting", waiting: true }));
+    expect(overlay()).toContain("Scout is using this browser");
+    flushSync(() => surface.props?.onMessage?.({ type: "starting", waiting: false }));
+    expect(overlay()).toBe("Opening the live browser…");
+  });
+});

@@ -163,7 +163,12 @@ describe("the v1 live client", () => {
     source.emit("waiting", { reason: "starting" });
     expect(handlers.onMessage).not.toHaveBeenCalled();
     source.emit("waiting", { reason: "busy" });
-    expect(handlers.onMessage).toHaveBeenCalledExactlyOnceWith({ type: "starting" });
+    expect(handlers.onMessage).toHaveBeenCalledExactlyOnceWith({ type: "starting", waiting: true });
+    source.emit("waiting", { reason: "starting" });
+    expect(handlers.onMessage).toHaveBeenLastCalledWith({ type: "starting", waiting: false });
+    source.emit("waiting", { reason: "busy" });
+    source.fail({ retryable: true });
+    expect(handlers.onMessage).toHaveBeenLastCalledWith({ type: "starting", waiting: false });
   });
 
   it("after control changed under a press, the person's next press takes the browser again and reaches the page", async () => {
@@ -713,6 +718,38 @@ describe("input that fails on its way to the page", () => {
     queue.enqueue(press("c"));
     await queue.settle();
     expect(send.mock.calls.map(([body]) => body.key)).toEqual(["a", "a", "c"]);
+  });
+
+  it("only reports a toolbar action the browser could not do: clicks and scrolls after it still go", async () => {
+    const onHalted = vi.fn();
+    const onError = vi.fn();
+    const send = vi.fn<(body: Record<string, unknown>, id: number) => Promise<void>>().mockRejectedValueOnce(failure(422)).mockResolvedValue();
+    const queue = createLiveInputQueue(send, onError, () => 64, vi.fn(), { ...quick, onHalted });
+    queue.enqueue({ type: "navigate", url: "http://127.0.0.1/gone" });
+    queue.enqueue(press("a"));
+    await queue.settle();
+    queue.enqueue({ type: "input_mouse", eventType: "mouseWheel", x: 1, y: 1, deltaY: 100 });
+    await queue.settle();
+    expect(onError).toHaveBeenCalledOnce();
+    expect(onHalted).not.toHaveBeenCalled();
+    expect(send.mock.calls.map(([body]) => body.eventType ?? body.type)).toEqual(["navigate", "keyDown", "mouseWheel"]);
+  });
+
+  it("goes on scrolling after a scroll the page did not take, saying meanwhile that input does not reach it", async () => {
+    const onHalted = vi.fn();
+    const onError = vi.fn();
+    const wheel = { type: "input_mouse", eventType: "mouseWheel", x: 1, y: 1, deltaY: 100 };
+    const send = vi.fn<(body: Record<string, unknown>, id: number) => Promise<void>>().mockRejectedValueOnce(failure(409)).mockResolvedValue();
+    const queue = createLiveInputQueue(send, onError, () => 64, vi.fn(), { ...quick, onHalted });
+    queue.enqueue(wheel);
+    await queue.settle();
+    expect(onHalted.mock.calls).toEqual([[true]]);
+    expect(queue.stopped()).toBe(false);
+    queue.enqueue(wheel);
+    await queue.settle();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(onHalted.mock.calls).toEqual([[true], [false]]);
+    expect(onError).not.toHaveBeenCalled();
   });
 
   it("halts after the repeats run out, and takes input again when the person holds the browser again", async () => {

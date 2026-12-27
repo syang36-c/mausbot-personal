@@ -214,7 +214,7 @@ describe("input to a page on the default browser engine", () => {
 
       expect(await post({ type: "release" })).toEqual({ status: 200, body: { ok: true } });
       const refused = await post(mouse("down", PRESS));
-      expect(refused).toEqual({ status: 409, body: { error: "Browser control changed. Try again." } });
+      expect(refused).toEqual({ status: 409, body: { error: "Browser control changed. Try again.", errorKey: "serverError.browser.controlChanged" } });
       await expect.poll(dropLines, { timeout: 10_000, interval: 100 }).toContain("browser input: person input_mouse dropped reason=not_controlling engine=agent-browser transport=v1");
       expect(seen.filter((entry) => entry.startsWith("click:"))).toEqual(["click:true"]);
     } finally {

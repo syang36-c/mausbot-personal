@@ -536,7 +536,11 @@ export function StreamSurface(props: {
   }, []);
 
   const handlePointer = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (event.type === "pointerdown") touchTypingRef.current = event.pointerType === "touch";
+    if (event.type === "pointerdown") {
+      touchTypingRef.current = event.pointerType === "touch";
+      // Going on with the page is the answer to what went wrong before.
+      setNotices((shown) => (shown.some((notice) => notice.kind === "error") ? shown.filter((notice) => notice.kind !== "error") : shown));
+    }
     if (!hasFrameRef.current || !viewportRef.current || controlRef.current === null) {
       keepEarlyPress(event);
       return;

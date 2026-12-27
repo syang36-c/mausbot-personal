@@ -89,6 +89,14 @@ describe("the picture and the page", () => {
     expect(notice.message).toBe("The browser stopped responding, so it is being restarted. The live view reconnects by itself.");
   });
 
+  it("takes away what went wrong once the person goes on with the page", async () => {
+    const { events, canvas } = await mount();
+    await act(async () => events().onMessage?.({ type: "notice", message: "This page could not be opened." }));
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    await pointer(canvas, "pointerdown", 400, 250);
+    expect(host.querySelector('[role="alert"]')?.textContent ?? "").not.toContain("could not be opened");
+  });
+
   it("keeps uncoded notices and unknown server keys as the original fallback", async () => {
     setLocale("pt-br");
     const { events } = await mount();
