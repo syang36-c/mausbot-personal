@@ -5,6 +5,7 @@ import {
   Minimize2,
   Minus,
   MoreHorizontal,
+  Pencil,
   Rows2,
   Terminal,
   Trash2,
@@ -14,10 +15,11 @@ import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
 import { CoordinatorDown } from "@/components/herdr/CoordinatorDown";
 import { CoordinatorPage } from "@/components/herdr/CoordinatorPage";
 import { HerdrTerminalPane } from "@/components/herdr/HerdrTerminalPane";
+import { PaneNameField } from "@/components/herdr/PaneTitle";
 import { conversationReading, UnifiedTranscriptView, type ConversationReading } from "@/components/herdr/UnifiedTranscriptView";
 import { SidebarPopoverMenu } from "@/components/SidebarPopoverMenu";
 import { cn } from "@/lib/cn";
-import { agentMark, compactSidebarRowTitle, shortenAgentHomePath } from "@/lib/external-agents-store";
+import { agentMark, compactSidebarRowTitle, nameToEdit, shortenAgentHomePath } from "@/lib/external-agents-store";
 import { draggedHerdrPane, endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import type { MausColor } from "@/lib/mascot";
@@ -119,7 +121,7 @@ export interface HerdrSplitStageProps {
 }
 
 /** The server reads conversation steps only for these programs' terminals (server/host/external-agents-host.ts readDetail). */
-function hasReadableSteps(agent: ExternalAgentRecord | undefined): boolean {
+export function hasReadableSteps(agent: ExternalAgentRecord | undefined): boolean {
   return agent?.program === "claude" || agent?.program === "codex" || (agent?.program === "antigravity" && agent.machine === "wsl");
 }
 
@@ -246,6 +248,7 @@ function LeafPaneView({
     (leaf.terminalId ? `herdr:${leaf.terminalId}` : "");
   const canStreamPty = Boolean(leaf.terminalId || agent?.terminalId);
   const viewMode = !canStreamPty ? "chat" : (leaf.viewMode ?? "terminal");
+  const [renaming, setRenaming] = useState(false);
   const showsTerminal = viewMode === "terminal" && Boolean(effectiveAgentId);
   useLayoutEffect(() => { if (!showsTerminal) onMinimumSize(CONVERSATION_MINIMUM); }, [showsTerminal, onMinimumSize]);
   const title = agent ? compactSidebarRowTitle(agent, space?.name ?? null) : t("engineSetup.terminal");
@@ -297,10 +300,14 @@ function LeafPaneView({
     { label: t("externalAgents.pane.splitDown"), icon: Rows2, run: onSplitDown },
     { label: isZoomed ? t("window.restore") : t("externalAgents.pane.zoom"), icon: isZoomed ? Minimize2 : Maximize2, run: onToggleZoom, pressed: isZoomed },
     { label: t("window.minimize"), icon: Minus, run: onMinimize },
+    { label: t("externalAgents.pane.rename"), icon: Pencil, run: agent && agent.attention !== "finished" ? () => setRenaming(true) : undefined },
     { label: t("externalAgents.closeTerminal"), icon: Trash2, run: onClose, danger: true },
   ];
+  const nameField = (className?: string) => renaming && agent && (
+    <PaneNameField name={nameToEdit(agent)} title={title} className={className} onDone={(name) => { setRenaming(false); if (name) onRename(name); }} />
+  );
   const drag = {
-    draggable: agent?.source === "herdr" && Boolean(agent.terminalId),
+    draggable: !renaming && agent?.source === "herdr" && Boolean(agent.terminalId),
     onDragStart: (e: DragEvent) => { if (agent) startHerdrPaneDrag(e, agent); },
     onDragEnd: endHerdrPaneDrag,
     onDoubleClick: (e: MouseEvent) => { if (!(e.target as Element).closest("button, input")) onToggleZoom?.(); },
@@ -353,15 +360,13 @@ function LeafPaneView({
       )}
     >
       {agent?.coordinator ? (
-        <CoordinatorPage agent={agent} model={detail?.model} space={space} steps={detail?.steps ?? []} drag={drag} controls={controls} onSendMessage={onSendMessage}>{transcript}</CoordinatorPage>
+        <CoordinatorPage agent={agent} model={detail?.model} space={space} steps={detail?.steps ?? []} drag={drag} controls={controls} nameField={nameField("h-7 text-[15px]")} onSendMessage={onSendMessage}>{transcript}</CoordinatorPage>
       ) : (
         <>
           <div {...drag} className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5 select-none">
             <div className="flex min-w-0 items-center gap-1.5">
               <AgentBrandIcon program={fallbackAgent.program} source={fallbackAgent.source} size={14} className="shrink-0" />
-              <span dir="auto" className="truncate text-[12px] font-medium text-ink">
-                {title}
-              </span>
+              {nameField() || <span dir="auto" className="truncate text-[12px] font-medium text-ink">{title}</span>}
               {cwd && (
                 <span className="hidden truncate font-mono text-[11px] @[480px]:inline text-ink-tertiary">
                   {shortenAgentHomePath(cwd) ?? cwd}
@@ -406,7 +411,7 @@ function SplitNodeRenderer(
         busy={Boolean(resolvedId) && props.busyActionAgentId === resolvedId}
         error={resolvedId && props.actionError?.agentId === resolvedId ? props.actionError.message : null}
         bubbleColor={props.bubbleColor}
-        senderTitle={(address) => props.agentsByTerminal.get(address.includes("/") ? address : `${agent?.terminalId?.includes("/") ? `${agent.terminalId.split("/")[0]}/` : ""}${address}`)?.title}
+        senderTitle={(address) => { const sender = props.agentsByTerminal.get(address.includes("/") ? address : `${agent?.terminalId?.includes("/") ? `${agent.terminalId.split("/")[0]}/` : ""}${address}`); return sender && compactSidebarRowTitle(sender, props.space?.name ?? null); }}
         onFocus={() => props.onFocusPane(node.id, resolvedId)}
         onSplitRight={options?.row && props.onSplitPane ? () => props.onSplitPane?.(node.id, "row") : undefined}
         onSplitDown={options?.col && props.onSplitPane ? () => props.onSplitPane?.(node.id, "col") : undefined}

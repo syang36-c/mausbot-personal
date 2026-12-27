@@ -59,6 +59,8 @@ export interface ExternalAgentRecord {
   machine: ExternalAgentMachine;
   program: string;
   title: string;
+  /** `title` was given to the terminal, not taken from its program. */
+  named?: boolean;
   attention: ExternalAgentAttention;
   blockedKind?: string;
   statusMessage?: string;

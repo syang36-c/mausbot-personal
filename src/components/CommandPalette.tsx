@@ -14,7 +14,7 @@ import { useToolCalls } from "./ChatActivity";
 import { cn } from "@/lib/cn";
 import type { SearchHit } from "@/lib/search-hit";
 import { landOnSearchHit } from "@/lib/focus-message";
-import { clearWorkspaceSelection, compactSidebarRowTitle, findInSpaces, revealWorkspaceAgent, selectWorkspaceSpace, useExternalAgentsStore, type SpaceHit } from "@/lib/external-agents-store";
+import { clearWorkspaceSelection, compactSidebarRowTitle, findInSpaces, openWorkspaceSpace, revealWorkspaceAgent, useExternalAgentsStore, type SpaceHit } from "@/lib/external-agents-store";
 import { closeInbox } from "@/state/inbox";
 import { imeComposing } from "@/lib/send-key";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
@@ -230,7 +230,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
       dispatch({ type: "showChat" });
       closeInbox();
       if (entry.agent) revealWorkspaceAgent(entry.space.id, entry.agent.id);
-      else selectWorkspaceSpace(entry.space.id, null);
+      else openWorkspaceSpace(entry.space.id);
     } else if (entry.kind === "skills") {
       dispatch({ type: "showSkills" });
     } else if (entry.kind === "theme") {

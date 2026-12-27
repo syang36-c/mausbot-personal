@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import { openExternalLink } from "@/lib/app-links";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy-text";
-import { shortenAgentHomePath } from "@/lib/external-agents-store";
+import { nameToEdit, shortenAgentHomePath } from "@/lib/external-agents-store";
 import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { activeLocale, t } from "@/lib/i18n";
 import { stageTerminalImage } from "@/lib/terminal-composer";
@@ -220,7 +220,7 @@ export function HerdrTerminalPane({
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [renaming, setRenaming] = useState(false);
-  const [renameDraft, setRenameDraft] = useState(agent.title);
+  const [renameDraft, setRenameDraft] = useState(() => nameToEdit(agent));
   const [toastState, setToastState] = useState<TerminalToastState>(null);
   const [dragOverImage, setDragOverImage] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<TerminalContextMenuState | null>(null);
@@ -708,7 +708,7 @@ export function HerdrTerminalPane({
     { label: t("externalAgents.pane.splitDown"), icon: Rows2, run: callbacks.onSplitDown, shortcut: "E" },
     { label: zoomed ? t("window.restore") : t("externalAgents.pane.zoom"), icon: zoomed ? Minimize2 : Maximize2, run: onToggleZoom, shortcut: "Z", pressed: zoomed },
     { label: t("window.minimize"), icon: Minus, run: onMinimize },
-    { label: t("externalAgents.pane.rename"), icon: Pencil, run: () => { setRenameDraft(agent.title || agent.program); setRenaming(true); } },
+    { label: t("externalAgents.pane.rename"), icon: Pencil, run: () => { setRenameDraft(nameToEdit(agent)); setRenaming(true); } },
     { label: t("externalAgents.closeTerminal"), icon: Trash2, run: onClosePane, shortcut: "X", danger: true },
   ];
 
@@ -739,7 +739,7 @@ export function HerdrTerminalPane({
               <input
                 type="text" dir="auto" autoFocus value={renameDraft}
                 onChange={(e) => setRenameDraft(e.target.value)} onBlur={() => setRenaming(false)}
-                aria-label={t("externalAgents.editTitle")}
+                aria-label={t("externalAgents.editTitle")} placeholder={title}
                 className="h-6 min-w-0 flex-1 rounded-md border border-focus bg-inset px-1.5 text-[12px] text-ink focus:outline-none"
               />
             </form>

@@ -14183,7 +14183,6 @@
   "kb.review.pause": "Pausar a organização",
   "kb.review.empty": "Nada para revisar",
   "externalAgents.loading": "Carregando agentes…",
-  "externalAgents.emptyTitle": "Nenhum agente externo em execução",
   "externalAgents.emptyBody": "Inicie uma sessão do Claude, Codex ou Antigravity no WSL ou no Windows, ou abra uma no Herdr ou no Antigravity.",
   "externalAgents.refresh": "Atualizar agentes",
   "externalAgents.startToggle": "Nova sessão",

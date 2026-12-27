@@ -12,6 +12,7 @@ import { KeyboardMenu } from "@/components/herdr/KeyboardMenu";
 import { cn } from "@/lib/cn";
 import { agentMark, agentsMark,
   compactSidebarRowTitle,
+  nameToEdit,
   compareExternalAgents,
   isProjectTabAgent,
   resolveSpaceForAgent,
@@ -516,6 +517,7 @@ export function AgentRenameRow({ agent, draft, setRenaming, commitRename, classN
         dir="auto"
         autoFocus
         aria-label={t("externalAgents.editTitle")}
+        placeholder={compactSidebarRowTitle(agent, null)}
         value={draft}
         onChange={(e) => setRenaming({ id: agent.id, draft: e.target.value })}
         onBlur={() => commitRename(agent, draft)}
@@ -574,7 +576,7 @@ const ProjectAgentRow = memo(function ProjectAgentRow({ agent, active, handleOpe
   const title = compactSidebarRowTitle(agent, folderName);
   if (draft !== undefined) return <AgentRenameRow agent={agent} draft={draft} setRenaming={setRenaming} commitRename={commitRename} className="ps-2.5" />;
   const items: (RowMenuItem | "divider")[] = [
-    ...(ownTerminal ? [{ label: t("externalAgents.sessions.rename"), icon: <Pencil size={13} className="text-ink-secondary" aria-hidden="true" />, onSelect: () => setRenaming({ id: agent.id, draft: agent.title }) }] : []),
+    ...(ownTerminal ? [{ label: t("externalAgents.sessions.rename"), icon: <Pencil size={13} className="text-ink-secondary" aria-hidden="true" />, onSelect: () => setRenaming({ id: agent.id, draft: nameToEdit(agent) }) }] : []),
     ...(bindCwd ? [{
       label: t("externalAgents.sessions.bindBot"), icon: <BotIcon size={13} className="text-ink-secondary" aria-hidden="true" />,
       onSelect: () => openNewProjectSessionDialog({ kind: "bot", cwd: bindCwd, machine: agent.machine ?? machine, ...(folderName ? { name: folderName } : {}) }),

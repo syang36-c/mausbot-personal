@@ -228,16 +228,20 @@ describe("a space's agent row", () => {
     expect(group.querySelector('[role="img"][aria-label="运行中"]')).not.toBeNull();
   });
 
-  it("clicking a space row with sessions folds it, shows their status on the row, and is remembered", async () => {
+  it("opens a space by its name, and folds it only by its arrow, which is remembered and leaves the sessions' status on the row", async () => {
     await act(async () => {
       root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" }));
     });
     await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull());
     const spaceRow = () => host.querySelector(`[data-sidebar-space-id="${space.id}"]`)!;
     expect(spaceRow().querySelector('[role="img"]')).toBeNull();
-    const toggle = host.querySelector<HTMLButtonElement>(`[data-sidebar-space-id="${space.id}"]`)!;
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => host.querySelector<HTMLButtonElement>(`[data-sidebar-space-id="${space.id}"]`)!.click());
+    expect(external.getSelectedWorkspaceSpaceId()).toBe(space.id);
+    expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull();
+    const toggle = host.querySelector<HTMLButtonElement>(`[data-sidebar-space-fold="${space.id}"]`)!;
+    expect([toggle.getAttribute("aria-expanded"), toggle.getAttribute("aria-label")]).toEqual(["true", `收起 ${space.name}`]);
     await act(async () => toggle.click());
+    act(() => { clearWorkspaceSelection(); setSidebarWorkspaceMode("bots"); });
     expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).toBeNull();
     expect(spaceRow().querySelector('[data-status-mark="working"][role="img"][aria-label="工作中"]')).not.toBeNull();
     expect(JSON.parse(localStorage.getItem("omb.sidebar.collapsedSpaces") ?? "[]")).toEqual([space.id]);
@@ -516,7 +520,7 @@ it("tracks the visible selection on widening and resize, falling back to a close
       scroll.mockClear();
       callbacks.forEach(update => update());
       expect(scroll.mock.contexts).toEqual([row]);
-      if (row === session) act(() => parent.click());
+      if (row === session) act(() => host.querySelector<HTMLButtonElement>("[data-sidebar-space-fold]")!.click());
     }
   } finally {
     scroll.mockRestore();
@@ -587,7 +591,7 @@ describe("the space's one list of terminals", () => {
       await draw();
       expect(listed).toBe(true);
     }
-    act(() => host.querySelector<HTMLButtonElement>("[data-sidebar-space-id]")!.click());
+    act(() => host.querySelector<HTMLButtonElement>("[data-sidebar-space-fold]")!.click());
     expect(listed).toBe(false);
     act(() => probe.unmount());
   });
@@ -645,20 +649,50 @@ describe("the space's one list of terminals", () => {
       await draw();
       expect(mark(row(1))).toBe("needs");
       expect(mark(row(2))).toBeNull();
-      act(() => spaceRow().click());
+      act(() => host.querySelector<HTMLButtonElement>("[data-sidebar-space-fold]")!.click());
       expect(mark(spaceRow())).toBe("needs");
       await draw({ density: "icons" });
       expect(mark(spaceRow())).toBe("needs");
     });
 
-    it("selects the space while a hidden terminal is on the stage, and goes back to the coordinator from its row", async () => {
+    it("lists a terminal the coordinator started under it while that is on the stage, and goes back to the coordinator from its row", async () => {
       await draw();
       act(() => { external.revealWorkspaceAgent(full.id, helper.id); external.setStagePanes({ shown: [helper.id], focused: helper.id }); });
       const current = () => [...host.querySelectorAll('[aria-current="page"]')];
-      expect(current()).toEqual([spaceRow()]);
-      expect(spaceRow().className).toContain(rowSelectedSurface);
-      act(() => row(1).click());
+      expect(ids()).toEqual([1, 2, 6, 4]);
+      expect(current()).toEqual([spaceRow(), row(6)]);
+      expect([spaceRow(), row(6)].map((el) => el.classList.contains(rowSelectedSurface))).toEqual([false, true]);
+      expect(row(6).title).not.toContain("已最小化");
+      act(() => { row(1).click(); external.setStagePanes(null); });
+      expect(ids()).toEqual([1, 2, 4]);
       expect([external.getSelectedWorkspaceSpaceId(), external.getSelectedExternalAgentId()]).toEqual([full.id, lead.id]);
+    });
+
+    it("opens the coordinator from the space's name, and the one just started from the menu", async () => {
+      await draw();
+      act(() => spaceRow().click());
+      expect(external.getSelectedExternalAgentId()).toBe(lead.id);
+      act(() => clearWorkspaceSelection());
+      agents = [of(1), of(2), of(3), of(4)];
+      await draw();
+      const known = fixture.api.getMockImplementation()!;
+      const started = { ...full, tabs: [...full.tabs, { id: "N", title: "", root: leafOf(9) }], activeTabId: "N" };
+      fixture.api.mockImplementation(async (path: string, init?: RequestInit) => path === "/api/external-agents/spaces" && init?.method === "POST" ? { space: started } : known(path));
+      await act(async () => host.querySelector<HTMLButtonElement>('[data-sidebar-space-group] [aria-haspopup="menu"]')!.click());
+      await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent!.includes("总协调者"))!.click());
+      await vi.waitFor(() => expect(external.getSelectedExternalAgentId()).toBe("herdr:wsl:t9"));
+    });
+
+    it("shows the coordinator's own name once it has one, and offers no program's title as a start for it", async () => {
+      agents = [of(2), { ...lead, title: "node" }];
+      await draw();
+      expect(row(1).textContent).toContain("总协调者");
+      await pick(1, "重命名");
+      expect(host.querySelector<HTMLInputElement>('input[aria-label="会话名称"]')!.value).toBe("");
+      act(() => { host.querySelector("input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      agents = [of(2), { ...lead, title: "小店总管", named: true, updatedAt: "2026-12-11T10:09:00Z" }];
+      await draw();
+      expect(row(1).textContent).toContain("小店总管");
     });
 
     it("finds a hidden terminal by its own title, not by the space's name or folder", async () => {

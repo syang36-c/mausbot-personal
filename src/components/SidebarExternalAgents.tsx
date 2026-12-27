@@ -3,7 +3,6 @@ import {
   ChevronRight,
   FolderOpen,
   Minimize2,
-  PanelBottomClose,
   Monitor,
   MoreHorizontal,
   Pencil,
@@ -29,15 +28,18 @@ import {
 } from "@/components/herdr/SpawnExternalAgentDialog";
 import { cn } from "@/lib/cn";
 import { coordinatorChoices, openedTerminal, startCoordinator } from "@/lib/coordinator-start";
+import { failureText } from "@/lib/failure-text";
 import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
+import { NEW_SPACE_MENU } from "@/lib/workspace-place";
 import {
   agentMark,
   agentsMark,
   canMoveAgentToSpace,
   compactSidebarRowTitle,
-  formatAgentDisplay,
   isExternalAgentTombstoned,
   moveAgentToSpace,
+  nameToEdit,
+  openWorkspaceSpace,
   normalizeWorkspaceMachineBucket,
   refreshWorkspaceSpaces,
   closeExternalAgent,
@@ -60,7 +62,7 @@ import {
   type SpaceTerminal,
 } from "@/lib/external-agents-store";
 import { newTerminalTab } from "@/lib/herdr-layout";
-import { draggedHerdrPane, endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
+import { draggedHerdrPane, endHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import { useActiveLocale } from "@/lib/use-active-locale";
 import { useAdvancedMode } from "@/lib/interface-mode";
@@ -81,7 +83,8 @@ import {
   type CoordinatorEngine,
   type HerdrSpace,
 } from "../../shared/herdr-workspace-types";
-import { AgentAge, AgentRenameRow } from "./herdr/SidebarExternalSessions";
+import { AgentRenameRow } from "./herdr/SidebarExternalSessions";
+import { SpaceAgentRow } from "./herdr/SpaceAgentRow";
 import { rowSelectedSurface } from "./SidebarRowMarkers";
 import { SIMPLE_ROW_FOCUS, watchSidebarSelection } from "./SidebarSimpleTop";
 import { StatusMark } from "./StatusMark";
@@ -200,6 +203,12 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
     };
   }, [menu]);
 
+  useEffect(() => {
+    const show = (e: Event) => setMenu({ kind: "newSpace", machine: "wsl", ...(e as CustomEvent<{ x: number; y: number }>).detail });
+    window.addEventListener(NEW_SPACE_MENU, show);
+    return () => window.removeEventListener(NEW_SPACE_MENU, show);
+  }, [setMenu]);
+
   const terminalsBySpace = useMemo(() => {
     const bySpace = new Map<string, ExternalAgentRecord[]>();
     for (const agent of agents) {
@@ -270,7 +279,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
     onOpened?.();
   }, [ensureChatView, onOpened]);
 
-  const showError = useCallback((cause: unknown) => dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) }), [dispatch]);
+  const showError = useCallback((cause: unknown) => dispatch({ type: "error", message: failureText(cause) }), [dispatch]);
 
   const commitAgentRename = useCallback((agent: ExternalAgentRecord, draft: string) => {
     setRenamingAgent(null);
@@ -292,7 +301,16 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
 
   const openSpace = (space: HerdrSpace) => {
     ensureChatView();
-    selectWorkspaceSpace(space.id, null);
+    openWorkspaceSpace(space.id);
+    onOpened?.();
+  };
+
+  /** Opens a space at the terminal just started in it. */
+  const openStarted = (space: HerdrSpace) => {
+    const started = openedTerminal(space);
+    ensureChatView();
+    if (started) revealWorkspaceAgent(space.id, started);
+    else selectWorkspaceSpace(space.id, null);
     onOpened?.();
   };
 
@@ -320,11 +338,9 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
       }))?.space;
       if (space) upsertWorkspaceSpace(space);
       await refresh();
-      ensureChatView();
-      if (space) selectWorkspaceSpace(space.id, openedTerminal(space));
-      onOpened?.();
+      if (space) openStarted(space);
     } catch (cause) {
-      dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) });
+      dispatch({ type: "error", message: failureText(cause) });
     }
   };
 
@@ -340,9 +356,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
     try {
       const led = await startCoordinator(space, coordinator, choice);
       await refresh();
-      ensureChatView();
-      selectWorkspaceSpace(led?.id ?? space.id, openedTerminal(led));
-      onOpened?.();
+      openStarted(led ?? space);
     } catch (cause) {
       showError(cause);
     }
@@ -420,9 +434,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
         const newTab = newTerminalTab(space, created.agent);
         await saveWorkspaceSpaceTabs(space, [...space.tabs, newTab], newTab.id);
         await refresh();
-        ensureChatView();
-        selectWorkspaceSpace(space.id, created.agent.id);
-        onOpened?.();
+        openStarted({ ...space, tabs: [newTab], activeTabId: newTab.id });
       }
     } catch (cause) {
       showError(cause);
@@ -482,7 +494,9 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
     const foldable = terminals.length > 0 && !isSearchMode;
     const expanded = !foldable || !collapsedSpaceIds.has(space.id);
     const spaceMark = agentsMark(everyTerminal.map(({ agent }) => agent));
-    const focusedBelow = active && expanded && terminals.some(({ agent }) => agent.id === focusedAgentId);
+    /** What its coordinator started has a row only while it is on screen. */
+    const openedFrom = (lead: string) => isSearchMode ? [] : everyTerminal.filter((each) => each.lead?.id === lead && (stagePanes?.shown.includes(each.agent.id) || each.agent.id === focusedAgentId));
+    const focusedBelow = active && expanded && terminals.some(({ agent }) => [agent, ...openedFrom(agent.id).map((each) => each.agent)].some(({ id }) => id === focusedAgentId));
     const blocks: SpaceTerminal[][] = [];
     for (const terminal of terminals) {
       const last = blocks.at(-1);
@@ -551,9 +565,8 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
             type="button"
             data-sidebar-space-id={space.id}
             ref={active && !focusedBelow ? watchSidebarSelection : undefined}
-            onClick={() => (foldable ? toggleSpaceCollapsed(space.id) : openSpace(space))}
+            onClick={() => openSpace(space)}
             title={space.cwd}
-            aria-expanded={foldable ? expanded : undefined}
             aria-current={active ? "page" : undefined}
             className={cn(
               "relative flex min-h-8 w-full scroll-mt-12 items-center gap-2 rounded-lg ps-5 pe-14 py-1 text-start text-[14px] leading-[18px] transition-colors",
@@ -561,13 +574,6 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
               active && !focusedBelow ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
             )}
           >
-            {foldable && (
-              <ChevronRight
-                size={12}
-                aria-hidden="true"
-                className={cn("absolute start-1.5 text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none", expanded && "rotate-90")}
-              />
-            )}
             <SpaceBadge name={space.name} color={space.color} size="sm" />
             <span dir="auto" className={cn("min-w-0 flex-1 truncate", active && "font-medium text-ink")}>
               {space.name}
@@ -577,6 +583,13 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
             )}
             {!expanded && <StatusMark mark={spaceMark} size={13} />}
           </button>
+          {foldable && (
+            <button type="button" data-sidebar-space-fold={space.id} aria-expanded={expanded} aria-label={t(expanded ? "sidebar.section.collapse" : "sidebar.section.expand", { name: space.name })}
+              onClick={() => toggleSpaceCollapsed(space.id)}
+              className={cn("absolute start-0 flex h-8 w-5 items-center justify-center rounded-lg text-ink-tertiary hover:text-ink touch:w-7", SIMPLE_ROW_FOCUS)}>
+              <ChevronRight size={12} aria-hidden="true" className={cn("transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", expanded && "rotate-90 rtl:-rotate-90")} />
+            </button>
+          )}
 
           <div className="absolute end-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-100">
             <button
@@ -610,22 +623,23 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
         </div>
 
         {expanded && blocks.map((block) => {
-          const rows = block.map(({ agent, minimized }) => renamingAgent?.id === agent.id ? (
+          const rowOf = ({ agent, lead, minimized }: SpaceTerminal) => renamingAgent?.id === agent.id ? (
             <AgentRenameRow key={agent.id} agent={agent} draft={renamingAgent.draft} setRenaming={setRenamingAgent} commitRename={commitAgentRename} className="ps-10" />
           ) : (
-            <SpaceAgentRow key={agent.id} agent={agent} spaceId={space.id} spaceName={space.name} minimized={minimized}
+            <SpaceAgentRow key={agent.id} agent={agent} spaceId={space.id} spaceName={space.name} led={Boolean(lead) && !isSearchMode} minimized={minimized && !lead}
               waitedOn={everyTerminal.some((terminal) => terminal.lead?.id === agent.id && agentMark(terminal.agent) === "needs")}
               active={isChatView && focusedAgentId === agent.id} shown={isChatView && Boolean(stagePanes?.shown.includes(agent.id))} advanced={advanced} locale={locale}
               menuOpen={menu?.kind === "agent" && menu.agentId === agent.id}
               openAgent={openAgent} setMenu={setMenu} setPaneDropSpaceId={setPaneDropSpaceId} />
-          ));
-          return block.length === 1 ? rows : (
+          );
+          const rows = block.map(rowOf), opened = block.flatMap(({ agent }) => openedFrom(agent.id)).map(rowOf);
+          return block.length === 1 ? [...rows, ...opened] : [
             <div key={block[0]!.split!.id} role="group" aria-label={block.map(({ agent }) => compactSidebarRowTitle(agent, space.name)).join(" · ")}
               className="relative flex flex-col gap-0.5">
               {rows}
               <span aria-hidden="true" data-sidebar-split="" className="pointer-events-none absolute inset-y-1.5 start-[29px] w-px bg-ink-tertiary" />
-            </div>
-          );
+            </div>, ...opened,
+          ];
         })}
       </div>
     );
@@ -800,7 +814,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
               <TerminalMenu terminal={menuTerminal}
                 onCoordinator={() => void setCoordinator(menuTerminal.agent, !menuTerminal.agent.coordinator)}
                 onRestore={() => { setMenu(null); ensureChatView(); restoreWorkspaceAgent(menu.spaceId, menuTerminal.agent.id); onOpened?.(); }}
-                onRename={() => { setMenu(null); setRenamingAgent({ id: menuTerminal.agent.id, draft: menuTerminal.agent.title }); }}
+                onRename={() => { setMenu(null); setRenamingAgent({ id: menuTerminal.agent.id, draft: nameToEdit(menuTerminal.agent) }); }}
                 onClose={() => requestClose([menuTerminal.agent])}
                 onCloseSplit={() => requestClose((terminalsBySpace.get(menu.spaceId) ?? []).filter(({ split }) => split === menuTerminal.split).map(({ agent }) => agent))} />
             ) : (
@@ -945,79 +959,3 @@ function CoordinatorChoices({ autoFocus = false, onPick }: { autoFocus?: boolean
     </div>
   );
 }
-
-const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, minimized, waitedOn, active, shown, advanced, menuOpen, openAgent, setMenu, setPaneDropSpaceId }: {
-  agent: ExternalAgentRecord;
-  spaceId: string;
-  spaceName: string;
-  minimized: boolean;
-  /** A terminal it started, which has no row, waits for the person. */
-  waitedOn: boolean;
-  /** Its pane has the focus. */
-  active: boolean;
-  /** Its pane is on screen. */
-  shown: boolean;
-  advanced: boolean;
-  locale: string;
-  menuOpen: boolean;
-  openAgent: (agent: ExternalAgentRecord, spaceId: string) => void;
-  setMenu: (menu: SidebarMenu) => void;
-  setPaneDropSpaceId: (id: string | null) => void;
-}) {
-  const title = compactSidebarRowTitle(agent, spaceName);
-  const info = formatAgentDisplay(agent, advanced);
-  const mark = waitedOn ? "needs" : agentMark(agent);
-  const canClose = agent.source === "herdr" && Boolean(agent.terminalId);
-
-  return (
-    <div className="group relative flex items-center">
-      <button
-        type="button"
-        draggable={canClose}
-        onDragStart={(e) => startHerdrPaneDrag(e, agent)}
-        onDragEnd={() => { endHerdrPaneDrag(); setPaneDropSpaceId(null); }}
-        data-sidebar-external-agent={agent.id}
-        data-pane-shown={shown ? "" : undefined}
-        ref={active ? watchSidebarSelection : undefined}
-        aria-current={active ? "page" : undefined}
-        onClick={() => openAgent(agent, spaceId)}
-        title={[info.title, minimized && t("externalAgents.herdr.minimized"), info.subtitle].filter(Boolean).join(" — ")}
-        className={cn(
-          "flex min-h-8 w-full scroll-mt-12 items-center gap-2 rounded-lg py-1 ps-10 pe-2.5 text-start transition-colors",
-          canClose && "touch:pe-8",
-          SIMPLE_ROW_FOCUS,
-          active ? rowSelectedSurface : shown ? "bg-ink/[0.04] hover:bg-raised" : "hover:bg-raised",
-        )}
-      >
-        <AgentBrandIcon program={agent.program} source={agent.source} size={14} className={cn("shrink-0", minimized && !active && "opacity-60")} />
-        <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]",
-          active ? "font-semibold text-ink" : minimized ? "text-ink-tertiary" : agent.coordinator || shown ? "font-medium text-ink" : "text-ink/90")}>
-          {title}
-        </span>
-        <span className={cn("flex shrink-0 items-center gap-1.5", canClose && "group-hover:opacity-0 group-focus-within:opacity-0 touch:opacity-100")}>
-          {minimized && <PanelBottomClose size={13} role="img" aria-label={t("externalAgents.herdr.minimized")} className="text-ink-tertiary" />}
-          {mark ? <StatusMark mark={mark} size={13} label={waitedOn ? undefined : t(`externalAgents.status.${agent.attention}`)} />
-            : <span className="text-[12px] text-ink-tertiary tabular-nums"><AgentAge updatedAt={agent.updatedAt} /></span>}
-        </span>
-      </button>
-
-      {canClose && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            const rect = e.currentTarget.getBoundingClientRect();
-            setMenu({ kind: "agent", spaceId, agentId: agent.id, x: rect.left, y: rect.bottom + 4 });
-          }}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          title={t("sidebar.bot.more")}
-          aria-label={`${title} · ${t("sidebar.bot.more")}`}
-          className="absolute end-1.5 flex size-5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
-        >
-          <MoreHorizontal size={13} aria-hidden="true" />
-        </button>
-      )}
-    </div>
-  );
-});

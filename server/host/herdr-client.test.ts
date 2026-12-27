@@ -902,6 +902,7 @@ describe("createHerdrClient", () => {
     });
     expect(relabeled).toMatchObject({
       title: "Montage Primary",
+      named: true,
       space: "wsl/Core Backend",
       keep: false,
     });
@@ -942,6 +943,7 @@ describe("createHerdrClient", () => {
     });
     expect(spawned.agent?.keep).toBe(false);
     expect(spawned.agent?.title).toBe("worker-1");
+    expect(spawned.agent?.named).toBe(true);
 
     // Spawn with Chinese/non-slug folder name ("分子计算") omits invalid params.name and preserves herdr.title
     const cnSpawn = await client.spawn({

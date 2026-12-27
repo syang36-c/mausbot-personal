@@ -240,8 +240,8 @@ function Overview({ plan, rows, onToggleSaid, ...actions }: { plan: CoordinatorP
 }
 
 /** A space's coordinator: the conversation with it, beside its task list and the terminals it started. */
-export function CoordinatorPage({ agent, model, space, steps, drag, controls, onSendMessage, children }: {
-  agent: ExternalAgentRecord; /** What its session file last names. */ model?: string; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: ReactNode;
+export function CoordinatorPage({ agent, model, space, steps, drag, controls, nameField, onSendMessage, children }: {
+  agent: ExternalAgentRecord; /** What its session file last names. */ model?: string; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: ReactNode; /** Stands in for its name while that is changed. */ nameField?: ReactNode;
   onSendMessage: (text: string) => Promise<void> | void; children: ReactNode;
 }) {
   const { agents, spaces } = useExternalAgentsStore();
@@ -299,10 +299,10 @@ export function CoordinatorPage({ agent, model, space, steps, drag, controls, on
             {home && <SpaceBadge name={home.name} color={home.color} size="md" className="size-7 text-[14px]" />}
             <div className="min-w-0 @max-[440px]:sr-only">
               <div className="flex items-center gap-2">
-                <h1 className="truncate text-[15px] font-semibold leading-5 text-ink">{t("externalAgents.coordinator.name")}</h1>
+                {nameField || <h1 dir="auto" className="truncate text-[15px] font-semibold leading-5 text-ink">{compactSidebarRowTitle(agent, null)}</h1>}
                 <StatusMark mark={agentMark(agent)} size={13} />
               </div>
-              <p dir="auto" className="truncate text-[12px] leading-4 text-ink-tertiary">{[spaceName, agentBrandLabel(agent.program, agent.source)].filter(Boolean).join(" · ")}</p>
+              <p dir="auto" className="truncate text-[12px] leading-4 text-ink-tertiary">{[agent.named && t("externalAgents.coordinator.name"), spaceName, agentBrandLabel(agent.program, agent.source)].filter(Boolean).join(" · ")}</p>
             </div>
             <button type="button" aria-haspopup="dialog" onClick={() => setRulesOpen(true)} className="ui-button ui-button-sm ms-1 shrink-0 gap-1.5 touch:h-11!">
               <ScrollText size={14} aria-hidden="true" />

@@ -5,13 +5,14 @@ import { cn } from "@/lib/cn";
 import {
   agentMark, agentsMark, clearWorkspaceSelection, closeAgentAtelier, coordinatorOf,
   filterWorkspaceSidebarAgents, hasWorkspaceSelection, isProjectTabAgent, openAgentAtelier,
-  resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace,
+  openWorkspaceSpace, resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace,
   setSidebarWorkspaceMode, useAgentAtelierOpen, useExternalAgentsStore,
   useSidebarWorkspaceMode, type SidebarWorkspaceMode,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { botMark, roomMark, topMark, type Mark } from "@/lib/sidebar-attention";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
+import { NO_SPACE } from "@/lib/workspace-place";
 import { CornerMark, StatusMark } from "@/components/StatusMark";
 import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -153,10 +154,11 @@ export function SidebarWorkspaceModeBar({
       if (firstWorking && sp) {
         selectWorkspaceSpace(sp.id, firstWorking.id);
       } else if (spaces[0]) {
-        const match = listed.find((a) => spaceOf(a) === spaces[0]!.id);
-        selectWorkspaceSpace(spaces[0]!.id, match?.id ?? null);
+        openWorkspaceSpace(spaces[0].id);
       } else if (openWorkspaceAgents[0]) {
         selectExternalAgent(openWorkspaceAgents[0].id);
+      } else {
+        selectWorkspaceSpace(NO_SPACE, null);
       }
     }
   };

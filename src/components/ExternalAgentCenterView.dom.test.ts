@@ -16,7 +16,7 @@ const { api, select, save, upsert } = vi.hoisted(() => ({ api: vi.fn(), select: 
 vi.mock("@/state/api", async load => ({ ...await load<typeof import("@/state/api")>(), api }));
 vi.mock("@/state/store-select", async load => ({
   ...await load<typeof import("@/state/store-select")>(), useStoreDispatch: () => vi.fn(),
-  useStoreSelector: (select: (state: unknown) => unknown) => select({ bots: [], error: storeError }),
+  useStoreSelector: (select: (state: unknown) => unknown) => select({ bots: [], error: storeError, connected }),
 }));
 vi.mock("@/lib/external-agents-store", async load => ({
   ...await load<typeof import("@/lib/external-agents-store")>(),
@@ -52,6 +52,7 @@ const pick = async (label: string, value: string) => {
   await act(async () => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
 };
 const submit = () => act(async () => { dialog().dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+let connected = true;
 let measureOnMount = true;
 let agents: ExternalAgentRecord[], space: HerdrSpace;
 const leaf = (id: string) => ({ kind: "leaf" as const, id, terminalId: "wsl/" + id, agentId: id });
@@ -67,6 +68,7 @@ const inspector = () => host.querySelector('[data-testid="herdr-side-inspector"]
 beforeEach(() => {
   terminals.clear();
   storeError = null;
+  connected = true;
   measureOnMount = true;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1200, 600));
   host = document.body.appendChild(document.createElement("div"));
@@ -410,6 +412,73 @@ async function openOverview(list: string, started: Partial<ExternalAgentRecord>[
 }
 const words = (row: Element) => ['[dir="auto"]', "[data-task-note]"].map((part) => row.querySelector(part)?.textContent).filter(Boolean).join(" | ");
 const groups = (panel: Element) => Object.fromEntries([...panel.querySelectorAll("section")].map((group) => [group.querySelector("h3")!.textContent, [...group.querySelectorAll("li")].map(words)]));
+
+it("opens a coordinator's worker on its conversation, under a way back to the coordinator", async () => {
+  await openOverview("- [正在做] Build · t1", [{ id: "t1", title: "Build" }]);
+  expect(host.querySelector("nav")).toBeNull();
+  await render("t1");
+  expect(stage.tab.root).toMatchObject({ agentId: "t1", viewMode: "chat" });
+  expect(host.querySelector("nav")!.textContent).toBe("Back to Coordinator");
+  await act(async () => stage.onToggleViewMode!(stage.tab.root.id, "terminal"));
+  expect(terminals.get("t1")).toBeDefined();
+  await click("Back to Coordinator");
+  expect(getAgentToReveal()).toBe("left");
+  act(() => { agentRevealed(); clearWorkspaceSelection(); });
+  await render("other");
+  expect(host.querySelector("nav")).toBeNull();
+  expect(stage.tab.root).not.toMatchObject({ viewMode: "chat" });
+});
+
+it("calls the coordinator by the name it was given, everywhere on its page", async () => {
+  await openOverview("- [正在做] Build · t1", [{ id: "t1", title: "Build" }]);
+  const title = () => host.querySelector("[data-coordinator-page] h1")!.textContent;
+  expect(title()).toBe("Coordinator");
+  agents = agents.map((agent) => agent.id === "left" ? { ...agent, title: "Shop lead", named: true } : agent);
+  await render("left");
+  expect(title()).toBe("Shop lead");
+  await render("t1");
+  expect(button("Back to Shop lead")).toBeDefined();
+});
+
+it("renames a terminal from its conversation too, and a coordinator without a name from an empty box", async () => {
+  await openOverview("- [正在做] Build · t1", [{ id: "t1", title: "Build" }]);
+  const box = () => host.querySelector<HTMLInputElement>('input[aria-label="Session title"]');
+  const write = async (text: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box()!, text);
+    box()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const labels = () => api.mock.calls.filter(([path]) => path.endsWith("/label")).map(([path, init]) => [path, JSON.parse(init.body).title]);
+  await click("Rename");
+  expect([box()!.value, box()!.placeholder]).toEqual(["", "Coordinator"]);
+  await act(async () => box()!.form!.requestSubmit());
+  expect([box(), labels()]).toEqual([null, []]);
+  await click("Rename");
+  await write("Shop lead");
+  await act(async () => box()!.form!.requestSubmit());
+  expect(labels()).toEqual([["/api/external-agents/left/label", "Shop lead"]]);
+  await render("t1");
+  await click("Rename");
+  expect(box()!.value).toBe("Build");
+  await act(async () => box()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(box()).toBeNull();
+});
+
+it("says in words that a message did not go while the app was cut off, until it is connected again", async () => {
+  await openOverview("- [正在做] Build · t1", [{ id: "t1" }]);
+  api.mockImplementation(async (path: string) => { if (path.endsWith("/send")) throw new TypeError("Failed to fetch"); return null; });
+  await act(async () => { await Promise.resolve(stage.onSendMessage!("left", "hello")).catch(() => {}); });
+  const alert = () => host.querySelector('[role="alert"]')?.textContent ?? null;
+  expect(alert()).toBe("Couldn't connect. This message hasn't been sent and is still in the box.");
+  api.mockImplementation(async (path: string) => { if (path.endsWith("/send")) throw new ApiError("502 Bad Gateway", 502, {}); return null; });
+  await act(async () => { await Promise.resolve(stage.onSendMessage!("left", "hello")).catch(() => {}); });
+  expect(alert()).toBe("Couldn't connect. This message hasn't been sent and is still in the box.");
+  connected = false;
+  await render("left");
+  expect(alert()).toContain("Couldn't connect");
+  connected = true;
+  await render("left");
+  expect(alert()).toBeNull();
+});
 
 it("folds the coordinator's overview when one of its terminals is opened from it", async () => {
   const { strip, controlled } = await openOverview("- [正在做] Build · t1", [{ id: "t1", attention: "working" }]);

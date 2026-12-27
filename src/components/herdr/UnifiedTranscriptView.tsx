@@ -43,6 +43,7 @@ import { buildRawFileUrl } from "./HerdrRichPreview";
 import { readNowWords } from "./read-now";
 import { useTerminalComposerMenu } from "./terminal-composer-menu";
 import { TerminalScreenCard } from "./TerminalScreenCard";
+import { toolLabel } from "./tool-names";
 import { openFileReferenceMenu, openFileReferenceOnClick, useWorkspaceFileContext } from "./UniversalFilePreview";
 import { repliesOnScreen, useTranscriptPlace } from "./use-transcript-place";
 
@@ -50,45 +51,6 @@ const USER_COLLAPSE_CHARS = 600;
 const USER_COLLAPSE_LINES = 8;
 
 const HOUSEKEEPING_TOOLS = new Set(["update_focus", "update_steps"]);
-
-const FRIENDLY_TOOL_NAMES: Record<string, string> = {
-  search_web: "网页检索",
-  read_file: "读取文件",
-  view_file: "读取文件",
-  view_file_outline: "文件大纲",
-  view_code_item: "查看符号",
-  edit_file: "修改文件",
-  multi_edit: "修改文件",
-  write_file: "写入文件",
-  run_command: "终端命令",
-  grep_search: "代码搜索",
-  code_search: "代码搜索",
-  find_by_name: "查找文件",
-  list_dir: "浏览目录",
-  exit_plan_mode: "退出规划",
-  enter_plan_mode: "进入规划",
-  manage_task: "后台任务",
-  schedule: "定时任务",
-  run_workflow: "运行工作流",
-  list_resources: "列出资源",
-  read_resource: "读取资源",
-  list_plugin_accounts: "插件账号",
-  define_subagent: "定义子代理",
-  invoke_subagent: "子代理",
-  send_message: "智能体通信",
-  swarm: "蜂群协作",
-  swarm_wait: "等待消息",
-  post_message: "看板消息",
-  read_board: "读取看板",
-  search_marketplace: "插件检索",
-  ask_question: "向你提问",
-  subagent: "子代理汇报",
-};
-
-function humanizeToolName(rawName: string): string {
-  const key = rawName.trim();
-  return FRIENDLY_TOOL_NAMES[key] || key;
-}
 
 function stripToolResultBoilerplate(rawDetail: string): string {
   return rawDetail
@@ -235,7 +197,7 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
           : undefined);
       const stepItem: ActivityItem = {
         index: step.index,
-        label: humanizeToolName(call.name),
+        label: toolLabel(call.name),
         detail: normalizedInitial,
         ...(inferredFilePath ? { filePath: inferredFilePath } : {}),
       };
@@ -280,12 +242,12 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
       else if (speaker.by === "subagent") {
         const group = ensureActivityGroup(step.index);
         group.totalCount += 1;
-        group.steps.push({ index: step.index, label: humanizeToolName("subagent"), detail: summarizeToolDetail(speaker.text) });
+        group.steps.push({ index: step.index, label: toolLabel("subagent"), detail: summarizeToolDetail(speaker.text) });
         continue;
       }
       pendingToolQueue = [];
       const from = speaker.by === "terminal" ? speaker.from
-        : speaker.by === "subagent" ? humanizeToolName("subagent") : t("externalAgents.transcript.program");
+        : speaker.by === "subagent" ? toolLabel("subagent") : t("externalAgents.transcript.program");
       blocks.push({ kind: "letter", index: step.index, from, text: speaker.text, timestamp: step.timestamp });
       continue;
     }
@@ -324,7 +286,7 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
     group.totalCount += 1;
     group.steps.push({
       index: step.index,
-      label: rawLabel === "tool" ? "执行结果" : humanizeToolName(rawLabel),
+      label: rawLabel === "tool" ? "执行结果" : toolLabel(rawLabel),
       detail,
       ...(step.images ? { images: step.images } : {}),
     });
@@ -355,7 +317,7 @@ function formatStepClock(timestamp: string | undefined): string | null {
   return Number.isFinite(ms) ? formatTime(ms) : null;
 }
 
-const SWARM_STEP_LABELS = new Set(["swarm", "swarm_wait", "post_message", "read_board"].map((name) => FRIENDLY_TOOL_NAMES[name]));
+const SWARM_STEP_LABELS = new Set(["swarm", "swarm_wait", "post_message", "read_board"].map(toolLabel));
 
 const stagedImageUrl = (path: string) => buildRawFileUrl("", path, path.startsWith("/") ? "wsl" : "win32");
 

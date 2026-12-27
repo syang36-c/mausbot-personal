@@ -4,20 +4,23 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { AgentBrandIcon, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { StatusMark } from "@/components/StatusMark";
 import { asksBeforeClosing, CloseAgentsDialog } from "@/components/herdr/CloseAgentsDialog";
+import { BackToCoordinator, leadInSpace } from "@/components/herdr/BackToCoordinator";
+import { SpacesPage } from "@/components/herdr/SpacesPage";
 import { AgySwarmView } from "@/components/herdr/AgySwarmView";
 import { discardDocDraft, HerdrDocumentViewer, hasDocDraft, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import { useStageDocs } from "@/components/herdr/stage-docs";
 import { canRevealOnHostClient, HerdrSideInspector, type HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { HerdrMinimizedDock } from "@/components/herdr/HerdrMinimizedDock";
-import { HerdrSplitStage, herdrStageLayout, paneGridKey, type PaneSize } from "@/components/herdr/HerdrSplitStage";
+import { hasReadableSteps, HerdrSplitStage, herdrStageLayout, paneGridKey, type PaneSize } from "@/components/herdr/HerdrSplitStage";
 import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/HerdrWorkspaceHeader";
 import { ModelDialog } from "@/components/herdr/ModelDialog";
 import { conversationReading, UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
 import { coordinatorChoices, openedTerminal, startCoordinator } from "@/lib/coordinator-start";
+import { failureText as errorText, isUnreachedText } from "@/lib/failure-text";
 import { keepZoomedPanes, newLayoutId, newTerminalPane, newTerminalTab, readZoomedPanes } from "@/lib/herdr-layout";
-import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, keepOpenedConversation, normalizeWorkspaceMachineBucket, openedConversation, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
+import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, keepOpenedConversation, normalizeWorkspaceMachineBucket, openedConversation, removeWorkspaceSpace, renameExternalAgent, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { usePageVisible } from "@/lib/page-visible";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
@@ -60,7 +63,6 @@ const QUICK_LAUNCH = [
   ["shell", "Shell"], ["claude", "Claude Code"], ["codex", "Codex"], ["agy", "Antigravity"], ["gemini", "Gemini"],
 ] as const;
 
-const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function ExternalAgentCenterView({
   spaceId,
@@ -124,6 +126,13 @@ export function ExternalAgentCenterView({
   const [closing, setClosing] = useState<{ agents: ExternalAgentRecord[]; run: () => void } | null>(null);
   const [confirmRequest, setConfirmRequest] = useState<{ title: string; body: string; confirmLabel: string; run: () => void } | null>(null);
   const reportError = useCallback((err: unknown) => dispatch({ type: "error", message: errorText(err) }), [dispatch]);
+  const connected = useStoreSelector((s) => s.connected);
+  const reachedAgain = useCallback(() => {
+    setActionError((now) => isUnreachedText(now?.message) ? null : now);
+    setWorkspaceError((now) => isUnreachedText(now) ? null : now);
+  }, []);
+  useEffect(() => { if (connected) reachedAgain(); }, [connected, reachedAgain]);
+  useEffect(() => { if (connected && isUnreachedText(storeError)) dispatch({ type: "error", message: null }); }, [connected]);
   useEffect(() => {
     if (!adoptedFlash) return;
     const timer = setTimeout(() => setAdoptedFlash(false), 2_000);
@@ -180,7 +189,11 @@ export function ExternalAgentCenterView({
     () => (activeDocId ? visibleDocs.find((d) => d.id === activeDocId) ?? null : null),
     [visibleDocs, activeDocId],
   );
-  /** Terminals shown the other way than they open: a coordinator opens on its page, any other on its screen. */
+  const lead = leadInSpace(activeAgent, activeSpace, agents, spaces);
+  /** A coordinator opens on its page and what it started on the conversation; the person's own terminals on their screens. */
+  const opensAsChat = useCallback((agent: ExternalAgentRecord | undefined) =>
+    Boolean(agent && (agent.coordinator || (hasReadableSteps(agent) && coordinatorOf(agent, agents)))), [agents]);
+  /** Terminals shown the other way than they open. */
   const [flippedTerminals, setFlippedTerminals] = useState(() => new Set<string>());
   const loneAgent = !activeTab && activeAgent?.source === "herdr" ? activeAgent : null;
   const [loneIds, setLoneIds] = useState({ agentId: "", tab: "", pane: "" });
@@ -198,9 +211,9 @@ export function ExternalAgentCenterView({
   }, [activeSpace, activeTab, openTab]);
   const syntheticTab = useMemo<HerdrTab | null>(() => openTab && !restoring ? {
     ...openTab, root: mapHerdrLeaves(openTab.root, leaf =>
-      leaf.terminalId && flippedTerminals.has(leaf.terminalId) !== Boolean(agentsByTerminal.get(leaf.terminalId)?.coordinator)
+      leaf.terminalId && flippedTerminals.has(leaf.terminalId) !== opensAsChat(agentsByTerminal.get(leaf.terminalId))
         ? { ...leaf, viewMode: "chat" } : leaf),
-  } : openTab, [openTab, flippedTerminals, agentsByTerminal, restoring]);
+  } : openTab, [openTab, flippedTerminals, agentsByTerminal, opensAsChat, restoring]);
   const isWorkspaceMode = Boolean(activeSpace || activeAgent?.source === "herdr");
   const workbench = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ width: 0, height: 0 });
@@ -388,6 +401,7 @@ export function ExternalAgentCenterView({
     const read = api<ExternalAgentDetail>(`/api/external-agents/${encodeURIComponent(targetId)}/screen${opening ? "?quick=1" : ""}`, { background: true })
       .then((d) => {
         if (!d) return;
+        reachedAgain();
         const current = !opening && !pendingDetails.current.has(targetId);
         if (current && d.agent) upsertExternalAgentSnapshot(d.agent);
         const held = openedConversation(targetId);
@@ -567,28 +581,21 @@ export function ExternalAgentCenterView({
   );
   const handleRenamePane = useCallback(
     async (_paneId: string, targetAgentId: string | null, newTitle: string) => {
-      if (!targetAgentId || !newTitle.trim()) return;
-      try {
-        await api(`/api/external-agents/${encodeURIComponent(targetAgentId)}/label`, {
-          method: "POST",
-          body: JSON.stringify({ title: newTitle.trim() }),
-        });
-        await refresh();
-      } catch (err) {
-        reportError(err);
-      }
+      const agent = targetAgentId && agentsById.get(targetAgentId);
+      if (agent) await renameExternalAgent(agent, newTitle).catch(reportError);
     },
-    [refresh, reportError],
+    [agentsById, reportError],
   );
   const handleClosePane = useCallback(
     (paneId: string, targetAgentId: string | null) => {
       const space = activeSpace;
       const tab = activeTab;
+      const back = lead?.id ?? null;
       confirmCloseIfBusy([targetAgentId ? agentsById.get(targetAgentId) : undefined], () => void (async () => {
         const request = selection.current;
         if (targetAgentId && !(await closeAgents([targetAgentId]))) return;
         if (!space || !tab) {
-          if (request === selection.current) { if (space) selectWorkspaceSpace(space.id, null); else clearWorkspaceSelection(); }
+          if (request === selection.current) { if (space) selectWorkspaceSpace(space.id, back); else clearWorkspaceSelection(); }
           await refresh();
           return;
         }
@@ -605,14 +612,14 @@ export function ExternalAgentCenterView({
       const space = activeSpace;
       const tab = activeTab;
       if (!space) return;
-      if (!tab) { selectWorkspaceSpace(space.id, null); return; }
+      if (!tab) { selectWorkspaceSpace(space.id, lead?.id ?? null); return; }
       const left = collectHerdrLeafPanes(tab.root).filter((leaf) => leaf.id !== paneId);
       const next = left.find((leaf) => leaf.id === focusedLeaf?.id) ?? left[0];
       if (zoomedPaneByTab[tab.id] === paneId) setTabZoom(tab.id, undefined);
-      selectWorkspaceSpace(space.id, next?.agentId ?? null);
+      selectWorkspaceSpace(space.id, next ? next.agentId ?? null : lead?.id ?? null);
       void persistSpaceTabs(space, minimizeHerdrPane(space.tabs, paneId, true), tab.id);
     },
-    [activeSpace, activeTab, focusedLeaf, persistSpaceTabs, zoomedPaneByTab, setTabZoom],
+    [activeSpace, activeTab, focusedLeaf, lead?.id, persistSpaceTabs, zoomedPaneByTab, setTabZoom],
   );
   const placePane = (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide | "swap") => {
     const target = openTab && findHerdrPane(openTab.root, paneId);
@@ -655,12 +662,12 @@ export function ExternalAgentCenterView({
       if (!terminal) return;
       setFlippedTerminals(prev => {
         const next = new Set(prev);
-        if ((mode === "chat") !== Boolean(agentsByTerminal.get(terminal)?.coordinator)) next.add(terminal);
+        if ((mode === "chat") !== opensAsChat(agentsByTerminal.get(terminal))) next.add(terminal);
         else next.delete(terminal);
         return next;
       });
     },
-    [openTab, agentsByTerminal],
+    [openTab, agentsByTerminal, opensAsChat],
   );
   const handleCommitSplitRatio = useCallback(
     async (splitId: string, ratio: number) => {
@@ -738,7 +745,7 @@ export function ExternalAgentCenterView({
         await api(`/api/external-agents/${encodeURIComponent(targetAgentId)}/${action}`, { method: "POST", body: JSON.stringify(body) });
       } catch (err) {
         looks.forEach(clearTimeout);
-        setActionError({ agentId: targetAgentId, message: errorText(err) });
+        setActionError({ agentId: targetAgentId, message: errorText(err, action === "send") });
         if (action === "send") throw err;
         return;
       } finally {
@@ -873,6 +880,7 @@ export function ExternalAgentCenterView({
           </div>
         )}
 
+        {lead && activeSpace && <BackToCoordinator lead={lead} space={activeSpace} beside={activeTab} />}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <div ref={workbench} className="flex min-w-0 flex-1">
             <div
@@ -1001,16 +1009,7 @@ export function ExternalAgentCenterView({
     );
   }
 
-  if (!activeAgent) {
-    return (
-      <main className="relative flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-3 bg-app p-6 text-ink-secondary">
-        <p className="text-[14px]">{t("externalAgents.emptyTitle")}</p>
-        <button type="button" onClick={() => clearWorkspaceSelection()} className="ui-button ui-button-outline h-8 px-3 text-[13px]">
-          {t("externalAgents.mode.bots")}
-        </button>
-      </main>
-    );
-  }
+  if (!activeAgent) return <SpacesPage onOpenDrawer={onOpenDrawer} />;
 
   const display = formatAgentDisplay(activeAgent, advanced);
   const agentDetail = conversations[activeAgent.id];

@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n";
 import { listenExternalAgentEvents, livePhase } from "@/lib/live-events";
 import { api } from "@/state/api";
 import { sameJson } from "@/state/same-json";
+import { keepSidebarMode, keepWorkspacePlace, NO_SPACE, readSidebarMode, readWorkspacePlace, type SidebarWorkspaceMode } from "./workspace-place";
 import {
   cleanExternalAgentSpace, cleanExternalAgentTitle, DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
   externalAgentMachineName, extractExternalAgentFolder, humanizeExternalProgram, isCoordinatorDown, isLiveExternalAgent,
@@ -13,6 +14,8 @@ import {
   type ExternalDesktopProvidersConfig,
 } from "../../shared/external-agents";
 import { collectHerdrLeafPanes, detachHerdrAgentPane, findHerdrAgentPane, herdrAgentsOutsideTabs, type HerdrLeafPane, type HerdrSpace, type HerdrTab, type HerdrWorkspaceSnapshot } from "../../shared/herdr-workspace-types";
+
+export type { SidebarWorkspaceMode };
 
 export const EXTERNAL_SOURCE_PRIORITY: Record<ExternalAgentSource, number> = {
   herdr: 0,
@@ -72,7 +75,7 @@ export function compactSidebarRowTitle(
   agent: ExternalAgentRecord,
   folder: string | null,
 ): string {
-  if (agent.coordinator) return t("externalAgents.coordinator.name");
+  if (agent.coordinator) return agent.named ? agent.title : t("externalAgents.coordinator.name");
   const base = cleanExternalAgentTitle(agent);
   const shell = humanizeExternalProgram(agent.program) === "Terminal";
   const placeholder = /^(\S+) \((?:[\w.-]+\/)?(t\d[0-9a-z]*)\)$/.exec(base);
@@ -92,6 +95,9 @@ export function compactSidebarRowTitle(
   }
   return base;
 }
+
+/** The name its rename box opens with: none for a coordinator nobody has named. */
+export const nameToEdit = (agent: ExternalAgentRecord): string => (agent.coordinator && !agent.named ? "" : agent.title);
 
 export interface AgentDisplayInfo {
   title: string;
@@ -319,19 +325,6 @@ function endedTerminal(id: string, leaf: HerdrLeafPane, tab: HerdrTab, space: He
 
 export const agentsMark = (agents: readonly Pick<ExternalAgentRecord, "attention">[]): Mark => topMark(agents.map(agentMark));
 
-export type SidebarWorkspaceMode = "bots" | "sessions" | "workspace";
-const MODE_STORAGE_KEY = "omb.sidebar.workspaceMode";
-
-function readInitialMode(): SidebarWorkspaceMode {
-  try {
-    if (typeof localStorage !== "undefined") {
-      const saved = localStorage.getItem(MODE_STORAGE_KEY);
-      if (saved === "workspace" || saved === "sessions") return saved;
-    }
-  } catch { /* ignore */ }
-  return "bots";
-}
-
 function readInitialAtelierOpen(): boolean {
   try {
     if (typeof window !== "undefined" && window.location) {
@@ -353,22 +346,22 @@ function stripAtelierUrlParam(): void {
 }
 let agentAtelierOpen = readInitialAtelierOpen();
 let projectDialogRequest: { kind?: "bot" | "agy" | "codex" | "claude" | "shell"; cwd?: string; machine?: string; name?: string } | null = null;
-let sidebarWorkspaceMode: SidebarWorkspaceMode = readInitialMode();
-let selectedExternalAgentId: string | null = null;
-let selectedWorkspaceSpaceId: string | null = null;
+let sidebarWorkspaceMode: SidebarWorkspaceMode = readSidebarMode();
+let { agentId: selectedExternalAgentId, spaceId: selectedWorkspaceSpaceId } = readWorkspacePlace();
 const selectionListeners = new Set<() => void>();
 
 const subscribeSelection = (cb: () => void) => { selectionListeners.add(cb); return () => selectionListeners.delete(cb); };
-function emitSelectionChange(): void { for (const listener of selectionListeners) listener(); }
+function emitSelectionChange(): void {
+  keepWorkspacePlace({ spaceId: selectedWorkspaceSpaceId, agentId: selectedExternalAgentId });
+  for (const listener of selectionListeners) listener();
+}
 
 export function getSidebarWorkspaceMode(): SidebarWorkspaceMode { return sidebarWorkspaceMode; }
 
 export function setSidebarWorkspaceMode(mode: SidebarWorkspaceMode): void {
   if (sidebarWorkspaceMode === mode) return;
   sidebarWorkspaceMode = mode;
-  try {
-    if (typeof localStorage !== "undefined") localStorage.setItem(MODE_STORAGE_KEY, mode);
-  } catch { /* ignore */ }
+  keepSidebarMode(mode);
   emitSelectionChange();
 }
 
@@ -434,9 +427,7 @@ export function selectExternalAgent(id: string | null): void {
   if (id !== null) selectedWorkspaceSpaceId = null;
   if (shouldSwitchWorkspace) {
     sidebarWorkspaceMode = "workspace";
-    try {
-      if (typeof localStorage !== "undefined") localStorage.setItem(MODE_STORAGE_KEY, "workspace");
-    } catch { /* ignore */ }
+    keepSidebarMode("workspace");
   }
   emitSelectionChange();
 }
@@ -451,11 +442,14 @@ export function selectWorkspaceSpace(spaceId: string | null, preferredAgentId?: 
   selectedExternalAgentId = nextAgent;
   if (spaceId !== null && sidebarWorkspaceMode !== "workspace") {
     sidebarWorkspaceMode = "workspace";
-    try {
-      if (typeof localStorage !== "undefined") localStorage.setItem(MODE_STORAGE_KEY, "workspace");
-    } catch { /* ignore */ }
+    keepSidebarMode("workspace");
   }
   emitSelectionChange();
+}
+
+/** Opens a space where its work is told: at its coordinator, if it has one. */
+export function openWorkspaceSpace(spaceId: string): void {
+  selectWorkspaceSpace(spaceId, snapshot.agents.find((a) => a.coordinator && isLiveExternalAgent(a) && resolveSpaceForAgent(a, snapshot.spaces)?.id === spaceId)?.id ?? null);
 }
 
 export function clearWorkspaceSelection(): void {
@@ -558,10 +552,12 @@ interface Snapshot {
   herdrConnected: boolean; agyConnected: boolean; available: boolean; loading: boolean;
   /** The last read of the list failed: what is shown may be missing or out of date. */
   loadFailed: boolean;
+  /** The spaces have been read, so one that is missing is not there. */
+  spacesRead: boolean;
 }
 let snapshot: Snapshot = {
   agents: [], agyProjects: [], spaces: [], machines: [], providers: { ...DEFAULT_EXTERNAL_DESKTOP_PROVIDERS },
-  herdrConnected: false, agyConnected: false, available: false, loading: true, loadFailed: false,
+  herdrConnected: false, agyConnected: false, available: false, loading: true, loadFailed: false, spacesRead: false,
 };
 
 const subscribers = new Set<() => void>();
@@ -607,7 +603,7 @@ export async function refreshWorkspaceSpaces(): Promise<void> {
         if (!current) scheduleWorkspaceSpacesRefresh();
         const spaces = spacesRes?.spaces && current ? shareRows(snapshot.spaces, spacesRes.spaces, "id") : snapshot.spaces;
         const machines = machinesRes?.machines ? shareRows(snapshot.machines, machinesRes.machines, "name") : snapshot.machines;
-        publish({ spaces, machines, available: snapshot.available || spaces.length > 0 });
+        publish({ spaces, machines, available: snapshot.available || spaces.length > 0, spacesRead: snapshot.spacesRead || Boolean(spacesRes?.spaces) });
       }
     })
     .finally(() => { spacesInflight = null; });
@@ -737,13 +733,12 @@ export async function closeExternalAgent(agentId: string): Promise<void> {
   }
 }
 
+/** Takes a deleted space off the list; the next one opens in its place. */
 export function removeWorkspaceSpace(spaceId: string): void {
-  if (selectedWorkspaceSpaceId === spaceId) {
-    selectedWorkspaceSpaceId = null;
-    emitSelectionChange();
-  }
+  const at = snapshot.spaces.findIndex(s => s.id === spaceId);
   const spaces = snapshot.spaces.filter(s => s.id !== spaceId);
   if (spaces.length !== snapshot.spaces.length) publish({ spaces });
+  if (selectedWorkspaceSpaceId === spaceId) openWorkspaceSpace((spaces[at] ?? spaces.at(-1))?.id ?? NO_SPACE);
 }
 
 function publishProviders(providers: ExternalDesktopProvidersConfig) {

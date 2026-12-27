@@ -17,7 +17,7 @@ import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import {
-  clearWorkspaceSelection, compareExternalAgents, filterWorkspaceSidebarAgents, getSidebarWorkspaceMode,
+  clearWorkspaceSelection, compactSidebarRowTitle, compareExternalAgents, filterWorkspaceSidebarAgents, getSidebarWorkspaceMode,
   openNewProjectSessionDialog, projectFolderForAgent, resolveSpaceForAgent, selectWorkspaceSpace,
   setSidebarWorkspaceMode, statusLabelForAgent, useExternalAgentsStore,
 } from "@/lib/external-agents-store";
@@ -25,7 +25,7 @@ import { useShowThreads } from "@/lib/thread-preferences";
 import { closeInbox } from "@/state/inbox";
 import { openBot, type Bot } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import { cleanExternalAgentTitle, type ExternalAgentRecord } from "../../../shared/external-agents";
+import { type ExternalAgentRecord } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
 function mapExternalRig(agent: ExternalAgentRecord): AtelierRigKind {
@@ -93,7 +93,7 @@ export function buildAtelierRoster(
     const folder = sp?.name || projectFolderForAgent(agent) || (agent.source === "agy-desktop" ? "Antigravity" : "独立会话");
     const rig = mapExternalRig(agent);
     deskMembers.push({
-      id: `ext:${agent.id}`, name: cleanExternalAgentTitle(agent), roleLabel: roleLabelForRig(rig), projectLabel: folder,
+      id: `ext:${agent.id}`, name: compactSidebarRowTitle(agent, null), roleLabel: roleLabelForRig(rig), projectLabel: folder,
       status: agent.attention, statusText: statusLabelForAgent(agent.attention), rig,
       tokensUsed: agent.tokensUsed, cwd: sp?.cwd ?? agent.cwd, machine: sp?.machine ?? agent.machine,
       zone: "desk", externalAgentId: agent.id, spaceId: agent.source === "herdr" ? sp?.id : undefined,
@@ -106,7 +106,7 @@ export function buildAtelierRoster(
     const sp = resolveSpaceForAgent(agent, spaces);
     const rig = mapExternalRig(agent);
     deskMembers.push({
-      id: `ext:${agent.id}`, name: cleanExternalAgentTitle(agent), roleLabel: roleLabelForRig(rig),
+      id: `ext:${agent.id}`, name: compactSidebarRowTitle(agent, null), roleLabel: roleLabelForRig(rig),
       projectLabel: sp?.name || projectFolderForAgent(agent) || "工作区",
       status: agent.attention === "error" ? "error" : agent.attention === "done" ? "done" : "idle",
       statusText: statusLabelForAgent(agent.attention), rig,
@@ -122,7 +122,7 @@ export function buildAtelierRoster(
     const sp = resolveSpaceForAgent(agent, spaces);
     const rig = mapExternalRig(agent);
     loungeMembers.push({
-      id: `ext:${agent.id}`, name: cleanExternalAgentTitle(agent), roleLabel: roleLabelForRig(rig),
+      id: `ext:${agent.id}`, name: compactSidebarRowTitle(agent, null), roleLabel: roleLabelForRig(rig),
       projectLabel: sp?.name || projectFolderForAgent(agent) || (agent.source === "agy-desktop" ? "一次性会话" : "未分组会话"),
       status: agent.attention === "error" ? "error" : agent.attention === "done" ? "done" : "idle",
       statusText: "在小镇广场与咖啡露台漫步", rig,
