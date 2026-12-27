@@ -564,7 +564,7 @@ function AssistantMessageRow({ block }: { block: Extract<UnifiedTranscriptBlock,
   const clock = formatStepClock(block.timestamp);
   return (
     <div {...{ [MESSAGE_ROW]: "" }} data-look="message-bot" data-step={block.index} className="group flex w-full flex-col items-start">
-      <div data-chat-bubble="simple" data-look="bot-bubble" className={cn("w-full max-w-(--chat-prose-max) text-ink", SIMPLE_BUBBLE_TEXT)}>
+      <div data-chat-bubble="simple" data-look="bot-bubble" className={cn("w-full max-w-(--chat-prose-max) p-0! text-ink", SIMPLE_BUBBLE_TEXT)}>
         <ChatMarkdown text={block.text} />
       </div>
       <div className="mt-1 flex w-full max-w-(--chat-prose-max) items-center justify-end gap-1.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100 motion-reduce:transition-none">
@@ -589,8 +589,8 @@ function AutoRunRow({ block, state, defaultOpen, children }: {
     <div data-auto-run={state} className="flex w-full max-w-(--chat-prose-max) flex-col">
       <button type="button" aria-expanded={open} onClick={() => setToggled(!open)}
         className={cn(
-          "group flex min-h-9 w-full items-start gap-2 rounded-xl px-3 py-2 text-start text-[13px] leading-[18px] transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus touch:min-h-10 motion-reduce:transition-none",
-          waiting ? "border border-success/40 bg-success/[0.08] hover:bg-success/[0.12]" : "hover:bg-ink/[0.06]",
+          "group flex min-h-9 items-start gap-2 rounded-xl px-3 py-2 text-start text-[13px] leading-[18px] transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus touch:min-h-10 motion-reduce:transition-none",
+          waiting ? "border border-success/40 bg-success/[0.08] hover:bg-success/[0.12]" : "-mx-3 hover:bg-ink/[0.06]",
         )}>
         <span className="flex h-[18px] shrink-0 items-center">
           <ChevronRight size={12} aria-hidden="true" className={cn("text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", open && "rotate-90 rtl:-rotate-90")} />
@@ -609,7 +609,7 @@ function AutoRunRow({ block, state, defaultOpen, children }: {
         </span>
         {clock && <span className="shrink-0 text-[12px] tabular-nums text-ink-tertiary">{clock}</span>}
       </button>
-      {open && <div className="ms-4.5 mt-2 flex flex-col gap-4 border-s border-hairline ps-4">{children}</div>}
+      {open && <div className={cn("mt-2 flex flex-col gap-4 border-s border-hairline ps-4", waiting ? "ms-4.5" : "ms-1.5")}>{children}</div>}
     </div>
   );
 }
