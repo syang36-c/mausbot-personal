@@ -30,7 +30,7 @@ export function PromptCard({ agent, screenText = "", busy, onSendKeys, onSendTex
   }, [waits, agent.id]);
 
   if (!waits && !slow) {
-    return <div role="status" className="my-12 flex items-center justify-center gap-2 text-[13px] leading-[18px] text-ink-tertiary"><StatusMark mark="working" label="" />{t("externalAgents.prompt.starting")}</div>;
+    return <div role="status" className="my-12 flex items-center justify-center gap-2 text-[13px] leading-[18px] text-ink-tertiary"><StatusMark mark="working" label="" />{t(agent.coordinator ? "externalAgents.coordinator.preparing" : "externalAgents.prompt.starting")}</div>;
   }
 
   const pick = (option: PromptCardOption) => {

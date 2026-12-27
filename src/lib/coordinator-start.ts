@@ -2,6 +2,7 @@ import { agentBrandLabel } from "@/components/herdr/AgentBrandIcon";
 import { upsertWorkspaceSpace } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { api } from "@/state/api";
+import type { TerminalModelChoice } from "../../shared/external-agents";
 import { COORDINATOR_ENGINES, type CoordinatorEngine, type HerdrSpace } from "../../shared/herdr-workspace-types";
 
 const ENGINE_KEY = "omb.sidebar.coordinatorEngine";
@@ -14,11 +15,17 @@ export function coordinatorChoices(): { engine: CoordinatorEngine; label: string
     .map((engine) => ({ engine, label: `${t("externalAgents.coordinator.name")} · ${agentBrandLabel(engine, "herdr")}` }));
 }
 
+/** The terminal a space just opened, which its folder's older ones must not hide. */
+export function openedTerminal(space: HerdrSpace | undefined): string | null {
+  const root = space?.tabs.find((tab) => tab.id === space.activeTabId)?.root;
+  return root?.kind === "leaf" ? root.agentId ?? null : null;
+}
+
 /** Opens a coordinator in a folder's space, which is made when the folder has none. */
-export async function startCoordinator(place: { machine: string; cwd?: string }, engine: CoordinatorEngine): Promise<HerdrSpace | undefined> {
+export async function startCoordinator(place: { machine: string; cwd?: string }, engine: CoordinatorEngine, choice: TerminalModelChoice): Promise<HerdrSpace | undefined> {
   try { localStorage.setItem(ENGINE_KEY, engine); } catch { /* ignore */ }
   const { space } = await api<{ space?: HerdrSpace }>("/api/external-agents/spaces", {
-    method: "POST", body: JSON.stringify({ machine: place.machine, ...(place.cwd ? { cwd: place.cwd } : {}), coordinator: engine }),
+    method: "POST", body: JSON.stringify({ machine: place.machine, ...(place.cwd ? { cwd: place.cwd } : {}), coordinator: engine, ...choice }),
   });
   if (space) upsertWorkspaceSpace(space);
   return space;

@@ -3,6 +3,7 @@ import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleDashed, C
 import { AskChoices, AskError, AskReply } from "@/components/AskCard";
 import { AgentBrandIcon, agentBrandLabel, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { CoordinatorRules } from "@/components/herdr/CoordinatorRules";
+import { ModelDialog } from "@/components/herdr/ModelDialog";
 import { StatusMark } from "@/components/StatusMark";
 import { usePointerUse } from "@/hooks/use-pointer-use";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
@@ -16,6 +17,7 @@ import {
 import { t } from "@/lib/i18n";
 import { inTurn, updateTerminalComposer } from "@/lib/terminal-composer";
 import { useCoordinatorPlan } from "@/lib/use-coordinator-plan";
+import { api } from "@/state/api";
 import { externalAgentMachineName, type ExternalAgentRecord, type ExternalAgentStep } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
@@ -240,8 +242,8 @@ function Overview({ plan, rows, onToggleSaid, ...actions }: { plan: CoordinatorP
 }
 
 /** A space's coordinator: the conversation with it, beside its task list and the terminals it started. */
-export function CoordinatorPage({ agent, space, steps, drag, controls, onSendMessage, children }: {
-  agent: ExternalAgentRecord; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: ReactNode;
+export function CoordinatorPage({ agent, model, space, steps, drag, controls, onSendMessage, children }: {
+  agent: ExternalAgentRecord; /** What its session file last names. */ model?: string; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: ReactNode;
   onSendMessage: (text: string) => Promise<void> | void; children: ReactNode;
 }) {
   const { agents, spaces } = useExternalAgentsStore();
@@ -250,6 +252,9 @@ export function CoordinatorPage({ agent, space, steps, drag, controls, onSendMes
   const answers = useCoordinatorAnswers(listOf);
   const [open, setOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [modelOpen, setModelOpen] = useState(false);
+  const chosen = agent.chosenModel;
+  const modelName = (chosen && (agent.turn ?? 0) <= chosen.turn ? chosen.name : undefined) ?? model ?? chosen?.name ?? t("externalAgents.model.default");
   const [saidShown, setSaidShown] = useState(() => { try { return localStorage.getItem(SAID_SHOWN_KEY) === "1"; } catch { return false; } });
   const toggleSaid = () => {
     setSaidShown(!saidShown);
@@ -294,7 +299,7 @@ export function CoordinatorPage({ agent, space, steps, drag, controls, onSendMes
         <header {...drag} className="flex h-12 shrink-0 select-none items-center justify-between gap-3 border-b border-hairline px-4 @[860px]:h-14">
           <div className="flex min-w-0 items-center gap-3">
             {home && <SpaceBadge name={home.name} color={home.color} size="md" className="size-7 text-[14px]" />}
-            <div className="min-w-0">
+            <div className="min-w-0 @max-[440px]:sr-only">
               <div className="flex items-center gap-2">
                 <h1 className="truncate text-[15px] font-semibold leading-5 text-ink">{t("externalAgents.coordinator.name")}</h1>
                 <StatusMark mark={agentMark(agent)} size={13} />
@@ -305,10 +310,17 @@ export function CoordinatorPage({ agent, space, steps, drag, controls, onSendMes
               <ScrollText size={14} aria-hidden="true" />
               {t("externalAgents.coordinator.rules")}
             </button>
+            <button type="button" aria-haspopup="dialog" aria-label={`${t("model.simple.model")} · ${modelName}`} onClick={() => setModelOpen(true)} className="ui-button ui-button-sm max-w-40 shrink-0 gap-1 touch:h-11!">
+              <span dir="auto" className="truncate">{modelName}</span>
+              <ChevronDown size={12} aria-hidden="true" className="shrink-0 text-ink-tertiary" />
+            </button>
           </div>
           {controls}
         </header>
 
+        {modelOpen && <ModelDialog changing machine={externalAgentMachineName(agent)} program={agent.program} title={t("externalAgents.model.title")} onClose={() => setModelOpen(false)}
+          note={t(agent.program === "antigravity" ? "externalAgents.model.noteAgy" : "externalAgents.model.note")}
+          onPick={async (choice) => { await api(`/api/external-agents/${encodeURIComponent(agent.id)}/model`, { method: "POST", body: JSON.stringify(choice) }); }} />}
         {rulesOpen && <CoordinatorRules machine={externalAgentMachineName(agent)} onTell={tell} onClose={() => setRulesOpen(false)} />}
         {started && <div ref={stripRef} {...pointerUse} className="relative shrink-0 border-b border-hairline @[860px]:hidden">
           <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)}

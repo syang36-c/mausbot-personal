@@ -402,12 +402,29 @@ it("starts a remote machine's space in its home, asking for a folder only on thi
     const items = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] [role^="menuitem"]')];
     expect(items.slice(0, 3).map((each) => each.textContent)).toEqual(expect.arrayContaining(["总协调者 · Claude Code", "总协调者 · Codex", "总协调者 · Antigravity"]));
     await act(async () => items[item]!.click());
+    await act(async () => { document.querySelector('form[role="dialog"]')!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     await vi.waitFor(() => expect(created()).toHaveLength(1));
     return created()[0];
   };
   expect(await start("gpu-box", 0)).toEqual({ machine: "gpu-box", coordinator: expect.any(String) });
   expect(pickFolder).not.toHaveBeenCalled();
   expect(await start("WSL", 0)).toEqual({ machine: "wsl", cwd: "/mnt/c/repo", coordinator: expect.any(String) });
+});
+
+it("opens the coordinator just started in a space, not the terminal that was there", async () => {
+  const led = { ...space, activeTabId: "tab2", tabs: [...space.tabs, { id: "tab2", title: "", root: { kind: "leaf", id: "p2", terminalId: "wsl/t2", agentId: "herdr:wsl:t2" } }] };
+  fixture.api.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === "/api/external-agents") return { agents: [{ ...agent, coordinator: undefined }], herdrConnected: true };
+    if (path === "/api/external-agents/spaces") return init?.method === "POST" ? { space: led } : { spaces: [space], versions: {} };
+    return null;
+  });
+  await act(async () => root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" })));
+  await vi.waitFor(() => expect(host.querySelector('button[aria-label="StoraGent · 空间选项"]')).not.toBeNull());
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="StoraGent · 空间选项"]')!.click());
+  await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent === "总协调者 · Codex")!.click());
+  await act(async () => { document.querySelector('form[role="dialog"]')!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  await vi.waitFor(() => expect(external.getSelectedExternalAgentId()).toBe("herdr:wsl:t2"));
+  clearWorkspaceSelection();
 });
 
 it("starts Windows Antigravity in the selected Herdr space", async () => {

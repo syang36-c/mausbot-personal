@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { FolderOpen, Server, X } from "lucide-react";
 import { createPortal } from "react-dom";
+import { ModelFields } from "@/components/herdr/ModelDialog";
 import { Select } from "@/components/Select";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import {
@@ -14,8 +15,9 @@ import type {
   ExternalAgentMachineInfo,
   ExternalAgentRecord,
   ExternalAgentSpawnResult,
+  TerminalModelChoice,
 } from "../../../shared/external-agents";
-import type { HerdrLeafPane, HerdrSpace, HerdrTab } from "../../../shared/herdr-workspace-types";
+import { COORDINATOR_ENGINES, type HerdrLeafPane, type HerdrSpace, type HerdrTab } from "../../../shared/herdr-workspace-types";
 
 interface TemplateSummary {
   name: string;
@@ -65,6 +67,7 @@ export function SpawnExternalAgentDialog({
   const [spawnChoice, setSpawnChoice] = useState<string>(presets.program ?? "shell");
   const [spawnCwd, setSpawnCwd] = useState(presets.cwd ?? "");
   const [spawnSpace, setSpawnSpace] = useState(presets.space ?? "");
+  const [spawnModel, setSpawnModel] = useState<TerminalModelChoice>({});
   const [spawnTask, setSpawnTask] = useState("");
   const [spawnKeep, setSpawnKeep] = useState(true);
   const [spawning, setSpawning] = useState(false);
@@ -177,6 +180,7 @@ export function SpawnExternalAgentDialog({
             ...(trimmedSpace ? { name: trimmedSpace } : {}),
             ...(trimmedCwd ? { cwd: trimmedCwd } : {}),
             program,
+            ...spawnModel,
             ...(spawnTask.trim() ? { task: spawnTask.trim() } : {}),
           }),
         })) as { space?: HerdrSpace };
@@ -193,6 +197,7 @@ export function SpawnExternalAgentDialog({
             ? { machine: spawnMachine }
             : { machine: "wsl", on: spawnMachine }),
           program,
+          ...spawnModel,
           ...(templateName ? { template: templateName } : {}),
           ...(trimmedCwd || (existingSpace?.cwd && existingSpace.cwd !== "~") ? { cwd: trimmedCwd || existingSpace?.cwd } : {}),
           ...(existingSpace?.id ? { space: existingSpace.id } : trimmedSpace ? { space: trimmedSpace } : {}),
@@ -241,7 +246,7 @@ export function SpawnExternalAgentDialog({
         role="dialog"
         aria-modal="true"
         aria-label={t("externalAgents.spawn.title")}
-        className="ui-modal w-full max-w-[400px] p-5 outline-none"
+        className="ui-modal max-h-full w-full max-w-[400px] overflow-y-auto p-5 outline-none"
       >
         <div className="mb-3.5 flex items-center justify-between gap-2">
           <h2 className="text-[15px] font-semibold leading-5 text-ink">
@@ -272,7 +277,7 @@ export function SpawnExternalAgentDialog({
                 size="sm"
                 className="w-full"
                 value={spawnMachine}
-                onChange={(e) => setSpawnMachine(e.target.value)}
+                onChange={(e) => { setSpawnMachine(e.target.value); setSpawnModel({}); }}
               >
                 {machineOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -291,6 +296,7 @@ export function SpawnExternalAgentDialog({
                 onChange={(e) => {
                   const next = e.target.value;
                   setSpawnChoice(next);
+                  setSpawnModel({});
                   if (next.startsWith("tpl:")) {
                     const found = templates.find((item) => item.name === next.slice(4));
                     if (found?.cwd && !spawnCwd) setSpawnCwd(found.cwd);
@@ -311,6 +317,8 @@ export function SpawnExternalAgentDialog({
               </Select>
             </label>
           </div>
+
+          {(COORDINATOR_ENGINES as readonly string[]).includes(spawnChoice) && <ModelFields machine={spawnMachine} program={spawnChoice} value={spawnModel} unset={t("model.effort.default")} onChange={setSpawnModel} />}
 
           <div>
             <button

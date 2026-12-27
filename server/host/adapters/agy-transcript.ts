@@ -135,7 +135,7 @@ export function shortModelName(id: string): string {
   if (claude) return `${capital(claude[1]!)} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
   const gpt = /^gpt-([\d.]+)((?:-[a-z]+)*)$/.exec(id);
   if (gpt) return ["GPT-" + gpt[1], ...gpt[2]!.split("-").filter(Boolean).map(capital)].join(" ");
-  const gemini = /^gemini-(?:\d+-)?([a-z]+)(?:-tiered)?-(?:low|medium|high|xhigh)$/.exec(id);
+  const gemini = /^gemini-(?:\d+-)?([a-z]+)(?:-tiered)?(?:-(?:low|medium|high|xhigh))?$/.exec(id);
   return gemini ? `Gemini ${capital(gemini[1]!)}` : id;
 }
 

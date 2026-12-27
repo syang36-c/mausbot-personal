@@ -4,6 +4,7 @@ import { parseAudioRange } from "../attachments.ts";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { attachHerdrPtyWebSocket } from "../host/herdr-pty-bridge.ts";
+import { MODEL_PROGRAMS } from "../host/terminal-models.ts";
 import { fromPairedDevice, isLoopbackHost, isProxied, isSameOrigin, ownerOrAdmin } from "../request-auth.ts";
 import { deliverSseFrame, openSseHeartbeat, type SseFanoutClient } from "../sse-fanout.ts";
 import { PASS, type RouteHandler } from "./table.ts";
@@ -32,6 +33,8 @@ import {
   type ExternalAgentSendRequest,
   type ExternalAgentSendResult,
   type ExternalAgentsListResponse,
+  type TerminalModel,
+  type TerminalModelChoice,
   type AgySwarmSnapshot,
   type ExternalAgentSpawnRequest,
   type ExternalAgentSpawnResult,
@@ -74,6 +77,7 @@ export interface ExternalAgentsRouteHost {
   send(id: string, req: ExternalAgentSendRequest): Promise<ExternalAgentSendResult>;
   sendKeys(id: string, req: ExternalAgentKeysRequest): Promise<ExternalAgentKeysResult>;
   interrupt(id: string): Promise<ExternalAgentInterruptResult>;
+  switchModel?(id: string, choice: TerminalModelChoice): Promise<void>;
   markSeen(id: string, req?: number | ExternalAgentSeenRequest): Promise<{ ok: boolean }>;
   adopt(id: string, req: ExternalAgentAdoptRequest): Promise<ExternalAgentAdoptResult>;
   spawn(req: ExternalAgentSpawnRequest): Promise<ExternalAgentSpawnResult>;
@@ -98,6 +102,7 @@ export interface ExternalAgentsRouteHost {
   readRawFile?(opts: { machine?: string; cwd?: string; path: string }): Promise<HerdrRawFileResponse>;
   writeFileContent?(opts: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   writeCoordinatorRules?(opts: { machine: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
+  listModels?(at: { machine?: string; program: string }): Promise<{ models: TerminalModel[] }>;
   revealInExplorer?(opts: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext?(opts: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges?(opts: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
@@ -179,6 +184,10 @@ const adoptSchema = z.object({
   title: z.string().min(1).max(200).optional(),
 }).strict();
 
+/** Typed into a terminal and handed to a template's shell, so nothing that ends a line or a word. */
+const modelChoice = { model: z.string().max(160).regex(/^[\w./:[\]@-]+$/).optional(), effort: z.string().max(20).regex(/^[\w-]+$/).optional() };
+const modelChoiceSchema = z.object(modelChoice).strict().refine(({ model, effort }) => model ?? effort, "Pick a model or a thinking level.");
+
 const spawnSchema = z.object({
   source: z.enum(["herdr", "agy-desktop"]).optional(),
   machine: z.enum(["win32", "wsl"]).optional(),
@@ -191,7 +200,7 @@ const spawnSchema = z.object({
   space: z.string().max(120).optional(),
   tab: z.string().max(120).optional(),
   projectId: z.string().min(1).max(160).optional(),
-  model: z.string().max(160).optional(),
+  ...modelChoice,
   keep: z.boolean().optional(),
 }).strict();
 
@@ -380,6 +389,7 @@ export function createExternalAgentsRoutes(
         if (!host.createSpace) return json(res, 501, { error: "Spaces unavailable." });
         const body = ((await readBody(req)) ?? {}) as HerdrCreateSpaceRequest;
         if (body.coordinator !== undefined && !COORDINATOR_ENGINES.includes(body.coordinator)) return json(res, 400, { error: "Unknown coordinator AI." });
+        if (!z.object(modelChoice).safeParse(body).success) return json(res, 400, { error: "Invalid model." });
         return json(res, 200, { space: await host.createSpace(body) });
       }
       const spaceItemMatch = /^\/api\/external-agents\/spaces\/(.+)$/.exec(path);
@@ -429,6 +439,12 @@ export function createExternalAgentsRoutes(
         const parsed = writeFileSchema.safeParse((await readBody(req, 2_000_000)) ?? {});
         if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid fs/file request." });
         return json(res, 200, await host.writeFileContent(parsed.data));
+      }
+      if (path === "/api/external-agents/models" && method === "GET") {
+        const program = url.searchParams.get("program") ?? "";
+        if (!host.listModels) return json(res, 501, { error: "Models unavailable." });
+        if (!MODEL_PROGRAMS.includes(program)) return json(res, 400, { error: "Unknown AI." });
+        return json(res, 200, await host.listModels({ program, machine: url.searchParams.get("machine") || undefined }));
       }
       if (path === "/api/external-agents/coordinator-rules" && method === "PUT") {
         if (req.headers.origin && !isSameOrigin(req)) {
@@ -530,7 +546,7 @@ export function createExternalAgentsRoutes(
         return json(res, 200, await host.spawn(parsed.data));
       }
 
-      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|image|swarm|commands|send|keys|interrupt|seen|adopt|close|resize|label|paste-image)$/);
+      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|image|swarm|commands|send|keys|interrupt|seen|adopt|close|model|resize|label|paste-image)$/);
       if (actionMatch) {
         const agentId = decodeAgentId(actionMatch[1]!);
         const action = actionMatch[2]!;
@@ -544,6 +560,14 @@ export function createExternalAgentsRoutes(
           const parsed = pasteImageSchema.safeParse((await readBody(req, 36 * 1024 * 1024)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid paste-image request." });
           return json(res, 200, await host.pasteImage(agentId, parsed.data));
+        }
+
+        if (action === "model" && method === "POST") {
+          if (!host.switchModel) return json(res, 501, { error: "Changing the model is unavailable." });
+          const parsed = modelChoiceSchema.safeParse((await readBody(req)) ?? {});
+          if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid model." });
+          await host.switchModel(agentId, parsed.data);
+          return json(res, 200, { ok: true });
         }
 
         if (action === "swarm" && method === "GET") {

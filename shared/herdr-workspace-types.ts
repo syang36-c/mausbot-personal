@@ -1,3 +1,5 @@
+import type { TerminalModelChoice } from "./external-agents.ts";
+
 /** Shared wire types and pure split-tree helpers for Herdr Spaces, Tabs, Panes, Files, and Git Changes. */
 
 export type HerdrSpaceColor =
@@ -69,7 +71,7 @@ export interface HerdrWorkspaceSnapshot {
 export const COORDINATOR_ENGINES = ["claude", "codex", "agy"] as const;
 export type CoordinatorEngine = (typeof COORDINATOR_ENGINES)[number];
 
-export interface HerdrCreateSpaceRequest {
+export interface HerdrCreateSpaceRequest extends TerminalModelChoice {
   machine?: string;
   name?: string;
   cwd?: string;

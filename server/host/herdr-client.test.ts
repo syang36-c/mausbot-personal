@@ -261,7 +261,8 @@ class FakeHerdrCore {
           name: (req.params.name as string | null) ?? null,
           turn: 0,
           reported: true,
-          status: { app: "codex", state: "working" },
+          ...((req.params.argv as string[] | undefined)?.[0]?.startsWith("coordinator-")
+            ? { template: (req.params.argv as string[])[0], argv: ["sh", "-c", "bash -lic 'exec claude'"] } : { status: { app: "codex", state: "working" } }),
           first_message: { sent: true, started: true, turn: 0 },
         };
         this.terminals.push(created);
@@ -428,6 +429,14 @@ describe("discoverHerdrEndpoint & herdr-daemon", () => {
 });
 
 describe("classifyHerdrProgram, deriveHerdrAttention, buildSpawnArgv & HerdrEventReducer", () => {
+  it.each([
+    ["claude", ["claude", "--model", "m", "--effort", "high"]],
+    ["codex", ["codex", "--no-daemon", "--model", "m", "-c", 'model_reasoning_effort="high"']],
+    ["agy", ["agy", "--model", "m", "--effort", "high"]],
+  ])("starts %s on the model and thinking level picked", (program, argv) => {
+    expect(buildSpawnArgv({ program, model: "m", effort: "high" })).toEqual(argv);
+  });
+
   it("resolves program names, attention state, spawn argv, and reducer events", () => {
     expect(classifyHerdrProgram("claude-code", ["/bin/bash"])).toBe("claude");
     expect(classifyHerdrProgram(null, ["pwsh.exe", "-NoExit", "-Command", "& 'codex' '--no-daemon'"])).toBe("codex");
@@ -951,6 +960,14 @@ describe("createHerdrClient", () => {
       title: "分子计算",
       space: "wsl/分子计算",
     });
+
+    const led = await client.spawn({ machine: "wsl", program: "claude", template: "coordinator-claude", model: "claude-opus-5-6", effort: "high" });
+    const ledRun = [...fake.calls].reverse().find((c) => c.method === "terminal.run")!;
+    expect(ledRun.params.argv).toEqual(["coordinator-claude"]);
+    expect(ledRun.params.env).toMatchObject({ OMB_MODEL: "claude-opus-5-6", OMB_EFFORT: "high" });
+    expect(led.agent).toMatchObject({ coordinator: true, chosenModel: { model: "claude-opus-5-6", effort: "high", turn: 0 } });
+    // The login shell its template starts through is not taken for a plain one.
+    expect(led.agent).toMatchObject({ program: "claude", starting: true });
 
     await client.stop();
     expect(client.isConnected()).toBe(false);

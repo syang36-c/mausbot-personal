@@ -7,6 +7,7 @@ import { homedir } from "node:os";
  */
 import { defaultOpenTransport, HerdrRpcError, JsonRpcLineSession } from "./herdr-rpc.ts";
 import { basename } from "node:path";
+import { modelLabel, pickedModel } from "./terminal-model.ts";
 import type {
   ExternalAgentAttention, ExternalAgentCloseResult, ExternalAgentDetail, ExternalAgentInterruptResult,
   ExternalAgentKeysResult, ExternalAgentLabelRequest, ExternalAgentMachine, ExternalAgentMachineInfo,
@@ -241,16 +242,19 @@ function programArgv(request: ExternalAgentSpawnRequest, rawProgram: string, nor
     const argv = parts[0]?.toLowerCase() === "codex" ? [...parts] : ["codex", ...parts.slice(1)];
     if (!argv.includes("--no-daemon")) argv.splice(1, 0, "--no-daemon");
     if (request.model && !argv.includes("--model") && !argv.includes("-m")) argv.push("--model", request.model);
+    if (request.effort) argv.push("-c", `model_reasoning_effort="${request.effort}"`);
     return task ? [...argv, task] : argv;
   }
   if (head === "agy" || normalized === "antigravity") {
     const argv = head === "agy" ? [...parts] : ["agy", ...parts.slice(1)];
     if (request.model && !argv.includes("--model")) argv.push("--model", request.model);
+    if (request.effort) argv.push("--effort", request.effort);
     return task && !argv.includes("-i") ? [...argv, "-i", task] : argv;
   }
   if (head === "claude" || normalized === "claude") {
     const argv = head === "claude" ? [...parts] : ["claude", ...parts.slice(1)];
     if (request.model && !argv.includes("--model")) argv.push("--model", request.model);
+    if (request.effort) argv.push("--effort", request.effort);
     return task ? [...argv, task] : argv;
   }
   return task ? [...parts, task] : [...parts];
@@ -519,6 +523,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       ...(terminal.labels?.["herdr.space"] ? { space: qualifyWithMachine(terminal.labels["herdr.space"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
       ...(terminal.labels?.["herdr.tab"] ? { tab: qualifyWithMachine(terminal.labels["herdr.tab"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
       ...(coordinator ? { coordinator, ...(engine ? { coordinatorEngine: engine } : {}) } : {}), ...(starting ? { starting } : {}),
+      ...(terminal.labels?.["herdr.model"] ? { chosenModel: pickedModel(terminal.labels["herdr.model"]) } : {}),
       ...(typeof terminal.cols === "number" && terminal.cols > 0 ? { cols: terminal.cols } : {}),
       ...(typeof terminal.rows === "number" && terminal.rows > 0 ? { rows: terminal.rows } : {}),
       ...(typeof terminal.keep === "boolean" ? { keep: terminal.keep } : {}),
@@ -805,10 +810,13 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
         ...(request.space ? { "herdr.space": stripMachinePrefix(request.space, onMachine) } : {}),
         ...(request.tab ? { "herdr.tab": stripMachinePrefix(request.tab, onMachine) } : {}),
         ...(request.template?.startsWith("coordinator-") ? { "herdr.role": "coordinator", "herdr.engine": request.template.slice("coordinator-".length) } : {}),
+        ...(request.model || request.effort ? { "herdr.model": modelLabel(request, 0) } : {}),
       };
       const params: Record<string, unknown> = {
         argv, keep: request.keep ?? true, labels, wait: false,
-        env: { TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "herdr" },
+        env: { TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "herdr",
+          // A template's own command takes these where it names them.
+          ...(request.model ? { OMB_MODEL: request.model } : {}), ...(request.effort ? { OMB_EFFORT: request.effort } : {}) },
         ...(effectiveCwd ? { cwd: effectiveCwd } : {}), ...(validCoreName ? { name: trimmedName } : {}), ...(onMachine ? { on: onMachine } : {}),
       };
       let runResult: HerdrTerminal;

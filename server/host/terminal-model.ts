@@ -1,0 +1,87 @@
+import { setTimeout as delay } from "node:timers/promises";
+import type { ExternalAgentRecord, TerminalModelChoice } from "../../shared/external-agents.ts";
+import { shortModelName } from "./adapters/agy-transcript.ts";
+import type { HerdrClient } from "./herdr-client.ts";
+import { conflict } from "./terminal-panel.ts";
+
+const REDRAW_MS = 100;
+const REDRAW_READS = 20;
+const OPENS_PICKER = "/model";
+const MOST_EFFORTS = 8;
+
+/** Claude Code 2.1's `/model` picker as its screen shows it, or null while it is closed. */
+function bestEffortPicker(screen: string): { rows: string[]; at: number; effort?: string } | null {
+  if (!/\bSelect model\b/.test(screen) || !/\bs to use this session only\b/.test(screen)) return null;
+  const rows = [...screen.slice(screen.lastIndexOf("Select model")).matchAll(/^\s*(❯)?\s*\d+\.\s+(.+)$/gm)];
+  const effort = /(\S+) effort\b.*←\/→/.exec(screen)?.[1]?.toLowerCase();
+  return { rows: rows.map((row) => row[2]!), at: rows.findIndex((row) => row[1]), ...(effort ? { effort } : {}) };
+}
+
+/** Claude Code's `/model NAME` and Enter in its picker make the model the default of every new session; `s` there does not.
+ * So the picker is worked key by key, each step read off the screen: a sent `/model` can get an Enter too many. */
+async function switchClaude(herdr: HerdrClient, id: string, { model, effort }: TerminalModelChoice): Promise<void> {
+  const screen = async () => (await herdr.getDetail(id, { lines: 0 }))?.screenText ?? "";
+  const press = (...keys: string[]) => herdr.sendKeys(id, keys);
+  const until = async <T>(read: (screen: string) => T | null | undefined | false): Promise<T | undefined> => {
+    for (let tries = 0; tries < REDRAW_READS; tries++) {
+      const found = read(await screen());
+      if (found) return found;
+      await delay(REDRAW_MS);
+    }
+  };
+  await press(...OPENS_PICKER);
+  // Its box is the last `❯`: the ones above are messages sent before.
+  const typed = await until((text) => { const box = [...text.matchAll(/^\s*❯(.*)$/gm)].at(-1)?.[1]?.trim(); return box?.endsWith(OPENS_PICKER) && box; });
+  if (typed !== OPENS_PICKER) {
+    await press(...Array<string>(OPENS_PICKER.length).fill("Backspace"));
+    throw conflict("终端的输入框里还有没发出的字，没有换模型。先把它发出去或清空。");
+  }
+  await press("Enter");
+  const picker = await until(bestEffortPicker);
+  if (!picker) throw conflict("Claude Code 没有打开模型选单，没有换。");
+  const leave = async (why: string) => {
+    await press("Escape");
+    return conflict(why);
+  };
+  if (model) {
+    const name = shortModelName(model);
+    const row = picker.rows.findIndex((text) => !text.startsWith("Default") && text.includes(`${name} ·`));
+    if (row < 0 || picker.at < 0) throw await leave(`Claude Code 的选单里没有 ${name}，没有换。`);
+    if (row !== picker.at) await press(...Array<string>(Math.abs(row - picker.at)).fill(row > picker.at ? "Down" : "Up"));
+    if (!await until((text) => bestEffortPicker(text)?.at === row)) throw await leave("没能选中这个模型，没有换。");
+  }
+  for (let tries = 0; effort; tries++) {
+    const now = bestEffortPicker(await screen())?.effort;
+    if (now === effort) break;
+    if (!now || tries === MOST_EFFORTS) throw await leave("这个模型没有这一档思考强度，没有换。");
+    await press("Right");
+    await until((text) => bestEffortPicker(text)?.effort !== now);
+  }
+  await press("s");
+  if (!await until((text) => !bestEffortPicker(text))) throw await leave("Claude Code 没有接受这个选择，没有换。");
+}
+
+/** Changes what a terminal's AI runs on from its next message. Codex and Claude Code keep it to this session; Antigravity
+ * 1.6 has no such command, and makes it the default of its new conversations. */
+export async function switchModel(herdr: HerdrClient, id: string, { model, effort }: TerminalModelChoice): Promise<void> {
+  const agent = herdr.getAgent(id);
+  if (agent?.attention === "blocked") throw conflict("它正停下来等你回答，先回答它再换模型。");
+  if (agent?.attention !== "idle" && agent?.attention !== "done") throw conflict("它正在忙，等它停下来再换模型。");
+  if (agent.program === "claude") await switchClaude(herdr, id, { model, effort });
+  else if (agent.program === "codex") await herdr.send(id, { text: ["/model", model, effort && `--reasoning=${effort}`].filter(Boolean).join(" ") });
+  else if (agent.program === "antigravity") {
+    if (model) await herdr.send(id, { text: `/model ${model}` });
+    if (effort) await herdr.send(id, { text: `/effort ${effort}` });
+  } else throw conflict("这个终端换不了模型。");
+  const turn = agent.turn ?? 0, before = agent.chosenModel && turn <= agent.chosenModel.turn ? agent.chosenModel : undefined;
+  await herdr.labelAgent(id, { labels: { "herdr.model": modelLabel({ model: model ?? before?.model, effort: effort ?? (model ? undefined : before?.effort) }, turn) } });
+}
+
+/** `herdr.model`: the model, the thinking level and the turn they were picked at; `-` for a part left to the engine. */
+export const modelLabel = ({ model, effort }: TerminalModelChoice, turn: number): string => `${model ?? "-"} ${effort ?? "-"} ${turn}`;
+
+export function pickedModel(label: string | undefined): ExternalAgentRecord["chosenModel"] {
+  const [model, effort, turn] = label?.split(" ") ?? [];
+  if (!model || !effort || !turn) return undefined;
+  return { ...(model === "-" ? {} : { model, name: shortModelName(model) }), ...(effort === "-" ? {} : { effort }), turn: Number(turn) };
+}

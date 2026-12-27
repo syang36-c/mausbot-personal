@@ -49,9 +49,9 @@ function skillCommand(text: string, description: string): ExternalAgentCommand {
   return { text, about: oneLine(first?.segment, 160) ?? "", group: "skill", tap: "fill" };
 }
 
-const WITH_PATH = `for d in "$HOME/.nvm/versions/node"/*/bin "$HOME/.local/bin" "$HOME/.npm-global/bin"; do [ -d "$d" ] && PATH="$d:$PATH"; done`;
+export const WITH_PATH = `for d in "$HOME/.nvm/versions/node"/*/bin "$HOME/.local/bin" "$HOME/.npm-global/bin"; do [ -d "$d" ] && PATH="$d:$PATH"; done`;
 /** Runs `$2...` with stdin held open, and ends at the line that holds `$1`: Codex stops when its stdin closes, answered or not. */
-const ASK = `${WITH_PATH}; mark=$1; shift; exec grep -m1 -F -- "$mark" < <({ cat; sleep ${ANSWER_SECONDS}; } | "$@" 2>/dev/null)`;
+export const ASK = `${WITH_PATH}; mark=$1; shift; exec grep -m1 -F -- "$mark" < <({ cat; sleep ${ANSWER_SECONDS}; } | "$@" 2>/dev/null)`;
 
 /** The commands of Claude Code 2.1.358's terminal that it does not report. */
 const CLAUDE_TERMINAL_ONLY = new Set((

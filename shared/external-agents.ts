@@ -87,6 +87,8 @@ export interface ExternalAgentRecord {
   coordinatorEngine?: CoordinatorEngine;
   /** Its AI takes no messages yet: it is still loading, or asks something first, and then `attention` is `blocked`. */
   starting?: true;
+  /** What was picked in the app for the AI here, at `turn`; its session file knows better once a later turn has run. */
+  chosenModel?: TerminalModelChoice & { turn: number; /** `model` as its program words it. */ name?: string };
   cols?: number;
   rows?: number;
   keep?: boolean;
@@ -276,7 +278,20 @@ export type ExternalAgentSpawnProgram =
   | "shell"
   | (string & {});
 
-export interface ExternalAgentSpawnRequest {
+/** What a terminal's AI runs on, in its engine's own ids; a part left out stays as the engine has it. */
+export interface TerminalModelChoice {
+  model?: string;
+  effort?: string;
+}
+
+/** A model an AI's program lists, and the thinking levels it takes. */
+export interface TerminalModel {
+  id: string;
+  label: string;
+  efforts: string[];
+}
+
+export interface ExternalAgentSpawnRequest extends TerminalModelChoice {
   source?: "herdr" | "agy-desktop";
   machine?: ExternalAgentMachine;
   on?: string;
@@ -289,7 +304,6 @@ export interface ExternalAgentSpawnRequest {
   tab?: string;
   /** The Antigravity project a desktop conversation starts in. */
   projectId?: string;
-  model?: string;
   keep?: boolean;
 }
 

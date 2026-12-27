@@ -14,6 +14,7 @@ import {
   type ExternalAgentsListResponse, type ExternalAgentSpawnRequest, type ExternalAgentSpawnResult,
   type ExternalAgentStep, type ExternalAgentTemplateInfo, type ExternalAgentTargetBinding, type ExternalAgentUpdatedEvent,
   type ExternalDesktopProvidersConfig, type AgySwarmSnapshot,
+  type TerminalModelChoice,
 } from "../../shared/external-agents.ts";
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
@@ -22,6 +23,7 @@ import { RESUMABLE } from "./agent-resume.ts";
 import { formatAgyConversationTitle, newestMessage } from "./adapters/agy-transcript.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import type { TerminalTalk } from "./machine-facts.ts";
+import { switchModel } from "./terminal-model.ts";
 import { closeOpenPanel, conflict, offeredChoices, pickPromptOption, pressPanelKeys, readTerminal, refusedCommand, sendNow, staysBlocked, stopTerminal, typedText } from "./terminal-panel.ts";
 import { createTerminalRestore } from "./terminal-restore.ts";
 import { createTerminalTalks } from "./terminal-talks.ts";
@@ -79,6 +81,7 @@ export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markS
   readFileContent: HerdrWorkspaceHost["readFileContent"];
   writeFileContent: HerdrWorkspaceHost["writeFileContent"];
   writeCoordinatorRules: HerdrWorkspaceHost["writeCoordinatorRules"];
+  listModels: HerdrWorkspaceHost["listModels"];
   readRawFile: HerdrWorkspaceHost["readRawFile"];
   revealInExplorer: HerdrWorkspaceHost["revealInExplorer"];
   inspectProjectContext: HerdrWorkspaceHost["inspectProjectContext"];
@@ -730,6 +733,13 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return result;
   };
 
+  const switchTerminalModel = async (id: string, choice: TerminalModelChoice): Promise<void> => {
+    if (!enabled) throw conflict("External agents bridge is disabled.");
+    await ensureStarted();
+    await switchModel(herdr, id, choice);
+    void notifyAgentChanged(id);
+  };
+
   const interrupt = async (id: string): Promise<ExternalAgentInterruptResult> => {
     if (!enabled) throw conflict("External agents bridge is disabled.");
     await ensureStarted();
@@ -956,6 +966,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     send,
     sendKeys,
     interrupt,
+    switchModel: switchTerminalModel,
     markSeen: async (id: string, req?: number | ExternalAgentSeenRequest) => {
       return markSeen(id, req);
     },
@@ -978,6 +989,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     readFileContent: async (opts) => { await ensureStarted(); return workspace.readFileContent(opts); },
     readRawFile: async (opts) => { await ensureStarted(); return workspace.readRawFile(opts); },
     writeFileContent: async (opts) => { await ensureStarted(); return workspace.writeFileContent(opts); },
+    listModels: async (at) => { await ensureStarted(); return workspace.listModels(at); },
     writeCoordinatorRules: async (opts) => { await ensureStarted(); return workspace.writeCoordinatorRules(opts); },
     revealInExplorer: async (opts) => { await ensureStarted(); return workspace.revealInExplorer(opts); },
     inspectProjectContext: async (opts) => { await ensureStarted(); return workspace.inspectProjectContext(opts); },

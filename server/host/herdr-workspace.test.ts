@@ -128,8 +128,8 @@ describe("createHerdrWorkspaceHost", () => {
       },
     });
 
-    const first = await host.createSpace({ machine: "wsl", cwd, coordinator: "codex" });
-    expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ template: "coordinator-codex", space: "sp1", cwd }));
+    const first = await host.createSpace({ machine: "wsl", cwd, coordinator: "codex", model: "gpt-6.3-astra", effort: "high" });
+    expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ template: "coordinator-codex", space: "sp1", cwd, model: "gpt-6.3-astra", effort: "high" }));
     expect(first.tabs).toHaveLength(2);
     const again = await host.createSpace({ machine: "wsl", cwd, coordinator: "claude" });
     expect(spawn).toHaveBeenCalledOnce();

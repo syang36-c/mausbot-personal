@@ -41,6 +41,17 @@ vi.mock("./herdr/HerdrTerminalPane", () => ({
 const terminals = new Map<string, HerdrTerminalPaneProps>();
 let root: Root, host: HTMLElement, stage: HerdrSplitStageProps;
 let storeError: string | null;
+const MODELS: Record<string, object[]> = {
+  codex: [{ id: "gpt-a", label: "GPT-A", efforts: ["low", "high"] }, { id: "gpt-b", label: "GPT-B", efforts: ["low"] }],
+  claude: [{ id: "claude-opus-5-6", label: "Opus 5.6", efforts: ["low"] }, { id: "claude-fable-5-2", label: "Fable 5.2", efforts: ["low"] }],
+};
+const modelsAt = (path: string) => { const at = path.split("/models?")[1]; return at ? { models: MODELS[new URLSearchParams(at).get("program")!] } : undefined; };
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+const pick = async (label: string, value: string) => {
+  const select = dialog().querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+  await act(async () => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+};
+const submit = () => act(async () => { dialog().dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
 let measureOnMount = true;
 let agents: ExternalAgentRecord[], space: HerdrSpace;
 const leaf = (id: string) => ({ kind: "leaf" as const, id, terminalId: "wsl/" + id, agentId: id });
@@ -682,11 +693,15 @@ it("starts a coordinator where a terminal is started, unless the space has one o
   await render();
   await act(async () => plus().click());
   expect(items()).toEqual(["New terminal", "Coordinator · Claude Code", "Coordinator · Codex", "Coordinator · Antigravity"]);
-  const created = { ...space, tabs: [...space.tabs, { id: "lead", title: "", root: leaf("lead") }] };
-  api.mockImplementation(async (path: string) => path === "/api/external-agents/spaces" ? { space: created } : { content: "" });
+  const created = { ...space, activeTabId: "lead", tabs: [...space.tabs, { id: "lead", title: "", root: leaf("lead") }] };
+  api.mockImplementation(async (path: string) => modelsAt(path) ?? (path === "/api/external-agents/spaces" ? { space: created } : { content: "" }));
   await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Coordinator · Codex")!.click());
+  expect(api.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  await pick("Model", "gpt-a");
+  await pick("Reasoning effort", "high");
+  await submit();
   const posts = api.mock.calls.filter(([path, init]) => path === "/api/external-agents/spaces" && init?.method === "POST").map(([, init]) => JSON.parse(init.body));
-  expect(posts).toEqual([{ machine: "wsl", cwd: "/left", coordinator: "codex" }]);
+  expect(posts).toEqual([{ machine: "wsl", cwd: "/left", coordinator: "codex", model: "gpt-a", effort: "high" }]);
   expect(select).toHaveBeenLastCalledWith(space.id, "lead");
   api.mockClear();
   agents = agents.map((agent) => agent.id === "left" ? { ...agent, coordinator: true, space: space.id } : agent);
@@ -694,6 +709,55 @@ it("starts a coordinator where a terminal is started, unless the space has one o
   await act(async () => plus().click());
   expect(items()).toEqual([]);
   expect(api.mock.calls.some(([path]) => String(path).endsWith("/spawn"))).toBe(true);
+});
+
+it("drops a thinking level the next model does not have, and starts on the engine's defaults when nothing is picked", async () => {
+  api.mockImplementation(async (path: string) => modelsAt(path) ?? (path === "/api/external-agents/spaces" ? { space } : { content: "" }));
+  const start = async (choose: () => Promise<void>) => {
+    api.mockClear();
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="New terminal"]')!.click());
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Coordinator · Codex")!.click());
+    await choose();
+    await submit();
+    return JSON.parse(api.mock.calls.find(([, init]) => init?.method === "POST")![1].body);
+  };
+  await render();
+  expect(await start(async () => { await pick("Model", "gpt-a"); await pick("Reasoning effort", "high"); await pick("Model", "gpt-b"); })).toEqual({ machine: "wsl", cwd: "/left", coordinator: "codex", model: "gpt-b" });
+  expect(await start(async () => {})).toEqual({ machine: "wsl", cwd: "/left", coordinator: "codex" });
+});
+
+it("opens a new coordinator on its page, getting ready and then asking what to do", async () => {
+  const lead = (starting?: true) => { agents = agents.map((agent) => agent.id === "other" ? { ...agent, program: "claude", attention: "idle", turn: 0, coordinator: true, starting, space: space.id } : agent); };
+  lead(true);
+  api.mockImplementation(async (path: string) => path.includes("/screen") ? { agent: agents.find((agent) => agent.id === "other"), steps: [] } : { content: "" });
+  await render("other");
+  await vi.waitFor(() => expect(host.querySelector("[data-coordinator-page]")!.textContent).toContain("Getting ready"));
+  lead();
+  await render("other");
+  expect(host.querySelector("[data-coordinator-page]")!.textContent).toContain("Say what you want done");
+  expect(host.querySelector('[data-terminal="other"]')).toBeNull();
+  const engine = [...host.querySelectorAll<HTMLElement>("[data-coordinator-page] span")].findLast((each) => each.textContent === "Claude Code")!;
+  await act(async () => engine.click());
+  expect(host.querySelector("[data-coordinator-page]")).not.toBeNull();
+});
+
+it("shows what the coordinator runs on, and changes it there; a change that fails keeps the pick and says why", async () => {
+  agents = agents.map((agent) => agent.id === "left" ? { ...agent, program: "claude", attention: "idle", turn: 2, coordinator: true, space: space.id, chosenModel: { model: "claude-opus-5-6", name: "Opus 5.6", turn: 2 } } : agent);
+  await render("left");
+  const model = () => host.querySelector<HTMLButtonElement>('[data-coordinator-page] header button[aria-label^="Model"]')!;
+  expect(model().textContent).toBe("Opus 5.6");
+  api.mockImplementation(async (path: string) => modelsAt(path) ?? { content: "" });
+  await act(async () => model().click());
+  api.mockImplementation(async (path: string) => { if (path.endsWith("/model")) throw new ApiError("Busy now", 409, {}); return modelsAt(path) ?? { content: "" }; });
+  await pick("Model", "claude-fable-5-2");
+  await submit();
+  expect(dialog().querySelector('[role="alert"]')!.textContent).toBe("Busy now");
+  expect(dialog().querySelector<HTMLSelectElement>('select[aria-label="Model"]')!.value).toBe("claude-fable-5-2");
+  api.mockClear();
+  api.mockImplementation(async () => ({ ok: true, content: "" }));
+  await submit();
+  expect(api.mock.calls.filter(([path]) => path === "/api/external-agents/left/model").map(([, init]) => JSON.parse(init.body))).toEqual([{ model: "claude-fable-5-2" }]);
+  expect(dialog()).toBeNull();
 });
 
 it("never ticks off a terminal the list does not name, and keeps one that waits for the person in sight", async () => {

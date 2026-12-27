@@ -18,6 +18,7 @@ import {
   SpaceBadge,
 } from "@/components/herdr/AgentBrandIcon";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ModelDialog } from "@/components/herdr/ModelDialog";
 import { asksBeforeClosing, CloseAgentsDialog } from "@/components/herdr/CloseAgentsDialog";
 import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
 import { KeyboardMenu } from "@/components/herdr/KeyboardMenu";
@@ -26,7 +27,7 @@ import {
   type SpawnDialogPresets,
 } from "@/components/herdr/SpawnExternalAgentDialog";
 import { cn } from "@/lib/cn";
-import { coordinatorChoices, startCoordinator } from "@/lib/coordinator-start";
+import { coordinatorChoices, openedTerminal, startCoordinator } from "@/lib/coordinator-start";
 import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
 import {
   agentMark,
@@ -69,6 +70,7 @@ import {
   COORDINATOR_BRIEF,
   type ExternalAgentRecord,
   type ExternalAgentSpawnResult,
+  type TerminalModelChoice,
 } from "../../shared/external-agents";
 import {
   collectHerdrLeafPanes,
@@ -138,6 +140,8 @@ interface WorkspaceProps {
 function useWorkspaceState() {
   return {
     spawnPresets: useState<SpawnDialogPresets | null>(null),
+    /** A coordinator whose AI is picked, and how it starts once its model is too. */
+    starting: useState<{ machine: string; engine: CoordinatorEngine; start: (choice: TerminalModelChoice) => Promise<void> } | null>(null),
     closingBusy: useState<ExternalAgentRecord[] | null>(null),
     renamingAgent: useState<{ id: string; draft: string } | null>(null),
     menu: useState<SidebarMenu | null>(null),
@@ -168,6 +172,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
 
   const {
     spawnPresets: [spawnPresets, setSpawnPresets],
+    starting: [starting, setStarting],
     closingBusy: [closingBusy, setClosingBusy],
     renamingAgent: [renamingAgent, setRenamingAgent],
     menu: [menu, setMenu],
@@ -303,20 +308,20 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
   };
 
   /** Opens a space in the folder picked, or in the machine's home where no picker here reaches its files, with its coordinator or a plain terminal. */
-  const startSpace = async (machine: string, coordinator?: CoordinatorEngine) => {
+  const startSpace = async (machine: string, coordinator?: CoordinatorEngine, choice: TerminalModelChoice = {}) => {
     setMenu(null);
     const local = ["win32", "wsl"].includes(normalizeWorkspaceMachineBucket(machine));
     const picked = local && canPickProjectFolder() ? await pickProjectFolder(machine) : { machine, cwd: "" };
     if (!picked) return;
     try {
-      const space = coordinator ? await startCoordinator(picked, coordinator) : (await api<{ space?: HerdrSpace }>("/api/external-agents/spaces", {
+      const space = coordinator ? await startCoordinator(picked, coordinator, choice) : (await api<{ space?: HerdrSpace }>("/api/external-agents/spaces", {
         method: "POST",
         body: JSON.stringify({ machine: picked.machine, ...(picked.cwd ? { cwd: picked.cwd } : {}), program: "shell" }),
       }))?.space;
       if (space) upsertWorkspaceSpace(space);
       await refresh();
       ensureChatView();
-      if (space) selectWorkspaceSpace(space.id, null);
+      if (space) selectWorkspaceSpace(space.id, openedTerminal(space));
       onOpened?.();
     } catch (cause) {
       dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) });
@@ -330,13 +335,13 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
     setMenu({ kind: "newSpace", machine, x: rect.left, y: rect.bottom + 4 });
   };
 
-  const addCoordinator = async (space: HerdrSpace, coordinator: CoordinatorEngine) => {
+  const addCoordinator = async (space: HerdrSpace, coordinator: CoordinatorEngine, choice: TerminalModelChoice) => {
     setMenu(null);
     try {
-      const led = await startCoordinator(space, coordinator);
+      const led = await startCoordinator(space, coordinator, choice);
       await refresh();
       ensureChatView();
-      selectWorkspaceSpace(led?.id ?? space.id, null);
+      selectWorkspaceSpace(led?.id ?? space.id, openedTerminal(led));
       onOpened?.();
     } catch (cause) {
       showError(cause);
@@ -344,8 +349,9 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
   };
 
   const pickCoordinator = (coordinator: CoordinatorEngine) => {
-    if (menu?.kind === "newSpace") void startSpace(menu.machine, coordinator);
-    else if (menu?.kind === "space") void addCoordinator(menu.space, coordinator);
+    if (menu?.kind === "newSpace") setStarting({ machine: menu.machine, engine: coordinator, start: (choice) => startSpace(menu.machine, coordinator, choice) });
+    else if (menu?.kind === "space") setStarting({ machine: menu.space.machine, engine: coordinator, start: (choice) => addCoordinator(menu.space, coordinator, choice) });
+    setMenu(null);
   };
 
   const setCoordinator = async (agent: ExternalAgentRecord, on: boolean) => {
@@ -864,6 +870,9 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
           </KeyboardMenu>,
           document.body,
         )}
+
+      {starting && <ModelDialog machine={starting.machine} program={starting.engine} title={t("externalAgents.coordinator.new")} onClose={() => setStarting(null)}
+        onPick={(choice) => { void starting.start(choice); }} />}
 
       {spawnPresets && (
         <SpawnExternalAgentDialog

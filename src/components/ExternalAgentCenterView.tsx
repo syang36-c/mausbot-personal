@@ -11,10 +11,11 @@ import { canRevealOnHostClient, HerdrSideInspector, type HerdrInspectorMode } fr
 import { HerdrMinimizedDock } from "@/components/herdr/HerdrMinimizedDock";
 import { HerdrSplitStage, herdrStageLayout, paneGridKey, type PaneSize } from "@/components/herdr/HerdrSplitStage";
 import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/HerdrWorkspaceHeader";
+import { ModelDialog } from "@/components/herdr/ModelDialog";
 import { conversationReading, UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
-import { coordinatorChoices, startCoordinator } from "@/lib/coordinator-start";
+import { coordinatorChoices, openedTerminal, startCoordinator } from "@/lib/coordinator-start";
 import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, keepOpenedConversation, normalizeWorkspaceMachineBucket, openedConversation, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { usePageVisible } from "@/lib/page-visible";
@@ -23,7 +24,7 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import { externalAgentMachineName, isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest, type ExternalAgentSpawnResult } from "../../shared/external-agents";
+import { externalAgentMachineName, isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest, type ExternalAgentSpawnResult, type TerminalModelChoice } from "../../shared/external-agents";
 import { collectHerdrLeafPanes, findHerdrPane, herdrSpaceTerminals, herdrAgentsOutsideTabs, placeHerdrAgentPane, removeHerdrPane, splitHerdrPane, updateHerdrSplitRatio, type CoordinatorEngine, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrPaneSide, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
 /** The tab a space shows: the one holding the chosen agent, none for a chosen terminal kept out of every tab (minimized,
@@ -127,6 +128,8 @@ export function ExternalAgentCenterView({
   const [adopting, setAdopting] = useState(false);
   const [adoptedFlash, setAdoptedFlash] = useState(false);
   const [spawningPane, setSpawningPane] = useState(false);
+  /** The AI picked for a new coordinator, until its model is settled too. */
+  const [startingOn, setStartingOn] = useState<CoordinatorEngine | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const storeError = useStoreSelector(s => s.error);
   const [actionError, setActionError] = useState<{ agentId: string; message: string } | null>(null);
@@ -481,17 +484,16 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, spawnInWorkspace, persistSpaceTabs],
   );
-  const handleAddCoordinator = useCallback(async (engine: CoordinatorEngine) => {
+  const handleAddCoordinator = useCallback(async (engine: CoordinatorEngine, choice: TerminalModelChoice) => {
     if (!activeSpace) return;
     setActiveDocId(null);
     setWorkspaceError(null);
     setSpawningPane(true);
     const request = ++selection.current;
     try {
-      const led = await startCoordinator(activeSpace, engine);
+      const led = await startCoordinator(activeSpace, engine, choice);
       await refresh();
-      const opened = led?.tabs.at(-1)?.root;
-      if (request === selection.current && opened?.kind === "leaf") selectWorkspaceSpace(activeSpace.id, opened.agentId);
+      if (request === selection.current) selectWorkspaceSpace(activeSpace.id, openedTerminal(led));
     } catch (err) {
       setWorkspaceError(errorText(err));
     } finally {
@@ -796,6 +798,8 @@ export function ExternalAgentCenterView({
     [effectiveCwd, effectiveMachine, refresh],
   );
   const confirmDialog = (<>
+    {startingOn && activeSpace && <ModelDialog machine={activeSpace.machine} program={startingOn} title={t("externalAgents.coordinator.new")} onClose={() => setStartingOn(null)}
+      onPick={(choice) => { void handleAddCoordinator(startingOn, choice); }} />}
     <CloseAgentsDialog closing={closing?.agents ?? null} onCancel={() => setClosing(null)} onConfirm={() => { setClosing(null); closing?.run(); }} />
     <ConfirmDialog
       open={Boolean(confirmRequest)}
@@ -856,7 +860,7 @@ export function ExternalAgentCenterView({
           onSelectDoc={(id) => { noteSelection(); setTerminalBesideFocused(false); setActiveDocId(id); }}
           onCloseDoc={handleCloseDoc}
           onAddTab={activeSpace ? () => void handleAddTab("shell") : undefined}
-          onAddCoordinator={canCoordinate ? (engine) => void handleAddCoordinator(engine) : undefined}
+          onAddCoordinator={canCoordinate ? setStartingOn : undefined}
           onToggleInspector={(mode) => setInspectorMode((m) => (m === mode ? null : mode))}
           onAdopt={() => void handleAdopt()}
           onRenameSpace={handleRenameSpace}
@@ -937,7 +941,7 @@ export function ExternalAgentCenterView({
                         key="coordinator"
                         type="button"
                         disabled={spawningPane}
-                        onClick={() => void handleAddCoordinator(engine)}
+                        onClick={() => setStartingOn(engine)}
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-card px-3 text-[13px] font-medium text-ink transition-colors hover:bg-raised disabled:opacity-50"
                       >
                         <AgentBrandIcon program={engine} source="herdr" size={14} />

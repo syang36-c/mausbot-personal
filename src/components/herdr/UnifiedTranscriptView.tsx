@@ -925,7 +925,7 @@ function ConversationTranscript({
 
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
-                {onSwitchToTerminal ? (
+                {onSwitchToTerminal && !agent.coordinator ? (
                   <button
                     type="button"
                     onClick={onSwitchToTerminal}
