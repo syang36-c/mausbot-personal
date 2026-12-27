@@ -80,7 +80,7 @@ function herdr() {
     "terminal.kill": (params: Record<string, unknown>) => Object.assign(core.find(params), { state: "finished" }),
     "terminal.rm": (params: Record<string, unknown>) => { core.terminals = core.terminals.filter((terminal) => terminal !== core.find(params)); return { removed: params.terminal }; },
     "doc.get": (params: Record<string, unknown>) => (params.on === "wsl" ? core.doc : { version: 0, value: null }),
-    "doc.set": (params: Record<string, unknown>) => { core.doc = { version: core.doc.version + 1, value: params.value }; return { version: core.doc.version }; },
+    "doc.set": (params: Record<string, unknown>) => { if (params.version !== core.doc.version) throw new HerdrRpcError("version conflict", { kind: "conflict" }); core.doc = { version: core.doc.version + 1, value: params.value }; return { version: core.doc.version }; },
   } satisfies typeof core.answer);
   return core;
 }
@@ -98,15 +98,17 @@ async function start(core: ReturnType<typeof herdr>, steps: ExternalAgentStep[] 
 }
 const typed = (core: ReturnType<typeof herdr>) => core.calls.flatMap(([method, params]) => (method === "terminal.send" ? [[params.terminal, params.text]] : []));
 
-it("takes the conversation up in its own terminal and clears the empty ones from their tabs and splits", async () => {
+it("takes the conversation up in its own terminal, clears an empty one that had a tab alone and leaves the split as the person arranged it", async () => {
   const core = herdr(), running = await start(core);
   core.restart();
   await vi.advanceTimersByTimeAsync(90_000);
   expect(typed(core)).toEqual([["wsl/t1", RESUME]]);
   const { agents } = await running.list();
-  expect(agents.map(({ id, program, coordinator, attention }) => ({ id, program, coordinator, attention }))).toEqual([{ id: "herdr:wsl:t1", program: "claude", coordinator: true, attention: "idle" }]);
+  expect(agents.map(({ id, program, coordinator, attention }) => ({ id, program, coordinator, attention }))).toEqual([
+    { id: "herdr:wsl:t1", program: "claude", coordinator: true, attention: "idle" }, { id: "herdr:wsl:t2", program: "shell", coordinator: undefined, attention: "idle" },
+  ]);
   const [space] = (await running.listSpaces()).spaces;
-  expect(space!.tabs.map((tab) => collectHerdrLeafPanes(tab.root).map(({ terminalId }) => terminalId))).toEqual([["wsl/t1"]]);
+  expect(space!.tabs.map((tab) => collectHerdrLeafPanes(tab.root).map(({ terminalId }) => terminalId))).toEqual([["wsl/t1", "wsl/t2"]]);
 });
 
 it("shows on the terminal why its conversation did not come back", async () => {
@@ -116,7 +118,7 @@ it("shows on the terminal why its conversation did not come back", async () => {
   running.subscribe(({ agent }) => { if (agent?.attention === "error") told.push(agent.statusMessage); });
   await vi.advanceTimersByTimeAsync(90_000);
   const failure = { attention: "error", statusMessage: `没能自动恢复这里原来的 Claude 对话。可以在这里自己运行：${RESUME}` };
-  expect((await running.list()).agents).toMatchObject([{ id: "herdr:wsl:t1", program: "shell", canSend: true, ...failure }]);
+  expect((await running.list()).agents).toMatchObject([{ id: "herdr:wsl:t1", program: "shell", canSend: false, ...failure }, { id: "herdr:wsl:t2", attention: "idle" }]);
   expect(told).toContain(failure.statusMessage);
   expect(typed(core)).toHaveLength(1);
 });
@@ -143,7 +145,7 @@ it("does not take up a conversation whose terminal was closed while WSL was down
   core.restart();
   await vi.advanceTimersByTimeAsync(90_000);
   expect(typed(core)).toEqual([]);
-  expect(core.terminals).toEqual([]);
+  expect(core.terminals.map(({ address }) => address)).toEqual(["wsl/t2"]);
 });
 
 it("starts nothing in a space that is being deleted, however long its first terminal takes to close", async () => {

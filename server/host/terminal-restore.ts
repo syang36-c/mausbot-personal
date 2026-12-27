@@ -71,6 +71,8 @@ export function createTerminalRestore({ dataDir, herdr, isInSplit, changed: tell
   const leftAt = new Map<string, number>();
   /** Terminals being closed: what still runs there is not to come back. */
   const closing = new Set<string>();
+  /** Closed while their machine was down, and back since as an empty shell. */
+  const unwanted = new Set<string>();
   let lastKey = "", timer: ReturnType<typeof setTimeout> | undefined, due = Infinity, busy = false, closed = false;
 
   const lookIn = (ms: number) => {
@@ -111,7 +113,7 @@ export function createTerminalRestore({ dataDir, herdr, isInSplit, changed: tell
     if (!run) return;
     let record = kept.get(agent.id);
     if (record?.created !== created) record = undefined;
-    if (record && record.run !== run.key) closing.delete(agent.id);
+    if (record && record.run !== run.key && closing.delete(agent.id)) unwanted.add(agent.id);
     if (record ? record.run !== run.key : run.startedMs - created > REPLACED_AFTER_MS) {
       record = { created, run: run.key, ...(record?.conversation ? { conversation: record.conversation } : {}), step: "waiting" };
       leftAt.delete(agent.id);
@@ -170,7 +172,7 @@ export function createTerminalRestore({ dataDir, herdr, isInSplit, changed: tell
       console.log(`terminal restore: ${id} takes up ${talk.program} ${talk.id}`);
       // The look that follows tells whether it was taken up, whatever this said.
       await herdr.send(id, { text: line }).catch((error) => console.warn(`terminal restore: ${id}: ${String(error)}`));
-    } else if (agent.coordinator || inSplit) {
+    } else if (agent.coordinator || (inSplit && !unwanted.has(id))) {
       watch(record);
     } else {
       console.log(`terminal restore: ${id} is an empty shell after a restart; closing it`);
@@ -225,6 +227,7 @@ export function createTerminalRestore({ dataDir, herdr, isInSplit, changed: tell
       }
       if (removedId) {
         closing.delete(removedId);
+        unwanted.delete(removedId);
         if (kept.delete(removedId)) trySave();
       }
       const key = agents.filter(({ machine, keep }) => machine === "wsl" && keep)
