@@ -17,9 +17,21 @@ export function localDevToolsUrl(value: unknown): string | null {
 const MESSAGE_LIMIT = 2_000;
 type Open = { session: string; dialog: PageDialog } | null;
 
-/** One browser's open page dialog, watched over its own DevTools connection. */
+/** Chrome's screencast metadata carries the page's size in the pixels its input takes, whatever the picture's own scale. */
+const MEASURE = { format: "jpeg", quality: 1, maxWidth: 64, maxHeight: 64 } as const;
+type PageArea = { width: number; height: number };
+
+/**
+ * One browser's open page dialog, watched over its own DevTools connection. With `onPage`, the browser is one the person
+ * runs: only the tab a view shows (`follow`) is attached, never their others. Chrome neither draws a tab behind another nor
+ * answers mouse input to it, so that tab is kept as if in front; and it is measured, since agent-browser 0.36 reports
+ * 1280x720 for every page of an attached Chrome.
+ */
 export class DialogWatch {
   readonly #onChange: (dialog: PageDialog | null) => void;
+  readonly #onPage?: () => void;
+  #target: string | null = null;
+  #page: PageArea | "measuring" | null = null;
   #cdp: Cdp | null = null;
   #open: Open = null;
   #waiters = new Set<() => void>();
@@ -28,9 +40,13 @@ export class DialogWatch {
   /** Each attached page's session on this connection, by target id. */
   #pages = new Map<string, string>();
 
-  constructor(onChange: (dialog: PageDialog | null) => void) {
+  constructor(onChange: (dialog: PageDialog | null) => void, onPage?: () => void) {
     this.#onChange = onChange;
+    this.#onPage = onPage;
   }
+
+  /** The followed tab's size; null when it is not known this way. `onPage` runs when it changes. */
+  get page(): PageArea | "measuring" | null { return this.#page; }
 
   get dialog(): PageDialog | null { return this.#open?.dialog ?? null; }
   get closed(): boolean { return this.#closed; }
@@ -44,6 +60,16 @@ export class DialogWatch {
         if (method === "Target.attachedToTarget" && target?.type === "page" && typeof params?.sessionId === "string") {
           if (typeof target.targetId === "string") this.#pages.set(target.targetId, params.sessionId);
           void cdp.send("Page.enable", {}, params.sessionId).catch(() => undefined);
+          if (this.#onPage) {
+            void cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, params.sessionId).catch(() => undefined);
+            void cdp.send("Page.startScreencast", MEASURE, params.sessionId).catch(() => this.#measured(null));
+          }
+        } else if (method === "Page.frameResized" && this.#onPage) {
+          void cdp.send("Page.startScreencast", MEASURE, sessionId).catch(() => undefined);
+        } else if (method === "Page.screencastFrame" && sessionId) {
+          void cdp.send("Page.stopScreencast", {}, sessionId).catch(() => undefined);
+          const { deviceWidth, deviceHeight } = (params?.metadata ?? {}) as { deviceWidth?: number; deviceHeight?: number };
+          if (sessionId === this.#pages.get(this.#target ?? "") && deviceWidth && deviceHeight) this.#measured({ width: Math.round(deviceWidth), height: Math.round(deviceHeight) });
         } else if (method === "Page.javascriptDialogOpening" && sessionId && (params?.type === "confirm" || params?.type === "prompt")) {
           this.#set({ session: sessionId, dialog: {
             type: params.type,
@@ -59,7 +85,23 @@ export class DialogWatch {
     });
     if (this.#closed) { cdp.close(); return; }
     this.#cdp = cdp;
-    await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+    if (!this.#onPage) await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+  }
+
+  /** Attaches to the tab the view shows now, in place of the one before. */
+  follow(target: string | null): void {
+    const cdp = this.#cdp;
+    if (!this.#onPage || !cdp || target === this.#target) return;
+    const before = this.#pages.get(this.#target ?? "");
+    this.#target = target;
+    this.#page = target ? "measuring" : null;
+    if (before) void cdp.send("Target.detachFromTarget", { sessionId: before }).catch(() => undefined);
+    if (target) void cdp.send("Target.attachToTarget", { targetId: target, flatten: true }).catch(() => { if (this.#target === target) this.#measured(null); });
+  }
+
+  #measured(page: PageArea | null): void {
+    this.#page = page;
+    this.#onPage?.();
   }
 
   #set(open: Open): void {
@@ -104,5 +146,6 @@ export class DialogWatch {
     this.#cdp?.close();
     this.#cdp = null;
     this.#set(null);
+    this.#measured(null);
   }
 }

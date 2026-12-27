@@ -632,12 +632,23 @@ export function StreamSurface(props: {
     }
   };
 
-  /** Before the view can place a press, its first one waits, briefly, with whether it was let go. */
+  /** Before the view can place a press, its first one waits, briefly, with whether it was let go; one that never can be
+   * placed is said to be lost. */
   const keepEarlyPress = (event: PointerEvent<HTMLCanvasElement>) => {
     const early = earlyPressRef.current;
-    if (staleRef.current) return;
+    const lost = () => notify({ kind: "error", message: t("browser.input.notReaching") });
+    if (staleRef.current) {
+      if (event.type === "pointerdown") lost();
+      return;
+    }
     if (event.type === "pointerdown" && (event.isPrimary || event.pointerType !== "touch") && !early) {
-      earlyPressRef.current = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, button: event.pointerType === "touch" ? 0 : event.button, buttons: event.pointerType === "touch" ? 1 : event.buttons, modifiers: previewStreamModifiers(event), at: event.timeStamp || performance.now(), released: false };
+      const press: EarlyPress = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, button: event.pointerType === "touch" ? 0 : event.button, buttons: event.pointerType === "touch" ? 1 : event.buttons, modifiers: previewStreamModifiers(event), at: event.timeStamp || performance.now(), released: false };
+      earlyPressRef.current = press;
+      setTimeout(() => {
+        if (earlyPressRef.current !== press) return;
+        earlyPressRef.current = null;
+        lost();
+      }, EARLY_PRESS_MS);
     } else if ((event.type === "pointerup" || event.type === "pointercancel") && early?.pointerId === event.pointerId) {
       if (event.type === "pointercancel") earlyPressRef.current = null;
       else early.released = true;

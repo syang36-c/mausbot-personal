@@ -49,6 +49,9 @@ const releases = (body: Body) => (body.type === "input_mouse" && body.eventType 
 /** What still goes once input has halted: releases, so nothing stays held, and toolbar actions. */
 const afterHalt = (body: Body) => releases(body) || !batchable(body);
 
+/** Input the browser has not taken after this long is said not to be reaching the page. */
+const UNANSWERED_MS = 3_000;
+
 /** Waits before each repeat of a request whose answer was lost or that the server asked to wait: about 8 s in all. */
 export const LIVE_RETRY_DELAYS = [250, 500, 1_000, 2_000, 4_000];
 
@@ -64,7 +67,7 @@ export function transientFailure(cause: unknown): boolean {
  * the server takes batches (`batchLimit` above 1), every input queued behind a request goes in the next one. Each request
  * carries a number, and a transient failure repeats it, head of line, under the same number. A failure that stays halts
  * input (releases and toolbar actions still go) and says so through `onHalted`, until a request gets through again or
- * `resume` is called once the person holds the browser again.
+ * `resume` is called once the person holds the browser again. `onHalted` also tells of input left unanswered meanwhile.
  */
 export function createLiveInputQueue(send: (body: Body, requestId: number) => Promise<unknown>, onError: (cause: unknown) => void, batchLimit: () => number = () => 1, onDrop: (reason: InputDropReason) => void = () => {}, options: { onHalted?: (halted: boolean) => void; delays?: readonly number[] } = {}) {
   const delays = options.delays ?? LIVE_RETRY_DELAYS;
@@ -73,18 +76,23 @@ export function createLiveInputQueue(send: (body: Body, requestId: number) => Pr
   let generation = 0;
   let requests = 0;
   let stopped = false;
+  let told = false;
+  const tell = (halted: boolean) => {
+    if (told === halted) return;
+    told = halted;
+    options.onHalted?.(halted);
+  };
   const halt = (cause: unknown) => {
     for (const body of queue) if (!afterHalt(body) && !movement(body)) onDrop("queue_halted");
     queue = queue.filter(afterHalt);
     if (stopped) return;
     stopped = true;
     onError(cause);
-    options.onHalted?.(true);
+    tell(true);
   };
   const resume = () => {
-    if (!stopped) return;
     stopped = false;
-    options.onHalted?.(false);
+    tell(false);
   };
   const next = (): Body[] => {
     const taken = [queue.shift()!];
@@ -117,6 +125,7 @@ export function createLiveInputQueue(send: (body: Body, requestId: number) => Pr
     active = (async () => {
       while (current === generation && queue.length) {
         const taken = next();
+        const unanswered = batchable(taken[0]!) ? setTimeout(() => { if (current === generation) tell(true); }, UNANSWERED_MS) : undefined;
         try {
           await deliver(taken.length === 1 ? taken[0]! : { type: "input_batch", events: taken }, current);
           if (current === generation) resume();
@@ -126,7 +135,7 @@ export function createLiveInputQueue(send: (body: Body, requestId: number) => Pr
           if (taken.length > 1) queue.unshift(...taken.slice(1).filter(releases));
           onDrop("send_failed");
           halt(cause);
-        }
+        } finally { clearTimeout(unanswered); }
       }
     })().finally(() => { active = null; run(); });
   };

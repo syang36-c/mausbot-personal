@@ -886,6 +886,64 @@ describe("authenticated browser viewer relay", () => {
       expect(tools.cdp.close).toHaveBeenCalledOnce();
     });
 
+    describe("a Chrome attached by its address", () => {
+      const tabs = (target: string) => ({ type: "tabs", tabs: [{ tabId: "t1", targetId: target, title: "Page", url: "https://example.com/", active: true }] });
+      async function attached(tools: ReturnType<typeof devTools>) {
+        live = new BrowserLive({ runtime, devTools: { url: tools.url, connect: tools.connect } });
+        const res = new ResponseFixture();
+        await live.open({ botId: "bot-a", session: "shared", owner: "admin-a", isCurrent: () => true, res: res as unknown as ServerResponse,
+          spec: { command: "/trusted/agent-browser", env: { AGENT_BROWSER_SESSION: "shared", AGENT_BROWSER_CDP: URL } } });
+        const socket = SocketFixture.instances.at(-1)!;
+        const attach = (sessionId: string, targetId: string) => tools.emit("Target.attachedToTarget", { sessionId, targetInfo: { type: "page", targetId } });
+        const measured = (sessionId: string, width: number, height: number) => tools.emit("Page.screencastFrame", { data: "", metadata: { deviceWidth: width, deviceHeight: height }, sessionId: 1 }, sessionId);
+        return { res, socket, attach, measured, action: (body: unknown) => live.action({ viewerId: res.id, botId: "bot-a", owner: "admin-a", body }) };
+      }
+      const sizes = (res: ResponseFixture) => res.events("frame").map(({ metadata }) => [metadata.deviceWidth, metadata.deviceHeight]);
+
+      it("attaches to the tab the view shows and no other, and keeps it drawing and taking input behind other tabs", async () => {
+        const tools = devTools();
+        const { socket, attach, res } = await attached(tools);
+        socket.receive(tabs("TARGET-1"));
+        attach("page-1", "TARGET-1");
+        expect(tools.sent.filter((call) => call.method.startsWith("Target."))).toEqual([{ method: "Target.attachToTarget", params: { targetId: "TARGET-1", flatten: true }, sessionId: undefined }]);
+        expect(tools.sent).toContainEqual({ method: "Emulation.setFocusEmulationEnabled", params: { enabled: true }, sessionId: "page-1" });
+        socket.receive(tabs("TARGET-1"));
+        socket.receive(tabs("TARGET-2"));
+        attach("page-2", "TARGET-2");
+        expect(tools.sent.filter((call) => call.method.startsWith("Target.")).slice(1)).toEqual([
+          { method: "Target.detachFromTarget", params: { sessionId: "page-1" }, sessionId: undefined },
+          { method: "Target.attachToTarget", params: { targetId: "TARGET-2", flatten: true }, sessionId: undefined },
+        ]);
+        res.destroy();
+        expect(tools.cdp.close).toHaveBeenCalledOnce();
+      });
+
+      it("gives frames the page's own size, not the one the engine assumes, from the first frame and after a resize", async () => {
+        const tools = devTools();
+        const { res, socket, attach, measured } = await attached(tools);
+        socket.receive(tabs("TARGET-1"));
+        socket.receive(frame);
+        attach("page-1", "TARGET-1");
+        expect(sizes(res)).toEqual([]);
+        measured("page-1", 780, 437);
+        expect(sizes(res)).toEqual([[780, 437]]);
+        expect(tools.sent.at(-1)).toMatchObject({ method: "Page.stopScreencast", sessionId: "page-1" });
+        tools.emit("Page.frameResized", {}, "page-1");
+        expect(tools.sent.at(-1)).toMatchObject({ method: "Page.startScreencast", sessionId: "page-1" });
+        measured("page-1", 900, 600);
+        socket.receive({ ...frame, seq: 2 });
+        expect(sizes(res)).toEqual([[780, 437], [900, 600], [900, 600]]);
+      });
+
+      it("shows the frames as the engine sends them when the tab cannot be attached", async () => {
+        const tools = devTools((method) => { if (method === "Target.attachToTarget") throw new Error("No target with given id found"); return {}; });
+        const { res, socket } = await attached(tools);
+        socket.receive(tabs("TARGET-1"));
+        socket.receive(frame);
+        await vi.waitFor(() => expect(sizes(res)).toEqual([[1280, 720]]));
+      });
+    });
+
     /** A view of a page its DevTools client is attached to, shown as the active tab. */
     async function attachedView(tools: ReturnType<typeof devTools>, drawsSelects = true) {
       live = new BrowserLive({ runtime, devTools: { url: tools.url, connect: tools.connect } });

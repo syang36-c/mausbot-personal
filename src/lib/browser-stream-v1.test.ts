@@ -220,6 +220,32 @@ describe("the v1 live client", () => {
     expect(client.transport.stopped()).toBe(false);
   });
 
+  it("says so while the browser leaves input unanswered, not only once it gave up, and stops saying so when it answers", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, post, handlers, source } = open();
+      const halted = () => vi.mocked(handlers.onMessage!).mock.calls.map(([message]) => message).filter((message) => message.type === "inputHalted").map((message) => message.halted);
+      source.emit("ready", { viewerId: "v1" });
+      const slow = deferred();
+      post.mockImplementationOnce(() => slow.promise);
+      client.transport.send({ type: "mouse", action: "move", x: 4, y: 5, button: "none", buttons: 0, clickCount: 0, modifiers: 0 });
+      client.transport.send({ type: "mouse", action: "down", x: 4, y: 5, button: "left", buttons: 1, clickCount: 1, modifiers: 0 });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(halted()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(halted()).toEqual([true]);
+      slow.resolve();
+      await client.transport.settle();
+      expect(halted()).toEqual([true, false]);
+      const loading = deferred();
+      post.mockImplementationOnce(() => loading.promise);
+      client.transport.send({ type: "navigate", url: "https://slow.test/" });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(halted()).toEqual([true, false]);
+      loading.resolve();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("takes control with a POST, then sends input in order while it controls", async () => {
     const { client, post, handlers, source } = open();
     source.emit("ready", { viewerId: "v1" });

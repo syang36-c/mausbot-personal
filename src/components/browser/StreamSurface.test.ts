@@ -516,6 +516,21 @@ describe("a press before the view can place it", () => {
     ]);
   });
 
+  it("says a click did not reach the page when no picture comes to place it on", async () => {
+    const { input, canvas, events } = await mount();
+    await act(async () => { events().onConnectedChange(true); events().onControl?.(control("you")); });
+    vi.useFakeTimers();
+    try {
+      await pointer(canvas, "pointerdown", 400, 250);
+      await pointer(canvas, "pointerup", 400, 250);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_900); });
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(host.querySelector('[role="alert"]')?.textContent).toBe("Your clicks and typing are not reaching the page.");
+      expect(input).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("keeps a button still held down, so its release later is sent where it is let go", async () => {
     const { input, canvas, events } = await mount();
     await pointer(canvas, "pointerdown", 400, 250);

@@ -199,6 +199,8 @@ interface Viewer extends OpenOptions {
   unacked: Map<number, number>;
   hiddenFrame?: ObjectValue;
   pendingFrame?: ObjectValue;
+  /** The newest frame of an attached Chrome's page, sent once its size is measured and again when that changes. */
+  lastFrame?: ObjectValue;
   pendingActions: number;
   /** Raw keys down in the page, by code (or key) to the key name a key-up needs. */
   pressedKeys: Map<string, string>;
@@ -337,6 +339,14 @@ export class BrowserLive {
     try { this.release(viewer); } catch { this.close(viewer); }
   }
 
+  /** The engine's frame, under the page's measured size where the view follows its tab. */
+  private measuredFrame(viewer: Viewer, frame: ObjectValue): void {
+    const page = this.dialogs.get(viewer.session)?.watch.page ?? null;
+    viewer.lastFrame = page ? frame : undefined;
+    if (page === "measuring") return;
+    this.frame(viewer, page ? { ...frame, metadata: { ...object(frame.metadata), deviceWidth: page.width, deviceHeight: page.height } } : frame);
+  }
+
   /** Lets upstream send its next frame while the view has room for it. */
   private release(viewer: Viewer): void {
     if (viewer.frameSeq === undefined || viewer.unacked.size >= FRAME_WINDOW) return;
@@ -372,7 +382,7 @@ export class BrowserLive {
     if (viewer.requested) this.fit(viewer.session);
     viewer.stopHeartbeat?.(); viewer.stopHeartbeat = undefined; clearTimeout(viewer.drainTimer);
     viewer.socket?.close();
-    viewer.hiddenFrame = undefined; viewer.pendingFrame = undefined; viewer.unacked.clear();
+    viewer.hiddenFrame = undefined; viewer.pendingFrame = undefined; viewer.lastFrame = undefined; viewer.unacked.clear();
     this.unwatchDialogs(viewer);
     if (!viewer.restarting) this.leave(viewer, dropped);
     if (endResponse && !viewer.res.writableEnded && !viewer.res.destroyed) {
@@ -693,7 +703,9 @@ export class BrowserLive {
   }
 
   private async watchDialogs(viewer: Viewer): Promise<void> {
-    if (!this.devTools || !viewer.port || attachesToChrome(viewer.spec.env ?? {})) return;
+    const env = viewer.spec.env ?? {};
+    // Security: a Chrome found by itself is the person's own, which asks them about every new connection.
+    if (!this.devTools || !viewer.port || env.AGENT_BROWSER_AUTO_CONNECT) return;
     const devTools = this.devTools;
     const port = viewer.port;
     const join = () => {
@@ -706,7 +718,8 @@ export class BrowserLive {
     const url = localDevToolsUrl(await devTools.url(port).catch(() => null));
     if (join() || !url || !this.current(viewer)) return;
     const session = viewer.session;
-    const watch = new DialogWatch(() => this.control(session));
+    const measured = () => { for (const view of this.viewers.values()) if (view.session === session && view.lastFrame) this.measuredFrame(view, view.lastFrame); };
+    const watch = new DialogWatch(() => this.control(session), attachesToChrome(env) ? measured : undefined);
     this.dialogs.set(session, { watch, views: new Set([viewer.id]) });
     await watch.start(url, devTools.connect).catch(() => watch.close());
   }
@@ -781,12 +794,15 @@ export class BrowserLive {
         try { raw = object(JSON.parse(event.data)); message = normalizeBrowserLiveMessage(raw); } catch { this.close(viewer); return; }
         this.progress.answered(viewer.session);
         const target = activeTargetOf(raw);
-        if (target !== undefined) viewer.target = target;
+        if (target !== undefined) {
+          viewer.target = target;
+          this.dialogs.get(viewer.session)?.watch.follow(target);
+        }
         if (message?.type === "tabs") viewer.tabIds = (message.tabs as Array<{ tabId: string }>).map((tab) => tab.tabId);
         if (!message) { if (raw?.type === "frame") this.close(viewer); return; }
         const heldBy = this.runtime.heldBy(viewer.session);
         if (heldBy && heldBy !== viewer.person && ["tabs", "url"].includes(String(message.type))) return;
-        if (message.type === "frame") this.frame(viewer, message);
+        if (message.type === "frame") this.measuredFrame(viewer, message);
         else this.send(viewer, message);
       });
       socket.addEventListener("error", () => { if (!viewer.restarting) { this.send(viewer, { type: "error", retryable: true, message: "The browser stream disconnected." }); this.close(viewer); } });

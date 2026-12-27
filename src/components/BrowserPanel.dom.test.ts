@@ -16,7 +16,7 @@ vi.mock("@/lib/browser-pip", () => ({
   supportsBrowserPictureInPicture: () => false,
   useBrowserPictureInPicture: () => "",
 }));
-const surface = vi.hoisted(() => ({ props: null as null | { onMessage?: (message: Record<string, unknown>) => void; onConnectedChange?: (connected: boolean) => void } }));
+const surface = vi.hoisted(() => ({ props: null as null | { onMessage?: (message: Record<string, unknown>) => void; onConnectedChange?: (connected: boolean) => void; onControl?: (control: unknown) => void } }));
 vi.mock("./browser/StreamSurface", () => ({ StreamSurface: (props: { label: string; onMessage?: (message: Record<string, unknown>) => void; onConnectedChange?: (connected: boolean) => void }) => { surface.props = props; return createElement("div", { "data-stub-surface": props.label }); } }));
 vi.mock("./BrowserProfilesManager", () => ({ BrowserProfilesManager: () => null }));
 vi.mock("./browser/PasskeyNotice", () => ({ PasskeyNotice: () => null }));
@@ -193,5 +193,12 @@ describe("input that does not reach the page", () => {
     click(reconnect === undefined ? null : [...status()!.querySelectorAll("button")].find((button) => button.textContent === "Reconnect")!);
     await settle();
     expect(status()).toBeNull();
+  });
+
+  it("leaves the status line out while the page's own question holds the input", async () => {
+    flushSync(() => surface.props?.onConnectedChange?.(true));
+    flushSync(() => surface.props?.onControl?.({ canOperate: true, controller: "you", generation: 1, dialog: { type: "confirm", message: "Leave?", defaultValue: "" } }));
+    flushSync(() => surface.props?.onMessage?.({ type: "inputHalted", halted: true }));
+    expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 });
