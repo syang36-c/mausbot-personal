@@ -253,13 +253,13 @@ function summarizeStepText(text: string | undefined, fallback: string): string {
   return firstLine.length > 160 ? `${firstLine.slice(0, 157)}...` : firstLine;
 }
 
-export interface AgyTranscript { steps: ExternalAgentStep[]; tokensUsed?: number; model?: string }
+export interface AgyTranscript { steps: ExternalAgentStep[]; tokensUsed?: number; model?: string; effort?: string }
 
 export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTranscript>): AgyTranscript {
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
   let totalTokens = previous?.value.tokensUsed ?? 0;
   let hasTokens = previous?.value.tokensUsed !== undefined;
-  let model = previous?.value.model;
+  let model = previous?.value.model, effort = previous?.value.effort;
 
   for (const row of jsonlRows(raw, previous)) {
     const entry = row.entry as RawTranscriptLine;
@@ -269,7 +269,7 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
       hasTokens = true;
     }
 
-    if (typeof entry.model === "string" && entry.model) model = shortModelName(entry.model);
+    if (typeof entry.model === "string" && entry.model) { model = shortModelName(entry.model); effort = /-(low|medium|high|xhigh|max)$/.exec(entry.model)?.[1]; }
 
     const stepIndex = typeof entry.step_index === "number" ? entry.step_index : row.line;
     const toolCalls: ExternalAgentToolCall[] = [];
@@ -336,7 +336,7 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
     });
   }
 
-  return { steps, ...(hasTokens ? { tokensUsed: totalTokens } : {}), ...(model ? { model } : {}) };
+  return { steps, ...(hasTokens ? { tokensUsed: totalTokens } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 
 /** Antigravity 1.6 records nothing of a turn stopped before its first step; only its screen says so, under the message. */

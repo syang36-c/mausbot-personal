@@ -9,17 +9,24 @@ const REDRAW_READS = 20;
 const OPENS_PICKER = "/model";
 const MOST_EFFORTS = 8;
 
-/** Claude Code 2.1's `/model` picker as its screen shows it, or null while it is closed. */
-function bestEffortPicker(screen: string): { rows: string[]; at: number; effort?: string } | null {
-  if (!/\bSelect model\b/.test(screen) || !/\bs to use this session only\b/.test(screen)) return null;
-  const rows = [...screen.slice(screen.lastIndexOf("Select model")).matchAll(/^\s*(❯)?\s*\d+\.\s+(.+)$/gm)];
-  const effort = /(\S+) effort\b.*←\/→/.exec(screen)?.[1]?.toLowerCase();
-  return { rows: rows.map((row) => row[2]!), at: rows.findIndex((row) => row[1]), ...(effort ? { effort } : {}) };
+const MORE = "More models";
+
+/** Claude Code 2.1's `/model` picker as its screen shows it, or null while it is closed. A row is a model's name and a few words on
+ * it; an account may list "Opus" and name the version in the words. Older models are folded away under one row. */
+function bestEffortPicker(screen: string): { rows: string[]; at: number; folded: boolean; effort?: string } | null {
+  const list = screen.slice(screen.lastIndexOf("Select model"));
+  if (!list.startsWith("Select model") || !/↑\/↓ to navigate\b.*\besc to cancel\b/.test(list)) return null;
+  const rows = [...list.matchAll(/^\s*(❯)?\s*(?:\d+\.|([▸▾]))\s+(\S.*)$/gm)];
+  const effort = /(\S+) effort\b.*←\/→/.exec(list)?.[1]?.toLowerCase();
+  return {
+    rows: rows.map(([, , , text]) => { const [name = "", words = ""] = text!.replace(" ✔", "").split(/\s{2,}/); return /\d/.test(name) ? name : words.includes(" · ") && !name.startsWith("Default") ? words.split(" · ")[0]! : name; }),
+    at: rows.findIndex(([, here]) => here), folded: rows.some(([, , fold]) => fold === "▸"), ...(effort ? { effort } : {}),
+  };
 }
 
 /** Claude Code's `/model NAME` and Enter in its picker make the model the default of every new session; `s` there does not.
  * So the picker is worked key by key, each step read off the screen: a sent `/model` can get an Enter too many. */
-async function switchClaude(herdr: HerdrClient, id: string, { model, effort }: TerminalModelChoice): Promise<void> {
+async function switchClaude(herdr: HerdrClient, id: string, { model, effort }: TerminalModelChoice): Promise<string | undefined> {
   const screen = async () => (await herdr.getDetail(id, { lines: 0 }))?.screenText ?? "";
   const press = (...keys: string[]) => herdr.sendKeys(id, keys);
   const until = async <T>(read: (screen: string) => T | null | undefined | false): Promise<T | undefined> => {
@@ -45,10 +52,18 @@ async function switchClaude(herdr: HerdrClient, id: string, { model, effort }: T
   };
   if (model) {
     const name = shortModelName(model);
-    const row = picker.rows.findIndex((text) => !text.startsWith("Default") && text.includes(`${name} ·`));
-    if (row < 0 || picker.at < 0) throw await leave(`Claude Code 的选单里没有 ${name}，没有换。`);
-    if (row !== picker.at) await press(...Array<string>(Math.abs(row - picker.at)).fill(row > picker.at ? "Down" : "Up"));
-    if (!await until((text) => bestEffortPicker(text)?.at === row)) throw await leave("没能选中这个模型，没有换。");
+    const goTo = async (wanted: string) => {
+      const now = bestEffortPicker(await screen()), row = now?.rows.indexOf(wanted) ?? -1;
+      if (!now || row < 0 || now.at < 0) throw await leave(`Claude Code 的选单里没有 ${name}，没有换。`);
+      if (row !== now.at) await press(...Array<string>(Math.abs(row - now.at)).fill(row > now.at ? "Down" : "Up"));
+      if (!await until((text) => bestEffortPicker(text)?.at === row)) throw await leave("没能选中这个模型，没有换。");
+    };
+    if (!picker.rows.includes(name) && picker.folded) {
+      await goTo(MORE);
+      await press("Enter");
+      await until((text) => bestEffortPicker(text)?.folded === false);
+    }
+    await goTo(name);
   }
   for (let tries = 0; effort; tries++) {
     const now = bestEffortPicker(await screen())?.effort;
@@ -57,8 +72,10 @@ async function switchClaude(herdr: HerdrClient, id: string, { model, effort }: T
     await press("Right");
     await until((text) => bestEffortPicker(text)?.effort !== now);
   }
+  const level = bestEffortPicker(await screen())?.effort;
   await press("s");
   if (!await until((text) => !bestEffortPicker(text))) throw await leave("Claude Code 没有接受这个选择，没有换。");
+  return level;
 }
 
 /** Changes what a terminal's AI runs on from its next message. Codex and Claude Code keep it to this session; Antigravity
@@ -67,14 +84,15 @@ export async function switchModel(herdr: HerdrClient, id: string, { model, effor
   const agent = herdr.getAgent(id);
   if (agent?.attention === "blocked") throw conflict("它正停下来等你回答，先回答它再换模型。");
   if (agent?.attention !== "idle" && agent?.attention !== "done") throw conflict("它正在忙，等它停下来再换模型。");
-  if (agent.program === "claude") await switchClaude(herdr, id, { model, effort });
+  let level = effort;
+  if (agent.program === "claude") level = await switchClaude(herdr, id, { model, effort });
   else if (agent.program === "codex") await herdr.send(id, { text: ["/model", model, effort && `--reasoning=${effort}`].filter(Boolean).join(" ") });
   else if (agent.program === "antigravity") {
     if (model) await herdr.send(id, { text: `/model ${model}` });
     if (effort) await herdr.send(id, { text: `/effort ${effort}` });
   } else throw conflict("这个终端换不了模型。");
   const turn = agent.turn ?? 0, before = agent.chosenModel && turn <= agent.chosenModel.turn ? agent.chosenModel : undefined;
-  await herdr.labelAgent(id, { labels: { "herdr.model": modelLabel({ model: model ?? before?.model, effort: effort ?? (model ? undefined : before?.effort) }, turn) } });
+  await herdr.labelAgent(id, { labels: { "herdr.model": modelLabel({ model: model ?? before?.model, effort: level ?? (model ? undefined : before?.effort) }, turn) } });
 }
 
 /** `herdr.model`: the model, the thinking level and the turn they were picked at; `-` for a part left to the engine. */

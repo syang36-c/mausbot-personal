@@ -27,8 +27,10 @@ export function claudeLocalStep(content: string): { role: "user" | "assistant"; 
 }
 
 /** The model a `/model` answer says it switched to. */
-export const claudeSwitchedModel = (content: string): string | undefined =>
-  /^<local-command-stdout>Set model to `([^`]+?)(?: \(default\))?`/.exec(content)?.[1];
+export const claudeSwitchedModel = (content: string): { model: string; effort?: string } | undefined => {
+  const [, model, effort] = /^<local-command-stdout>Set model to `([^`]+?)(?: \(default\))?`(?:.*? with `?(\w+)`? effort)?/.exec(content) ?? [];
+  return model ? { model, ...(effort ? { effort: effort.toLowerCase() } : {}) } : undefined;
+};
 
 /** Codex 0.180 records its own instructions to the model as the person's messages, and names what each is made of. */
 export function codexAdded(payload: Record<string, unknown>): boolean {

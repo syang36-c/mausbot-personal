@@ -308,7 +308,7 @@ export function SpawnExternalAgentDialog({
             </label>
           </div>
 
-          {(COORDINATOR_ENGINES as readonly string[]).includes(spawnChoice) && <ModelFields machine={spawnMachine} program={spawnChoice} value={spawnModel} unset={t("model.effort.default")} onChange={setSpawnModel} />}
+          {(COORDINATOR_ENGINES as readonly string[]).includes(spawnChoice) && <ModelFields machine={spawnMachine} program={spawnChoice} value={spawnModel} onChange={setSpawnModel} />}
 
           <div>
             <button

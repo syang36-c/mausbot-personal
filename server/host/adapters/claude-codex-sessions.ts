@@ -38,7 +38,7 @@ const DEFAULT_STALE_SESSION_MS = 90_000;
 export interface TerminalCorrelationInput { machine: ExternalAgentMachine; program: "claude" | "codex"; sessionId: string; cwd?: string; startedAt?: number; steps?: boolean; quick?: boolean; ended?: boolean; }
 export interface TerminalCorrelationMatch {
   program: "claude" | "codex"; sessionId: string; cwd?: string;
-  costUsd?: number; tokensUsed?: number; model?: string; contextLeft?: number; steps: ExternalAgentStep[]; subagents?: ExternalSubagent[];
+  costUsd?: number; tokensUsed?: number; model?: string; effort?: string; contextLeft?: number; steps: ExternalAgentStep[]; subagents?: ExternalSubagent[];
   recentOnly?: true; stepsUnread?: true;
   /** The last thing said by either side. */
   newest?: ExternalAgentStep;
@@ -61,7 +61,7 @@ export interface ListStandaloneOptions {
 export interface ClaudeStepsResult {
   steps: ExternalAgentStep[]; costUsd?: number; tokensUsed?: number; cwd?: string; mtimeMs?: number; subagentEvents?: SubagentEvent[];
   /** The last model named, and the tokens the last answer read; none after a compaction. */
-  model?: string; contextUsed?: number;
+  model?: string; effort?: string; contextUsed?: number;
   recentOnly?: true; stepsUnread?: true;
 }
 
@@ -260,7 +260,7 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
   const metrics = { ...(previous?.value.costUsd !== undefined ? { costUsd: previous.value.costUsd } : {}), ...(previous?.value.tokensUsed !== undefined ? { tokensUsed: previous.value.tokensUsed } : {}), ...parseClaudeCostMetrics(raw) };
   const subagentEvents: SubagentEvent[] = [...(previous?.value.subagentEvents ?? [])];
-  let { cwd, model, contextUsed } = previous?.value ?? {} as Partial<ClaudeStepsResult>;
+  let { cwd, model, effort, contextUsed } = previous?.value ?? {} as Partial<ClaudeStepsResult>;
 
   for (const { entry, offset } of jsonlRows(raw, previous)) {
     let stepIndex = offset;
@@ -271,12 +271,13 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
     const answer = entry.type === "assistant" && entry.isSidechain !== true ? entry.message as { model?: unknown; stop_reason?: unknown; usage?: Record<string, unknown> } | undefined : undefined;
     if (typeof answer?.model === "string" && answer.model !== "<synthetic>") {
       model = shortModelName(answer.model);
+      if (typeof entry.effort === "string") effort = entry.effort;
       contextUsed = contextOf(answer.usage);
     }
     const local = claudeLocalContent(entry);
     const localStep = local && claudeLocalStep(local);
     const switched = local && claudeSwitchedModel(local);
-    if (switched) model = shortModelName(switched);
+    if (switched) { model = shortModelName(switched.model); effort = switched.effort; }
     if (localStep) steps.push({ index: stepIndex++, ...localStep, summary: summarizeLine(localStep.content, ""), ...(typeof entry.timestamp === "string" ? { timestamp: entry.timestamp } : {}) });
     // What the person sends while Claude works is recorded only as this attachment.
     const queued = entry.type === "attachment" ? entry.attachment as { type?: unknown; commandMode?: unknown; isMeta?: unknown; prompt?: unknown } | undefined : undefined;
@@ -338,7 +339,7 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
   }
   return {
     steps, ...metrics, ...(cwd ? { cwd } : {}), ...(subagentEvents.length ? { subagentEvents } : {}),
-    ...(model ? { model } : {}), ...(contextUsed !== undefined ? { contextUsed } : {}),
+    ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(contextUsed !== undefined ? { contextUsed } : {}),
   };
 }
 
@@ -395,7 +396,7 @@ function codexContextLeft(info: { last_token_usage?: { total_tokens?: unknown };
 
 export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexRollout>): CodexRollout {
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
-  let { tokensUsed, cwd, model, contextLeft } = previous?.value ?? {} as Partial<CodexRollout>;
+  let { tokensUsed, cwd, model, effort, contextLeft } = previous?.value ?? {} as Partial<CodexRollout>;
   let stepIndex = steps.length;
 
   for (const { entry, offset } of jsonlRows(raw, previous)) {
@@ -410,9 +411,13 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
       if (payload.info) contextLeft = codexContextLeft(payload.info);
       continue;
     }
-    const named = entry.type === "turn_context" ? payload.model
-      : payload.type === "thread_settings_applied" ? (payload.thread_settings as { model?: unknown } | undefined)?.model : undefined;
-    if (typeof named === "string" && named) model = shortModelName(named);
+    const settings = payload.type === "thread_settings_applied" ? payload.thread_settings as { model?: unknown; reasoning_effort?: unknown } | undefined : undefined;
+    const named = entry.type === "turn_context" ? payload.model : settings?.model;
+    if (typeof named === "string" && named) {
+      model = shortModelName(named);
+      const level = settings ? settings.reasoning_effort : payload.effort;
+      effort = typeof level === "string" ? level : undefined;
+    }
     if (payload.type === "turn_aborted" && payload.reason === "interrupted") steps.push({ index: stepIndex++, ...STOPPED, timestamp });
     if (entry.type !== "response_item") continue;
     const pType = typeof payload.type === "string" ? payload.type : "";
@@ -437,11 +442,11 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
   }
   return {
     steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(cwd ? { cwd } : {}),
-    ...(model ? { model } : {}), ...(contextLeft !== undefined ? { contextLeft } : {}),
+    ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(contextLeft !== undefined ? { contextLeft } : {}),
   };
 }
 
-interface CodexRollout { steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string; model?: string; contextLeft?: number }
+interface CodexRollout { steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string; model?: string; effort?: string; contextLeft?: number }
 
 export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps = {}): ClaudeCodexSessionsAdapter {
   const platform = deps.platform ?? process.platform;

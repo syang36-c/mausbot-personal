@@ -3,7 +3,7 @@ import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleAlert, Ci
 import { AskChoices, AskError, AskReply } from "@/components/AskCard";
 import { AgentBrandIcon, agentBrandLabel, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { CoordinatorRules } from "@/components/herdr/CoordinatorRules";
-import { ModelDialog } from "@/components/herdr/ModelDialog";
+import { ModelButton, ModelMenu, ModelNote, useModelSwitch, type ModelInUse } from "@/components/herdr/ModelMenu";
 import type { SidebarMenuItem } from "@/components/SidebarPopoverMenu";
 import { StatusMark } from "@/components/StatusMark";
 import { usePointerUse } from "@/hooks/use-pointer-use";
@@ -18,7 +18,7 @@ import {
 import { t } from "@/lib/i18n";
 import { inTurn, updateTerminalComposer } from "@/lib/terminal-composer";
 import { useCoordinatorPlan } from "@/lib/use-coordinator-plan";
-import { api, ApiError } from "@/state/api";
+import { ApiError } from "@/state/api";
 import { externalAgentMachineName, isCoordinatorDown, type ExternalAgentRecord, type ExternalAgentStep } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
@@ -278,8 +278,8 @@ function Overview({ plan, rows, onToggleSaid, ...actions }: { plan: CoordinatorP
 }
 
 /** A space's coordinator: the conversation with it, beside its task list and the terminals it started. */
-export function CoordinatorPage({ agent, model, space, steps, drag, controls, nameField, onSendMessage, children }: {
-  agent: ExternalAgentRecord; /** What its session file last names. */ model?: string; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: (lead: SidebarMenuItem[]) => ReactNode; /** Stands in for its name while that is changed. */ nameField?: ReactNode;
+export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, nameField, onSendMessage, children }: {
+  agent: ExternalAgentRecord; /** What its session file last names. */ runsOn: ModelInUse; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: (lead: SidebarMenuItem[]) => ReactNode; /** Stands in for its name while that is changed. */ nameField?: ReactNode;
   onSendMessage: (text: string) => Promise<void> | void; children: ReactNode;
 }) {
   const { agents, spaces, herdrConnected, loading, loadFailed } = useExternalAgentsStore();
@@ -289,8 +289,10 @@ export function CoordinatorPage({ agent, model, space, steps, drag, controls, na
   const [open, setOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
-  const chosen = agent.chosenModel;
-  const modelName = (chosen && (agent.turn ?? 0) <= chosen.turn ? chosen.name : undefined) ?? model ?? chosen?.name ?? t("externalAgents.model.default");
+  const model = useModelSwitch(agent, runsOn);
+  const modelName = model.now.name ?? t("externalAgents.model.default");
+  const modelButton = useRef<HTMLButtonElement>(null), header = useRef<HTMLElement>(null);
+  const anchors = { button: modelButton, header };
   const [saidShown, setSaidShown] = useState(() => { try { return localStorage.getItem(SAID_SHOWN_KEY) === "1"; } catch { return false; } });
   const toggleSaid = () => {
     setSaidShown(!saidShown);
@@ -336,7 +338,7 @@ export function CoordinatorPage({ agent, model, space, steps, drag, controls, na
   return (
     <div data-coordinator-page="" className="flex min-h-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header {...drag} className="flex h-12 shrink-0 select-none items-center justify-between gap-3 border-b border-hairline px-4 @container @[860px]:h-14">
+        <header ref={header} {...drag} className="flex h-12 shrink-0 select-none items-center justify-between gap-3 border-b border-hairline px-4 @container @[860px]:h-14">
           <div className="flex min-w-0 items-center gap-3">
             {home && <SpaceBadge name={home.name} color={home.color} size="md" className="size-7 text-[14px]" />}
             <div className="min-w-0">
@@ -351,20 +353,17 @@ export function CoordinatorPage({ agent, model, space, steps, drag, controls, na
               <ScrollText size={14} aria-hidden="true" />
               {t("externalAgents.coordinator.rules")}
             </button>
-            {!isCoordinatorDown(agent) && <button type="button" aria-haspopup="dialog" aria-label={`${t("model.simple.model")} · ${modelName}`} onClick={() => setModelOpen(true)} className="ui-button ui-button-sm max-w-24 shrink-0 gap-1 touch:h-11! @max-[448px]:hidden! @[608px]:max-w-40">
-              <span dir="auto" className="truncate">{modelName}</span>
-              <ChevronDown size={12} aria-hidden="true" className="shrink-0 text-ink-tertiary" />
-            </button>}
+            {!isCoordinatorDown(agent) && <ModelButton ref={modelButton} name={modelName} switching={model.switching} open={modelOpen} onToggle={() => { model.forget(); setModelOpen(!modelOpen); }}
+              className="max-w-24 shrink-0 touch:h-11! @max-[448px]:hidden! @[608px]:max-w-40" />}
           </div>
           {controls([
             { key: "rules", label: t("externalAgents.coordinator.rules"), icon: <ScrollText aria-hidden="true" />, onSelect: () => setRulesOpen(true) },
-            ...(isCoordinatorDown(agent) ? [] : [{ key: "model", label: t("model.simple.model"), subtitle: modelName, icon: <Cpu aria-hidden="true" />, onSelect: () => setModelOpen(true) }]),
+            ...(isCoordinatorDown(agent) ? [] : [{ key: "model", label: t("model.simple.model"), subtitle: modelName, icon: <Cpu aria-hidden="true" />, onSelect: () => { model.forget(); setModelOpen(true); } }]),
           ])}
         </header>
 
-        {modelOpen && <ModelDialog changing machine={externalAgentMachineName(agent)} program={agent.program} title={t("externalAgents.model.title")} onClose={() => setModelOpen(false)}
-          note={t(agent.program === "antigravity" ? "externalAgents.model.noteAgy" : "externalAgents.model.note")}
-          onPick={async (choice) => { await api(`/api/external-agents/${encodeURIComponent(agent.id)}/model`, { method: "POST", body: JSON.stringify(choice) }); }} />}
+        {modelOpen && <ModelMenu {...anchors} agent={agent} now={model.now} switching={model.switching} onPick={(choice, name) => void model.change(choice, name)} onClose={() => setModelOpen(false)} />}
+        {!modelOpen && (model.failed || (model.switching && !modelButton.current?.offsetWidth)) && <ModelNote key={model.failed ?? ""} {...anchors} failed={Boolean(model.failed)} onClose={model.forget}>{model.failed ?? t("externalAgents.model.switching", { name: modelName })}</ModelNote>}
         {rulesOpen && <CoordinatorRules machine={externalAgentMachineName(agent)} onTell={tell} onClose={() => setRulesOpen(false)} />}
         {started && <div ref={stripRef} {...pointerUse} className="relative shrink-0 border-b border-hairline @[860px]:hidden">
           <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)}

@@ -33,7 +33,7 @@ import {
   type ExternalAgentSendRequest,
   type ExternalAgentSendResult,
   type ExternalAgentsListResponse,
-  type TerminalModel,
+  type TerminalModels,
   type TerminalModelChoice,
   type AgySwarmSnapshot,
   type ExternalAgentSpawnRequest,
@@ -102,7 +102,7 @@ export interface ExternalAgentsRouteHost {
   readRawFile?(opts: { machine?: string; cwd?: string; path: string }): Promise<HerdrRawFileResponse>;
   writeFileContent?(opts: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   writeCoordinatorRules?(opts: { machine: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
-  listModels?(at: { machine?: string; program: string }): Promise<{ models: TerminalModel[] }>;
+  listModels?(at: { machine?: string; program: string }): Promise<TerminalModels>;
   revealInExplorer?(opts: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext?(opts: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges?(opts: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;

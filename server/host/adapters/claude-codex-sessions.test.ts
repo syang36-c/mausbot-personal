@@ -356,6 +356,20 @@ describe("Claude and Codex JSONL parsers", () => {
     expect(of(switched, answer("claude-opus-5-6", 5), { type: "system", subtype: "compact_boundary" })).toEqual(["Opus 5.6", undefined]);
   });
 
+  it("tells the thinking level a session last answered with, and none after a switch that names none", () => {
+    const claude = (...rows: object[]) => parseClaudeTranscriptJsonl(rows.map((row) => JSON.stringify(row)).join("\n")).effort;
+    const answer = { type: "assistant", effort: "high", message: { model: "claude-opus-5-6", content: [] } };
+    const switched = (words: string) => ({ type: "user", rowSource: "local", message: { content: `<local-command-stdout>Set model to \`Sonnet 5.6\` for this session only${words}</local-command-stdout>` } });
+    expect(claude(answer)).toBe("high");
+    expect(claude(answer, { ...answer, effort: "low", isSidechain: true })).toBe("high");
+    expect(claude(answer, switched(""))).toBeUndefined();
+    expect(claude(answer, switched(" with `medium` effort"))).toBe("medium");
+    const codex = (...rows: object[]) => parseCodexRolloutJsonl(rows.map((row) => JSON.stringify(row)).join("\n")).effort;
+    const turn = { type: "turn_context", payload: { model: "gpt-6.3-astra", effort: "high" } };
+    expect(codex(turn)).toBe("high");
+    expect(codex(turn, { type: "event_msg", payload: { type: "thread_settings_applied", thread_settings: { model: "gpt-6-luna", reasoning_effort: "low" } } })).toBe("low");
+  });
+
   it("gives a Claude terminal's context left by the window its settings name, and none without one", async () => {
     const wslClaudeDir = makeTempDir("omb-cc-context-"), cwd = "/repo", sessionId = "5f1c2d3e-0000-4000-8000-000000000002";
     const projDir = join(wslClaudeDir, "projects", claudeProjectSlug(cwd));

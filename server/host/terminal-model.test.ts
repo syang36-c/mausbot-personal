@@ -1,14 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ExternalAgentAttention } from "../../shared/external-agents.ts";
 import type { HerdrClient } from "./herdr-client.ts";
+import { CLAUDE_MODELS } from "./terminal-models.fixture.ts";
 import { switchModel } from "./terminal-model.ts";
 
-const MODELS = [["Default (recommended)", "Use the default model (currently Opus 5.6)"], ["Opus", "Opus 5.6 · For complex work"], ["Fable", "Fable 5.2 · Toughest"], ["Sonnet", "Sonnet 5.6 · Simpler"]];
+const MORE = "More models";
+const listed = (older: boolean) => CLAUDE_MODELS.filter(({ overflow }) => Boolean(overflow) === older).map(({ displayName, description }): [string, string] => [displayName, description]);
+const SHORT: [string, string][] = [["Default (recommended)", "Use the default model (currently Opus 5.6)"], ["Opus", "Opus 5.6 · For complex work"], ["Fable", "Fable 5.2 · Toughest"]];
 const EFFORTS = ["Low", "Medium", "High", "xHigh", "Max"];
 
-/** Claude Code 2.1's box and `/model` picker, as its screen words them. */
-function claude({ draft = "", attention = "idle" as ExternalAgentAttention, opens = true } = {}) {
-  let box = draft, open = false, row = 0, effort = 1, said = "❯ /model\n  ⎿  Kept model as Opus 5.6";
+/** Claude Code 2.1's box and `/model` picker, as its screen words them for a signed-in account; `short` as for an API key. */
+function claude({ draft = "", attention = "idle" as ExternalAgentAttention, opens = true, short = false } = {}) {
+  let more = false;
+  const rows = () => short ? SHORT : [...listed(false), [MORE, ""] as [string, string], ...(more ? listed(true) : [])];
+  const name = ([shown, about]: [string, string]) => shown.startsWith("Default") || short ? /[A-Z]\w+ \d\.\d/.exec(about)![0] : shown;
+  let box = draft, open = false, row = 1, effort = 1, said = "❯ /model\n  ⎿  Kept model as Opus 5.6";
   const before = said;
   const pressed: string[] = [];
   const press = (key: string) => {
@@ -17,18 +23,25 @@ function claude({ draft = "", attention = "idle" as ExternalAgentAttention, open
       if (key === "Backspace") box = box.slice(0, -1);
       else if (key === "Enter") { open = opens && box === "/model"; box = ""; }
       else box += key;
-    } else if (key === "Down") row = Math.min(row + 1, MODELS.length - 1);
-    else if (key === "Up") row = Math.max(row - 1, 0);
+    } else if (key === "Down") row = (row + 1) % rows().length;
+    else if (key === "Up") row = (row + rows().length - 1) % rows().length;
+    else if (rows()[row]![0] === MORE && key !== "Escape") more = key === "Enter" ? !more : more;
     else if (key === "Right") effort = (effort + 1) % EFFORTS.length;
     else if (key === "Escape") open = false;
     else if (key === "s" || key === "Enter") {
       open = false;
-      said = `❯ /model\n  ⎿  Set model to ${MODELS[row]![1]!.split(" · ")[0]} ${key === "s" ? "for this session only" : "and saved as your default for new sessions"} with ${EFFORTS[effort]!.toLowerCase()} effort`;
+      said = `❯ /model\n  ⎿  Set model to ${name(rows()[row]!)} ${key === "s" ? "for this session only" : "and saved as your default for new sessions"} with ${EFFORTS[effort]!.toLowerCase()} effort`;
     }
   };
-  const screen = () => open
-    ? ["  Select model", ...MODELS.map(([name, about], index) => `  ${index === row ? "❯" : " "} ${index + 1}. ${name}${index === 0 ? " ✔" : ""}   ${about}`), `  ● ${EFFORTS[effort]} effort ←/→ to adjust`, "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"].join("\n")
-    : [said, "────", `❯ ${box}`, "────"].join("\n");
+  const screen = () => {
+    if (!open) return [said, "────", `❯ ${box}`, "────"].join("\n");
+    let number = 0;
+    const onMore = rows()[row]![0] === MORE;
+    return ["  Select model", "  Your pick is the default for new sessions. For other models, use --model.", "",
+      ...rows().map(([shown, about], index) => `  ${index === row ? "❯" : " "} ${shown === MORE ? (more ? "▾ " : "▸ ") : `${++number}.`.padEnd(3)} ${`${shown}${index === 1 ? " ✔" : ""}`.padEnd(22)} ${about}`), "",
+      ...(onMore ? [`  ↑/↓ to navigate · enter to ${more ? "collapse" : "expand"} · esc to cancel`]
+        : [`  ● ${EFFORTS[effort]} effort (default) ←/→ to adjust`, "", "  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel"])].join("\n");
+  };
   const agent = { id: "t1", program: "claude", attention, turn: 3 };
   const herdr = {
     getAgent: () => agent, getDetail: vi.fn(async () => ({ agent, screenText: screen() })), send: vi.fn(),
@@ -46,6 +59,18 @@ describe("a terminal's model", () => {
     expect(spies.labelAgent).toHaveBeenCalledWith("t1", { labels: { "herdr.model": "claude-fable-5-2 xhigh 3" } });
   });
 
+  it.each([["claude-opus-4-8", "Opus 4.8"], ["claude-haiku-4-5-20251001", "Haiku 4.5"], ["claude-sonnet-5", "Sonnet 5"], ["claude-opus-5-6", "Opus 5.6"]])("finds %s in Claude Code's picker, folded away or not", async (model, name) => {
+    const { herdr, said } = claude();
+    await switchModel(herdr, "t1", { model });
+    expect(said()).toContain(`Set model to ${name} for this session only`);
+  });
+
+  it("finds a model in the picker of an account that words it another way", async () => {
+    const { herdr, said } = claude({ short: true });
+    await switchModel(herdr, "t1", { model: "claude-fable-5-2" });
+    expect(said()).toContain("Set model to Fable 5.2 for this session only");
+  });
+
   it("keeps naming the model picked before when only the thinking level changes, until a later turn may have changed it", async () => {
     const { herdr, spies, agent } = claude();
     Object.assign(agent, { chosenModel: { model: "claude-fable-5-2", turn: 3 } });
@@ -54,6 +79,12 @@ describe("a terminal's model", () => {
     Object.assign(agent, { turn: 4 });
     await switchModel(herdr, "t1", { effort: "low" });
     expect(spies.labelAgent).toHaveBeenLastCalledWith("t1", { labels: { "herdr.model": "- low 4" } });
+  });
+
+  it("keeps the thinking level Claude Code shows for a model picked alone", async () => {
+    const { herdr, spies } = claude();
+    await switchModel(herdr, "t1", { model: "claude-sonnet-5-6" });
+    expect(spies.labelAgent).toHaveBeenLastCalledWith("t1", { labels: { "herdr.model": expect.stringMatching(/^claude-sonnet-5-6 (low|medium|high|xhigh|max) 3$/) } });
   });
 
   it("leaves Claude Code as it was when it does not offer the model", async () => {

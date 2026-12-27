@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join as winJoin } from "node:path";
 import { posix, win32 } from "node:path";
 
-import { COORDINATOR_RULES, externalAgentMachineName, herdrAddressOfAgentId, isCoordinatorDown, type ExternalAgentRecord, type TerminalModel } from "../../shared/external-agents.ts";
+import { COORDINATOR_RULES, externalAgentMachineName, herdrAddressOfAgentId, isCoordinatorDown, type ExternalAgentRecord, type TerminalModels } from "../../shared/external-agents.ts";
 import {
   collectHerdrLeafPanes, detachHerdrAgentPane, herdrSpaceTerminals, pickHerdrSpaceColor,
   type HerdrCreateSpaceRequest, type HerdrCreateWorktreeRequest, type HerdrCreateWorktreeResult,
@@ -73,7 +73,7 @@ export interface HerdrWorkspaceHost {
   readRawFile(options: { machine?: string; cwd?: string; path: string }): Promise<HerdrRawFileResponse>;
   writeFileContent(options: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   /** Saves the one file coordinators work by, keeping what stood there beside it as `.previous`. */
-  listModels(at: { machine?: string; program: string }): Promise<{ models: TerminalModel[] }>;
+  listModels(at: { machine?: string; program: string }): Promise<TerminalModels>;
   writeCoordinatorRules(options: { machine: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   revealInExplorer(options: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext(options: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
@@ -416,9 +416,9 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     },
 
     /** A program on Windows itself is not asked: its list would come from another install than its terminals run. */
-    async listModels({ machine, program }: { machine?: string; program: string }): Promise<{ models: TerminalModel[] }> {
+    async listModels({ machine, program }: { machine?: string; program: string }): Promise<TerminalModels> {
       const on = machineToOn(machine);
-      return { models: targetMachine(machine) === "win32" ? [] : await modelsOf({ program, ...(on ? { on } : {}) }) };
+      return targetMachine(machine) === "win32" ? { models: [] } : await modelsOf({ program, ...(on ? { on } : {}) });
     },
     async createSpace(request: HerdrCreateSpaceRequest): Promise<HerdrSpace> {
       const machine = targetMachine(request.machine);

@@ -458,8 +458,8 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     if (!/^[a-zA-Z0-9_-]+$/.test(cleanId)) return { steps: [] };
     const transcriptPath = join(rootDir, "brain", cleanId, ".system_generated", "logs", "transcript.jsonl");
     try {
-      const { steps, tokensUsed, model } = await transcripts.read(transcriptPath);
-      return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(model ? { model } : {}) };
+      const { steps, tokensUsed, model, effort } = await transcripts.read(transcriptPath);
+      return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
     } catch { return { steps: [] }; }
   }
 

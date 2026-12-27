@@ -334,8 +334,8 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const readTalk = async (agent: ExternalAgentRecord, { program, id: sessionId, cwd, startedAt, said }: TerminalTalk, how: Pick<TerminalCorrelationInput, "steps" | "quick"> = {}): Promise<Omit<TerminalCorrelationMatch, "program">> => {
     if (said === false) return { sessionId, steps: [] };
     if (program === "antigravity") {
-      const { steps, tokensUsed, model } = await agy.readSteps(sessionId, "wsl-cli");
-      return { sessionId, steps, tokensUsed, model, newest: newestMessage(steps) };
+      const { steps, tokensUsed, model, effort } = await agy.readSteps(sessionId, "wsl-cli");
+      return { sessionId, steps, tokensUsed, model, effort, newest: newestMessage(steps) };
     }
     return await sessions.correlateTerminal({ machine: agent.machine, program, sessionId, cwd: cwd ?? agent.cwd, startedAt, ended: agent.attention === "finished", ...how }).catch(() => null) ?? { sessionId, steps: [] };
   };
@@ -617,7 +617,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     let agent = withAdoptionAndSeen(herdrDetail.agent);
     let steps = herdrDetail.steps;
     let subagents: ExternalAgentDetail["subagents"];
-    let context: Pick<ExternalAgentDetail, "model" | "contextLeft"> = {};
+    let context: Pick<ExternalAgentDetail, "model" | "effort" | "contextLeft"> = {};
     let read: Pick<ExternalAgentDetail, "recentOnly" | "stepsUnread" | "conversationUnknown"> = {};
 
     if (agent.program === "claude" && (agent.attention === "idle" || agent.attention === "done" || agent.attention === "working")
@@ -633,7 +633,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         if (match.recentOnly) read = { recentOnly: true };
         if (match.stepsUnread) read = { stepsUnread: true };
         subagents = match.subagents;
-        context = { model: match.model, contextLeft: match.contextLeft };
+        context = { model: match.model, effort: match.effort, contextLeft: match.contextLeft };
       } else if (talk === undefined) read = { conversationUnknown: true };
     }
 

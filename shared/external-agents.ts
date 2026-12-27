@@ -119,6 +119,8 @@ export interface ExternalAgentDetail {
   choices?: string[];
   /** The model a terminal's session file last names, short: "Opus 5.6", "GPT-6.3 Astra". */
   model?: string;
+  /** The thinking level that file last names, as its program words it. */
+  effort?: string;
   /** Percent of the context still free, 0-100, as the terminal's program shows it; absent when its window is not on file, and after a compaction until the next answer. */
   contextLeft?: number;
   /** The latest batch of a Claude session's background subagents; absent when it never had one. `/screen?subagent=<id>` reads one's steps. */
@@ -295,6 +297,14 @@ export interface TerminalModel {
   id: string;
   label: string;
   efforts: string[];
+  /** Its program keeps it for those who still want it. */
+  older?: true;
+}
+
+export interface TerminalModels {
+  models: TerminalModel[];
+  /** What a terminal starts on when nothing is picked, as far as the program's own settings tell. */
+  default?: { label: string; effort?: string };
 }
 
 export interface ExternalAgentSpawnRequest extends TerminalModelChoice {
