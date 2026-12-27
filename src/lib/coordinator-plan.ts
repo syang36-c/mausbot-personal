@@ -1,5 +1,12 @@
-export interface CoordinatorTask { name: string; done: boolean; terminal?: string; note?: string }
+/** `unclear` is a line that names none of the five states, which is not to be taken for any of them. */
+export type CoordinatorTaskState = "decide" | "install" | "doing" | "unclear" | "queued" | "installed";
+export interface CoordinatorTask { name: string; state: CoordinatorTaskState; terminal?: string; note?: string }
 export interface CoordinatorPlan { goal: string; tasks: CoordinatorTask[]; decisions: string[] }
+
+const STATES = new Map<string, CoordinatorTaskState>([
+  ["等你定", "decide"], ["待安装", "install"], ["正在做", "doing"], ["排队", "queued"], ["已装好", "installed"],
+]);
+const TERMINAL = /^(?:[\w.-]+\/)?t[0-9][0-9a-z]*$/;
 
 /** Reads the task list a space's coordinator keeps (its format is set in ~/.config/herdr-core/coordinator.md). */
 export function parseCoordinatorPlan(markdown: string): CoordinatorPlan {
@@ -7,18 +14,22 @@ export function parseCoordinatorPlan(markdown: string): CoordinatorPlan {
   let deciding = false;
   for (const raw of markdown.split(/\r?\n/)) {
     const line = raw.trim();
-    const task = /^[-*] \[([ xX])\]\s+(.+)$/.exec(line);
-    if (task) {
-      const [name = "", ...rest] = task[2]!.split(" · ").map((part) => part.trim()).filter(Boolean);
-      const terminal = rest.find((part) => /^(?:[\w.-]+\/)?t[0-9][0-9a-z]*$/.test(part));
-      const note = rest.filter((part) => part !== terminal).join(" · ");
-      plan.tasks.push({ name, done: task[1] !== " ", ...(terminal ? { terminal } : {}), ...(note ? { note } : {}) });
-    } else if (/^# /.test(line)) {
+    const item = /^[-*]\s+(.+)$/.exec(line)?.[1];
+    if (item) {
+      const tagged = /^\[([^\]]+)\]\s*(.+)$/.exec(item);
+      const state = STATES.get(tagged?.[1]?.trim() ?? "");
+      if (deciding && !state) {
+        plan.decisions.push(item);
+        continue;
+      }
+      const [name = "", ...rest] = (state ? tagged![2]! : item).split(" · ").map((part) => part.trim()).filter(Boolean);
+      const terminal = rest.find((part) => TERMINAL.test(part));
+      const note = rest.filter((part) => !TERMINAL.test(part)).join(" · ");
+      plan.tasks.push({ name, state: state ?? "unclear", ...(terminal ? { terminal } : {}), ...(note ? { note } : {}) });
+    } else if (line.startsWith("# ")) {
       plan.goal ||= line.slice(2).trim();
-    } else if (/^## /.test(line)) {
+    } else if (line.startsWith("## ")) {
       deciding = line.slice(3).trim() === "决定";
-    } else if (deciding && /^[-*] /.test(line)) {
-      plan.decisions.push(line.slice(2).trim());
     }
   }
   return plan;

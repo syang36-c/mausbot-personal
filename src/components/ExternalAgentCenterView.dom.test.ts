@@ -376,44 +376,97 @@ it("offers a conversation no split without room for two panes", async () => {
   expect(button("Close terminal")).toBeDefined();
 });
 
-it("folds the coordinator's overview when one of its terminals is opened from it", async () => {
-  agents[0]!.coordinator = true;
-  agents[1]!.parent = "left";
-  await render("left");
-  const strip = host.querySelector<HTMLButtonElement>('[data-coordinator-page] button[aria-expanded][aria-controls]')!;
-  const panel = document.getElementById(strip.getAttribute("aria-controls")!)!;
-  act(() => strip.click());
-  expect(panel.hidden).toBe(false);
-  await act(async () => [...panel.querySelectorAll("button")].find(b => b.textContent!.startsWith("right"))!.click());
-  expect(panel.hidden).toBe(true);
-  act(() => clearWorkspaceSelection());
-});
-
-it("puts the coordinator's tasks and the terminals it started in one list, each of which opens", async () => {
-  const [lead, asked, own] = agents;
+/** The coordinator's page over `list` as its task file, beside the terminals it started. */
+async function openOverview(list: string, started: Partial<ExternalAgentRecord>[] = []) {
+  const [lead, worker, own] = agents;
   Object.assign(lead!, { coordinator: true, space: space.id });
-  const started = (id: string, extra: Partial<ExternalAgentRecord>) => ({ ...asked!, id, title: id, terminalId: "wsl/" + id, space: space.id, parent: "left", ...extra });
-  agents = [lead!, { ...asked!, terminalId: "wsl/t1", parent: "left" }, own!,
-    started("t2", { title: "server", program: "pnpm" }), started("t3", { title: "review", turn: 1 }), started("t4", { title: "stuck", parent: "t3", attention: "blocked" }),
-    started("t5", { title: "checked", turn: 2 }), started("t6", { title: "again", turn: 2, attention: "working" })];
-  space.tabs[0]!.root = { ...space.tabs[0]!.root, second: { ...leaf("right"), terminalId: "wsl/t1" } } as typeof space.tabs[0]["root"];
-  api.mockImplementation(async (path: string) => path.includes("fs/file")
-    ? { content: "# Goal\n- [ ] Build · t1\n- [ ] Later · after Build\n- [x] Check · t5 · fine\n- [x] Look · t6" } : null);
+  agents = [lead!, own!, ...started.map((extra) => ({ ...worker!, title: extra.id!, terminalId: "wsl/" + extra.id, space: space.id, parent: "left", ...extra }))];
+  space.tabs[0]!.root = leaf("left");
+  api.mockImplementation(async (path: string) => path.includes("fs/file") ? { content: list } : null);
   await render("left");
   const panel = host.querySelector("[data-coordinator-page] aside")!;
-  const names = (rows: Iterable<Element>) => [...rows].map((row) => row.querySelector("[title]")!.textContent);
-  const fold = panel.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
-  const folded = document.getElementById(fold.getAttribute("aria-controls")!)!;
-  const rows = [...panel.querySelectorAll("button:not([aria-expanded])")];
-  expect(panel.querySelector("h3")).toBeNull();
-  expect(names(rows.filter((row) => !folded.contains(row)))).toEqual(["stuck", "Build", "again", "server"]);
-  expect(panel.textContent).toContain("Later");
-  expect(fold.textContent).toBe("Done3");
-  expect(names(rows.filter((row) => folded.contains(row)))).toEqual(["Check", "Look", "review"]);
-  expect(panel.textContent).not.toContain("other");
-  await act(async () => (rows.find((row) => row.textContent!.startsWith("review")) as HTMLButtonElement).click());
-  expect(getAgentToReveal()).toBe("t3");
+  const strip = host.querySelector<HTMLButtonElement>('[data-coordinator-page] button[aria-expanded][aria-controls]')!;
+  const controlled = (button: Element) => document.getElementById(button.getAttribute("aria-controls")!)!;
+  const fold = (name: string) => [...panel.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((b) => b.textContent!.startsWith(name));
+  const row = (name: string) => [...panel.querySelectorAll("li")].find((li) => li.textContent!.includes(name))!;
+  return { panel, strip, controlled, fold, row };
+}
+const words = (row: Element) => [...row.querySelector("button")!.children].map((part) => part.textContent).filter(Boolean).join(" | ");
+
+it("folds the coordinator's overview when one of its terminals is opened from it", async () => {
+  const { strip, controlled } = await openOverview("- [正在做] Build · t1", [{ id: "t1", attention: "working" }]);
+  const panel = controlled(strip);
+  act(() => strip.click());
+  expect(panel.hidden).toBe(false);
+  await act(async () => panel.querySelector<HTMLButtonElement>('button[aria-label="Open the terminal for Build"]')!.click());
+  expect(panel.hidden).toBe(true);
+  expect(getAgentToReveal()).toBe("t1");
   act(() => { agentRevealed(); clearWorkspaceSelection(); });
+});
+
+it("lists the coordinator's tasks by what they need, in its own words, and counts them", async () => {
+  const { panel, strip, controlled, fold } = await openOverview([
+    "# Goal", "- [已装好] Check · on your desktop · t5", "- [排队] Later · after Build", "- No state", "- [正在做] Build · finding the cause · t1", "- [正在做] Review · t2",
+    "- [待安装] Fold rows · desktop · t3", "- [等你定] Restart now? · installs two", "## 决定", "- Keep it",
+  ].join("\n"), [
+    { id: "t1", attention: "working", statusMessage: "Running cd /home/me" }, { id: "t2", attention: "done", turn: 1 }, { id: "t3", attention: "working" }, { id: "t5", turn: 2 },
+  ]);
+  expect([...panel.querySelector("ul")!.children].map(words)).toEqual([
+    "Needs you | Restart now? · installs two", "To install | Fold rows · desktop", "Working | Build · finding the cause", "Stopped | Review", "No state | No state", "Queued | Later · after Build",
+  ]);
+  const counts = "1 needs you · 1 to install · 2 in progress · 1 without a state";
+  expect(panel.textContent).toContain(counts);
+  expect(strip.textContent).toBe(counts);
+  expect(panel.textContent).not.toContain("Running cd");
+  expect(panel.querySelector('[role="progressbar"]')).toBeNull();
+  expect([...panel.querySelectorAll('[data-status-mark="working"]')].map((mark) => mark.closest("li")!.textContent!.includes("Build") || mark.getAttribute("aria-label"))).toEqual(["A worker is on it", true]);
+  expect(fold("Installed")!.textContent).toBe("Installed1");
+  expect([...controlled(fold("Installed")!).querySelectorAll("li")].map(words)).toEqual(["Check · on your desktop"]);
+  expect(controlled(fold("Installed")!).hidden).toBe(true);
+  act(() => fold("Installed")!.click());
+  expect(controlled(fold("Installed")!).hidden).toBe(false);
+  act(() => fold("Decided")!.click());
+  expect(controlled(fold("Installed")!).hidden).toBe(true);
+  expect(controlled(fold("Decided")!).textContent).toBe("Keep it");
+});
+
+it("opens a row in place to all of its words, and leaves its terminal to the button at its end", async () => {
+  const { row } = await openOverview("- [正在做] Build · finding the cause · t1\n- [排队] Later", [{ id: "t1", attention: "working" }]);
+  const toggle = row("Build").querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+  const more = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+  expect(more.hidden).toBe(true);
+  act(() => toggle.click());
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(more.hidden).toBe(false);
+  expect(words(row("Build"))).toBe("Working | Build");
+  expect([...more.children].map((line) => line.textContent)).toEqual(["finding the cause", "A worker is on it"]);
+  expect(getAgentToReveal()).toBeNull();
+  expect(row("Later").querySelectorAll("button")).toHaveLength(1);
+});
+
+it("never ticks off a terminal the list does not name, and keeps one that waits for the person in sight", async () => {
+  const { panel, controlled, fold } = await openOverview("# Goal\n- [已装好] Look · t6\n- [正在做] Build · t1\n- [待安装] Ship · t1", [
+    { id: "t1", attention: "blocked" }, { id: "t2", title: "server", program: "pnpm" }, { id: "t3", title: "review", attention: "done", turn: 1 },
+    { id: "t4", title: "stuck", parent: "t3", attention: "blocked" }, { id: "t6", title: "again", turn: 2, attention: "working" }, { id: "t7", title: "crashed", attention: "error" },
+  ]);
+  expect([...panel.querySelector("ul")!.children].map(words)).toEqual([
+    "Needs you | Build · A worker is waiting for you", "Needs you | stuck · A worker is waiting for you · Not on the list", "To install | Ship", "Working | again · Not on the list",
+  ]);
+  expect([...controlled(fold("Installed")!).querySelectorAll("li")].map(words)).toEqual(["Look"]);
+  expect([...controlled(fold("Other terminals")!).querySelectorAll("li")].map(words).sort()).toEqual(["crashed", "review", "server"]);
+  expect(panel.textContent).not.toContain("other");
+});
+
+it("says there are no tasks under a goal without any, and shows no overview before there is one", async () => {
+  const { panel, strip } = await openOverview("# Goal\n");
+  expect(panel.textContent).toBe("GoalNo tasks yet");
+  expect(strip.textContent).toBe("Goal");
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  api.mockImplementation(async (path: string) => path.includes("fs/file") ? { content: "" } : null);
+  await render("left");
+  expect(host.querySelector("[data-coordinator-page]")).not.toBeNull();
+  expect(host.querySelector("[data-coordinator-page] aside")).toBeNull();
 });
 
 it("keeps what the coordinator started out of the minimized bar, and marks the coordinator's tab when it waits", async () => {
