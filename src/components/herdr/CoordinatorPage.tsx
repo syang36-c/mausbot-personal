@@ -18,7 +18,7 @@ import { t } from "@/lib/i18n";
 import { inTurn, updateTerminalComposer } from "@/lib/terminal-composer";
 import { useCoordinatorPlan } from "@/lib/use-coordinator-plan";
 import { api, ApiError } from "@/state/api";
-import { externalAgentMachineName, type ExternalAgentRecord, type ExternalAgentStep } from "../../../shared/external-agents";
+import { externalAgentMachineName, isCoordinatorDown, type ExternalAgentRecord, type ExternalAgentStep } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
 const SAID_SHOWN_KEY = "omb-coordinator-said";
@@ -308,10 +308,10 @@ export function CoordinatorPage({ agent, model, space, steps, drag, controls, on
               <ScrollText size={14} aria-hidden="true" />
               {t("externalAgents.coordinator.rules")}
             </button>
-            <button type="button" aria-haspopup="dialog" aria-label={`${t("model.simple.model")} · ${modelName}`} onClick={() => setModelOpen(true)} className="ui-button ui-button-sm max-w-40 shrink-0 gap-1 touch:h-11!">
+            {!isCoordinatorDown(agent) && <button type="button" aria-haspopup="dialog" aria-label={`${t("model.simple.model")} · ${modelName}`} onClick={() => setModelOpen(true)} className="ui-button ui-button-sm max-w-40 shrink-0 gap-1 touch:h-11!">
               <span dir="auto" className="truncate">{modelName}</span>
               <ChevronDown size={12} aria-hidden="true" className="shrink-0 text-ink-tertiary" />
-            </button>
+            </button>}
           </div>
           {controls}
         </header>

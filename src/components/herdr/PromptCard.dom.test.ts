@@ -90,21 +90,21 @@ it("ticks the answers of a question that takes several, in plain words", () => {
 it("says an AI starts, and shows its screen when that takes long", () => {
   vi.useFakeTimers();
   show({ program: "codex", attention: "idle", starting: true }, "Paste the code:");
-  expect(host.textContent).toContain(t("externalAgents.prompt.starting"));
+  expect(host.textContent).toContain(t("externalAgents.coordinator.preparing"));
   expect(host.textContent).not.toContain("Paste the code:");
   act(() => { vi.advanceTimersByTime(15_000); });
   expect(card().querySelector("pre")!.textContent).toBe("Paste the code:");
   expect(button(t("externalAgents.prompt.openTerminal"))).toBeDefined();
 });
 
-it("starts an ended coordinator again on its own AI, with what was left in the box", async () => {
+it("starts an ended coordinator again on its own AI and model, with what was left in the box", async () => {
   updateTerminalComposer("herdr:wsl:t1", () => ({ text: "给网站加一页" }));
   apiMock.mockImplementation((path: string) => Promise.resolve(path.endsWith("/spaces")
     ? { space: { id: "wsl/sp1", name: "", machine: "wsl", cwd: "/work/shop", activeTabId: "tb2", tabs: [{ id: "tb2", name: "", root: { kind: "leaf", id: "p2", terminalId: "wsl/t2", agentId: "herdr:wsl:t2" } }] } } : {}));
-  render(createElement(CoordinatorDown, { agent: agent({ program: "shell", attention: "idle", coordinatorEngine: "codex", canSend: false }), cwd: "/work/shop" }));
+  render(createElement(CoordinatorDown, { agent: agent({ program: "shell", attention: "idle", coordinatorEngine: "codex", chosenModel: { model: "gpt-6.3-astra", effort: "high", turn: 2, name: "GPT-6.3 Astra" }, canSend: false }), cwd: "/work/shop" }));
   expect(host.textContent).toContain(t("externalAgents.coordinator.down.shell"));
   await act(async () => { button(t("externalAgents.coordinator.down.restart"))!.click(); });
-  expect(JSON.parse(apiMock.mock.calls.find(([path]) => path === "/api/external-agents/spaces")![1].body)).toEqual({ machine: "wsl", cwd: "/work/shop", coordinator: "codex" });
+  expect(JSON.parse(apiMock.mock.calls.find(([path]) => path === "/api/external-agents/spaces")![1].body)).toEqual({ machine: "wsl", cwd: "/work/shop", coordinator: "codex", model: "gpt-6.3-astra", effort: "high" });
   render(createElement(UnifiedTranscriptView, { agent: agent({ id: "herdr:wsl:t2", attention: "idle" }), steps: [], onSendMessage }));
   expect(host.querySelector("textarea")!.value).toBe("给网站加一页");
 });

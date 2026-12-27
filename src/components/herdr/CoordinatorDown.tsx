@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { AlertCircle } from "lucide-react";
-import { startCoordinator } from "@/lib/coordinator-start";
+import { openedTerminal, startCoordinator } from "@/lib/coordinator-start";
 import { selectWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { updateTerminalComposer, useTerminalComposer } from "@/lib/terminal-composer";
 import { externalAgentMachineName, type ExternalAgentRecord } from "../../../shared/external-agents";
-import { collectHerdrLeafPanes, COORDINATOR_ENGINES, type CoordinatorEngine } from "../../../shared/herdr-workspace-types";
+import { COORDINATOR_ENGINES, type CoordinatorEngine } from "../../../shared/herdr-workspace-types";
 import { agentBrandLabel } from "./AgentBrandIcon";
 
 /** Says that a coordinator's AI has ended, and starts another in its place with what is still in the message box. */
@@ -19,16 +19,15 @@ export function CoordinatorDown({ agent, cwd }: { agent: ExternalAgentRecord; cw
     setStarting(true);
     setFailed(null);
     try {
-      const space = await startCoordinator({ machine: externalAgentMachineName(agent), cwd }, coordinator);
+      const space = await startCoordinator({ machine: externalAgentMachineName(agent), cwd }, coordinator, agent.coordinatorEngine ? { model: agent.chosenModel?.model, effort: agent.chosenModel?.effort } : {});
       if (!space) return;
-      const tab = space.tabs.find(({ id }) => id === space.activeTabId);
-      const started = tab && collectHerdrLeafPanes(tab.root)[0]?.agentId;
+      const started = openedTerminal(space);
       if (started && (text || images.length)) {
         updateTerminalComposer(started, () => ({ text, images }));
         updateTerminalComposer(agent.id, () => ({ text: "", images: [] }));
       }
       await refresh();
-      selectWorkspaceSpace(space.id, null);
+      selectWorkspaceSpace(space.id, started);
     } catch (error) {
       setFailed(error instanceof Error ? error.message : String(error));
     } finally {
