@@ -329,6 +329,23 @@ it("makes a terminal the coordinator in place of the former one, and leaves both
   await vi.waitFor(() => expect(roles()).toEqual([[agent.id, "coordinator"], [former.id, ""]]));
 });
 
+it("asks before a quiet coordinator is closed from its menu", async () => {
+  const lead = { ...agent, attention: "idle" as const, coordinator: true };
+  fixture.api.mockImplementation(async (path: string) => {
+    if (path === "/api/external-agents") return { agents: [lead], herdrConnected: true };
+    if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
+    if (path === "/api/external-agents/machines") return { machines: [] };
+    if (path.includes("/fs/file")) throw new Error("no list yet");
+    return null;
+  });
+  await act(async () => root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" })));
+  await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull());
+  await act(async () => host.querySelector<HTMLButtonElement>(`[data-sidebar-external-agent="${agent.id}"] ~ [aria-haspopup="menu"]`)!.click());
+  await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent === "关闭终端")!.click());
+  expect(document.querySelector('[role="alertdialog"]')!.textContent).toContain("关闭总协调者？");
+  expect(fixture.api.mock.calls.some(([path]) => String(path).endsWith("/close"))).toBe(false);
+});
+
 it("starts a remote machine's space in its home, asking for a folder only on this computer", async () => {
   const pickFolder = vi.fn(async () => "C:\\repo");
   vi.stubGlobal("ogb", { pickFolder });
@@ -346,7 +363,9 @@ it("starts a remote machine's space in its home, asking for a folder only on thi
     await vi.waitFor(() => expect(add(machine)).not.toBeNull());
     fixture.api.mockClear();
     await act(async () => add(machine)!.click());
-    await act(async () => document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] [role^="menuitem"]')[item]!.click());
+    const items = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] [role^="menuitem"]')];
+    expect(items.slice(0, 3).map((each) => each.textContent)).toEqual(expect.arrayContaining(["总协调者 · Claude Code", "总协调者 · Codex", "总协调者 · Antigravity"]));
+    await act(async () => items[item]!.click());
     await vi.waitFor(() => expect(created()).toHaveLength(1));
     return created()[0];
   };

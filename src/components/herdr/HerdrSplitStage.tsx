@@ -309,7 +309,7 @@ function LeafPaneView({
         {actions.map(({ label, icon: Icon, run, danger, pressed }) => run && (
           <button key={label} type="button" onClick={run} title={label} aria-label={label} aria-pressed={pressed}
             className={cn("flex size-6 items-center justify-center rounded text-ink-tertiary transition-colors",
-              danger ? "hover:bg-danger/10 hover:text-danger" : "hover:bg-raised hover:text-ink")}>
+              danger ? "ms-3 hover:bg-danger/10 hover:text-danger" : "hover:bg-raised hover:text-ink")}>
             <Icon size={13} aria-hidden="true" />
           </button>
         ))}
@@ -318,8 +318,8 @@ function LeafPaneView({
         <SidebarPopoverMenu ariaLabel={t("externalAgents.pane.actions")} triggerTitle={t("externalAgents.pane.actions")}
           placement="below" align="end" triggerClassName="ui-icon-button size-6"
           renderTrigger={() => <MoreHorizontal size={14} aria-hidden="true" />}
-          items={actions.flatMap(({ label, icon: Icon, run }) => run
-            ? [{ key: label, label, icon: <Icon size={13} aria-hidden="true" />, onSelect: run }] : [])} />
+          items={actions.flatMap(({ label, icon: Icon, run, danger }) => run
+            ? [{ key: label, label, separatorBefore: danger, icon: <Icon size={13} aria-hidden="true" />, onSelect: run }] : [])} />
       </div>
     </>
   );

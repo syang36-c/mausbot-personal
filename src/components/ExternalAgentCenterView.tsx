@@ -3,6 +3,7 @@ import { AlertCircle, Check, FolderTree, GitBranch, Menu, MessageSquarePlus, Mes
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { AgentBrandIcon, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { StatusMark } from "@/components/StatusMark";
+import { asksBeforeClosing, CloseAgentsDialog } from "@/components/herdr/CloseAgentsDialog";
 import { AgySwarmView } from "@/components/herdr/AgySwarmView";
 import { discardDocDraft, HerdrDocumentViewer, hasDocDraft, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import { useStageDocs } from "@/components/herdr/stage-docs";
@@ -13,7 +14,8 @@ import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/H
 import { conversationReading, UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
-import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, keepOpenedConversation, openedConversation, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
+import { coordinatorChoices, startCoordinator } from "@/lib/coordinator-start";
+import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, keepOpenedConversation, normalizeWorkspaceMachineBucket, openedConversation, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { usePageVisible } from "@/lib/page-visible";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
@@ -22,7 +24,7 @@ import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { externalAgentMachineName, isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSpawnResult } from "../../shared/external-agents";
-import { collectHerdrLeafPanes, findHerdrPane, herdrSpaceTerminals, herdrAgentsOutsideTabs, placeHerdrAgentPane, removeHerdrPane, splitHerdrPane, updateHerdrSplitRatio, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrPaneSide, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
+import { collectHerdrLeafPanes, findHerdrPane, herdrSpaceTerminals, herdrAgentsOutsideTabs, placeHerdrAgentPane, removeHerdrPane, splitHerdrPane, updateHerdrSplitRatio, type CoordinatorEngine, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrPaneSide, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
 /** The tab a space shows: the one holding the chosen agent, none for a chosen terminal kept out of every tab (minimized,
  * so it shows on its own), else the space's active tab. */
@@ -69,8 +71,6 @@ const QUICK_LAUNCH = [
 ] as const;
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
-const isAgentBusy = (a: ExternalAgentRecord | undefined): a is ExternalAgentRecord => a?.attention === "working" || a?.attention === "blocked";
 
 function makeLocalId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -130,6 +130,7 @@ export function ExternalAgentCenterView({
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const storeError = useStoreSelector(s => s.error);
   const [actionError, setActionError] = useState<{ agentId: string; message: string } | null>(null);
+  const [closing, setClosing] = useState<{ agents: ExternalAgentRecord[]; run: () => void } | null>(null);
   const [confirmRequest, setConfirmRequest] = useState<{ title: string; body: string; confirmLabel: string; run: () => void } | null>(null);
   const reportError = useCallback((err: unknown) => dispatch({ type: "error", message: errorText(err) }), [dispatch]);
   useEffect(() => {
@@ -480,6 +481,23 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, spawnInWorkspace, persistSpaceTabs],
   );
+  const handleAddCoordinator = useCallback(async (engine: CoordinatorEngine) => {
+    if (!activeSpace) return;
+    setActiveDocId(null);
+    setWorkspaceError(null);
+    setSpawningPane(true);
+    const request = ++selection.current;
+    try {
+      const led = await startCoordinator(activeSpace, engine);
+      await refresh();
+      const opened = led?.tabs.at(-1)?.root;
+      if (request === selection.current && opened?.kind === "leaf") selectWorkspaceSpace(activeSpace.id, opened.agentId);
+    } catch (err) {
+      setWorkspaceError(errorText(err));
+    } finally {
+      setSpawningPane(false);
+    }
+  }, [activeSpace, refresh]);
   /** Closes the agents' terminals; false, with the error shown and the list read again, when one could not be closed. */
   const closeAgents = useCallback(
     async (ids: readonly string[]): Promise<boolean> => {
@@ -491,16 +509,10 @@ export function ExternalAgentCenterView({
     },
     [reportError],
   );
-  /** Runs `close` at once, or after the person confirms when one of the agents is working or waiting for an answer. */
+  /** Runs `close` at once, or after the person confirms when that loses work or leaves a coordinator's workers alone. */
   const confirmCloseIfBusy = useCallback((targets: ReadonlyArray<ExternalAgentRecord | undefined>, close: () => void) => {
-    const busy = targets.filter(isAgentBusy);
-    if (busy.length === 0) { close(); return; }
-    setConfirmRequest({
-      title: t("externalAgents.pane.closeBusyTitle"),
-      body: t("externalAgents.pane.closeBusyBody", { names: busy.map((a) => a.title || a.program).join(", ") }),
-      confirmLabel: t("externalAgents.closeTerminal"),
-      run: close,
-    });
+    const known = targets.filter((agent) => agent !== undefined);
+    if (known.some(asksBeforeClosing)) setClosing({ agents: known, run: close }); else close();
   }, []);
   const handleCloseTab = useCallback(
     (tab: HerdrTab) => {
@@ -790,7 +802,8 @@ export function ExternalAgentCenterView({
     },
     [effectiveCwd, effectiveMachine, refresh],
   );
-  const confirmDialog = (
+  const confirmDialog = (<>
+    <CloseAgentsDialog closing={closing?.agents ?? null} onCancel={() => setClosing(null)} onConfirm={() => { setClosing(null); closing?.run(); }} />
     <ConfirmDialog
       open={Boolean(confirmRequest)}
       title={confirmRequest?.title ?? ""}
@@ -799,13 +812,14 @@ export function ExternalAgentCenterView({
       onCancel={() => setConfirmRequest(null)}
       onConfirm={() => { const request = confirmRequest; setConfirmRequest(null); request?.run(); }}
     />
-  );
+  </>);
   if (isWorkspaceMode) {
     const spaceLiveAgents = agents.filter(
       (a) =>
         isLiveExternalAgent(a) &&
         (activeSpace ? resolveSpaceForAgent(a, spaces)?.id === activeSpace.id : a.id === activeAgent?.id),
     );
+    const canCoordinate = activeSpace !== null && normalizeWorkspaceMachineBucket(activeSpace.machine) !== "win32" && !spaceLiveAgents.some((a) => a.coordinator);
     const focusedPaneId = !restoring && agentVisible && terminalHasFocus
       ? focusedLeaf?.id ?? syntheticTab?.root.id ?? null : null;
     const led = spaceLiveAgents.filter((a) => spaceLiveAgents.includes(coordinatorOf(a, agents)!));
@@ -849,6 +863,7 @@ export function ExternalAgentCenterView({
           onSelectDoc={(id) => { noteSelection(); setTerminalBesideFocused(false); setActiveDocId(id); }}
           onCloseDoc={handleCloseDoc}
           onAddTab={activeSpace ? () => void handleAddTab("shell") : undefined}
+          onAddCoordinator={canCoordinate ? (engine) => void handleAddCoordinator(engine) : undefined}
           onToggleInspector={(mode) => setInspectorMode((m) => (m === mode ? null : mode))}
           onAdopt={() => void handleAdopt()}
           onRenameSpace={handleRenameSpace}
@@ -924,6 +939,18 @@ export function ExternalAgentCenterView({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2">
+                    {canCoordinate && coordinatorChoices().slice(0, 1).map(({ engine, label }) => (
+                      <button
+                        key="coordinator"
+                        type="button"
+                        disabled={spawningPane}
+                        onClick={() => void handleAddCoordinator(engine)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-card px-3 text-[13px] font-medium text-ink transition-colors hover:bg-raised disabled:opacity-50"
+                      >
+                        <AgentBrandIcon program={engine} source="herdr" size={14} />
+                        <span>{label}</span>
+                      </button>
+                    ))}
                     {QUICK_LAUNCH.map(([prog, label]) => (
                       <button
                         key={prog}

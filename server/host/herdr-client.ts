@@ -32,7 +32,7 @@ export interface HerdrFirstMessage { sent: boolean; reason?: string | null; star
 export interface HerdrTerminal {
   address: string; argv?: string[]; cols?: number; rows?: number; created_ms?: number; finished_ms?: number | null;
   cwd?: string; exit_code?: number | null; signal?: number | null; reason?: string | null; state: string;
-  keep?: boolean; labels?: Record<string, string>; name?: string | null; parent?: string | null; pid?: number | null;
+  keep?: boolean; labels?: Record<string, string>; name?: string | null; parent?: string | null; die_with_parent?: boolean; pid?: number | null;
   foreground?: HerdrForeground | null; status?: HerdrStatusRecord | null; status_ms?: number | null;
   records?: Record<string, HerdrStatusRecord>; reported?: boolean; template?: string | null; title?: string;
   turn?: number; first_message?: HerdrFirstMessage | null;
@@ -486,7 +486,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       ...(cwd ? { cwd } : {}), ...(workspace ? { workspace } : {}), ...(typeof pid === "number" ? { pid } : {}),
       ...(terminal.created_ms ? { startedAt: new Date(terminal.created_ms).toISOString() } : {}),
       terminalId: canonicalTerminalId,
-      ...(terminal.parent ? { parent: idFromAddress(terminal.parent) } : {}),
+      ...(terminal.parent ? { parent: idFromAddress(terminal.parent), ...(terminal.die_with_parent ? { endsWithParent: true } : {}) } : {}),
       ...(terminal.labels?.["herdr.space"] ? { space: qualifyWithMachine(terminal.labels["herdr.space"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
       ...(terminal.labels?.["herdr.tab"] ? { tab: qualifyWithMachine(terminal.labels["herdr.tab"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
       ...(terminal.labels?.["herdr.role"] === "coordinator" ? { coordinator: true } : {}),

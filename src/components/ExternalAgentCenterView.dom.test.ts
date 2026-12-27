@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HerdrSplitStageProps } from "./herdr/HerdrSplitStage";
 import type { HerdrTerminalPaneProps } from "./herdr/HerdrTerminalPane";
 import type { HerdrSpace } from "../../shared/herdr-workspace-types";
@@ -9,6 +9,7 @@ import type { ExternalAgentRecord } from "../../shared/external-agents";
 import { ExternalAgentCenterView } from "./ExternalAgentCenterView";
 import { agentRevealed, clearWorkspaceSelection, getAgentToReveal, getSelectedWorkspaceSpaceId, restoreWorkspaceAgent, revealWorkspaceAgent, setTerminalsListed, useStagePanes, type StagePanes } from "@/lib/external-agents-store";
 import { publishExternalAgentEvent } from "@/lib/live-events";
+import { ApiError } from "@/state/api";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { api, select, save, upsert } = vi.hoisted(() => ({ api: vi.fn(), select: vi.fn(), save: vi.fn<(_space: HerdrSpace, tabs: HerdrSpace["tabs"], id: string) => Promise<void>>(async () => {}), upsert: vi.fn() }));
@@ -412,7 +413,7 @@ it("folds the coordinator's overview when one of its terminals is opened from it
 
 it("lists the coordinator's tasks by what they need, in its own words, and counts them", async () => {
   const { panel, strip, controlled, fold } = await openOverview([
-    "# Goal", "- [已装好] Check · on your desktop · t5", "- [排队] Later · after Build", "- No state", "- [正在做] Build · finding the cause · t1", "- [正在做] Review · t2",
+    "# Goal", "- [已完成] Check · on your desktop · t5", "- [排队] Later · after Build", "- No state", "- [正在做] Build · finding the cause · t1", "- [正在做] Review · t2",
     "- [待安装] Fold rows · desktop · t3", "- [等你定] Restart now? · installs two", "## 决定", "- Keep it",
   ].join("\n"), [
     { id: "t1", attention: "working", statusMessage: "Running cd /home/me" }, { id: "t2", attention: "done", turn: 1 }, { id: "t3", attention: "working" }, { id: "t5", turn: 2 },
@@ -425,13 +426,13 @@ it("lists the coordinator's tasks by what they need, in its own words, and count
   expect(panel.textContent).not.toContain("Running cd");
   expect(panel.querySelector('[role="progressbar"]')).toBeNull();
   expect([...panel.querySelectorAll('[data-status-mark="working"]')].map((mark) => mark.closest("li")!.textContent!.includes("Build") || mark.getAttribute("aria-label"))).toEqual(["Working", true]);
-  expect(fold("Installed")!.textContent).toBe("Installed1");
-  expect([...controlled(fold("Installed")!).querySelectorAll("li")].map(words)).toEqual(["Check | on your desktop"]);
-  expect(controlled(fold("Installed")!).hidden).toBe(true);
-  act(() => fold("Installed")!.click());
-  expect(controlled(fold("Installed")!).hidden).toBe(false);
+  expect(fold("Done")!.textContent).toBe("Done1");
+  expect([...controlled(fold("Done")!).querySelectorAll("li")].map(words)).toEqual(["Check | on your desktop"]);
+  expect(controlled(fold("Done")!).hidden).toBe(true);
+  act(() => fold("Done")!.click());
+  expect(controlled(fold("Done")!).hidden).toBe(false);
   act(() => fold("Decided")!.click());
-  expect(controlled(fold("Installed")!).hidden).toBe(true);
+  expect(controlled(fold("Done")!).hidden).toBe(true);
   expect(controlled(fold("Decided")!).textContent).toBe("Keep it");
 });
 
@@ -469,9 +470,9 @@ it("names each worker's AI on its row, and quotes what each last said only once 
 });
 
 it("draws no focus ring in the overview after a click, until a key moves the focus", async () => {
-  const { panel, fold } = await openOverview("# Goal\n- [已装好] Check");
+  const { panel, fold } = await openOverview("# Goal\n- [已完成] Check");
   const press = (key: string) => act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
-  act(() => { fold("Installed")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
+  act(() => { fold("Done")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
   press("Shift");
   expect(panel.hasAttribute("data-pointer-used")).toBe(true);
   press("Tab");
@@ -549,15 +550,161 @@ it("keeps the words and the cursor of an answer while the list is written again,
   expect(row("Which name?").querySelector("textarea")!.value).toBe("");
 });
 
+it("asks before a quiet coordinator is closed, telling who stops with it, who goes on and what is left to do", async () => {
+  await openOverview("# Goal\n- [等你定] Restart now?\n- [正在做] Build · t1\n- [已完成] Check", [
+    { id: "t1", title: "Build", attention: "working", endsWithParent: true }, { id: "t2", title: "Review", attention: "blocked" }, { id: "t3", title: "Quiet", attention: "idle" },
+  ]);
+  const ask = () => document.querySelector('[role="alertdialog"]');
+  const answer = (name: string) => act(async () => [...ask()!.querySelectorAll("button")].find((each) => each.textContent === name)!.click());
+  const closed = () => api.mock.calls.map(([path]) => String(path)).filter((path) => path.endsWith("/close"));
+  await click("Close terminal");
+  await vi.waitFor(() => expect(ask()!.textContent).toContain("Restart now? and Build"));
+  expect(ask()!.textContent).toContain("Stops with it (1): Build.");
+  expect(ask()!.textContent).toContain("Keeps running (1): Review.");
+  expect(ask()!.textContent).not.toContain("Quiet");
+  expect(ask()!.textContent).not.toContain("Check");
+  await answer("Cancel");
+  expect([ask(), closed()]).toEqual([null, []]);
+  await click("Close terminal");
+  await answer("Close coordinator");
+  expect(closed()).toEqual(["/api/external-agents/left/close"]);
+});
+
+describe("the coordinator's rules", () => {
+  const RULES = "~/.config/herdr-core/coordinator.md";
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const press = (name: string) => act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button, [role="alertdialog"] button')]
+    .find((each) => (each.getAttribute("aria-label") ?? each.textContent) === name)!.click());
+  const editor = () => dialog()!.querySelector("textarea");
+  const type = (text: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(editor(), text);
+    editor()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const openRules = async () => {
+    const files: Record<string, string | undefined> = { [RULES]: "# House rules\n\nOnly coordinate." };
+    const saves: unknown[] = [];
+    let refuse: Error | null = null;
+    await openOverview("# Goal");
+    const reads = api.getMockImplementation()!;
+    api.mockImplementation(async (path: string, init?: { body: string }) => {
+      if (path.endsWith("/coordinator-rules")) {
+        if (refuse) throw refuse;
+        const body = JSON.parse(init!.body);
+        saves.push(body);
+        files[`${RULES}.previous`] = files[RULES];
+        files[RULES] = body.content;
+        return { ok: true, size: 1 };
+      }
+      const file = path.includes("/fs/file") ? new URL(path, "http://localhost").searchParams.get("path")! : "";
+      if (!file.startsWith(RULES)) return reads(path);
+      if (files[file] === undefined) throw new Error("gone");
+      return { content: files[file] };
+    });
+    await click("Rules");
+    return { files, saves, refuse: (error: Error | null) => { refuse = error; } };
+  };
+
+  it("opens them to read, says they are shared, and says when they cannot be read", async () => {
+    const { files } = await openRules();
+    expect(dialog()!.textContent).toContain("Only coordinate.");
+    expect(dialog()!.textContent).toContain("Every space");
+    expect(editor()).toBeNull();
+    await press("Close");
+    expect(dialog()).toBeNull();
+    files[RULES] = undefined;
+    await click("Rules");
+    expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain("Couldn't read");
+    await press("Close");
+  });
+
+  it("saves what was changed, asks before unsaved words are dropped, and can bring back what stood before", async () => {
+    const { saves } = await openRules();
+    await press("Edit");
+    await press("Cancel");
+    expect(editor()).toBeNull();
+    await press("Edit");
+    await type("New rules");
+    await press("Close");
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+    await press("Keep editing");
+    expect(editor()!.value).toBe("New rules");
+    await press("Save");
+    expect(saves).toEqual([{ machine: "wsl", content: "New rules", base: "# House rules\n\nOnly coordinate." }]);
+    expect(editor()).toBeNull();
+    await press("Restore the last version");
+    expect(editor()!.value).toBe("# House rules\n\nOnly coordinate.");
+    expect(saves).toHaveLength(1);
+    await press("Save");
+    expect(saves.at(-1)).toEqual({ machine: "wsl", content: "# House rules\n\nOnly coordinate.", base: "New rules" });
+    await press("Close");
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+
+  it("keeps the words of a save that failed, and never writes over a change made meanwhile", async () => {
+    const { files, saves, refuse } = await openRules();
+    await press("Edit");
+    await type("Mine");
+    refuse(new Error("disk full"));
+    await press("Save");
+    expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain("disk full");
+    expect(editor()!.value).toBe("Mine");
+    refuse(new ApiError("changed", 409));
+    files[RULES] = "Theirs";
+    await press("Save");
+    expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain("changed");
+    expect(editor()!.value).toBe("Mine");
+    refuse(null);
+    await press("Reload from disk");
+    expect(dialog()!.textContent).toContain("Theirs");
+    expect(editor()).toBeNull();
+    expect(saves).toEqual([]);
+    await press("Close");
+  });
+
+  it("has only this coordinator read them again, when asked to", async () => {
+    await openRules();
+    const sent = () => api.mock.calls.filter(([path]) => /\/(send|answer|input)$/.test(String(path)));
+    await press("Edit");
+    await type("New rules");
+    await press("Save");
+    expect(sent()).toEqual([]);
+    await press("Have it read them now");
+    expect(sent().map(([path]) => path)).toEqual(["/api/external-agents/left/send"]);
+    expect(JSON.parse(sent()[0]![1].body).text).toContain(RULES);
+    expect(dialog()!.querySelector('[role="status"]')!.textContent).toContain("Asked");
+    await press("Close");
+  });
+});
+
+it("starts a coordinator where a terminal is started, unless the space has one or runs on Windows", async () => {
+  const plus = () => host.querySelector<HTMLButtonElement>('button[aria-label="New terminal"]')!;
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].map((item) => item.textContent);
+  await render();
+  await act(async () => plus().click());
+  expect(items()).toEqual(["New terminal", "Coordinator · Claude Code", "Coordinator · Codex", "Coordinator · Antigravity"]);
+  const created = { ...space, tabs: [...space.tabs, { id: "lead", title: "", root: leaf("lead") }] };
+  api.mockImplementation(async (path: string) => path === "/api/external-agents/spaces" ? { space: created } : { content: "" });
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Coordinator · Codex")!.click());
+  const posts = api.mock.calls.filter(([path, init]) => path === "/api/external-agents/spaces" && init?.method === "POST").map(([, init]) => JSON.parse(init.body));
+  expect(posts).toEqual([{ machine: "wsl", cwd: "/left", coordinator: "codex" }]);
+  expect(select).toHaveBeenLastCalledWith(space.id, "lead");
+  api.mockClear();
+  agents = agents.map((agent) => agent.id === "left" ? { ...agent, coordinator: true, space: space.id } : agent);
+  await render();
+  await act(async () => plus().click());
+  expect(items()).toEqual([]);
+  expect(api.mock.calls.some(([path]) => String(path).endsWith("/spawn"))).toBe(true);
+});
+
 it("never ticks off a terminal the list does not name, and keeps one that waits for the person in sight", async () => {
-  const { panel, controlled, fold } = await openOverview("# Goal\n- [已装好] Look · t6\n- [正在做] Build · t1\n- [待安装] Ship · t1", [
+  const { panel, controlled, fold } = await openOverview("# Goal\n- [已完成] Look · t6\n- [正在做] Build · t1\n- [待安装] Ship · t1", [
     { id: "t1", attention: "blocked" }, { id: "t2", title: "server", program: "pnpm" }, { id: "t3", title: "review", attention: "done", turn: 1 },
     { id: "t4", title: "stuck", parent: "t3", attention: "blocked" }, { id: "t6", title: "again", turn: 2, attention: "working" }, { id: "t7", title: "crashed", attention: "error" },
   ]);
   expect(groups(panel)).toEqual({
     "Needs you 2": ["Build | A worker is waiting for you", "stuck | A worker is waiting for you · Not on the list"], "To install 1": ["Ship"], "Working 1": ["again | Not on the list"],
   });
-  expect([...controlled(fold("Installed")!).querySelectorAll("li")].map(words)).toEqual(["Look"]);
+  expect([...controlled(fold("Done")!).querySelectorAll("li")].map(words)).toEqual(["Look"]);
   expect([...controlled(fold("Idle terminals")!).querySelectorAll("li")].map(words).sort()).toEqual(["crashed", "review", "server"]);
   expect(panel.textContent).not.toContain("other");
 });
@@ -606,10 +753,15 @@ it("remembers the focused leaf when another terminal tab is selected", async () 
   expect(select).toHaveBeenLastCalledWith(space.id, "right");
 });
 
+const newTerminal = async () => {
+  await click("New terminal");
+  await act(async () => document.querySelector<HTMLElement>('[role="menuitem"]')!.click());
+};
+
 it("marks new terminal tabs as unnamed so their titles can follow the agent", async () => {
   await render();
   api.mockResolvedValueOnce({ agent: { ...agents[1], id: "new", terminalId: "wsl/new" } });
-  await click("New terminal");
+  await newTerminal();
   expect(save).toHaveBeenCalledWith(space, [...space.tabs, expect.objectContaining({ named: false })], expect.any(String));
 });
 
@@ -916,7 +1068,7 @@ it("keeps a later tab selection while a new shell is spawning", async () => {
   await render();
   const spawn = Promise.withResolvers<unknown>();
   api.mockReturnValueOnce(spawn.promise);
-  await click("New terminal");
+  await newTerminal();
   await click("other");
   await render("other");
   await act(async () => spawn.resolve({ agent: { ...agents[0], id: "new", terminalId: "wsl/new" } }));
@@ -943,7 +1095,7 @@ it("saves a spawned tab without reopening a workspace after unmount", async () =
   const pending = Promise.withResolvers<void>();
   save.mockReturnValueOnce(pending.promise);
   api.mockResolvedValueOnce({ agent: { ...agents[0], id: "new", terminalId: "wsl/new" } });
-  await click("New terminal");
+  await newTerminal();
   expect(save).toHaveBeenCalledOnce();
   act(() => root.render(null));
   await act(async () => pending.resolve());

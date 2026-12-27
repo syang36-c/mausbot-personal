@@ -97,6 +97,7 @@ export interface ExternalAgentsRouteHost {
   readFileContent?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
   readRawFile?(opts: { machine?: string; cwd?: string; path: string }): Promise<HerdrRawFileResponse>;
   writeFileContent?(opts: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
+  writeCoordinatorRules?(opts: { machine: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   revealInExplorer?(opts: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext?(opts: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges?(opts: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
@@ -248,6 +249,8 @@ const writeFileSchema = z.object({
   content: z.string().max(400_000),
   base: z.string().max(400_000),
 }).strict();
+
+const coordinatorRulesSchema = writeFileSchema.pick({ content: true, base: true }).extend({ machine: z.string().min(1).max(120) }).strict();
 
 function decodeAgentId(raw: string): string | null {
   try {
@@ -424,6 +427,15 @@ export function createExternalAgentsRoutes(
         const parsed = writeFileSchema.safeParse((await readBody(req, 2_000_000)) ?? {});
         if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid fs/file request." });
         return json(res, 200, await host.writeFileContent(parsed.data));
+      }
+      if (path === "/api/external-agents/coordinator-rules" && method === "PUT") {
+        if (req.headers.origin && !isSameOrigin(req)) {
+          return json(res, 403, { error: "Forbidden cross-origin request." });
+        }
+        if (!host.writeCoordinatorRules) return json(res, 501, { error: "File writer unavailable." });
+        const parsed = coordinatorRulesSchema.safeParse((await readBody(req, 2_000_000)) ?? {});
+        if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid coordinator rules." });
+        return json(res, 200, await host.writeCoordinatorRules(parsed.data));
       }
       if (path === "/api/external-agents/fs/file" && method === "GET") {
         if (!host.readFileContent) return json(res, 501, { error: "File reader unavailable." });

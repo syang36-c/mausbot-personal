@@ -1,6 +1,6 @@
-import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -265,6 +265,26 @@ describe("createHerdrWorkspaceHost", () => {
       expect(await host.inspectProjectContext({ machine: "ubuntu", cwd })).toMatchObject({ contextFiles: ["AGENTS.md"] });
     } finally {
       await rm(cwd, { recursive: true });
+    }
+  });
+
+  it("saves the coordinator's rules in their one place, beside what stood there before", async () => {
+    const home = await mkdtemp(join(tmpdir(), "herdr-rules-"));
+    const rules = join(home, ".config", "herdr-core", "coordinator.md");
+    const host = createHerdrWorkspaceHost({
+      herdrClient: { wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn() },
+      rpcCall: async <T>() => ({ code: 0, stdout: Buffer.from(home).toString("base64"), stderr: "" }) as T,
+    });
+    try {
+      await mkdir(dirname(rules), { recursive: true });
+      await writeFile(rules, "first");
+      await host.writeCoordinatorRules({ machine: "wsl", base: "first", content: "second" });
+      expect([await readFile(rules, "utf8"), await readFile(`${rules}.previous`, "utf8")]).toEqual(["second", "first"]);
+      await expect(host.writeCoordinatorRules({ machine: "wsl", base: "first", content: "third" })).rejects.toMatchObject({ status: 409 });
+      expect([await readFile(rules, "utf8"), await readFile(`${rules}.previous`, "utf8")]).toEqual(["second", "first"]);
+      await expect(host.writeCoordinatorRules({ machine: "gpu-box", base: "second", content: "third" })).rejects.toMatchObject({ status: 400 });
+    } finally {
+      await rm(home, { recursive: true });
     }
   });
 

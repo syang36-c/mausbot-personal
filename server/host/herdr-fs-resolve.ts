@@ -333,15 +333,17 @@ const saves = new Map<string, Promise<unknown>>();
  * Saves text over a file this computer can reach. `base` is the text the editor opened: a file that no longer
  * holds it was changed by someone else since, and is left as it is.
  */
-export async function writeDirectHostFileContent(hostFsPath: string, content: string, base: string): Promise<{ ok: true; size: number }> {
+export async function writeDirectHostFileContent(hostFsPath: string, content: string, base: string, previousPath?: string): Promise<{ ok: true; size: number }> {
   const path = await realpath(hostFsPath).catch(() => null);
   const info = path && await stat(path).catch(() => null);
   if (!path || !info || !info.isFile()) throw Object.assign(new Error("The file is no longer there."), { status: 404 });
   const save = (saves.get(path) ?? Promise.resolve()).catch(() => {}).then(async () => {
-    const current = fileText(await readFile(path));
+    const before = await readFile(path);
+    const current = fileText(before);
     if (current.text !== base) throw Object.assign(new Error("The file was changed since it was opened."), { status: 409 });
     const bytes = !current.readOnly && encodeText(content, current.encoding);
     if (!bytes) throw Object.assign(new Error("Cannot save in the original encoding."), { status: 403 });
+    if (previousPath) writeFileAtomic(previousPath, before, { mode: info.mode & 0o777 });
     writeFileAtomic(path, bytes, { mode: info.mode & 0o777 });
     return { ok: true as const, size: bytes.length };
   });

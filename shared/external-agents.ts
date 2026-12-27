@@ -71,6 +71,8 @@ export interface ExternalAgentRecord {
   terminalId?: string;
   /** The `id` of the terminal that started this one. */
   parent?: string;
+  /** It is stopped when that terminal ends. */
+  endsWithParent?: boolean;
   sessionId?: string;
   space?: string;
   /** Antigravity project the conversation belongs to. */
@@ -395,6 +397,8 @@ export interface ExternalAgentUpdatedEvent {
 
 /** What makes an open terminal its space's coordinator, worded as the `coordinator-*` herdr templates open with it. */
 export const COORDINATOR_BRIEF = "Read ~/.config/herdr-core/coordinator.md in full and work by it. Reply in one line that you are ready.";
+/** The file that brief names, on the coordinator's own machine. */
+export const COORDINATOR_RULES = "~/.config/herdr-core/coordinator.md";
 
 /** Claude Code's wrapper around a long message typed into its prompt. */
 export const PASTE_WRAPPER = /<pasted_content id="[^"]*">\n?|\n?<\/pasted_content id="[^"]*">/g;

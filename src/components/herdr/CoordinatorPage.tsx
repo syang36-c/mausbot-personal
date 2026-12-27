@@ -1,50 +1,25 @@
-import { useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleDashed, CircleDot, CircleHelp, Terminal } from "lucide-react";
+import { useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleDashed, CircleDot, CircleHelp, ScrollText, Terminal } from "lucide-react";
 import { AskChoices, AskError, AskReply } from "@/components/AskCard";
 import { AgentBrandIcon, agentBrandLabel, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
+import { CoordinatorRules } from "@/components/herdr/CoordinatorRules";
 import { StatusMark } from "@/components/StatusMark";
 import { usePointerUse } from "@/hooks/use-pointer-use";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { cn } from "@/lib/cn";
-import { settleCoordinatorAnswers, updateCoordinatorAnswer, useCoordinatorAnswers, type CoordinatorAnswer } from "@/lib/coordinator-answers";
-import { parseCoordinatorPlan, type CoordinatorPlan, type CoordinatorTask, type CoordinatorTaskState } from "@/lib/coordinator-plan";
+import { updateCoordinatorAnswer, useCoordinatorAnswers, type CoordinatorAnswer } from "@/lib/coordinator-answers";
+import { type CoordinatorPlan, type CoordinatorTask, type CoordinatorTaskState } from "@/lib/coordinator-plan";
 import {
   agentMark, compactSidebarRowTitle, compareExternalAgents, coordinatorOf, resolveSpaceForAgent, revealWorkspaceAgent,
   useExternalAgentsStore,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { updateTerminalComposer } from "@/lib/terminal-composer";
-import { api } from "@/state/api";
+import { useCoordinatorPlan } from "@/lib/use-coordinator-plan";
 import { externalAgentMachineName, type ExternalAgentRecord, type ExternalAgentStep } from "../../../shared/external-agents";
-import type { HerdrFileContentResponse, HerdrSpace } from "../../../shared/herdr-workspace-types";
+import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
-const PLAN_POLL_MS = 15_000;
 const SAID_SHOWN_KEY = "omb-coordinator-said";
-const EMPTY_PLAN: CoordinatorPlan = { goal: "", tasks: [], decisions: [] };
-
-/** The list is written by the coordinator itself, so it is read again whenever that terminal reports, and on a timer while it works. */
-function useCoordinatorPlan(agent: ExternalAgentRecord): CoordinatorPlan {
-  const file = agent.space?.split("/").at(-1);
-  const machine = externalAgentMachineName(agent);
-  const [read, setRead] = useState<{ file: string; plan: CoordinatorPlan } | null>(null);
-  useEffect(() => {
-    if (!file) return;
-    let alive = true;
-    const load = () => void api<HerdrFileContentResponse>(
-      `/api/external-agents/fs/file?${new URLSearchParams({ machine, path: `~/.local/share/herdr-coordinator/${file}.md` })}`,
-      { background: true },
-    ).then((res) => {
-      if (!alive) return;
-      const plan = parseCoordinatorPlan(res.content);
-      setRead({ file, plan });
-      if (plan.tasks.length > 0) settleCoordinatorAnswers(agent.space!, plan.tasks);
-    }, () => { /* not written yet */ });
-    load();
-    const timer = agent.attention === "working" ? setInterval(load, PLAN_POLL_MS) : null;
-    return () => { alive = false; if (timer) clearInterval(timer); };
-  }, [file, machine, agent.space, agent.attention, agent.turn, agent.updatedAt]);
-  return read && read.file === file ? read.plan : EMPTY_PLAN;
-}
 
 interface OverviewRow {
   key: string;
@@ -64,12 +39,12 @@ interface OverviewRow {
 /** In the order the overview shows them: first what needs the person. */
 const OPEN_STATES: CoordinatorTaskState[] = ["decide", "install", "doing", "unclear", "queued"];
 
-/** The open tasks; the installed ones; and the quiet terminals no task speaks for. */
+/** The open tasks; the finished ones; and the quiet terminals no task speaks for. */
 function overviewRows(plan: CoordinatorPlan, answers: Readonly<Record<string, CoordinatorAnswer>>, peers: readonly ExternalAgentRecord[], started: readonly ExternalAgentRecord[], spaceName: string) {
   const address = (terminal?: string) => terminal?.split("/").at(-1);
   const workerOf = (task: CoordinatorTask) => task.terminal ? peers.find((peer) => address(peer.terminalId) === address(task.terminal)) : undefined;
-  const open: OverviewRow[] = [], installed: OverviewRow[] = [], others: OverviewRow[] = [];
-  const pending = plan.tasks.filter((task) => task.state !== "installed");
+  const open: OverviewRow[] = [], done: OverviewRow[] = [], others: OverviewRow[] = [];
+  const pending = plan.tasks.filter((task) => task.state !== "done");
   const speaker = (worker: ExternalAgentRecord) => {
     const given = pending.filter((task) => workerOf(task) === worker);
     return given.find((task) => task.state === "doing") ?? given[0];
@@ -86,7 +61,7 @@ function overviewRows(plan: CoordinatorPlan, answers: Readonly<Record<string, Co
     const live = Boolean(worker) && speaker(worker!) === task;
     const nth = named.get(name) ?? 0;
     named.set(name, nth + 1);
-    (state === "installed" ? installed : open).push({
+    (state === "done" ? done : open).push({
       key: nth ? `${name} ${nth}` : name, name, note, details, worker, live, state: live && worker!.attention === "blocked" ? "decide" : state,
       ...(state === "decide" ? { question: task, answer: answers[name] } : {}),
     });
@@ -94,10 +69,10 @@ function overviewRows(plan: CoordinatorPlan, answers: Readonly<Record<string, Co
   for (const worker of started) {
     if (speaker(worker)) continue;
     const state = worker.attention === "blocked" ? "decide" : worker.attention === "working" ? "doing" : undefined;
-    if (!state && installed.some((row) => row.worker === worker)) continue;
+    if (!state && done.some((row) => row.worker === worker)) continue;
     (state ? open : others).push({ key: worker.id, name: compactSidebarRowTitle(worker, spaceName), worker, live: true, state, note: state && t("externalAgents.coordinator.unlisted") });
   }
-  return { open, installed, others };
+  return { open, done, others };
 }
 
 const isAnswered = (row: OverviewRow) => row.answer?.sent !== undefined;
@@ -111,7 +86,7 @@ function stateWord(state: CoordinatorTaskState): string {
   if (state === "doing") return t("externalAgents.coordinator.state.doing");
   if (state === "queued") return t("externalAgents.coordinator.state.queued");
   if (state === "unclear") return t("externalAgents.coordinator.state.unclear");
-  return t("externalAgents.coordinator.installed");
+  return t("externalAgents.coordinator.done");
 }
 
 /** Where its worker's state is not the task's own. */
@@ -128,7 +103,7 @@ function StateIcon({ row }: { row: OverviewRow }) {
   if (row.state === "doing") return row.live && row.worker!.attention === "working" ? <StatusMark mark="working" size={14} label="" /> : <CircleDashed {...quiet} />;
   if (row.state === "queued") return <Circle {...quiet} />;
   if (row.state === "unclear") return <CircleHelp {...quiet} />;
-  return row.state === "installed" ? <Check size={14} className="text-success" aria-hidden="true" /> : <Terminal {...quiet} />;
+  return row.state === "done" ? <Check size={14} className="text-success" aria-hidden="true" /> : <Terminal {...quiet} />;
 }
 
 const PRESSABLE = "transition-colors duration-[120ms] motion-reduce:transition-none hover:bg-ink/[0.06] active:bg-ink/[0.08] focus-visible:-outline-offset-2!";
@@ -158,7 +133,7 @@ function Row({ row, saidShown, onOpen, space, onReply }: { row: OverviewRow } & 
       <span className="flex h-[18px] w-4 shrink-0 items-center justify-center"><StateIcon row={row} /></span>
       <span className="min-w-0 flex-1 break-words">
         <span className="flex items-start gap-2">
-          <span dir="auto" className={cn("min-w-0 flex-1 text-[13px] leading-[18px]", !state || state === "queued" || state === "installed" ? "text-ink-secondary" : "font-medium text-ink")}>{name}</span>
+          <span dir="auto" className={cn("min-w-0 flex-1 text-[13px] leading-[18px]", !state || state === "queued" || state === "done" ? "text-ink-secondary" : "font-medium text-ink")}>{name}</span>
           {worker && (
             <span className="flex h-[18px] shrink-0 items-center gap-1.5">
               {live && state !== "doing" && worker.attention === "working" && <StatusMark mark="working" size={14} />}
@@ -191,13 +166,13 @@ function Rows({ rows, ...actions }: { rows: OverviewRow[] } & RowActions) {
   return <ul className="flex flex-col gap-1.5">{rows.map((row) => <Row key={row.key} row={row} {...actions} />)}</ul>;
 }
 
-type FoldName = "installed" | "others" | "decisions";
+type FoldName = "done" | "others" | "decisions";
 
 function Folds({ rows, decisions, ...actions }: { rows: ReturnType<typeof overviewRows>; decisions: string[] } & RowActions) {
   const [open, setOpen] = useState<FoldName | null>(null);
   const id = useId();
   const folds: { name: FoldName; label: string; count: number; content: ReactNode }[] = [
-    { name: "installed", label: t("externalAgents.coordinator.installed"), count: rows.installed.length, content: <Rows rows={rows.installed} {...actions} /> },
+    { name: "done", label: t("externalAgents.coordinator.done"), count: rows.done.length, content: <Rows rows={rows.done} {...actions} /> },
     { name: "others", label: t("externalAgents.coordinator.others"), count: rows.others.length, content: <Rows rows={rows.others} {...actions} /> },
     { name: "decisions", label: t("externalAgents.coordinator.decisions"), count: decisions.length, content: (
       <ul className="flex list-disc flex-col gap-1.5 py-1.5 pe-2.5 ps-7 marker:text-ink-tertiary">
@@ -274,6 +249,7 @@ export function CoordinatorPage({ agent, space, steps, drag, controls, onSendMes
   const listOf = agent.space ?? "";
   const answers = useCoordinatorAnswers(listOf);
   const [open, setOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [saidShown, setSaidShown] = useState(() => { try { return localStorage.getItem(SAID_SHOWN_KEY) === "1"; } catch { return false; } });
   const toggleSaid = () => {
     setSaidShown(!saidShown);
@@ -290,20 +266,25 @@ export function CoordinatorPage({ agent, space, steps, drag, controls, onSendMes
     .sort(compareExternalAgents), [agents, spaces, agent.id, home]);
   const spaceName = home?.name ?? "";
   const rows = overviewRows(plan, answers, peers, peers.filter((peer) => coordinatorOf(peer, agents)?.id === agent.id), spaceName);
-  const started = plan.goal !== "" || rows.open.length + rows.installed.length + rows.others.length > 0;
-  const reply = async (question: CoordinatorTask, answer: string) => {
+  const started = plan.goal !== "" || rows.open.length + rows.done.length + rows.others.length > 0;
+  /** Says something to the coordinator as the person, shown in the conversation at once and taken back when it does not go. */
+  const tell = async (text: string): Promise<"send" | "blocked" | undefined> => {
     // Its terminal would take the words as the answer to the prompt that is open there.
-    if (agent.attention === "blocked") return updateCoordinatorAnswer(listOf, question, { failed: "blocked" });
-    const message = { id: Date.now(), text: t("externalAgents.coordinator.answer", { question: question.name, answer }), at: new Date().toISOString(), after: steps.at(-1)?.index ?? -1 };
-    const draft = answers[question.name]?.draft ?? "";
-    updateCoordinatorAnswer(listOf, question, { sent: answer, draft: "", failed: undefined });
+    if (agent.attention === "blocked") return "blocked";
+    const message = { id: Date.now(), text, at: new Date().toISOString(), after: steps.at(-1)?.index ?? -1 };
     updateTerminalComposer(agent.id, (now) => ({ sent: [...now.sent, message] }));
     try {
-      await onSendMessage(message.text, { force: agent.attention === "working" });
+      await onSendMessage(text, { force: agent.attention === "working" });
     } catch {
       updateTerminalComposer(agent.id, (now) => ({ sent: now.sent.filter((each) => each.id !== message.id) }));
-      updateCoordinatorAnswer(listOf, question, { sent: undefined, draft, failed: "send" });
+      return "send";
     }
+  };
+  const reply = async (question: CoordinatorTask, answer: string) => {
+    const draft = answers[question.name]?.draft ?? "";
+    updateCoordinatorAnswer(listOf, question, { sent: answer, draft: "", failed: undefined });
+    const failed = await tell(t("externalAgents.coordinator.answer", { question: question.name, answer }));
+    if (failed) updateCoordinatorAnswer(listOf, question, { sent: undefined, draft, failed });
   };
   const overview = <Overview plan={plan} rows={rows} space={listOf} saidShown={saidShown} onToggleSaid={toggleSaid} onReply={(question, answer) => void reply(question, answer)} onOpen={(peer) => { setOpen(false); if (home) revealWorkspaceAgent(home.id, peer.id); }} />;
 
@@ -320,10 +301,15 @@ export function CoordinatorPage({ agent, space, steps, drag, controls, onSendMes
               </div>
               <p dir="auto" className="truncate text-[12px] leading-4 text-ink-tertiary">{[spaceName, agentBrandLabel(agent.program, agent.source)].filter(Boolean).join(" · ")}</p>
             </div>
+            <button type="button" aria-haspopup="dialog" onClick={() => setRulesOpen(true)} className="ui-button ui-button-sm ms-1 shrink-0 gap-1.5 touch:h-11!">
+              <ScrollText size={14} aria-hidden="true" />
+              {t("externalAgents.coordinator.rules")}
+            </button>
           </div>
           {controls}
         </header>
 
+        {rulesOpen && <CoordinatorRules machine={externalAgentMachineName(agent)} onTell={tell} onClose={() => setRulesOpen(false)} />}
         {started && <div ref={stripRef} {...pointerUse} className="relative shrink-0 border-b border-hairline @[860px]:hidden">
           <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)}
             className="flex h-9 w-full items-center gap-2 px-4 text-start text-[13px] leading-[18px] text-ink-secondary transition-colors hover:bg-ink/[0.06] focus-visible:-outline-offset-2! motion-reduce:transition-none touch:h-11">

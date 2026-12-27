@@ -4,7 +4,7 @@ import { parseCoordinatorPlan } from "./coordinator-plan";
 it("reads the goal, each task's state, words and terminal, and the decisions", () => {
   expect(parseCoordinatorPlan([
     "# 把镜像搬到新空间", "- [等你定] 重启装新版 · 现在重启还是今晚？", "- [待安装] 工人消息收成一行 · 桌面 · t3ab", "- [正在做] 迁移镜像 · 正在拷贝 · 剩 2 TB · wsl/t3cd",
-    "- [排队] 更新连接器 · 等迁移做完", "- [已装好] 清点空间 · 结论已给你", "", "## 决定", "- 旧镜像先留着", "- [待安装] 写错地方的任务",
+    "- [排队] 更新连接器 · 等迁移做完", "- [已完成] 清点空间 · 结论已给你", "", "## 决定", "- 旧镜像先留着", "- [待安装] 写错地方的任务",
   ].join("\r\n"))).toEqual({
     goal: "把镜像搬到新空间",
     tasks: [
@@ -12,7 +12,7 @@ it("reads the goal, each task's state, words and terminal, and the decisions", (
       { name: "工人消息收成一行", state: "install", terminal: "t3ab", note: "桌面" },
       { name: "迁移镜像", state: "doing", terminal: "wsl/t3cd", note: "正在拷贝 · 剩 2 TB" },
       { name: "更新连接器", state: "queued", note: "等迁移做完" },
-      { name: "清点空间", state: "installed", note: "结论已给你" },
+      { name: "清点空间", state: "done", note: "结论已给你" },
       { name: "写错地方的任务", state: "install" },
     ],
     decisions: ["旧镜像先留着"],
@@ -20,11 +20,12 @@ it("reads the goal, each task's state, words and terminal, and the decisions", (
 });
 
 it("never takes a task without one of the five states for installed", () => {
-  expect(parseCoordinatorPlan("- 没写状态 · t3ab\n- [x] 旧写法 · 已安装\n- [ ] 旧写法\n- [快好了] 自创状态\n- [constructor] 怪词").tasks).toEqual([
+  expect(parseCoordinatorPlan("- 没写状态 · t3ab\n- [x] 旧写法 · 已安装\n- [ ] 旧写法\n- [快好了] 自创状态\n- [已装好] 旧状态\n- [constructor] 怪词").tasks).toEqual([
     { name: "没写状态", state: "unclear", terminal: "t3ab" },
     { name: "[x] 旧写法", state: "unclear", note: "已安装" },
     { name: "[ ] 旧写法", state: "unclear" },
     { name: "[快好了] 自创状态", state: "unclear" },
+    { name: "[已装好] 旧状态", state: "unclear" },
     { name: "[constructor] 怪词", state: "unclear" },
   ]);
 });

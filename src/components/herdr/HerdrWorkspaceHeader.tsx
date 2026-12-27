@@ -2,18 +2,20 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Mous
 import { createPortal } from "react-dom";
 import {
   Building2, Check, FileText, FolderOpen, FolderTree, GitBranch, GitCompareArrows,
-  LoaderCircle, Menu, MessageSquarePlus, MoreHorizontal, Pencil, Plus, Trash2, X,
+  LoaderCircle, Menu, MessageSquarePlus, MoreHorizontal, Pencil, Plus, Terminal, Trash2, X,
 } from "lucide-react";
 import { AgentBrandIcon, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
+import { SidebarPopoverMenu } from "@/components/SidebarPopoverMenu";
 import { StatusMark } from "@/components/StatusMark";
 import { hasDocDraft, useDocDraftIds, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import type { HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { cn } from "@/lib/cn";
+import { coordinatorChoices } from "@/lib/coordinator-start";
 import { agentsMark, compactSidebarRowTitle, openAgentAtelier } from "@/lib/external-agents-store";
 import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
-import { collectHerdrLeafPanes, type HerdrSpace, type HerdrTab } from "../../../shared/herdr-workspace-types";
+import { collectHerdrLeafPanes, type CoordinatorEngine, type HerdrSpace, type HerdrTab } from "../../../shared/herdr-workspace-types";
 
 export function WorkspaceDocTabPills({
   docs, activeDocId, onSelectDoc, onCloseDoc,
@@ -81,6 +83,8 @@ export interface HerdrWorkspaceHeaderProps {
   onCloseDoc: (docId: string) => void;
   /** Absent for a project's conversation: a single terminal outside any space. */
   onAddTab?: () => void;
+  /** Absent where the space has a coordinator already, or its machine has none to offer. */
+  onAddCoordinator?: (engine: CoordinatorEngine) => void;
   onToggleInspector: (mode: HerdrInspectorMode) => void;
   onAdopt: () => void;
   onRenameSpace?: (space: HerdrSpace, nextName: string) => Promise<void> | void;
@@ -91,7 +95,7 @@ export interface HerdrWorkspaceHeaderProps {
 export function HerdrWorkspaceHeader({
   activeSpace, led, terminalsListed, syntheticTab, focusedPaneByTab, zoomedPaneByTab, agentsById, agentsByTerminal, visibleDocs, activeDocId, splitDocBeside,
   spawningPane, effectiveCwd, inspectorMode, hasActiveAgent, adopting, adoptedFlash, onOpenDrawer,
-  onSelectTerminalTab, onCloseTerminalTab, onSelectDoc, onCloseDoc, onAddTab, onToggleInspector,
+  onSelectTerminalTab, onCloseTerminalTab, onSelectDoc, onCloseDoc, onAddTab, onAddCoordinator, onToggleInspector,
   onAdopt, onRenameSpace, onDeleteSpace, onRevealSpace,
 }: HerdrWorkspaceHeaderProps) {
   const [spaceMenu, setSpaceMenu] = useState<{ x: number; y: number; tabId?: string } | null>(null);
@@ -229,7 +233,17 @@ export function HerdrWorkspaceHeader({
         </div>}
 
         {onAddTab && (
-          <button
+          onAddCoordinator && !spawningPane ? (
+            <SidebarPopoverMenu ariaLabel={t("externalAgents.spaceMenu.newTerminal")} triggerTitle={t("externalAgents.spaceMenu.newTerminal")} triggerLabel={t("externalAgents.spaceMenu.newTerminal")}
+              triggerClassName="ui-icon-button flex size-7 min-h-0 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors duration-[120ms] hover:bg-raised hover:text-ink active:bg-ink/[0.08] motion-reduce:transition-none"
+              renderTrigger={() => <Plus size={14} aria-hidden="true" />}
+              items={[
+                { key: "terminal", label: t("externalAgents.spaceMenu.newTerminal"), icon: <Terminal size={14} aria-hidden="true" />, onSelect: onAddTab },
+                ...coordinatorChoices().map(({ engine, label }, index) => ({
+                  key: engine, label, icon: <AgentBrandIcon program={engine} source="herdr" size={14} />, separatorBefore: index === 0, onSelect: () => onAddCoordinator(engine),
+                })),
+              ]} />
+          ) : <button
             type="button" disabled={spawningPane} onClick={onAddTab} title={t("externalAgents.spaceMenu.newTerminal")} aria-label={t("externalAgents.spaceMenu.newTerminal")}
             className="ui-icon-button flex size-7 min-h-0 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors duration-[120ms] hover:bg-raised hover:text-ink active:bg-ink/[0.08] disabled:opacity-50 motion-reduce:transition-none"
           >

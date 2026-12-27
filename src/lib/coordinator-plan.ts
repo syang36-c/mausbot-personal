@@ -1,5 +1,5 @@
 /** `unclear` is a line that names none of the five states, which is not to be taken for any of them. */
-export type CoordinatorTaskState = "decide" | "install" | "doing" | "unclear" | "queued" | "installed";
+export type CoordinatorTaskState = "decide" | "install" | "doing" | "unclear" | "queued" | "done";
 export interface CoordinatorTask {
   name: string;
   state: CoordinatorTaskState;
@@ -13,7 +13,7 @@ export interface CoordinatorTask {
 export interface CoordinatorPlan { goal: string; tasks: CoordinatorTask[]; decisions: string[] }
 
 const STATES = new Map<string, CoordinatorTaskState>([
-  ["等你定", "decide"], ["待安装", "install"], ["正在做", "doing"], ["排队", "queued"], ["已装好", "installed"],
+  ["等你定", "decide"], ["待安装", "install"], ["正在做", "doing"], ["排队", "queued"], ["已完成", "done"],
 ]);
 const TERMINAL = /^(?:[\w.-]+\/)?t[0-9][0-9a-z]*$/;
 

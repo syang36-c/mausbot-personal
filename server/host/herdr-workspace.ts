@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join as winJoin } from "node:path";
 import { posix, win32 } from "node:path";
 
-import { externalAgentMachineName, herdrAddressOfAgentId, type ExternalAgentRecord } from "../../shared/external-agents.ts";
+import { COORDINATOR_RULES, externalAgentMachineName, herdrAddressOfAgentId, type ExternalAgentRecord } from "../../shared/external-agents.ts";
 import {
   collectHerdrLeafPanes, detachHerdrAgentPane, herdrSpaceTerminals, pickHerdrSpaceColor,
   type HerdrCreateSpaceRequest, type HerdrCreateWorktreeRequest, type HerdrCreateWorktreeResult,
@@ -72,6 +72,8 @@ export interface HerdrWorkspaceHost {
   readFileContent(options: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
   readRawFile(options: { machine?: string; cwd?: string; path: string }): Promise<HerdrRawFileResponse>;
   writeFileContent(options: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
+  /** Saves the one file coordinators work by, keeping what stood there beside it as `.previous`. */
+  writeCoordinatorRules(options: { machine: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   revealInExplorer(options: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext(options: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges(options: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
@@ -721,6 +723,12 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       // shortcut: only files this computer reaches (local, WSL) are saved; a remote machine needs a herdr file.write RPC.
       if (!target.hostFsPath) throw Object.assign(new Error("Only files on this computer can be saved here."), { status: 400 });
       return writeDirectHostFileContent(target.hostFsPath, options.content, options.base);
+    },
+
+    async writeCoordinatorRules(options): Promise<{ ok: true; size: number }> {
+      const target = await resolveNormalizedTarget({ path: COORDINATOR_RULES, machine: fsMachine(options.machine), resolveMachineCwd });
+      if (!target.hostFsPath) throw Object.assign(new Error("Only files on this computer can be saved here."), { status: 400 });
+      return writeDirectHostFileContent(target.hostFsPath, options.content, options.base, `${target.hostFsPath}.previous`);
     },
 
     async revealInExplorer(options): Promise<HerdrRevealResponse> {

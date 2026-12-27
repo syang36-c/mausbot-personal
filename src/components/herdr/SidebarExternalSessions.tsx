@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Bot as BotIcon, Check, ChevronsDownUp, ChevronsUpDown, EyeOff, Folder, FolderOpen, FolderPlus, MoreVertical, Network, Pencil, Plug, Plus, Trash2, X } from "lucide-react";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { asksBeforeClosing, CloseAgentsDialog } from "@/components/herdr/CloseAgentsDialog";
 import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
 import { StatusMark } from "@/components/StatusMark";
 import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
@@ -108,7 +108,7 @@ function useProjectState() {
     removed: useState<{ name: string; undo: () => void } | null>(null),
     menu: useState<ProjectMenu | null>(null),
     renaming: useState<{ id: string; draft: string } | null>(null),
-    closingBusy: useState<ExternalAgentRecord | null>(null),
+    closingBusy: useState<ExternalAgentRecord[] | null>(null),
   };
 }
 
@@ -207,7 +207,7 @@ function ProjectList({
   }, [refresh, setClosingBusy, showError]);
   /** Closing a terminal whose agent is still at work asks first: its work in progress would be lost. */
   const requestClose = useCallback((agent: ExternalAgentRecord) => {
-    if (agent.attention === "working" || agent.attention === "blocked") setClosingBusy(agent);
+    if (asksBeforeClosing(agent)) setClosingBusy([agent]);
     else void closeTerminal(agent);
   }, [closeTerminal, setClosingBusy]);
 
@@ -492,14 +492,10 @@ function ProjectList({
         })}
       </div>
       {menu && "items" in menu && <RowMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
-      <ConfirmDialog
-        open={Boolean(closingBusy)}
-        tone="danger"
-        title={t("externalAgents.pane.closeBusyTitle")}
-        body={t("externalAgents.pane.closeBusyBody", { names: closingBusy ? compactSidebarRowTitle(closingBusy, null) : "" })}
-        confirmLabel={t("externalAgents.closeTerminal")}
+      <CloseAgentsDialog
+        closing={closingBusy}
         onCancel={() => setClosingBusy(null)}
-        onConfirm={() => { if (closingBusy) void closeTerminal(closingBusy); }}
+        onConfirm={() => { if (closingBusy?.[0]) void closeTerminal(closingBusy[0]); }}
       />
     </div>
   );

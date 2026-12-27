@@ -15,16 +15,17 @@ import {
 import { createPortal } from "react-dom";
 import {
   AgentBrandIcon,
-  agentBrandLabel,
   SpaceBadge,
 } from "@/components/herdr/AgentBrandIcon";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { asksBeforeClosing, CloseAgentsDialog } from "@/components/herdr/CloseAgentsDialog";
 import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
 import {
   SpawnExternalAgentDialog,
   type SpawnDialogPresets,
 } from "@/components/herdr/SpawnExternalAgentDialog";
 import { cn } from "@/lib/cn";
+import { coordinatorChoices, startCoordinator } from "@/lib/coordinator-start";
 import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
 import {
   agentMark,
@@ -69,7 +70,6 @@ import {
   type ExternalAgentSpawnResult,
 } from "../../shared/external-agents";
 import {
-  COORDINATOR_ENGINES,
   collectHerdrLeafPanes,
   herdrSpaceTerminals,
   detachHerdrAgentPane,
@@ -98,15 +98,6 @@ function WslGridMark({ className }: { className?: string }) {
 }
 
 const COLLAPSED_SPACES_STORAGE_KEY = "omb.sidebar.collapsedSpaces";
-
-const COORDINATOR_STORAGE_KEY = "omb.sidebar.coordinatorEngine";
-
-/** The AIs a coordinator can run on, the one picked last first. */
-function coordinatorEngines(): CoordinatorEngine[] {
-  let last: string | null = null;
-  try { last = localStorage.getItem(COORDINATOR_STORAGE_KEY); } catch { /* ignore */ }
-  return [...COORDINATOR_ENGINES].sort((a, b) => Number(b === last) - Number(a === last));
-}
 
 type SidebarMenu =
   | { kind: "newSpace"; machine: string; x: number; y: number }
@@ -317,14 +308,14 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
     const picked = local && canPickProjectFolder() ? await pickProjectFolder(machine) : { machine, cwd: "" };
     if (!picked) return;
     try {
-      const res = await api<{ space?: HerdrSpace }>("/api/external-agents/spaces", {
+      const space = coordinator ? await startCoordinator(picked, coordinator) : (await api<{ space?: HerdrSpace }>("/api/external-agents/spaces", {
         method: "POST",
-        body: JSON.stringify({ machine: picked.machine, ...(picked.cwd ? { cwd: picked.cwd } : {}), ...(coordinator ? { coordinator } : { program: "shell" }) }),
-      });
-      if (res?.space) upsertWorkspaceSpace(res.space);
+        body: JSON.stringify({ machine: picked.machine, ...(picked.cwd ? { cwd: picked.cwd } : {}), program: "shell" }),
+      }))?.space;
+      if (space) upsertWorkspaceSpace(space);
       await refresh();
       ensureChatView();
-      if (res?.space) selectWorkspaceSpace(res.space.id, null);
+      if (space) selectWorkspaceSpace(space.id, null);
       onOpened?.();
     } catch (cause) {
       dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) });
@@ -341,14 +332,10 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
   const addCoordinator = async (space: HerdrSpace, coordinator: CoordinatorEngine) => {
     setMenu(null);
     try {
-      const res = await api<{ space?: HerdrSpace }>("/api/external-agents/spaces", {
-        method: "POST",
-        body: JSON.stringify({ machine: space.machine, cwd: space.cwd, coordinator }),
-      });
-      if (res?.space) upsertWorkspaceSpace(res.space);
+      const led = await startCoordinator(space, coordinator);
       await refresh();
       ensureChatView();
-      selectWorkspaceSpace(res?.space?.id ?? space.id, null);
+      selectWorkspaceSpace(led?.id ?? space.id, null);
       onOpened?.();
     } catch (cause) {
       showError(cause);
@@ -356,7 +343,6 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
   };
 
   const pickCoordinator = (coordinator: CoordinatorEngine) => {
-    try { localStorage.setItem(COORDINATOR_STORAGE_KEY, coordinator); } catch { /* ignore */ }
     if (menu?.kind === "newSpace") void startSpace(menu.machine, coordinator);
     else if (menu?.kind === "space") void addCoordinator(menu.space, coordinator);
   };
@@ -388,7 +374,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
   /** Closing a terminal whose agent is still at work asks first: its work in progress would be lost. */
   const requestClose = (targets: ExternalAgentRecord[]) => {
     setMenu(null);
-    if (targets.some(isBusy)) setClosingBusy(targets);
+    if (targets.some(asksBeforeClosing)) setClosingBusy(targets);
     else void closeTerminals(targets);
   };
 
@@ -787,12 +773,8 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
         onConfirm={() => { if (deletingSpace) void handleDeleteSpace(deletingSpace); }}
       />
 
-      <ConfirmDialog
-        open={Boolean(closingBusy)}
-        tone="danger"
-        title={t("externalAgents.pane.closeBusyTitle")}
-        body={t("externalAgents.pane.closeBusyBody", { names: (closingBusy ?? []).filter(isBusy).map((agent) => compactSidebarRowTitle(agent, null)).join(", ") })}
-        confirmLabel={t("externalAgents.closeTerminal")}
+      <CloseAgentsDialog
+        closing={closingBusy}
         onCancel={() => setClosingBusy(null)}
         onConfirm={() => {
           if (closingBusy) void closeTerminals(closingBusy);
@@ -910,8 +892,6 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
 const MENU_BUTTON = "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start hover:bg-raised";
 const MENU_DANGER = "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-danger hover:bg-danger/10";
 
-const isBusy = ({ attention }: ExternalAgentRecord) => attention === "working" || attention === "blocked";
-
 function TerminalMenu({ terminal: { agent, split, minimized }, onCoordinator, onRestore, onRename, onClose, onCloseSplit }: {
   terminal: SpaceTerminal; onCoordinator: () => void; onRestore: () => void; onRename: () => void; onClose: () => void; onCloseSplit: () => void;
 }) {
@@ -960,11 +940,10 @@ function TerminalMenu({ terminal: { agent, split, minimized }, onCoordinator, on
 function CoordinatorChoices({ autoFocus = false, onPick }: { autoFocus?: boolean; onPick: (engine: CoordinatorEngine) => void }) {
   return (
     <div role="group" aria-label={t("externalAgents.coordinator.name")}>
-      <div className="px-2.5 pb-1 pt-1.5 text-[12px] font-medium leading-4 text-ink-tertiary">{t("externalAgents.coordinator.name")}</div>
-      {coordinatorEngines().map((engine, index) => (
+      {coordinatorChoices().map(({ engine, label }, index) => (
         <button key={engine} type="button" role="menuitem" autoFocus={autoFocus && index === 0} onClick={() => onPick(engine)} className={MENU_BUTTON}>
           <AgentBrandIcon program={engine} source="herdr" size={14} />
-          <span>{agentBrandLabel(engine, "herdr")}</span>
+          <span>{label}</span>
         </button>
       ))}
     </div>

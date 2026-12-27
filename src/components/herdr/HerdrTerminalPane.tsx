@@ -755,7 +755,7 @@ export function HerdrTerminalPane({
             {actions.map(({ label, icon: Icon, run, shortcut, pressed, danger }) => run && (
               <button key={label} type="button" aria-pressed={pressed} onClick={(e) => { e.stopPropagation(); run(); }}
                 aria-label={label} title={shortcut ? `${label} (Ctrl+Shift+${shortcut})` : label}
-                className={cn("ui-icon-button size-6 min-h-0 rounded-md p-1", pressed && "text-ink", danger && "hover:text-danger")}>
+                className={cn("ui-icon-button size-6 min-h-0 rounded-md p-1", pressed && "text-ink", danger && "ms-3 hover:text-danger")}>
                 <Icon size={13} aria-hidden="true" />
               </button>
             ))}
