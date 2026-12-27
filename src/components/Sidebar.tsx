@@ -1305,7 +1305,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
           // beside the page or not.
           <div aria-hidden="true" data-traffic-light-space className={density === "icons" ? "h-5 w-full" : "w-[72px] shrink-0 md:w-[calc(72px_-_var(--rail-beside,0px))]"} />
         ) : null}{!phone && !framed && <ChromeRailToggle advanced={advanced} icons={density === "icons"} style={windowNoDragStyle} />}
-        {density !== "icons" && (simpleDesk ? <div data-sidebar-top-slot className={cn("me-2 min-w-0 flex-1", !framed && "ms-2.5")} style={windowNoDragStyle}>{!lights && searchPill}</div> : (
+        {density !== "icons" && (simpleDesk ? <div data-sidebar-top-slot className={cn("me-2 min-w-0 flex-1", !framed && "ms-2.5")} /> : (
           <div data-sidebar-top-slot className={cn("@container/sidebar-top flex min-w-0 flex-1 items-center", simple && "justify-end")}>
             {!simple && !phone && <SidebarAtelierTopPill style={windowNoDragStyle} />}{inboxInTopBar && <div className="flex" style={windowNoDragStyle}><SidebarInboxRow icons={false} top large={false} running={inboxRunning} /><TodoEntry className={TOP_BAR_ICON} iconSize={16} onOpened={onOpened} /><CardsEntry className={TOP_BAR_ICON} iconSize={16} /><KbEntry className={TOP_BAR_ICON} iconSize={16} onOpened={onOpened} /></div>}
             {!simple && <div data-sidebar-top-spacer className="min-w-0 flex-1 @min-[96px]/sidebar-top:min-w-6" />}
@@ -1329,7 +1329,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
 
       {density === "icons" && !rail && !placeList?.coversRail && <DesktopWorkspaceSwitcher compact cloudHome={state.config?.cloudHome === true} place={state.config?.team?.name} owner={cloudOwner} howTo={state.cloudHowTo} onMenuClosed={endHowTo} />}
       <OrganizationIdentity compact={density === "icons"} />
-      {phone || density === "icons" ? null : simple ? lights && <div className="px-4 pb-2">{searchPill}</div> : searchOpen && <div className="px-3 pt-0.5 pb-2">
+      {phone || density === "icons" ? null : simple ? <div className="px-4 pb-2">{searchPill}</div> : searchOpen && <div className="px-3 pt-0.5 pb-2">
         <div className={cn("flex h-8 items-center gap-2 rounded-full px-3 focus-within:ring-focus", ELEVATED_CONTROL)}>
           <Search size={15} className="shrink-0 text-ink-secondary" />
           <input

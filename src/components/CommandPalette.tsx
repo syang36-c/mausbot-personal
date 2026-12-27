@@ -3,6 +3,7 @@ import { t } from "@/lib/i18n";
 import { memo, useEffect, useRef, useState, type ComponentProps } from "react";
 import { GitBranch, MessageSquare, Plus, Search, Sparkles, SquareCheck, SunMoon, Users, type LucideIcon } from "lucide-react";
 import { BotAvatar } from "./Avatar";
+import { AgentBrandIcon, SpaceBadge } from "./herdr/AgentBrandIcon";
 import { api, openBot } from "@/state/store";
 import { useBotsApartFromTurns, useGroupsApartFromTurns, type BotApartFromTurns, type GroupApartFromTurns } from "@/state/apart-from-turns";
 import { useStoreRef } from "@/state/store-ref";
@@ -13,7 +14,8 @@ import { useToolCalls } from "./ChatActivity";
 import { cn } from "@/lib/cn";
 import type { SearchHit } from "@/lib/search-hit";
 import { landOnSearchHit } from "@/lib/focus-message";
-import { clearWorkspaceSelection } from "@/lib/external-agents-store";
+import { clearWorkspaceSelection, compactSidebarRowTitle, findInSpaces, revealWorkspaceAgent, selectWorkspaceSpace, useExternalAgentsStore, type SpaceHit } from "@/lib/external-agents-store";
+import { closeInbox } from "@/state/inbox";
 import { imeComposing } from "@/lib/send-key";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { readColorScheme } from "@/lib/color-scheme";
@@ -27,6 +29,7 @@ import { localDay, todoWhen, type Todo } from "./todos/TodoRescheduleMenu";
 type PaletteEntry =
   | { kind: "bot"; bot: BotApartFromTurns }
   | { kind: "room"; group: GroupApartFromTurns }
+  | ({ kind: "space" } & SpaceHit)
   | { kind: "skills" }
   | { kind: "theme" }
   | { kind: "todos" }
@@ -61,6 +64,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
   const store = useStoreRef(), dispatch = store.dispatch, allBots = useBotsApartFromTurns(), groups = useGroupsApartFromTurns();
   useActiveLocale();
   const showThreads = useShowThreads(), toolCalls = useToolCalls();
+  const { agents, spaces } = useExternalAgentsStore();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   /** Null until the message search for these words has answered. */
@@ -151,6 +155,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
 
   const bots = rankByName(allBots.filter((b) => !b.hidden), q);
   const rooms = rankByName(groups.map((group) => ({ ...group, name: groupDisplayName(group) })), q);
+  const inSpaces = findInSpaces(q, agents, spaces);
   const words = query.trim();
   const zone = feed?.todos?.personZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today = localDay(Date.now(), zone);
@@ -172,6 +177,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
   const entries: PaletteEntry[] = [
     ...bots.map((bot): PaletteEntry => ({ kind: "bot", bot })),
     ...rooms.map((group): PaletteEntry => ({ kind: "room", group })),
+    ...inSpaces.map((hit): PaletteEntry => ({ kind: "space", ...hit })),
     ...found.map((todo): PaletteEntry => ({ kind: "todo", todo })),
     ...commands.map(({ kind }): PaletteEntry => ({ kind })),
     ...messageHits.map((hit): PaletteEntry => ({ kind: "message", hit })),
@@ -220,6 +226,11 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
       } catch (error) {
         dispatch({ type: "error", message: error instanceof Error ? error.message : String(error) });
       }
+    } else if (entry.kind === "space") {
+      dispatch({ type: "showChat" });
+      closeInbox();
+      if (entry.agent) revealWorkspaceAgent(entry.space.id, entry.agent.id);
+      else selectWorkspaceSpace(entry.space.id, null);
     } else if (entry.kind === "skills") {
       dispatch({ type: "showSkills" });
     } else if (entry.kind === "theme") {
@@ -255,7 +266,8 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
   };
 
   const roomOffset = bots.length;
-  const todoOffset = roomOffset + rooms.length;
+  const spaceOffset = roomOffset + rooms.length;
+  const todoOffset = spaceOffset + inSpaces.length;
   const commandOffset = todoOffset + found.length;
   const messageOffset = commandOffset + commands.length;
 
@@ -344,6 +356,25 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
               <>
                 <Users size={16} className="mx-[3px] shrink-0 text-ink-secondary" />
                 <span className="truncate text-[14px] text-ink">{groupDisplayName(group)}</span>
+              </>,
+            ),
+          )}
+          {inSpaces.length > 0 && (
+            <div className="px-3 pb-1 pt-2 text-[12px] font-medium text-ink-tertiary">
+              {t("externalAgents.herdr.spaces")}
+            </div>
+          )}
+          {inSpaces.map(({ space, agent }, i) =>
+            row(
+              `space:${space.id}:${agent?.id ?? ""}`,
+              spaceOffset + i,
+              () => void activate({ kind: "space", space, agent }),
+              <>
+                <span data-palette-space="" className="flex w-[22px] shrink-0 justify-center">
+                  {agent ? <AgentBrandIcon program={agent.program} source={agent.source} size={16} /> : <SpaceBadge name={space.name} color={space.color} size="sm" />}
+                </span>
+                <span dir="auto" className="truncate text-[14px] text-ink">{agent ? compactSidebarRowTitle(agent, space.name) : space.name}</span>
+                <span dir="auto" className="min-w-0 truncate text-[13px] text-ink-secondary">{agent ? space.name : space.cwd}</span>
               </>,
             ),
           )}

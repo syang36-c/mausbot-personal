@@ -211,7 +211,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
       const terminals = terminalsBySpace.get(space.id) ?? [];
       const spaceMatches = `${space.name} ${space.cwd} ${space.machine} ${space.branch ?? ""}`.toLowerCase().includes(q);
       const hits = terminals.filter(({ agent: a, lead }) => (spaceMatches && !lead)
-        || `${a.title} ${lead ? "" : `${a.cwd ?? ""} ${a.workspace ?? ""}`} ${a.program} ${a.statusMessage ?? ""}`.toLowerCase().includes(q));
+        || `${compactSidebarRowTitle(a, null)} ${a.title} ${lead ? "" : `${a.cwd ?? ""} ${a.workspace ?? ""}`} ${a.program} ${a.statusMessage ?? ""}`.toLowerCase().includes(q));
       if (spaceMatches || hits.length > 0) matches.set(space.id, hits);
     }
     return matches;

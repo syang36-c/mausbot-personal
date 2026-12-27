@@ -188,6 +188,23 @@ export function resolveSpaceForAgent(
   return undefined;
 }
 
+export interface SpaceHit { space: HerdrSpace; agent?: ExternalAgentRecord }
+
+/** The spaces and the terminals in them that `q`, in lower case, names; a coordinator goes by its space's name too. Every
+ * space, and no terminal, when `q` is empty. Names that begin with `q` come first. */
+export function findInSpaces(q: string, agents: readonly ExternalAgentRecord[], spaces: readonly HerdrSpace[]): SpaceHit[] {
+  const hits: SpaceHit[] = spaces.filter((space) => `${space.name} ${space.cwd}`.toLowerCase().includes(q)).map((space) => ({ space }));
+  if (!q) return hits;
+  const matched = new Set(hits.map(({ space }) => space));
+  for (const agent of agents) {
+    if (agent.source !== "herdr" || !isLiveExternalAgent(agent) || isExternalAgentTombstoned(agent.id)) continue;
+    const space = resolveSpaceForAgent(agent, spaces);
+    if (space && (`${compactSidebarRowTitle(agent, null)} ${agent.title}`.toLowerCase().includes(q) || (agent.coordinator && matched.has(space)))) hits.push({ space, agent });
+  }
+  const later = ({ space, agent }: SpaceHit) => Number(!(agent ? compactSidebarRowTitle(agent, null) : space.name).toLowerCase().startsWith(q));
+  return hits.sort((a, b) => later(a) - later(b));
+}
+
 const TOMBSTONE_TTL_MS = 15_000;
 const recentlyClosedAgentIds = new Map<string, number>();
 

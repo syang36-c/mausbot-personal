@@ -282,6 +282,18 @@ describe("a space's agent row", () => {
   });
 });
 
+it("finds a coordinator by the name its row shows", async () => {
+  const lead = { ...agent, title: "Herdr-core setup", attention: "idle" as const, coordinator: true };
+  fixture.api.mockImplementation(async (path: string) => {
+    if (path === "/api/external-agents") return { agents: [lead], herdrConnected: true };
+    if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
+    if (path === "/api/external-agents/machines") return { machines: [] };
+    return null;
+  });
+  await act(async () => root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "总协调", mode: "bots" })));
+  await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${lead.id}"]`)).not.toBeNull());
+});
+
 it("keeps the row and the pane when closing a terminal fails", async () => {
   const quiet = { ...agent, attention: "idle" as const };
   fixture.api.mockImplementation(async (path: string) => {

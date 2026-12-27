@@ -22,6 +22,7 @@ vi.mock("react", async (original) => ({
     return fixture.values[index];
   },
   useCallback: (callback: unknown) => callback,
+  useMemo: (make: () => unknown) => make(),
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
   useEffect: (effect: EffectCallback) => { fixture.effects.push(effect); },
   useLayoutEffect: () => {},
@@ -287,10 +288,10 @@ describe("Simple-mode sidebar layout", () => {
     expect(headers(tree).find((header) => header.props.name === "Work")!.props.collapsed).toBe(true);
   });
 
-  it("keeps a search pill at the start of the top row, and clearing it brings every bot back", () => {
+  it("keeps a search pill under the top row, and clearing it brings every bot back", () => {
     const pill = () => render().tree.find((node) => node.type === SidebarSearchPill)!.props as Parameters<typeof SidebarSearchPill>[0];
-    const slot = render().tree.find((node) => node.props["data-sidebar-top-slot"] !== undefined)!;
-    expect(nodes(slot.props.children).some((node) => node.type === SidebarSearchPill)).toBe(true);
+    const row = render().tree.find((node) => node.props["data-sidebar-top-row"] !== undefined)!;
+    expect(nodes(row.props.children).some((node) => node.type === SidebarSearchPill)).toBe(false);
     expect(pill().autoFocus, "opening the app never takes the keyboard").toBe(false);
     pill().onQuery("bea");
     expect(pill().query).toBe("bea");

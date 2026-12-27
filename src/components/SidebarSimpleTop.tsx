@@ -53,11 +53,11 @@ export function SidebarIconsSearch({ onClick, ref }: { onClick: () => void; ref:
   );
 }
 
-/** Search at the start of Simple's top row on a computer: it fills the room the round buttons leave. */
+/** Search under Simple's top row on a computer, on a row of its own: the round buttons leave it no room at the usual width. */
 export function SidebarSearchPill({ query, onQuery, autoFocus = false }: { query: string; onQuery: (query: string) => void; autoFocus?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (
-    <div data-sidebar-search-pill className="flex h-9 min-w-0 items-center gap-2 rounded-full bg-ink/[0.06] ps-3 pe-1.5 text-ink-secondary focus-within:ring-2 focus-within:ring-focus">
+    <label data-sidebar-search-pill className="flex cursor-text h-9 min-w-0 items-center gap-2 rounded-full bg-ink/[0.06] ps-3 pe-1.5 text-ink-secondary focus-within:ring-2 focus-within:ring-focus">
       <Search size={16} aria-hidden="true" className="shrink-0" />
       <input
         ref={input}
@@ -83,6 +83,6 @@ export function SidebarSearchPill({ query, onQuery, autoFocus = false }: { query
       >
         <X size={14} aria-hidden="true" />
       </button>}
-    </div>
+    </label>
   );
 }
