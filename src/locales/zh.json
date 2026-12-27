@@ -12822,6 +12822,7 @@
   "externalAgents.noScreen": "暂无终端画面输出。",
   "externalAgents.noSteps": "该会话暂无结构化步骤记录。",
   "externalAgents.transcript.clipped": "更早的步骤未在此显示。",
+  "externalAgents.transcript.unread": "还没读到",
   "externalAgents.blockedPrompt": "当前会话正在等待你的确认或输入。",
   "externalAgents.approveEnter": "批准 (Enter)",
   "externalAgents.approveYes": "同意 (y)",

@@ -26,13 +26,13 @@ import { espressoCupsForMember, resolveAtelierAtmosphere } from "./AtelierSceneA
 import { createInitialAtelierWorld, findTownPath, TOWN_NODES, stepAtelierWorld, townZoneLabelForNode } from "./AtelierLivingWorld";
 import { HerdrWorkspaceHeader } from "./HerdrWorkspaceHeader";
 import {
-  encodeBytesToBase64,
   extractClipboardImageItem,
   formatStagedTerminalPaste,
   resolveTerminalContextMenuState,
 } from "./HerdrTerminalPane";
 import { SidebarExternalSessions } from "./SidebarExternalSessions";
 import { SidebarAtelierTopPill, SidebarWorkspaceModeBar } from "./SidebarWorkspaceModeBar";
+import { encodeBytesToBase64 } from "@/lib/terminal-composer";
 import {
   buildUnifiedTranscriptBlocks,
   mergeToolCallAndResultDetail,

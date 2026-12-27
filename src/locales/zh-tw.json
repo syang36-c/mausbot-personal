@@ -14752,6 +14752,7 @@
   "model.effort.follow": "跟隨模型",
   "voice.liveCall.readAloud": "Gemini 即時通話會用上方的朗讀音色逐字讀出回覆。",
   "devices.reach.relayConnecting": "連上 {app} 後即可隨處連線。",
+  "externalAgents.transcript.unread": "尚未讀到",
   "externalAgents.pane.inputCancelled": "已取消向 {name} 傳送待處理的輸入。",
   "externalAgents.pane.pasteFailed": "無法貼到 {name}。",
   "cards.title": "卡片",

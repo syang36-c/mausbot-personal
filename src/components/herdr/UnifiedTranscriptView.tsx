@@ -1,9 +1,10 @@
 import {
-  Fragment, useCallback, useEffect, useId, useMemo, useRef, useState,
-  type FormEvent, type KeyboardEvent,
+  Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent,
 } from "react";
 import { AlertCircle, ArrowUp, ChevronDown, ChevronRight, Square } from "lucide-react";
 import { AttachmentThumbnail, imageGalleryLayout, LazyAttachmentPreviewDialog } from "@/components/AttachmentPreview";
+import { ImageChip } from "@/components/ComposerAttachments";
 import { ChatMarkdown } from "@/components/ChatMarkdown";
 import { JumpToLatestButton } from "@/components/JumpToLatestButton";
 import { CopyButton, MESSAGE_ROW, messageActionClass } from "@/components/MessageActions";
@@ -13,7 +14,12 @@ import {
   SIMPLE_STACKED, SIMPLE_USER_BUBBLE, type BubbleJoin, type TranscriptSlot,
 } from "@/components/chat-bubble";
 import { ELEVATED_CARD, ELEVATED_COMPOSER } from "@/components/elevated";
+import { attachNoticeText } from "@/lib/attach-notice";
 import { cn } from "@/lib/cn";
+import {
+  AttachError, clipboardHasImages, clipboardImageFiles, dataTransferFiles, dataTransferHasFiles, isImageFile,
+  optimisticImageAttachment, releaseAttachmentImagePreview, type ImageAttachment,
+} from "@/lib/composer-attachments";
 import { cleanHarnessStepText, formatAgentDisplay } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
@@ -21,12 +27,17 @@ import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { reducedMotion } from "../MenuMotion";
 import type { MausColor } from "@/lib/mascot";
 import { imeComposing } from "@/lib/send-key";
+import {
+  readOwnMessage, stageTerminalImage, unreadMessages, updateTerminalComposer, useTerminalComposer, type SentMessage,
+} from "@/lib/terminal-composer";
 import { useColorUserBubbles } from "@/lib/user-bubble-preference";
 import { userBubbleStyle } from "@/lib/user-bubble-tone";
 import { formatTime } from "@/state/store";
+import { useStoreDispatch } from "@/state/store-select";
 import { COORDINATOR_BRIEF, type ExternalAgentRecord, type ExternalAgentStep, type ExternalAgentToolCall } from "../../../shared/external-agents";
 import { extractBlockedPrompt, type ExternalAgentPromptOption } from "../../../shared/prompt-options";
 import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
+import { buildRawFileUrl } from "./HerdrRichPreview";
 import { openFileReferenceMenu, openFileReferenceOnClick, useWorkspaceFileContext } from "./UniversalFilePreview";
 
 const USER_COLLAPSE_CHARS = 600;
@@ -173,7 +184,7 @@ export function mergeToolCallAndResultDetail(
 }
 
 export type UnifiedTranscriptBlock =
-  | { kind: "user"; index: number; text: string; timestamp?: string; images?: string[] }
+  | { kind: "user"; index: number; text: string; timestamp?: string; images?: string[]; imagePaths?: string[]; unread?: boolean }
   | { kind: "assistant"; index: number; text: string; timestamp?: string }
   | { kind: "letter"; index: number; from: string; text: string; timestamp?: string }
   | { kind: "activity_group"; startIndex: number; totalCount: number; toolsLabel: string; steps: ActivityItem[] };
@@ -266,8 +277,9 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
     const isPureToolCall = step.role === "assistant" && ((!step.content?.trim() && hasToolCalls) || Boolean(toolPrefixMatch));
 
     if (step.role === "user") {
-      const letter = /^<hc(?: from="([^"]*)")?[^>]*>([\s\S]*?)(?:<\/hc>)?$/.exec(rawText);
-      const said = (letter ? letter[2]! : rawText).trim();
+      const { text, imagePaths } = readOwnMessage(rawText, Boolean(step.images));
+      const letter = /^<hc(?: from="([^"]*)")?[^>]*>([\s\S]*?)(?:<\/hc>)?$/.exec(text);
+      const said = (letter ? letter[2]! : text).trim();
       if (said === COORDINATOR_BRIEF) {
         gettingReady = blocks.length === 0;
         continue;
@@ -279,7 +291,10 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
         blocks.push({ kind: "letter", index: step.index, from: letter[1]!, text: said, timestamp: step.timestamp });
         continue;
       }
-      if (rawText || step.images) blocks.push({ kind: "user", index: step.index, text: rawText, timestamp: step.timestamp, ...(step.images ? { images: step.images } : {}) });
+      if (text || imagePaths.length || step.images) blocks.push({
+        kind: "user", index: step.index, text, timestamp: step.timestamp,
+        ...(step.images ? { images: step.images } : {}), ...(imagePaths.length ? { imagePaths } : {}),
+      });
       continue;
     }
     if (step.role === "assistant" && !isPureToolCall) {
@@ -348,12 +363,14 @@ function formatStepClock(timestamp: string | undefined): string | null {
 
 const SWARM_STEP_LABELS = new Set(["swarm", "swarm_wait", "post_message", "read_board"].map((name) => FRIENDLY_TOOL_NAMES[name]));
 
-function StepImages({ agentId, refs, className }: { agentId: string; refs: readonly string[]; className?: string }) {
+const stagedImageUrl = (path: string) => buildRawFileUrl("", path, path.startsWith("/") ? "wsl" : "win32");
+
+function StepImages({ agentId, refs = [], paths = [], className }: { agentId: string; refs?: readonly string[]; paths?: readonly string[]; className?: string }) {
   const [shown, setShown] = useState<number | null>(null);
-  const images = refs.map((ref, index) => ({
-    src: `/api/external-agents/${encodeURIComponent(agentId)}/image?ref=${encodeURIComponent(ref)}`,
-    name: `图片 ${index + 1}`,
-  }));
+  const images = [
+    ...refs.map((ref) => `/api/external-agents/${encodeURIComponent(agentId)}/image?ref=${encodeURIComponent(ref)}`),
+    ...paths.map(stagedImageUrl),
+  ].map((src, index) => ({ src, name: `图片 ${index + 1}` }));
   return (
     <>
       <div className={cn("grid max-w-full gap-2", imageGalleryLayout(images.length), className)}>
@@ -485,9 +502,10 @@ function UserMessageRow({
     <div {...{ [MESSAGE_ROW]: "" }} data-look="message-user" className={cn("group flex w-full flex-col items-end", join.above && SIMPLE_STACKED)}>
       <div className="flex w-full items-center justify-end gap-1.5">
         <div className="flex items-center gap-1 self-end pb-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100 motion-reduce:transition-none">
-          {clock && <span className="text-[12px] font-medium leading-4 tabular-nums text-ink-tertiary">{clock}</span>}
-          <CopyButton text={block.text} className={messageActionClass} />
+          {clock && !block.unread && <span className="text-[12px] font-medium leading-4 tabular-nums text-ink-tertiary">{clock}</span>}
+          {block.text && <CopyButton text={block.text} className={messageActionClass} />}
         </div>
+        {block.unread && <span data-unread="" className="shrink-0 self-end pb-1.5 text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.transcript.unread")}</span>}
         <div
           data-chat-bubble="simple"
           data-look="user-bubble"
@@ -503,7 +521,7 @@ function UserMessageRow({
           <div className={cn("chat-text", collapsible && "max-h-40 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]")}>
             {block.text}
           </div>
-          {block.images && <StepImages agentId={agentId} refs={block.images} className={cn(block.text && "mt-2")} />}
+          {Boolean(block.images?.length || block.imagePaths?.length) && <StepImages agentId={agentId} refs={block.images} paths={block.imagePaths} className={cn(block.text && "mt-2")} />}
           {collapsible && (
             <button type="button" onClick={() => setExpanded(true)} className="mt-1 text-[13px] leading-[18px] text-ink-secondary hover:text-ink">{t("chat.showFull")}</button>
           )}
@@ -573,8 +591,7 @@ export interface UnifiedTranscriptViewProps {
   className?: string;
 }
 
-/** Unsent composer text by conversation, kept across pane, tab and view-mode changes. */
-const unsentDrafts = new Map<string, string>();
+let lastSentId = 0;
 
 export function UnifiedTranscriptView(props: UnifiedTranscriptViewProps) {
   return <ConversationTranscript key={props.agent.id} {...props} />;
@@ -589,11 +606,10 @@ function ConversationTranscript({
   const colorBubbles = useColorUserBubbles();
   const ownBubbleStyle = useMemo(() => (colorBubbles ? userBubbleStyle(bubbleColor) : undefined), [colorBubbles, bubbleColor]);
 
-  const [draft, setDraftState] = useState(() => unsentDrafts.get(agent.id) ?? "");
-  const setDraft = (text: string) => {
-    if (text) unsentDrafts.set(agent.id, text); else unsentDrafts.delete(agent.id);
-    setDraftState(text);
-  };
+  const dispatch = useStoreDispatch();
+  const { text: draft, images, sent } = useTerminalComposer(agent.id);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [dropping, setDropping] = useState(false);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -601,7 +617,15 @@ function ConversationTranscript({
   const stickToBottomRef = useRef(true);
 
   const windowed = useMemo(() => windowTranscriptSteps(steps), [steps]);
-  const blocks = useMemo(() => buildUnifiedTranscriptBlocks(windowed), [windowed]);
+  const recorded = useMemo(() => buildUnifiedTranscriptBlocks(windowed), [windowed]);
+  const unread = useMemo(() => unreadMessages(sent, steps), [sent, steps]);
+  useEffect(() => {
+    if (unread !== sent) updateTerminalComposer(agent.id, (now) => ({ sent: unreadMessages(now.sent, steps) }));
+  }, [agent.id, unread, sent, steps]);
+  const blocks = useMemo(() => [
+    ...recorded,
+    ...unread.map((message): UnifiedTranscriptBlock => ({ kind: "user", index: -message.id, ...readOwnMessage(message.text), timestamp: message.at, unread: true })),
+  ], [recorded, unread]);
   const clipped = windowed.length < steps.length;
   const joins = useMemo(() => {
     const slots: TranscriptSlot[] = blocks.map((b, idx) => ({
@@ -631,7 +655,7 @@ function ConversationTranscript({
   useEffect(() => {
     const el = scrollerRef.current;
     if (el && stickToBottomRef.current) el.scrollTop = el.scrollHeight;
-  }, [blocks.length, agent.id, agent.attention]);
+  }, [blocks.length, images.length, agent.id, agent.attention]);
 
   const handleScroll = () => {
     const el = scrollerRef.current;
@@ -642,12 +666,12 @@ function ConversationTranscript({
     setShowJumpToLatest(!nearBottom && distance > 220);
   };
 
-  const adjustHeight = () => {
+  useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
-  };
+  }, [draft]);
 
   const handlePickOption = async (opt: ExternalAgentPromptOption) => {
     if (busyAction) return;
@@ -663,24 +687,90 @@ function ConversationTranscript({
     }
   };
 
+  const uploading = images.some((image) => image.uploading);
+  const canSubmit = agent.canSend && !uploading && Boolean(draft.trim() || images.length);
+
   const submitDraft = async () => {
-    const trimmed = draft.trim();
-    if (!trimmed || busyAction || !agent.canSend) return;
+    if (!canSubmit || busyAction) return;
 
     stickToBottomRef.current = true;
     setShowJumpToLatest(false);
-    const sent = draft;
-    setDraft("");
-    if (textareaRef.current) textareaRef.current.style.height = "auto";
+    const typed = draft.trim();
+    const message: SentMessage = {
+      id: ++lastSentId, text: [typed, ...images.map((image) => image.path)].filter(Boolean).join("\n"),
+      at: new Date().toISOString(), after: steps.at(-1)?.index ?? -1,
+    };
+    const unsend = (now: { sent: readonly SentMessage[] }) => ({ sent: now.sent.filter((each) => each.id !== message.id) });
+    // Neither an answer to a prompt nor a command run at rest is sure to be recorded in the conversation.
+    const passing = agent.attention === "blocked" || (typed.startsWith("/") && agent.attention !== "working");
+    updateTerminalComposer(agent.id, (now) => ({ text: "", images: [], sent: [...now.sent, message] }));
     try {
-      await onSendMessage(trimmed, {
+      await onSendMessage(message.text, {
         force: agent.attention === "blocked" || agent.attention === "working",
       });
     } catch {
-      // The caller shows the error through `error`; the message returns to the composer unless the user already typed the next one.
-      if (!unsentDrafts.has(agent.id)) setDraft(sent);
+      // The caller shows the error through `error`.
+      updateTerminalComposer(agent.id, (now) => ({
+        ...unsend(now), text: [draft, now.text].filter(Boolean).join("\n"), images: [...images, ...now.images],
+      }));
+      return;
+    }
+    images.forEach(releaseAttachmentImagePreview);
+    if (passing) updateTerminalComposer(agent.id, unsend);
+  };
+
+  const removeImage = (image: ImageAttachment) => {
+    updateTerminalComposer(agent.id, (now) => ({ images: now.images.filter((each) => each.id !== image.id) }));
+    releaseAttachmentImagePreview(image);
+  };
+  const addImage = async (file: File) => {
+    let image: ImageAttachment | null = null;
+    try {
+      image = optimisticImageAttachment(file);
+      if (!image) return;
+      const { id } = image;
+      const added = image;
+      updateTerminalComposer(agent.id, (now) => ({ images: [...now.images, added] }));
+      const { path } = await stageTerminalImage(agent.id, file);
+      updateTerminalComposer(agent.id, (now) => ({ images: now.images.map((each) => (each.id === id ? { ...each, path, uploading: false } : each)) }));
+    } catch (err) {
+      if (image) removeImage(image);
+      dispatch({ type: "error", message: (err instanceof AttachError && attachNoticeText([err.problem])) || t("externalAgents.pane.pasteFailed", { name: display.title }) });
     }
   };
+  const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!clipboardHasImages(e.clipboardData)) return;
+    e.preventDefault();
+    const files = clipboardImageFiles(e.clipboardData);
+    if (!files.length) dispatch({ type: "error", message: t("composer.error.clipboardImage") });
+    for (const file of files) void addImage(file);
+  };
+  const handleDragOver = (e: DragEvent) => {
+    if (hideComposer || !dataTransferHasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = agent.canSend ? "copy" : "none";
+    setDropping(agent.canSend);
+  };
+  const handleDragLeave = (e: DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+  };
+  const handleDrop = (e: DragEvent) => {
+    if (hideComposer || !dataTransferHasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setDropping(false);
+    if (!agent.canSend) return;
+    const files = dataTransferFiles(e.dataTransfer);
+    const pictures = files.filter(isImageFile);
+    if (!files.length) dispatch({ type: "error", message: t("attach.dropUnavailable") });
+    else if (pictures.length < files.length) {
+      dispatch({ type: "error", message: attachNoticeText([{ kind: "unsupported", names: files.filter((file) => !isImageFile(file)).map((file) => file.name) }])! });
+    }
+    for (const file of pictures) void addImage(file);
+    textareaRef.current?.focus();
+  };
+  const previews = images.map((image) => ({ id: image.id, src: image.previewUrl ?? "", name: image.name }));
+  const previewIndex = previews.findIndex((image) => image.id === previewId);
 
   const handleFormSubmit = (e: FormEvent) => { e.preventDefault(); void submitDraft(); };
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -691,7 +781,6 @@ function ConversationTranscript({
   };
 
   const contextSuffix = [display.placeLabel, display.folder].filter(Boolean).join(" · ");
-  const hasDraft = Boolean(draft.trim());
   const pillContent = (
     <>
       <AgentBrandIcon program={agent.program} source={agent.source} size={14} />
@@ -701,7 +790,7 @@ function ConversationTranscript({
   );
 
   return (
-    <div className={cn("relative flex min-h-0 flex-1 flex-col bg-app", className)}>
+    <div onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} className={cn("relative flex min-h-0 flex-1 flex-col bg-app", className)}>
       <div ref={scrollerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto px-6 max-md:px-4">
         <div className={cn("flex w-full flex-col gap-4 py-6", advanced && !phone ? "chat-column" : "mx-auto max-w-(--chat-column-max)")}>
           {error && (
@@ -717,7 +806,7 @@ function ConversationTranscript({
               if (block.kind === "user") return <UserMessageRow agentId={agent.id} key={`u-${block.index}`} block={block} join={joins[idx] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
               if (block.kind === "letter") return <LetterRow key={`l-${block.index}`} block={block} senderTitle={senderTitle} />;
               if (block.kind === "assistant") return <AssistantMessageRow key={`a-${block.index}`} block={block} />;
-              return <ActivityDisclosure agentId={agent.id} key={`g-${block.startIndex}`} block={block} defaultOpen={false} live={idx === blocks.length - 1 && agent.attention === "working"} onOpenSwarm={onOpenSwarm} />;
+              return <ActivityDisclosure agentId={agent.id} key={`g-${block.startIndex}`} block={block} defaultOpen={false} live={idx === recorded.length - 1 && agent.attention === "working"} onOpenSwarm={onOpenSwarm} />;
             })
           ) : (
             <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t(agent.coordinator ? "externalAgents.coordinator.empty" : "externalAgents.noSteps")}</div>
@@ -773,14 +862,22 @@ function ConversationTranscript({
       {!hideComposer && (
         <div className="relative shrink-0 bg-app px-5 pt-2 pb-4 max-md:px-3">
           {showJumpToLatest && <JumpToLatestButton onClick={jumpToLatest} className="-top-10 bottom-auto" />}
-          <form onSubmit={handleFormSubmit} data-look="composer" data-advanced-composer={advanced && !phone ? "" : undefined} className={cn("mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-2 rounded-[18px] px-3.5 pt-3 pb-2.5", ELEVATED_COMPOSER)}>
+          <form onSubmit={handleFormSubmit} data-look="composer" data-advanced-composer={advanced && !phone ? "" : undefined} className={cn("mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-2 rounded-[18px] px-3.5 pt-3 pb-2.5", ELEVATED_COMPOSER, dropping && "ring-2 ring-focus")}>
+            {images.length > 0 && (
+              <div className="flex gap-2 overflow-x-auto pt-1.5 pe-1.5 *:shrink-0">
+                {images.map((image) => (
+                  <ImageChip key={image.id} image={image} src={image.previewUrl} onPreview={() => setPreviewId(image.id)} onRemove={() => removeImage(image)} />
+                ))}
+              </div>
+            )}
             <textarea
               ref={textareaRef}
               rows={1}
               dir="auto"
               disabled={!agent.canSend}
               value={draft}
-              onChange={(e) => { setDraft(e.target.value); adjustHeight(); }}
+              onChange={(e) => { const text = e.target.value; updateTerminalComposer(agent.id, () => ({ text })); }}
+              onPaste={handlePaste}
               onKeyDown={handleKeyDown}
               placeholder={agent.canSend ? t("externalAgents.composer.placeholder", { name: display.title }) : t("externalAgents.composer.readOnly")}
               aria-label={t("externalAgents.composer.sendAria", { name: display.title })}
@@ -818,7 +915,7 @@ function ConversationTranscript({
 
                 <button
                   type="submit"
-                  disabled={!agent.canSend || !hasDraft || busyAction === "send"}
+                  disabled={!canSubmit || busyAction === "send"}
                   aria-label={t("externalAgents.composer.sendAria", { name: display.title })}
                   title={t("externalAgents.send")}
                   className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-app transition-opacity duration-[120ms] hover:opacity-90 disabled:opacity-25 motion-reduce:transition-none"
@@ -828,6 +925,9 @@ function ConversationTranscript({
               </div>
             </div>
           </form>
+          {previews[previewIndex] && (
+            <LazyAttachmentPreviewDialog image={previews[previewIndex]} images={previews} initialIndex={previewIndex} onClose={() => setPreviewId(null)} />
+          )}
         </div>
       )}
     </div>

@@ -18,9 +18,10 @@ import { copyText } from "@/lib/copy-text";
 import { shortenAgentHomePath } from "@/lib/external-agents-store";
 import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { activeLocale, t } from "@/lib/i18n";
+import { stageTerminalImage } from "@/lib/terminal-composer";
 import { api } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
-import { externalAgentMachineName, type ExternalAgentPasteImageResult, type ExternalAgentRecord } from "../../../shared/external-agents";
+import { externalAgentMachineName, type ExternalAgentRecord } from "../../../shared/external-agents";
 import { findTerminalFileLinks, openFileReferenceOnClick, useWorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
 import { buildSkinXtermTheme, terminalDisplayColors } from "./xterm-skin-theme";
 
@@ -111,16 +112,6 @@ export function resolveTerminalContextMenuState(
   return { x: Math.max(8, x), y: Math.max(8, y), selectedText };
 }
 
-export function encodeBytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunkSize = 8_192;
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    const slice = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length));
-    binary += String.fromCharCode(...slice);
-  }
-  return btoa(binary);
-}
-
 export function extractClipboardImageItem<T extends { types?: readonly string[]; type?: string }>(
   items: Iterable<T> | ArrayLike<T> | null | undefined,
 ): { item: T; mimeType: string } | null {
@@ -202,16 +193,6 @@ export function guessInputBoxRows(lines: readonly string[], cols: number): { top
     return i + 1 <= bottom - 1 ? { top: i + 1, bottom: bottom - 1 } : null;
   }
   return null;
-}
-
-function normalizeImageMimeType(rawType: string | undefined, fileName?: string): string {
-  const lower = String(rawType ?? "").trim().toLowerCase();
-  if (lower === "image/png" || lower === "image/jpeg" || lower === "image/webp" || lower === "image/gif") return lower;
-  const nameLower = String(fileName ?? "").trim().toLowerCase();
-  if (nameLower.endsWith(".jpg") || nameLower.endsWith(".jpeg")) return "image/jpeg";
-  if (nameLower.endsWith(".webp")) return "image/webp";
-  if (nameLower.endsWith(".gif")) return "image/gif";
-  return "image/png";
 }
 
 async function readTerminalClipboard(): Promise<string | Blob> {
@@ -494,14 +475,7 @@ export function HerdrTerminalPane({
         else {
           paste.image = true;
           flashToast("uploading");
-          const fileName = value instanceof File ? value.name : undefined;
-          const dataBase64 = encodeBytesToBase64(new Uint8Array(await value.arrayBuffer()));
-          if (signal.aborted) return;
-          const staged = await api<ExternalAgentPasteImageResult>(
-            `/api/external-agents/${encodeURIComponent(agent.id)}/paste-image`, {
-              method: "POST", signal,
-              body: JSON.stringify({ mimeType: normalizeImageMimeType(value.type, fileName), dataBase64, fileName }),
-            });
+          const staged = await stageTerminalImage(agent.id, value, signal);
           paste.text = formatStagedTerminalPaste(staged) ?? "";
           if (!paste.text) throw new Error();
         }

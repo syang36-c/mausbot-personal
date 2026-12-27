@@ -10,6 +10,7 @@ import {
   imageBytesLeft,
   imageSlotsLeft,
   type Attachment,
+  type ImageAttachment,
   type PasteAttachment,
 } from "@/lib/composer-attachments";
 import { LazyAttachmentPreviewDialog, previewImage, type PreviewImage } from "./AttachmentPreview";
@@ -229,32 +230,7 @@ export function ComposerAttachments(props: FileTarget & {
                 </button>
               </Chip>
             ) : a.kind === "image" ? (
-              <Chip key={a.id} label="IMAGE" title={a.name} onRemove={() => onRemove(a.id)}>
-                <button
-                  type="button"
-                  onClick={() => openPreview(a.id)}
-                  disabled={!attachmentImageUrl(a.path) && !a.previewUrl}
-                  aria-busy={a.uploading || undefined}
-                  className="relative flex h-[76px] w-full items-center justify-center overflow-hidden rounded-lg bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-default"
-                  aria-label={t("attach.previewAria", { name: a.name })}
-                >
-                  <img
-                    src={attachmentImageUrl(a.path) ?? a.previewUrl}
-                    alt={a.name}
-                    loading="eager"
-                    fetchPriority="high"
-                    className="max-h-[76px] max-w-full object-contain"
-                  />
-                  {a.uploading && (
-                    <span className="absolute bottom-1.5 right-1.5 flex size-6 items-center justify-center rounded-full bg-black/65 text-white shadow-sm">
-                      <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-                    </span>
-                  )}
-                </button>
-                <div className="mt-1 truncate text-[11px] text-ink-tertiary">
-                  {a.uploading ? t("composer.chip.uploading") : a.size ? sizeText(a.size) : a.name}
-                </div>
-              </Chip>
+              <ImageChip key={a.id} image={a} src={attachmentImageUrl(a.path) ?? a.previewUrl} onPreview={() => openPreview(a.id)} onRemove={() => onRemove(a.id)} />
             ) : (
               <Chip key={a.id} label="FILE" title={a.path} onRemove={() => onRemove(a.id)}>
                 <div className="flex h-[76px] items-center gap-2">
@@ -283,6 +259,42 @@ export function ComposerAttachments(props: FileTarget & {
 }
 
 const CHIP_LABEL = { PASTED: "composer.chip.pasted", IMAGE: "composer.chip.image", FILE: "composer.chip.file" } as const;
+
+export function ImageChip({ image, src, onPreview, onRemove }: {
+  image: ImageAttachment;
+  src: string | undefined;
+  onPreview: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <Chip label="IMAGE" title={image.name} onRemove={onRemove}>
+      <button
+        type="button"
+        onClick={onPreview}
+        disabled={!src}
+        aria-busy={image.uploading || undefined}
+        className="relative flex h-[76px] w-full items-center justify-center overflow-hidden rounded-lg bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-default"
+        aria-label={t("attach.previewAria", { name: image.name })}
+      >
+        <img
+          src={src}
+          alt={image.name}
+          loading="eager"
+          fetchPriority="high"
+          className="max-h-[76px] max-w-full object-contain"
+        />
+        {image.uploading && (
+          <span className="absolute bottom-1.5 right-1.5 flex size-6 items-center justify-center rounded-full bg-black/65 text-white shadow-sm">
+            <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+          </span>
+        )}
+      </button>
+      <div className="mt-1 truncate text-[11px] text-ink-tertiary">
+        {image.uploading ? t("composer.chip.uploading") : image.size ? sizeText(image.size) : image.name}
+      </div>
+    </Chip>
+  );
+}
 
 function Chip({
   children,
@@ -313,6 +325,8 @@ function Chip({
       </div>
       {/* Not `hidden`: that would take the only way to remove a chip out of the keyboard's reach. */}
       <button
+        type="button"
+        data-look="attachment-remove"
         onClick={onRemove}
         aria-label={t(label === "PASTED" ? "composer.chip.removePasted" : "composer.chip.removeFile")}
         className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border border-hairline/60 bg-panel text-ink-secondary opacity-0 transition-opacity hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100"
