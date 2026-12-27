@@ -528,30 +528,7 @@ fun ExternalSessionScreen(
             failure?.let { InlineError(it) { failure = null } }
             tapError?.let { InlineError(it) { tapError = null } }
             if ((agent.attention == "blocked" || agent.attention == "error") && !agent.statusMessage.isNullOrBlank()) {
-                Surface(
-                    color = if (agent.attention == "blocked") {
-                        AppColors.status.warningContainer.copy(alpha = 0.72f)
-                    } else {
-                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = agent.statusMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (agent.attention == "blocked") {
-                            AppColors.status.onWarningContainer
-                        } else {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        },
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
+                StatusNote(agent.statusMessage.orEmpty(), failed = agent.attention == "error", lang)
                 HorizontalDivider()
             }
             if (current.model != null || current.contextLeft != null || current.subagents.isNotEmpty()) {

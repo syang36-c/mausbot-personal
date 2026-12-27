@@ -609,6 +609,7 @@ object Spaces {
     fun sessionAgent(detail: ExternalAgentDetail?, live: ExternalAgent?): ExternalAgent? {
         val screen = detail?.agent ?: return live
         if (live == null) return screen
+        if (live.attention == "blocked" && screen.attention == "blocked") return live.copy(statusMessage = screen.statusMessage ?: live.statusMessage)
         if (live.attention == "finished" || live.updatedAt > screen.updatedAt) return live
         if (screen.isCompacting || live.isCompacting) return screen
         return live

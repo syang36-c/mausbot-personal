@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -16,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.openmausbot.companion.core.ExternalAgentDetail
 import com.openmausbot.companion.core.UiLanguage
@@ -75,6 +78,30 @@ internal fun PromptChoices(choices: List<String>, enabled: Boolean, lang: UiLang
         if (onCancel != null) {
             TextButton(onClick = onCancel, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                 Text(lang.pick(en = "Cancel", zh = "取消"))
+            }
+        }
+    }
+}
+
+/** What a terminal waits for the person to allow, or why it failed: all of it, so nothing is agreed to unseen. */
+@Composable
+internal fun StatusNote(text: String, failed: Boolean, lang: UiLanguage) {
+    Surface(
+        color = (if (failed) MaterialTheme.colorScheme.errorContainer else AppColors.status.warningContainer).copy(alpha = 0.72f),
+        contentColor = if (failed) MaterialTheme.colorScheme.onErrorContainer else AppColors.status.onWarningContainer,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        val scroll = rememberScrollState()
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.heightIn(max = 220.dp).verticalScroll(scroll))
+            if (scroll.canScrollForward) {
+                Text(
+                    lang.pick(en = "There is more; scroll down to read it all", zh = "下面还有，往下滑看完整"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
         }
     }

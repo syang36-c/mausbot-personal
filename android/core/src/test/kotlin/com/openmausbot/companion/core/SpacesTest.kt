@@ -427,4 +427,12 @@ class SpacesTest {
         assertNull(Spaces.commandQuery("", "/model opus"))
         assertNull(Spaces.commandQuery("看一下这个", "看一下"))
     }
+
+    @Test
+    fun aPermissionIsShownAsTheOpenTerminalGivesItNotShortenedByTheList() {
+        val listed = ExternalAgent("a", attention = "blocked", statusMessage = "rm -rf build …", updatedAt = "2026-12-27T08:00:09Z")
+        val opened = listed.copy(statusMessage = "rm -rf build\nrm -rf ~/work", updatedAt = "2026-12-27T08:00:00Z")
+        assertEquals("rm -rf build\nrm -rf ~/work", Spaces.sessionAgent(ExternalAgentDetail(agent = opened), listed)?.statusMessage)
+        assertEquals("working", Spaces.sessionAgent(ExternalAgentDetail(agent = opened), listed.copy(attention = "working"))?.attention)
+    }
 }
