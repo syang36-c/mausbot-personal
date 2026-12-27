@@ -823,3 +823,33 @@ describe("a Git read that failed or was clipped", () => {
   });
 });
 
+describe("a coordinator's list", () => {
+  const listHost = (read: { code: number; stdout?: string; stderr?: string }) => {
+    const calls: Record<string, unknown>[] = [];
+    const host = createHerdrWorkspaceHost({
+      herdrClient: { wslMachineName: "Ubuntu",
+        endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
+        listAgents: async () => [], listMachines: async () => [], spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn(),
+      },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
+        if (method !== "machine.exec") throw new Error(`Unexpected RPC ${method}`);
+        calls.push(params);
+        return { code: read.code, stdout: b64(read.stdout ?? ""), stderr: b64(read.stderr ?? "") } as T;
+      },
+    });
+    return { host, calls };
+  };
+
+  it("is read on the coordinator's own machine with the moment it was written, to the millisecond", async () => {
+    const { host, calls } = listHost({ code: 0, stdout: "1798370040.132\n# 目标\n- [排队] 换图\n" });
+    expect(await host.readCoordinatorList({ machine: "Ubuntu", space: "sp1" })).toEqual({ text: "# 目标\n- [排队] 换图\n", writtenAt: 1798370040132 });
+    expect(calls[0]).toMatchObject({ on: "Ubuntu" });
+    expect((calls[0]!.argv as string[]).slice(-2)).toEqual(["sh", "sp1"]);
+  });
+
+  it("is none where the coordinator keeps none, and an error when it cannot be read", async () => {
+    expect(await listHost({ code: 44 }).host.readCoordinatorList({ machine: "wsl", space: "sp1" })).toBeNull();
+    await expect(listHost({ code: 1, stderr: "Permission denied" }).host.readCoordinatorList({ machine: "wsl", space: "sp1" })).rejects.toThrow("Permission denied");
+    await expect(listHost({ code: 0, stdout: "not a time" }).host.readCoordinatorList({ machine: "wsl", space: "sp1" })).rejects.toThrow("could not be read");
+  });
+});

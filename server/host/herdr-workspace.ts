@@ -80,6 +80,8 @@ export interface HerdrWorkspaceHost {
   /** Saves the one file coordinators work by, keeping what stood there beside it as `.previous`. */
   listModels(at: { machine?: string; program: string }): Promise<TerminalModels>;
   writeCoordinatorRules(options: { machine: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
+  /** The list the coordinator of `space` keeps on its own machine, and when it was written, in ms; null when it keeps none. */
+  readCoordinatorList(options: { machine: string; space: string }): Promise<{ text: string; writtenAt: number } | null>;
   revealInExplorer(options: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext(options: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges(options: { machine?: string; cwd: string; signal?: AbortSignal }): Promise<HerdrGitStatusResponse>;
@@ -768,6 +770,16 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const target = await resolveNormalizedTarget({ path: COORDINATOR_RULES, machine: fsMachine(options.machine), resolveMachineCwd });
       if (!target.hostFsPath) throw Object.assign(new Error("Only files on this computer can be saved here."), { status: 400 });
       return writeDirectHostFileContent(target.hostFsPath, options.content, options.base, `${target.hostFsPath}.previous`);
+    },
+
+    async readCoordinatorList({ machine, space }) {
+      // GNU stat, then BSD's.
+      const read = 'f="$HOME/.local/share/herdr-coordinator/$1.md"; [ -f "$f" ] || exit 44; { stat -c %.3Y "$f" 2>/dev/null || stat -f %m "$f"; } && cat "$f"';
+      const { code, stdout, stderr } = await execCmd(fsMachine(machine), "sh", ["-c", read, "sh", space], undefined, 10);
+      if (code === 44) return null;
+      const cut = stdout.indexOf("\n"), writtenAt = Math.round(Number(stdout.slice(0, cut)) * 1000);
+      if (code !== 0 || cut < 0 || !Number.isFinite(writtenAt)) throw new Error(stderr.trim() || "The coordinator's list could not be read.");
+      return { text: stdout.slice(cut + 1), writtenAt };
     },
 
     async revealInExplorer(options): Promise<HerdrRevealResponse> {

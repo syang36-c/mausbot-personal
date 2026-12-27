@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  cleanExternalAgentTitle, DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
+  cleanExternalAgentTitle, DEFAULT_EXTERNAL_DESKTOP_PROVIDERS, externalAgentMachineName,
   type ExternalAgentAdoptRequest, type ExternalAgentAdoptResult, type ExternalAgentCloseResult,
   type ExternalAgentDetail, type ExternalAgentInterruptResult, type ExternalAgentKeysRequest,
   type ExternalAgentKeysResult, type ExternalAgentLabelRequest, type ExternalAgentMachine,
@@ -16,6 +16,7 @@ import {
   type ExternalDesktopProvidersConfig, type AgySwarmSnapshot,
   type TerminalModelChoice,
 } from "../../shared/external-agents.ts";
+import { coordinatorOverview, type CoordinatorOverview } from "../../shared/coordinator-overview.ts";
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
 import { createAgentCommands } from "./agent-commands.ts";
@@ -28,6 +29,7 @@ import { bestEffortClaudeCompaction } from "../../shared/claude-compaction.ts";
 import { closeOpenPanel, conflict, inOrder, offeredChoices, pickPromptOption, pressPanelKeys, readTerminal, refusedCommand, sendCommand, sendNow, staysBlocked, stopTerminal, typedText } from "./terminal-panel.ts";
 import { createTerminalRestore } from "./terminal-restore.ts";
 import { createTerminalTalks } from "./terminal-talks.ts";
+import { createLostWorkers } from "./coordinator-lost-workers.ts";
 import { createTerminalTitles } from "./terminal-titles.ts";
 import { createTerminalWaits, type TerminalWaitFrame } from "./terminal-waits.ts";
 import {
@@ -165,6 +167,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   }, { file: join(dataDir, "terminal-commands.json") });
   const waits = createTerminalWaits({ dataDir, connected: () => herdr.isConnected(), send: (frame) => deps.onWait?.(frame) });
   const titles = createTerminalTitles({ dataDir, herdr });
+  const lostWorkers = createLostWorkers({ dataDir, herdr });
   const restore = createTerminalRestore({ dataDir, herdr, isInSplit: (id) => workspace.isInSplit(herdr.resolveTerminalAddress(id)), changed: (id) => {
     const agent = herdr.getAgent(id);
     if (agent) emit({ type: "external_agent.updated", agent: withAdoptionAndSeen(agent), at: new Date().toISOString() });
@@ -431,6 +434,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       restore.changed(change);
       titles.changed();
       handover.look();
+      lostWorkers.changed();
       if (change.docsChanged) emit({ type: "external_agent.updated", docsChanged: true, at: new Date().toISOString() });
       if (change.resynced) {
         correlationCache.clear();
@@ -589,6 +593,22 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     const { program, sessionId, cwd } = detail.agent;
     const steps = program === "claude" && sessionId ? await sessions.readSubagentSteps(sessionId, subagentId, cwd) : undefined;
     return steps ? { ...detail, steps } : null;
+  };
+
+  const readOverview = async (id: string): Promise<CoordinatorOverview | null> => {
+    if (!enabled) return null;
+    await ensureStarted();
+    const coordinator = herdr.getAgent(id), space = coordinator?.space?.split("/").at(-1);
+    if (!coordinator?.coordinator) return null;
+    const [terminals, list, detail] = await Promise.all([
+      Promise.all(herdr.getAgents().filter((each) => each.id !== id).map((each) => enrichHerdrSummary(each))),
+      space && /^[\w.-]+$/.test(space) ? workspace.readCoordinatorList({ machine: externalAgentMachineName(coordinator), space }).catch(() => "unread" as const) : null,
+      readOwnDetail(id, true),
+    ]);
+    lostWorkers.changed();
+    const read = list === "unread" ? undefined : list ?? undefined;
+    const lost = coordinator.space ? lostWorkers.in(coordinator.space, read?.writtenAt) : [];
+    return { ...coordinatorOverview({ coordinator, terminals, list: read, steps: detail?.steps ?? [], lost, now: Date.now() }), ...(list === "unread" ? { unread: true as const } : {}) };
   };
 
   const readImage = async (id: string, ref: string, subagentId?: string) => {
@@ -947,6 +967,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     },
     list,
     readDetail,
+    readOverview,
     readImage,
     readSwarm,
     readCommands,

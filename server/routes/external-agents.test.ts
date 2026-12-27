@@ -323,6 +323,15 @@ describe("external-agents routes", () => {
     expect((await get("agy-desktop:win32:c1")).status).toBe(404);
   });
 
+  it("returns what a coordinator has in hand, and 404 for a terminal that is none", async () => {
+    const { base, host } = await startFixture();
+    const overview = { goal: "搬镜像", rows: [{ key: "worker:t1", name: "迁移镜像", state: "doing" as const, worker: "t1" }], decisions: [] };
+    host.readOverview = vi.fn(async (id: string) => (id === sampleAgent.id ? overview : null));
+    const get = (id: string) => fetch(`${base}/api/external-agents/${encodeURIComponent(id)}/overview`);
+    expect(await (await get(sampleAgent.id)).json()).toEqual(overview);
+    expect((await get("agy-desktop:win32:c1")).status).toBe(404);
+  });
+
   it("returns an image's bytes by ref, and 404 when the host has none", async () => {
     const { base, host } = await startFixture();
     host.readImage = vi.fn(async (_id: string, ref: string) => ref === "12-0" ? { bytes: Buffer.from([1, 2]), mimeType: "image/png" } : undefined);

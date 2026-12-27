@@ -9,6 +9,7 @@ import { MODEL_PROGRAMS } from "../host/terminal-models.ts";
 import { fromPairedDevice, isLoopbackHost, isProxied, isSameOrigin, ownerOrAdmin } from "../request-auth.ts";
 import { deliverSseFrame, openSseHeartbeat, type SseFanoutClient } from "../sse-fanout.ts";
 import { PASS, type RouteHandler } from "./table.ts";
+import type { CoordinatorOverview } from "../../shared/coordinator-overview.ts";
 import type { Upgrades } from "./upgrades.ts";
 import {
   DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
@@ -72,6 +73,8 @@ export interface ExternalAgentsRouteHost {
   /** With `subagentId`, the steps are that subagent's own; null when there is no such agent or subagent.
    * `quick`: what is at hand at once, without the screen and, in a long conversation, without its older steps. */
   readDetail(id: string, subagentId?: string, quick?: boolean): Promise<ExternalAgentDetail | null>;
+  /** Null when `id` is no coordinator. */
+  readOverview?(id: string): Promise<CoordinatorOverview | null>;
   readImage?(id: string, ref: string, subagentId?: string): Promise<{ bytes: Buffer; mimeType: string } | undefined>;
   readSwarm?(id: string): Promise<AgySwarmSnapshot | null>;
   /** What the program in a terminal takes from its command list; null when `id` is no terminal that takes keys. */
@@ -563,7 +566,7 @@ export function createExternalAgentsRoutes(
         return json(res, 200, await host.spawn(parsed.data));
       }
 
-      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|image|swarm|commands|send|keys|interrupt|seen|adopt|close|model|handover|resize|label|paste-image)$/);
+      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|overview|image|swarm|commands|send|keys|interrupt|seen|adopt|close|model|handover|resize|label|paste-image)$/);
       if (actionMatch) {
         const agentId = decodeAgentId(actionMatch[1]!);
         const action = actionMatch[2]!;
@@ -616,6 +619,10 @@ export function createExternalAgentsRoutes(
           const asked = Number.parseInt(url.searchParams.get("limit") ?? "", 10);
           const limit = asked > 0 ? Math.min(asked, SCREEN_STEPS) : undefined;
           return json(res, 200, { ...detail, steps: selectScreenSteps(detail.steps, after, limit, url.searchParams.get("before")) });
+        }
+        if (action === "overview" && method === "GET") {
+          const overview = await host.readOverview?.(agentId);
+          return overview ? json(res, 200, overview) : json(res, 404, { error: "This terminal is not a coordinator." });
         }
         if (action === "image" && method === "GET") {
           const image = await host.readImage?.(agentId, url.searchParams.get("ref") ?? "", url.searchParams.get("subagent") ?? undefined);
