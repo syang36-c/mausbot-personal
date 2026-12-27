@@ -88,7 +88,7 @@ async function start(core: ReturnType<typeof herdr>) {
   const client = createHerdrClient({ endpoint: { kind: "socket", path: "x", hostKind: "win32-bridge" }, openTransport: core.openTransport });
   host = createExternalAgentsHost({
     herdr: client, dataDir, pollMs: 0, platform: "linux",
-    agy: { close: async () => {}, listAgents: async () => ({ connected: false, agents: [], projects: [] }), correlateWslCliSession: async () => null } as unknown as AgyDesktopAdapter,
+    agy: { close: async () => {}, listAgents: async () => ({ connected: false, agents: [], projects: [] }) } as unknown as AgyDesktopAdapter,
     sessions: { correlateTerminal: async () => null, listAgents: async () => [] } as unknown as ClaudeCodexSessionsAdapter,
   });
   await host.start();

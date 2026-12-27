@@ -19,13 +19,16 @@ import { extractBlockedPrompt, extractOpenMenu, type ExternalAgentPromptOption }
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
 import { createAgentCommands } from "./agent-commands.ts";
+import { RESUMABLE } from "./agent-resume.ts";
 import { formatAgyConversationTitle, newestMessage } from "./adapters/agy-transcript.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
+import type { TerminalTalk } from "./machine-facts.ts";
 import { createTerminalRestore } from "./terminal-restore.ts";
+import { createTerminalTalks } from "./terminal-talks.ts";
 import { createTerminalWaits, type TerminalWaitFrame } from "./terminal-waits.ts";
 import {
   CLAUDE_STANDALONE_PREFIX, CODEX_STANDALONE_PREFIX,
-  createClaudeCodexSessionsAdapter, type ClaudeCodexSessionsAdapter,
+  createClaudeCodexSessionsAdapter, type ClaudeCodexSessionsAdapter, type TerminalCorrelationInput, type TerminalCorrelationMatch,
 } from "./adapters/claude-codex-sessions.ts";
 import { createHerdrClient, HerdrRpcError, type HerdrClient } from "./herdr-client.ts";
 import { stageClipboardPasteImage } from "./herdr-fs-resolve.ts";
@@ -98,15 +101,11 @@ interface CorrelationCacheEntry {
   pid?: number;
   title?: string;
   statusMessage?: string;
-  sessionId?: string | null;
-  costUsd?: number;
-  tokensUsed?: number;
-  said?: string;
+  found: Pick<ExternalAgentRecord, "sessionId" | "costUsd" | "tokensUsed" | "said">;
 }
 interface PersistedSeenEntry { turn?: number; updatedAt?: string; }
 
 const CORRELATION_TTL_MS = 10_000;
-const AGY_CLI_DETAIL_CACHE_TTL_MS = 5_000;
 const POLL_NO_LISTENERS_MS = 45_000;
 const POLL_IDLE_LISTENERS_MS = 15_000;
 const POLL_ACTIVE_LISTENERS_MS = 6_000;
@@ -168,26 +167,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const seenFile = join(dataDir, "seen-external-agents.json");
   const herdr = deps.herdr ?? createHerdrClient();
   const workspace = deps.workspace ?? createHerdrWorkspaceHost({ herdrClient: herdr, rpcCall: herdr.rpcCall });
-  const agy = deps.agy ?? createAgyDesktopAdapter({
-    ...deps.agyDeps,
-    platform,
-    ...(platform === "win32" && typeof herdr.rpcCall === "function" ? {
-      execWslCommand: async (argv) => {
-        if (!herdr.isConnected()) return null;
-        try {
-          const res = await herdr.rpcCall<{ stdout?: string; code?: number }>(
-            "machine.exec",
-            { on: herdr.wslMachineName || "wsl", argv, timeout: 3 },
-            4_000,
-          );
-          return typeof res?.stdout === "string" ? Buffer.from(res.stdout, "base64").toString("utf8") : null;
-        } catch {
-          return null;
-        }
-      },
-    } : {}),
-  });
+  const agy = deps.agy ?? createAgyDesktopAdapter({ ...deps.agyDeps, platform });
   const sessions = deps.sessions ?? createClaudeCodexSessionsAdapter();
+  const talks = createTerminalTalks(herdr);
   const commandsOf = createAgentCommands(async ({ input, ...params }) => {
     const { stdout } = await herdr.rpcCall<{ stdout?: string }>(
       "machine.exec", { ...params, ...(input ? { input: Buffer.from(input).toString("base64") } : {}) }, (params.timeout + 1) * 1000);
@@ -347,16 +329,24 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     };
   };
 
-  /** A Codex session is found by its folder, so with two terminals in one it may be the other's. */
-  const mayBeAnothers = (agent: ExternalAgentRecord) => agent.program === "codex"
-    && herdr.getAgents().filter((other) => other.program === "codex" && other.machine === agent.machine && other.cwd === agent.cwd).length > 1;
-
   const saidOf = (agent: ExternalAgentRecord, newest: ExternalAgentStep | undefined): { said?: string } => {
-    if (newest?.role !== "assistant" || mayBeAnothers(agent)) return {};
+    if (newest?.role !== "assistant") return {};
     if (agent.startedAt && newest.timestamp && Date.parse(newest.timestamp) < Date.parse(agent.startedAt)) return {};
     const said = formatAgyConversationTitle(newest.content, 200);
     return said ? { said } : {};
   };
+
+  /** Reads the conversation a terminal's own program is in. */
+  const readTalk = async (agent: ExternalAgentRecord, { program, id: sessionId, cwd, startedAt, said }: TerminalTalk, how: Pick<TerminalCorrelationInput, "steps" | "quick"> = {}): Promise<Omit<TerminalCorrelationMatch, "program">> => {
+    if (said === false) return { sessionId, steps: [] };
+    if (program === "antigravity") {
+      const { steps, tokensUsed, model } = await agy.readSteps(sessionId, "wsl-cli");
+      return { sessionId, steps, tokensUsed, model, newest: newestMessage(steps) };
+    }
+    return await sessions.correlateTerminal({ machine: agent.machine, program, sessionId, cwd: cwd ?? agent.cwd, startedAt, ended: agent.attention === "finished", ...how }).catch(() => null) ?? { sessionId, steps: [] };
+  };
+  const foundIn = (agent: ExternalAgentRecord, { sessionId, costUsd, tokensUsed, newest }: Omit<TerminalCorrelationMatch, "program">): CorrelationCacheEntry["found"] =>
+    ({ sessionId, ...(costUsd !== undefined ? { costUsd } : {}), ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...saidOf(agent, newest) });
 
   const enrichHerdrSummary = async (agent: ExternalAgentRecord): Promise<ExternalAgentRecord> => {
     const now = Date.now();
@@ -369,75 +359,15 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       cached.statusMessage === agent.statusMessage &&
       now - cached.at < CORRELATION_TTL_MS
     ) {
-      if (cached.sessionId === null) return withAdoptionAndSeen(agent);
-      return withAdoptionAndSeen({
-        ...agent,
-        ...(cached.sessionId ? { sessionId: cached.sessionId } : {}),
-        ...(cached.costUsd !== undefined ? { costUsd: cached.costUsd } : {}),
-        ...(cached.tokensUsed !== undefined ? { tokensUsed: cached.tokensUsed } : {}),
-        ...(cached.said ? { said: cached.said } : {}),
-      });
+      return withAdoptionAndSeen({ ...agent, ...cached.found });
     }
 
-    if (agent.program === "claude" || agent.program === "codex") {
-      const match = await sessions
-        .correlateTerminal({
-          machine: agent.machine,
-          pid: agent.pid,
-          cwd: agent.cwd,
-          program: agent.program,
-        })
-        .catch(() => null);
-      if (match) {
-        const said = saidOf(agent, match.newest);
-        correlationCache.set(agent.id, {
-          at: now,
-          turn: agent.turn,
-          pid: agent.pid,
-          title: agent.title,
-          statusMessage: agent.statusMessage,
-          sessionId: match.sessionId,
-          costUsd: match.costUsd,
-          tokensUsed: match.tokensUsed,
-          ...said,
-        });
-        return withAdoptionAndSeen({
-          ...agent,
-          ...said,
-          ...(match.sessionId ? { sessionId: match.sessionId } : {}),
-          ...(match.costUsd !== undefined ? { costUsd: match.costUsd } : {}),
-          ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
-        });
-      }
-    } else if (agent.program === "antigravity" && agent.machine === "wsl") {
-      const match = await agy
-        .correlateWslCliSession({
-          sessionId: agent.sessionId,
-          pid: agent.pid,
-          cwd: agent.cwd,
-          title: agent.title,
-          statusMessage: agent.statusMessage,
-        })
-        .catch(() => null);
-      const said = saidOf(agent, newestMessage(match?.steps ?? []));
-      correlationCache.set(agent.id, {
-        at: now,
-        turn: agent.turn,
-        pid: agent.pid,
-        title: agent.title,
-        statusMessage: agent.statusMessage,
-        sessionId: match?.sessionId ?? null,
-        ...(match?.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
-        ...said,
-      });
-      if (match) {
-        return withAdoptionAndSeen({
-          ...agent,
-          ...said,
-          ...(match.sessionId ? { sessionId: match.sessionId } : {}),
-          ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
-        });
-      }
+    const talk = await talks.of(agent);
+    const match = talk && await readTalk(agent, talk);
+    if (match) {
+      const found = foundIn(agent, match);
+      correlationCache.set(agent.id, { at: now, turn: agent.turn, pid: agent.pid, title: agent.title, statusMessage: agent.statusMessage, found });
+      return withAdoptionAndSeen({ ...agent, ...found });
     }
 
     return withAdoptionAndSeen(agent);
@@ -515,6 +445,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       }
       if (change.removedId) {
         correlationCache.delete(change.removedId);
+        talks.forget(change.removedId);
         const address = herdr.resolveTerminalAddress(change.removedId);
         layoutCleanup = layoutCleanup.then(() => workspace.removeTerminal(address)).catch(error => console.warn("herdr layout", error));
         emit({
@@ -694,80 +625,23 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     let steps = herdrDetail.steps;
     let subagents: ExternalAgentDetail["subagents"];
     let context: Pick<ExternalAgentDetail, "model" | "contextLeft"> = {};
-    let read: Pick<ExternalAgentDetail, "recentOnly" | "stepsUnread"> = {};
+    let read: Pick<ExternalAgentDetail, "recentOnly" | "stepsUnread" | "conversationUnknown"> = {};
 
     if (agent.program === "claude" && (agent.attention === "idle" || agent.attention === "done" || agent.attention === "working")
       && herdrDetail.screenText && bestEffortClaudeCompaction(herdrDetail.screenText)) {
       agent = { ...agent, attention: "working", statusMessage: "compacting", unreadDone: false };
     }
-    if (agent.program === "claude" || agent.program === "codex") {
-      const match = await sessions
-        .correlateTerminal({
-          machine: agent.machine,
-          pid: agent.pid,
-          cwd: agent.cwd,
-          program: agent.program,
-          steps: true,
-          quick,
-          ended: agent.attention === "finished",
-        })
-        .catch(() => null);
-      if (match) {
-        agent = withAdoptionAndSeen({
-          ...agent,
-          ...saidOf(agent, match.newest),
-          ...(match.sessionId ? { sessionId: match.sessionId } : {}),
-          ...(match.costUsd !== undefined ? { costUsd: match.costUsd } : {}),
-          ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
-        });
-        if (match.steps?.length) steps = match.steps;
+    if (Object.hasOwn(RESUMABLE, agent.program)) {
+      const talk = await talks.of(agent);
+      if (talk) {
+        const match = await readTalk(agent, talk, { steps: true, quick });
+        agent = withAdoptionAndSeen({ ...agent, ...foundIn(agent, match) });
+        if (match.steps.length) steps = match.steps;
         if (match.recentOnly) read = { recentOnly: true };
         if (match.stepsUnread) read = { stepsUnread: true };
         subagents = match.subagents;
-        if (!mayBeAnothers(agent)) context = { model: match.model, contextLeft: match.contextLeft };
-      }
-    } else if (agent.program === "antigravity" && agent.machine === "wsl") {
-      const now = Date.now();
-      const cached = correlationCache.get(agent.id);
-      const cacheMatches = cached &&
-        cached.turn === agent.turn &&
-        cached.pid === agent.pid &&
-        cached.title === agent.title &&
-        cached.statusMessage === agent.statusMessage &&
-        now - cached.at < AGY_CLI_DETAIL_CACHE_TTL_MS;
-      if (!(cacheMatches && cached.sessionId === null)) {
-        const hintSessionId = (cacheMatches && typeof cached.sessionId === "string" ? cached.sessionId : undefined) ?? agent.sessionId;
-        const match = await agy
-          .correlateWslCliSession({
-            sessionId: hintSessionId,
-            pid: agent.pid,
-            cwd: agent.cwd,
-            title: agent.title,
-            statusMessage: agent.statusMessage,
-          })
-          .catch(() => null);
-        const said = saidOf(agent, newestMessage(match?.steps ?? []));
-        correlationCache.set(agent.id, {
-          at: now,
-          turn: agent.turn,
-          pid: agent.pid,
-          title: agent.title,
-          statusMessage: agent.statusMessage,
-          sessionId: match?.sessionId ?? null,
-          ...(match?.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
-          ...said,
-        });
-        if (match) {
-          agent = withAdoptionAndSeen({
-            ...agent,
-            ...said,
-            ...(match.sessionId ? { sessionId: match.sessionId } : {}),
-            ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
-          });
-          if (match.steps?.length) steps = match.steps;
-          context = { model: match.model };
-        }
-      }
+        context = { model: match.model, contextLeft: match.contextLeft };
+      } else if (talk === undefined) read = { conversationUnknown: true };
     }
 
     const choices = optionsShown(agent, herdrDetail.screenText).map((option) => option.label).filter((label) => !TYPING_ROW_RE.test(label));

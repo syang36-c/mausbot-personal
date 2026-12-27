@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -13,7 +12,6 @@ import {
   parseAgyTranscriptJsonl,
   stripAgyPrefix,
   toAgyAgentRecord,
-  toSqliteImmutableUri,
 } from "./agy-desktop.ts";
 import { shortModelName } from "./agy-transcript.ts";
 import { createClaudeCodexSessionsAdapter } from "./claude-codex-sessions.ts";
@@ -57,49 +55,6 @@ function listenJson(
       resolve((server.address() as { port: number }).port);
     });
   });
-}
-
-function writeSummariesDb(
-  cliDir: string,
-  rows: Array<{
-    conversation_id: string;
-    title?: string;
-    workspace_uris?: string[];
-    last_modified_time?: string;
-    nesting_depth?: number;
-    parent_conversation_id?: string;
-  }>,
-): void {
-  const db = new DatabaseSync(join(cliDir, "conversation_summaries.db"));
-  try {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS conversation_summaries (
-        conversation_id TEXT PRIMARY KEY,
-        title TEXT,
-        workspace_uris TEXT,
-        last_modified_time TEXT,
-        nesting_depth INTEGER DEFAULT 0,
-        parent_conversation_id TEXT DEFAULT ''
-      )
-    `);
-    const stmt = db.prepare(`
-      INSERT OR REPLACE INTO conversation_summaries
-        (conversation_id, title, workspace_uris, last_modified_time, nesting_depth, parent_conversation_id)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `);
-    for (const r of rows) {
-      stmt.run(
-        r.conversation_id,
-        r.title ?? "",
-        JSON.stringify(r.workspace_uris ?? []),
-        r.last_modified_time ?? "2026-12-18 10:00:00+00:00",
-        r.nesting_depth ?? 0,
-        r.parent_conversation_id ?? "",
-      );
-    }
-  } finally {
-    db.close();
-  }
 }
 
 afterAll(async () => {
@@ -521,14 +476,6 @@ describe("createAgyDesktopAdapter", () => {
       JSON.stringify({ step_index: 0, source: "MODEL", thinking: "Working inside /home/yangshuo/project/OpenMausBot" }) + "\n",
       "utf8",
     );
-    writeSummariesDb(wslCliDir, [
-      {
-        conversation_id: "cli-conv-42",
-        title: "CLI Task",
-        workspace_uris: ["file:///home/yangshuo/project/OpenMausBot"],
-      },
-    ]);
-
     const execCalls: Array<{ file: string; args: readonly string[] }> = [];
     const adapter = createAgyDesktopAdapter({
       platform: "linux",
@@ -571,12 +518,7 @@ describe("createAgyDesktopAdapter", () => {
       expect(detail?.steps).toHaveLength(1);
       expect(detail?.steps?.[0]?.content).toBe("Fix router bug");
 
-      const cliMatch = await adapter.correlateWslCliSession({
-        cwd: "/home/yangshuo/project/OpenMausBot",
-        title: "Antigravity CLI · CLI Task",
-      });
-      expect(cliMatch?.sessionId).toBe("cli-conv-42");
-      expect(cliMatch?.steps).toHaveLength(1);
+      expect((await adapter.readSteps("cli-conv-42", "wsl-cli")).steps).toHaveLength(1);
 
       const spawned = await adapter.createConversation({ title: "Nightly check", prompt: "Run lint", model: "pro" });
       expect(spawned.ok).toBe(true);
@@ -922,193 +864,6 @@ describe("createAgyDesktopAdapter", () => {
       expect(doneAgent?.attention).toBe("done");
       expect(doneAgent?.unreadDone).toBe(true);
       expect(typeof doneAgent?.turn).toBe("number");
-    } finally {
-      await adapter.close();
-    }
-  });
-
-  it("correlates WSL CLI sessions strictly via PID presence lock and root conversation_summaries without cross-wiring", async () => {
-    const agyDir = makeTempDir("omb-agy-wsl-corr-");
-    const wslCliDir = makeTempDir("omb-wsl-cli-corr-");
-
-    const writeCliTranscript = (convId: string, text: string, mtimeOffsetSec = 0) => {
-      const logDir = join(wslCliDir, "brain", convId, ".system_generated", "logs");
-      mkdirSync(logDir, { recursive: true });
-      const file = join(logDir, "transcript.jsonl");
-      writeFileSync(
-        file,
-        JSON.stringify({ step_index: 0, source: "USER", type: "USER_INPUT", content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` }) + "\n",
-        "utf8",
-      );
-      if (mtimeOffsetSec !== 0) {
-        const ts = Date.now() / 1000 + mtimeOffsetSec;
-        utimesSync(file, ts, ts);
-      }
-    };
-
-    // Two distinct root sessions in the same repo + a subagent with newer mtime + another repo mentioning OpenMausBot
-    writeCliTranscript("sess-repo-a-1", "Task 1 in /home/yangshuo/project/OpenMausBot", -60);
-    writeCliTranscript("sess-repo-a-2", "Task 2 in /home/yangshuo/project/OpenMausBot", -20);
-    writeCliTranscript("subagent-worker", "Subagent working on /home/yangshuo/project/OpenMausBot", +20);
-    writeCliTranscript("sess-other-repo", "Audited /home/yangshuo/project/OpenMausBot logs from StoraGent", +60);
-
-    writeSummariesDb(wslCliDir, [
-      {
-        conversation_id: "sess-repo-a-1",
-        title: "Android App Redesign Plan",
-        workspace_uris: ["file:///home/yangshuo/project/OpenMausBot"],
-        last_modified_time: "2026-12-18 10:18:11+00:00",
-        nesting_depth: 0,
-        parent_conversation_id: "",
-      },
-      {
-        conversation_id: "sess-repo-a-2",
-        title: "History Sessions View",
-        workspace_uris: ["file:///home/yangshuo/project/OpenMausBot"],
-        last_modified_time: "2026-12-18 10:19:00+00:00",
-        nesting_depth: 0,
-        parent_conversation_id: "",
-      },
-      {
-        conversation_id: "subagent-worker",
-        title: "Android App Redesign Plan",
-        workspace_uris: ["file:///home/yangshuo/project/OpenMausBot"],
-        last_modified_time: "2026-12-18 10:22:00+00:00",
-        nesting_depth: 1,
-        parent_conversation_id: "sess-repo-a-1",
-      },
-      {
-        conversation_id: "sess-other-repo",
-        title: "Review And Consolidate AI Chats",
-        workspace_uris: ["file:///home/yangshuo/project/StoraGent"],
-        last_modified_time: "2026-12-18 10:23:00+00:00",
-        nesting_depth: 0,
-        parent_conversation_id: "",
-      },
-    ]);
-
-    const pidMap = new Map<number, { kind: "found"; sessionId: string } | { kind: "idle" } | { kind: "unavailable" }>([
-      [101, { kind: "found", sessionId: "sess-repo-a-1" }],
-      [102, { kind: "found", sessionId: "sess-repo-a-2" }],
-      [103, { kind: "idle" }],
-      [104, { kind: "unavailable" }],
-    ]);
-
-    const adapter = createAgyDesktopAdapter({
-      platform: "linux",
-      agyDataDir: agyDir,
-      wslCliDataDir: wslCliDir,
-      resolveWslPidSessionId: async (pid) => pidMap.get(pid) ?? { kind: "unavailable" },
-    });
-
-    try {
-      // 1. Exact PID lock resolves two terminals sharing the same cwd to distinct sessions (ignoring subagent / other repo)
-      const m1 = await adapter.correlateWslCliSession({
-        pid: 101,
-        cwd: "/home/yangshuo/project/OpenMausBot",
-        title: "Antigravity CLI · Android App Redesign Plan",
-      });
-      const m2 = await adapter.correlateWslCliSession({
-        pid: 102,
-        cwd: "/home/yangshuo/project/OpenMausBot",
-        title: "Antigravity CLI · History Sessions View",
-      });
-      expect(m1?.sessionId).toBe("sess-repo-a-1");
-      expect(m2?.sessionId).toBe("sess-repo-a-2");
-
-      // 2. Idle agy PID must return null instead of hijacking sibling OpenMausBot sessions
-      const mIdle = await adapter.correlateWslCliSession({
-        pid: 103,
-        cwd: "/home/yangshuo/project/OpenMausBot",
-        title: "yangshuo@DESKTOP: ~/project/OpenMausBot",
-      });
-      expect(mIdle).toBeNull();
-
-      // 3. When PID is unavailable, root-only DB match picks exact (workspace, title) and rejects subagent/cross-project mentions
-      const mDb = await adapter.correlateWslCliSession({
-        pid: 104,
-        cwd: "/home/yangshuo/project/OpenMausBot",
-        statusMessage: "Android App Redesign Plan",
-      });
-      expect(mDb?.sessionId).toBe("sess-repo-a-1");
-
-      // 4. Cross-project body mention must NEVER match when workspace_uris is StoraGent or title doesn't match any root row
-      const mNoTitle = await adapter.correlateWslCliSession({
-        cwd: "/home/yangshuo/project/OpenMausBot",
-        title: "yangshuo@DESKTOP: ~/project/OpenMausBot",
-      });
-      expect(mNoTitle).toBeNull();
-
-      const mOtherProjectTitleMismatch = await adapter.correlateWslCliSession({
-        cwd: "/home/yangshuo/project/OpenMausBot",
-        statusMessage: "Review And Consolidate AI Chats",
-      });
-      expect(mOtherProjectTitleMismatch).toBeNull();
-    } finally {
-      await adapter.close();
-    }
-  });
-
-  it("formats immutable SQLite URIs across UNC, drive, and POSIX paths", () => {
-    expect(toSqliteImmutableUri("\\\\wsl.localhost\\Ubuntu-24.04\\home\\yangshuo\\.gemini\\antigravity-cli\\conversation_summaries.db"))
-      .toBe("file:////wsl.localhost/Ubuntu-24.04/home/yangshuo/.gemini/antigravity-cli/conversation_summaries.db?immutable=1");
-    expect(toSqliteImmutableUri("C:\\Users\\admin\\my dir\\sum#1?v=2.db"))
-      .toBe("file:///C:/Users/admin/my%20dir/sum%231%3Fv=2.db?immutable=1");
-    expect(toSqliteImmutableUri("/home/yangshuo/.gemini/antigravity-cli/conversation_summaries.db"))
-      .toBe("file:///home/yangshuo/.gemini/antigravity-cli/conversation_summaries.db?immutable=1");
-  });
-
-  it("falls back to wsl.exe on win32 only when execWslCommand returns null", async () => {
-    const agyDir = makeTempDir("omb-agy-win32-pid-");
-    const wslCliDir = makeTempDir("omb-wsl-win32-pid-");
-    const logDir = join(wslCliDir, "brain", "sess-win-fallback", ".system_generated", "logs");
-    mkdirSync(logDir, { recursive: true });
-    writeFileSync(
-      join(logDir, "transcript.jsonl"),
-      JSON.stringify({ step_index: 0, source: "ASSISTANT_RESPONSE", content: "Fallback via wsl.exe" }) + "\n",
-      "utf8",
-    );
-
-    const wslCalls: Array<{ file: string; args: readonly string[] }> = [];
-    const execWslCommand = vi.fn(async (argv: readonly string[]) => {
-      const pid = argv[argv.length - 1];
-      return pid === "702" ? "" : null;
-    });
-    const adapter = createAgyDesktopAdapter({
-      platform: "win32",
-      agyDataDir: agyDir,
-      wslCliDataDir: wslCliDir,
-      wslDistro: "Ubuntu-24.04",
-      execWslCommand,
-      execFileImpl: async (file, args) => {
-        wslCalls.push({ file, args });
-        return {
-          stdout: "FOUND:/home/yangshuo/.gemini/antigravity-cli/presence/sess-win-fallback.lock\n",
-          stderr: "",
-        };
-      },
-    });
-
-    try {
-      const matched = await adapter.correlateWslCliSession({
-        pid: 701,
-        cwd: "/home/yangshuo/project/OpenMausBot",
-      });
-      expect(matched?.sessionId).toBe("sess-win-fallback");
-      expect(matched?.steps[0]?.content).toBe("Fallback via wsl.exe");
-      expect(execWslCommand).toHaveBeenCalledTimes(1);
-      expect(wslCalls).toHaveLength(1);
-      expect(wslCalls[0]?.file).toBe("wsl.exe");
-      expect(wslCalls[0]?.args.slice(0, 4)).toEqual(["-d", "Ubuntu-24.04", "-e", "sh"]);
-      expect(wslCalls[0]?.args[wslCalls[0].args.length - 1]).toBe("701");
-
-      const nonNullEmpty = await adapter.correlateWslCliSession({
-        pid: 702,
-        cwd: "/home/yangshuo/project/OpenMausBot",
-      });
-      expect(nonNullEmpty).toBeNull();
-      expect(execWslCommand).toHaveBeenCalledTimes(2);
-      expect(wslCalls).toHaveLength(1);
     } finally {
       await adapter.close();
     }

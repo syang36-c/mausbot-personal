@@ -12827,6 +12827,8 @@
   "externalAgents.transcript.autoLive": "正在处理第 {count} 条消息",
   "externalAgents.transcript.loading": "正在读取对话…",
   "externalAgents.transcript.unreadable": "没能读到最新内容，正在重试。",
+  "externalAgents.transcript.unknown": "还对不上这个终端的对话。",
+  "externalAgents.transcript.seeTerminal": "看原终端",
   "externalAgents.transcript.program": "程序通知",
   "externalAgents.transcript.unread": "还没读到",
   "externalAgents.blockedPrompt": "当前会话正在等待你的确认或输入。",

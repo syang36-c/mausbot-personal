@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -7,19 +7,19 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { MACHINE_FACTS_SCRIPT, parseMachineFacts } from "./machine-facts.ts";
 
 const CLAUDE = "aaaaaaaa-0000-4000-8000-000000000001", CODEX = "bbbbbbbb-0000-4000-8000-000000000002", AGY = "cccccccc-0000-4000-8000-000000000003";
-let home = "", children: ChildProcess[] = [];
+let home = "", children: ChildProcess[] = [], ends: Array<() => void> = [];
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), "omb-machine-facts-")); });
-afterEach(() => { children.splice(0).forEach((child) => child.kill("SIGKILL")); rmSync(home, { recursive: true, force: true }); });
+afterEach(() => { ends.splice(0).forEach((end) => end()); children.splice(0).forEach((child) => child.kill("SIGKILL")); rmSync(home, { recursive: true, force: true }); });
 
 /** A process that runs until the test ends, with the options and the open file given. */
-async function run(options: string[], lock?: string): Promise<number> {
-  const child = spawn(process.execPath, ["-e", `if (${JSON.stringify(lock ?? "")}) require("fs").openSync(${JSON.stringify(lock ?? "")}, "w"); console.log("up"); setInterval(() => {}, 1e6)`, "--", ...options], { cwd: home, stdio: ["ignore", "pipe", "ignore"] });
+async function run(options: string[], ...held: string[]): Promise<number> {
+  const child = spawn(process.execPath, ["-e", `for (const path of ${JSON.stringify(held)}) require("fs").openSync(path, "a"); console.log("up"); setInterval(() => {}, 1e6)`, "--", ...options], { cwd: home, stdio: ["ignore", "pipe", "ignore"] });
   children.push(child);
   await new Promise((resolve) => child.stdout!.once("data", resolve));
   return child.pid!;
 }
 const folder = (...parts: string[]) => { const path = join(home, ...parts); mkdirSync(path, { recursive: true }); return path; };
-const read = (...pids: number[]) => parseMachineFacts(execFileSync("sh", ["-c", MACHINE_FACTS_SCRIPT, "sh", ...pids.map(String)], { encoding: "utf8", env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: "" } }));
+const read = (...args: Array<number | "under">) => parseMachineFacts(execFileSync("sh", ["-c", MACHINE_FACTS_SCRIPT, "sh", ...args.map(String)], { encoding: "utf8", env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: "" } }));
 const startOf = (pid: number) => readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)!.split(" ")[19]!;
 
 it.runIf(process.platform === "linux")("reads the processes and the conversations they hold from the machine itself", async () => {
@@ -43,6 +43,49 @@ it.runIf(process.platform === "linux")("reads the processes and the conversation
 
   session(claude, CLAUDE, "1");
   expect(read().isOpen("claude", CLAUDE)).toBe(false);
+});
+
+const onLinux = it.runIf(process.platform === "linux");
+
+onLinux("gives each terminal its own conversation though all run in one folder, under the shell a template starts them with", async () => {
+  const presence = folder(".gemini", "antigravity-cli", "presence"), locks = folder(".codex", "thread-writer-locks");
+  const wrapped = async (lock: string) => {
+    const child = spawn("sh", ["-c", `"${process.execPath}" -e 'require("fs").openSync("${lock}", "a"); console.log("up"); setInterval(() => {}, 1e6)'; true`], { cwd: home, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    ends.push(() => process.kill(-child.pid!, "SIGKILL"));
+    await new Promise((resolve) => child.stdout!.once("data", resolve));
+    return child.pid!;
+  };
+  const agy = [await wrapped(join(presence, "agy-one.lock")), await wrapped(join(presence, "agy-two.lock"))];
+  const codex = [await wrapped(join(locks, "codex-one.lock")), await wrapped(join(locks, "codex-two.lock"))];
+  const facts = read("under", ...agy, ...codex);
+  expect(agy.map((pid) => facts.talkUnder(pid, "antigravity")?.id)).toEqual(["agy-one", "agy-two"]);
+  expect(codex.map((pid) => facts.talkUnder(pid, "codex")?.id)).toEqual(["codex-one", "codex-two"]);
+  expect(facts.talkUnder(agy[0]!, "codex")).toBeUndefined();
+  expect(facts.process(process.pid)).toBeUndefined();
+});
+
+onLinux("tells the conversation a Codex is in from its subagents' and from the one it left", async () => {
+  const OLD = "01a2b6e2-88de-73c2-9aab-37d900005505", NEW = "01a2b6e3-7a1b-7652-aaaf-feb09a6fb7d8", SUBAGENT = "01a2b6e3-88ea-71d3-a3cb-f88f795df22c";
+  const locks = folder(".codex", "thread-writer-locks"), day = folder(".codex", "sessions", "2026", "12", "27");
+  const file = (path: string, at: number, text = "") => { writeFileSync(path, text); utimesSync(path, at, at); return path; };
+  const lock = (id: string, at: number) => file(join(locks, `${id}.lock`), at);
+  const rollout = (id: string, at: number, source: unknown = "cli") => file(join(day, `rollout-2026-12-27T01-43-49-${id}.jsonl`), at, `${JSON.stringify({ type: "session_meta", payload: { id, cwd: "/repo", source, base_instructions: "x".repeat(40_000) } })}\n{}\n`);
+  const pid = await run([], lock(OLD, 100), rollout(OLD, 150), lock(NEW, 200), lock(SUBAGENT, 300), rollout(SUBAGENT, 400, { subagent: { thread_spawn: { parent_thread_id: OLD } } }));
+  for (const facts of [read(), read("under", pid)]) expect(facts.talkUnder(pid, "codex")?.id).toBe(NEW);
+  expect(read().conversationUnder(pid)?.id).toBe(NEW);
+  rollout(OLD, 500);
+  expect(read("under", pid).talkUnder(pid, "codex")?.id).toBe(OLD);
+});
+
+onLinux("follows Claude into a new conversation, before and after something is said in it", async () => {
+  const claude = await run([]), projects = folder(".claude", "projects", "-a-repo"), OLD = CLAUDE.replace(/1$/, "9");
+  writeFileSync(join(projects, `${OLD}.jsonl`), "{}\n");
+  writeFileSync(join(folder(".claude", "sessions"), `${claude}.json`), JSON.stringify({ pid: claude, sessionId: CLAUDE, cwd: "/a repo", startedAt: 7, procStart: startOf(claude), kind: "interactive", formerNames: [{ name: "x", sessionId: OLD }] }));
+  expect(read("under", claude).talkUnder(claude, "claude")).toEqual({ program: "claude", id: CLAUDE, cwd: "/a repo", startedAt: 7, said: false });
+  expect(read().conversationUnder(claude)).toBeUndefined();
+  writeFileSync(join(projects, `${CLAUDE}.jsonl`), "{}\n");
+  expect(read("under", claude).talkUnder(claude, "claude")).toMatchObject({ id: CLAUDE, said: true });
+  expect(read().conversationUnder(claude)?.id).toBe(CLAUDE);
 });
 
 it("refuses an answer that is not the machine's facts", () => {

@@ -603,11 +603,12 @@ function AutoRunRow({ block, state, defaultOpen, children }: {
   );
 }
 
-/** Why the steps shown may not be all there is: nothing has been read yet, or the last read failed. */
-export type ConversationReading = "loading" | "failed";
+/** Why the steps shown may not be all there is: nothing has been read yet, the last read failed, or the terminal's conversation cannot be told. */
+export type ConversationReading = "loading" | "failed" | "unknown";
 
 export function conversationReading(detail: ExternalAgentDetail | undefined, failed: boolean): ConversationReading | undefined {
   if (failed) return "failed";
+  if (detail?.conversationUnknown) return "unknown";
   return !detail || ((detail.recentOnly || detail.stepsUnread) && !detail.steps?.length) ? "loading" : undefined;
 }
 
@@ -852,6 +853,12 @@ function ConversationTranscript({
           {blocks.map((block, idx) => blockRow(block, idx === recorded.length - 1, idx))}
           {reading === "failed" && (
             <div role="status" className={cn("text-center text-[13px] leading-[18px] text-ink-tertiary", blocks.length === 0 && "my-12")}>{t("externalAgents.transcript.unreadable")}</div>
+          )}
+          {reading === "unknown" && (
+            <div role="status" data-testid="conversation-unknown" className={cn("flex flex-wrap items-center justify-center gap-x-2 text-[13px] leading-[18px] text-ink-tertiary", blocks.length === 0 && "my-12")}>
+              {t("externalAgents.transcript.unknown")}
+              {onSwitchToTerminal && <button type="button" onClick={onSwitchToTerminal} className="text-ink-secondary underline underline-offset-2 hover:text-ink">{t("externalAgents.transcript.seeTerminal")}</button>}
+            </div>
           )}
           {blocks.length === 0 && !reading && (
             <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t(agent.coordinator ? "externalAgents.coordinator.empty" : "externalAgents.noSteps")}</div>

@@ -8,7 +8,7 @@ import type { ExternalAgentRecord } from "../../shared/external-agents.ts";
 import { writeFileAtomic } from "../atomic.ts";
 import { RESUMABLE, resumeLine } from "./agent-resume.ts";
 import type { HerdrChangeEvent, HerdrClient } from "./herdr-client.ts";
-import { MACHINE_FACTS_SCRIPT, parseMachineFacts, type MachineFacts } from "./machine-facts.ts";
+import { readMachineFacts, type MachineFacts } from "./machine-facts.ts";
 
 const SETTLE_MS = 1_000;
 const STARTING_MS = 2_000;
@@ -86,12 +86,7 @@ export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
     return terminal?.pid && terminal.created_ms ? [{ agent, pid: terminal.pid, created: terminal.created_ms }] : [];
   });
 
-  const read = async (agentId: string, pids: number[]): Promise<MachineFacts> => {
-    const [on, local] = herdr.resolveTerminalAddress(agentId).split("/");
-    const { stdout } = await herdr.rpcCall<{ stdout?: string }>(
-      "machine.exec", { ...(local === undefined ? {} : { on }), argv: ["sh", "-c", MACHINE_FACTS_SCRIPT, "sh", ...pids.map(String)], timeout: 10 }, 12_000);
-    return parseMachineFacts(Buffer.from(stdout ?? "", "base64").toString("utf8"));
-  };
+  const read = (agentId: string, pids: number[]): Promise<MachineFacts> => readMachineFacts(herdr, agentId, pids.map(String));
 
   const watch = (record: Kept, conversation?: Kept["conversation"]) => {
     record.conversation = conversation;

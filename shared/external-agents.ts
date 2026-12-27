@@ -115,6 +115,8 @@ export interface ExternalAgentDetail {
   recentOnly?: true;
   /** The conversation is on file but could not be read, so `steps` says nothing of what it holds. */
   stepsUnread?: true;
+  /** Which conversation the terminal's program is in cannot be told, so there are no `steps`; `screenText` is still its own. */
+  conversationUnknown?: true;
 }
 
 /** One thing a terminal's program takes from its command list: `text` is typed as it stands. */

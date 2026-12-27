@@ -433,7 +433,7 @@ describe("createExternalAgentsHost integration", () => {
     const getDetail = vi.fn();
     const host = createExternalAgentsHost({
       dataDir: makeTempDir("omb-compact-screen-"), pollMs: 0,
-      herdr: { start: async () => {}, close: async () => {}, subscribe: () => () => {}, getDetail } as unknown as HerdrClient,
+      herdr: { start: async () => {}, close: async () => {}, subscribe: () => () => {}, getTerminal: () => null, getAgents: () => [], getDetail } as unknown as HerdrClient,
       agy: { close: async () => {} } as AgyDesktopAdapter,
       sessions: { correlateTerminal: async () => null } as unknown as ClaudeCodexSessionsAdapter,
     });
@@ -501,6 +501,12 @@ describe("createExternalAgentsHost integration", () => {
       listAgents: vi.fn(async () => [herdrPane]),
       getAgent: (id: string) => (id === "wsl/t2j" || id === herdrPane.id ? herdrPane : null),
       getDetail: vi.fn(async () => ({ agent: herdrPane, screenText: "$ claude\nThinking..." })),
+      getTerminal: () => ({ pid: 4242 }),
+      resolveTerminalAddress: () => "wsl/t2j",
+      rpcCall: async () => ({ stdout: Buffer.from([
+        "B boot", "N 1000 100", `S 4242 (claude) S 1 ${"0 ".repeat(17)}5 0`,
+        `J ${JSON.stringify({ pid: 4242, sessionId: "claude-sess-77", cwd: "/home/yangshuo/project/OpenMausBot", procStart: "5", kind: "interactive" })}`, "X claude-sess-77",
+      ].join("\n")).toString("base64") }),
       readScreen: vi.fn(),
       send: vi.fn(async (_id: string, opts: unknown) => {
         const force = typeof opts === "object" && opts !== null && (opts as { force?: boolean }).force;
@@ -523,7 +529,6 @@ describe("createExternalAgentsHost integration", () => {
         steps: [{ index: 0, role: "assistant" as const, summary: "Done in AGY" }],
       })),
       readSteps: vi.fn(),
-      correlateWslCliSession: vi.fn(async () => null),
       createConversation: vi.fn(async () => ({ ok: true, sessionId: "conv-new", agent: agyConv })),
       sendMessage: vi.fn(async () => ({ ok: true, started: true })),
       interrupt: vi.fn(async () => ({ ok: true })),
@@ -768,7 +773,6 @@ describe("createExternalAgentsHost integration", () => {
       getConversation: vi.fn(async () => null),
       getDetail: vi.fn(async () => null),
       readSteps: vi.fn(),
-      correlateWslCliSession: vi.fn(async () => null),
       createConversation: vi.fn(),
       sendMessage: vi.fn(),
       interrupt: vi.fn(),
@@ -951,7 +955,6 @@ describe("createExternalAgentsHost integration", () => {
       getConversation: vi.fn(async (id: string) => (id.includes("conv-recent-done") ? agyRecentDone : agyOldHistorical)),
       getDetail: vi.fn(async (id: string) => (id.includes("conv-recent-done") ? { agent: agyRecentDone, steps: [] } : null)),
       readSteps: vi.fn(),
-      correlateWslCliSession: vi.fn(async () => null),
       createConversation: vi.fn(),
       sendMessage: vi.fn(),
       interrupt: vi.fn(),
@@ -1116,88 +1119,7 @@ describe("createExternalAgentsHost integration", () => {
     }
   });
 
-  it("forwards pid, title, and statusMessage to agy.correlateWslCliSession on list() and readDetail()", async () => {
-    const agyPane: ExternalAgentRecord = {
-      id: "herdr:wsl:t2bp",
-      source: "herdr",
-      machine: "wsl",
-      program: "antigravity",
-      title: "Antigravity CLI · Android App Redesign Plan",
-      statusMessage: "Android App Redesign Plan",
-      attention: "working",
-      pid: 2530054,
-      cwd: "/home/yangshuo/project/OpenMausBot",
-      terminalId: "wsl/t2bp",
-      turn: 24,
-      updatedAt: "2026-12-18T10:18:11.000Z",
-      canSend: true,
-      canKeys: true,
-      canInterrupt: true,
-    };
-
-    const herdr = {
-      start: vi.fn(async () => {}),
-      stop: vi.fn(async () => {}),
-      close: vi.fn(async () => {}),
-      isConnected: () => true,
-      endpoint: () => null,
-      getAgents: () => [agyPane],
-      listAgents: vi.fn(async () => [agyPane]),
-      getAgent: () => agyPane,
-      getDetail: vi.fn(async () => ({ agent: agyPane, screenText: "$ agy" })),
-      subscribe: () => () => {},
-    } as unknown as HerdrClient;
-
-    const correlateWslCliSession = vi.fn(async () => ({
-      sessionId: "8884c38a-2e70-4ece-8022-2a79c52d0066",
-      steps: [{ index: 0, role: "assistant" as const, summary: "Matched exact session", content: "Matched exact session" }],
-      tokensUsed: 420,
-    }));
-    const agy = {
-      discoverHub: vi.fn(async () => null),
-      listAgents: vi.fn(async () => ({ connected: true, agents: [], projects: [] })),
-      correlateWslCliSession,
-      close: vi.fn(async () => {}),
-    } as unknown as AgyDesktopAdapter;
-
-    const sessions = {
-      listAgents: vi.fn(async () => []),
-      listClaudeAgents: vi.fn(async () => []),
-      listCodexAgents: vi.fn(async () => []),
-      correlateTerminal: vi.fn(async () => null),
-    } as unknown as ClaudeCodexSessionsAdapter;
-
-    const host = createExternalAgentsHost({
-      herdr,
-      agy,
-      sessions,
-      pollMs: 0,
-      initialProviders: { agyDesktop: false, claudeDesktop: false, codexDesktop: false },
-    });
-
-    await host.list();
-    expect(correlateWslCliSession).toHaveBeenCalledWith({
-      sessionId: undefined,
-      pid: 2530054,
-      cwd: "/home/yangshuo/project/OpenMausBot",
-      title: "Antigravity CLI · Android App Redesign Plan",
-      statusMessage: "Android App Redesign Plan",
-    });
-
-    const detail = await host.readDetail("herdr:wsl:t2bp");
-    expect(detail?.agent.sessionId).toBe("8884c38a-2e70-4ece-8022-2a79c52d0066");
-    expect(correlateWslCliSession).toHaveBeenLastCalledWith({
-      sessionId: "8884c38a-2e70-4ece-8022-2a79c52d0066",
-      pid: 2530054,
-      cwd: "/home/yangshuo/project/OpenMausBot",
-      title: "Antigravity CLI · Android App Redesign Plan",
-      statusMessage: "Android App Redesign Plan",
-    });
-
-    await host.close();
-  });
-
-  it("decodes base64 stdout and sends timeout (not timeout_s) via machine.exec on win32", async () => {
+  it("tells an Antigravity terminal's conversation through machine.exec on win32, under the shell a template starts it with", async () => {
     const dataDir = makeTempDir("omb-win32-host-");
     const agyDir = makeTempDir("omb-win32-agy-");
     const wslCliDir = makeTempDir("omb-win32-cli-");
@@ -1236,7 +1158,8 @@ describe("createExternalAgentsHost integration", () => {
       stop: vi.fn(async () => {}),
       close: vi.fn(async () => {}),
       isConnected: () => true,
-      wslMachineName: "wsl",
+      resolveTerminalAddress: () => "wsl/t2bp",
+      getTerminal: () => ({ pid: 2530054 }),
       endpoint: () => null,
       getAgents: () => [agyPane],
       listAgents: vi.fn(async () => [agyPane]),
@@ -1246,7 +1169,10 @@ describe("createExternalAgentsHost integration", () => {
         rpcCalls.push({ method, params, timeoutMs });
         return {
           code: 0,
-          stdout: Buffer.from(`FOUND:/home/yangshuo/.gemini/antigravity-cli/presence/${sessionId}.lock\n`, "utf8").toString("base64"),
+          stdout: Buffer.from([
+            "B boot", "N 1000 100", `S 2530054 (sh) S 1 ${"0 ".repeat(17)}5 0`, `S 2530055 (agy) S 2530054 ${"0 ".repeat(17)}6 0`,
+            `L /proc/2530055/fd/85 /home/yangshuo/.gemini/antigravity-cli/presence/${sessionId}.lock`,
+          ].join("\n"), "utf8").toString("base64"),
         };
       }),
       subscribe: () => () => {},
@@ -1273,8 +1199,8 @@ describe("createExternalAgentsHost integration", () => {
       const detail = await host.readDetail("herdr:wsl:t2bp");
       expect(rpcCalls).toHaveLength(1);
       expect(rpcCalls[0]?.method).toBe("machine.exec");
-      expect(rpcCalls[0]?.timeoutMs).toBe(4_000);
-      expect(rpcCalls[0]?.params).toMatchObject({ on: "wsl", timeout: 3 });
+      expect(rpcCalls[0]?.timeoutMs).toBe(12_000);
+      expect(rpcCalls[0]?.params).toMatchObject({ on: "wsl", timeout: 10 });
       expect(rpcCalls[0]?.params).not.toHaveProperty("timeout_s");
       expect(Array.isArray(rpcCalls[0]?.params?.argv)).toBe(true);
       expect(detail?.agent.sessionId).toBe(sessionId);

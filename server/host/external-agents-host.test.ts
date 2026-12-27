@@ -8,12 +8,25 @@ import type { HerdrClient } from "./herdr-client.ts";
 const TRUST = [" Trust this folder?", "", " /repo", "", " ❯ No, exit", "   Yes, I trust this folder", "", " enter to confirm · esc to cancel"].join("\n");
 const QUESTION = ["  Which fruit?", "  ❯ 1. Apple", "       Red", "    2. Banana", "       Yellow", "    3. Type something else", "  ↑/↓ to navigate · enter to select · esc to cancel"].join("\n");
 
+/** herdr's part in telling a WSL terminal's conversation: terminal `t<n>` runs process 100 + n, which holds `s<n>`, or the one `held` names. */
+const holding = (agents: () => ExternalAgentRecord[], held = (id: string) => id.replace(/.*:t/, "s")) => ({
+  getTerminal: (id: string) => ({ pid: 100 + Number(id.split(":t")[1]) }), resolveTerminalAddress: (id: string) => id.replace(/^herdr:wsl:/, "wsl/"),
+  rpcCall: async () => ({ stdout: Buffer.from(["B boot", "N 1000 100", ...agents().flatMap(({ id, program }) => {
+    const pid = 100 + Number(id.split(":t")[1]), talk = held(id);
+    if (!talk) return [`S ${pid} (x) S 1 ${"0 ".repeat(17)}5 0`];
+    return [`S ${pid} (x) S 1 ${"0 ".repeat(17)}5 0`, ...(program === "claude"
+      ? [`J ${JSON.stringify({ pid, sessionId: talk, cwd: "/work", procStart: "5", kind: "interactive" })}`, `X ${talk}`]
+      : [`L /proc/${pid}/fd/9 /home/me/${program === "codex" ? ".codex/thread-writer-locks" : ".gemini/antigravity-cli/presence"}/${talk}.lock`])];
+  })].join("\n")).toString("base64") }),
+});
+
 const hosts: ExternalAgentsHost[] = [];
 afterEach(async () => { await Promise.all(hosts.splice(0).map((host) => host.close())); });
 
 function terminalShowing(screenText: string | undefined, attention: ExternalAgentRecord["attention"] = "blocked", program = "shell", sessions?: Partial<ClaudeCodexSessionsAdapter>, address = "t1", rpcCall?: HerdrClient["rpcCall"], canKeys = true) {
+  const machine = sessions ? "wsl" as const : "win32" as const;
   const agent: ExternalAgentRecord = {
-    id: "herdr:win32:t1", source: "herdr", machine: "win32", program, title: "T", attention,
+    id: `herdr:${machine}:t1`, source: "herdr", machine, program, title: "T", attention,
     terminalId: "t1", updatedAt: "2026-12-26T00:00:00.000Z", canSend: true, canKeys, canInterrupt: true,
   };
   const inputs: unknown[] = [];
@@ -25,6 +38,7 @@ function terminalShowing(screenText: string | undefined, attention: ExternalAgen
     getDetail: async () => ({ agent, ...(screenText === undefined ? {} : { screenText }) }),
     send: vi.fn(async (_id: string, options: { text: string }) => { inputs.push(options.text); return { ok: true }; }),
     sendKeys: vi.fn(async (_id: string, keys: string[]) => { inputs.push(keys); return { ok: true }; }),
+    ...(sessions ? holding(() => terminals) : {}),
   } as unknown as HerdrClient;
   const host = createExternalAgentsHost({ herdr, pollMs: 0, ...(sessions ? { sessions: sessions as ClaudeCodexSessionsAdapter } : {}) });
   hosts.push(host);
@@ -116,32 +130,57 @@ it("asks the terminal's own machine for its commands, and has none for what take
 it("gives the model and the context left with a terminal's screen", async () => {
   const match = { sessionId: "s1", steps: [], model: "Opus 5.6", contextLeft: 38 };
   const { host } = terminalShowing("", "idle", "claude", { correlateTerminal: async () => ({ program: "claude", ...match }) });
-  expect(await host.readDetail("herdr:win32:t1")).toMatchObject({ model: "Opus 5.6", contextLeft: 38 });
+  expect(await host.readDetail("herdr:wsl:t1")).toMatchObject({ model: "Opus 5.6", contextLeft: 38 });
 });
 
-it("leaves the model out when two Codex terminals share a folder, as a session is found by its folder", async () => {
-  const sessions: Partial<ClaudeCodexSessionsAdapter> = { correlateTerminal: async () => ({ program: "codex", sessionId: "s1", steps: [], model: "GPT-6.3 Astra", contextLeft: 38 }) };
-  const { host, terminals } = terminalShowing("", "idle", "codex", sessions);
-  expect(await host.readDetail("herdr:win32:t1")).toMatchObject({ model: "GPT-6.3 Astra", contextLeft: 38 });
-  terminals.push({ ...terminals[0]!, id: "herdr:win32:t2" });
-  const detail = await host.readDetail("herdr:win32:t1");
-  expect([detail?.model, detail?.contextLeft]).toEqual([undefined, undefined]);
+describe("two terminals of one engine in one folder", () => {
+  const step = (sessionId: string) => ({ index: 0, role: "assistant" as const, summary: `said in ${sessionId}`, content: `said in ${sessionId}` });
+  const open = (program: string, held?: (id: string) => string) => {
+    const agents = ["t1", "t2"].map((t): ExternalAgentRecord => ({
+      id: `herdr:wsl:${t}`, source: "herdr", machine: "wsl", program, title: "T", attention: "idle", cwd: "/work", turn: 1,
+      terminalId: `wsl/${t}`, updatedAt: "", canSend: true, canKeys: true, canInterrupt: true,
+    }));
+    const herdr = {
+      start: async () => {}, close: async () => {}, subscribe: () => () => {}, isConnected: () => true, endpoint: () => null,
+      getAgent: (id: string) => agents.find((agent) => agent.id === id), getAgents: () => agents, listAgents: async () => agents,
+      getDetail: async (id: string) => ({ agent: agents.find((agent) => agent.id === id), screenText: `screen of ${id}` }), ...holding(() => agents, held),
+    } as unknown as HerdrClient;
+    const sessions = { listAgents: async () => [], correlateTerminal: async ({ program, sessionId }) => ({ program, sessionId, steps: [step(sessionId)], newest: step(sessionId), model: sessionId }) } as Partial<ClaudeCodexSessionsAdapter>;
+    const agy = { listAgents: async () => ({ connected: false, agents: [], projects: [] }), close: async () => {}, readSteps: async (id) => ({ steps: [step(id)], model: id }) } as Partial<AgyDesktopAdapter>;
+    const host = createExternalAgentsHost({ herdr, agy: agy as AgyDesktopAdapter, sessions: sessions as ClaudeCodexSessionsAdapter, pollMs: 0 });
+    hosts.push(host);
+    return host;
+  };
+
+  it.each(["claude", "codex", "antigravity"])("show each its own %s conversation, on the page and in the list", async (program) => {
+    const host = open(program);
+    for (const n of [1, 2]) expect(await host.readDetail(`herdr:wsl:t${n}`)).toMatchObject({ steps: [step(`s${n}`)], model: `s${n}`, agent: { sessionId: `s${n}`, said: `said in s${n}` } });
+    expect((await host.list()).agents.map(({ said }) => said)).toEqual(["said in s1", "said in s2"]);
+  });
+
+  it.each(["claude", "codex", "antigravity"])("show none and say so when a %s conversation cannot be told", async (program) => {
+    const host = open(program, (id) => (id.endsWith("t2") ? "s2" : ""));
+    const detail = await host.readDetail("herdr:wsl:t1");
+    expect(detail).toMatchObject({ conversationUnknown: true, screenText: "screen of herdr:wsl:t1" });
+    expect([detail?.steps, detail?.model, detail?.agent.sessionId, detail?.agent.said]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(await host.readDetail("herdr:wsl:t2")).not.toHaveProperty("conversationUnknown");
+  });
 });
 
 describe("what a worker last said, in the list", () => {
   const startedAt = "2026-12-27T08:00:00.000Z";
   const step = (role: "user" | "assistant", content: string, minute = 5) => ({ index: minute, role, summary: content, content, timestamp: `2026-12-27T08:0${minute}:00.000Z` });
-  const listed = async (program: string, newest: ReturnType<typeof step> | undefined, others = 0) => {
-    const agents = Array.from({ length: 1 + others }, (_, i): ExternalAgentRecord => ({
+  const listed = async (program: string, newest: ReturnType<typeof step> | undefined) => {
+    const agents = [0].map((i): ExternalAgentRecord => ({
       id: `herdr:wsl:t${i}`, source: "herdr", machine: "wsl", program, title: "T", attention: "working", cwd: "/work", startedAt,
       terminalId: `wsl/t${i}`, updatedAt: startedAt, canSend: true, canKeys: true, canInterrupt: true,
     }));
     const herdr = {
       start: async () => {}, close: async () => {}, subscribe: () => () => {}, isConnected: () => true, endpoint: () => null,
-      getAgent: () => agents[0], getAgents: () => agents, listAgents: async () => agents,
+      getAgent: () => agents[0], getAgents: () => agents, listAgents: async () => agents, ...holding(() => agents),
     } as unknown as HerdrClient;
     const sessions = { listAgents: async () => [], correlateTerminal: async () => ({ program, sessionId: "s1", steps: [], newest }) } as unknown as ClaudeCodexSessionsAdapter;
-    const agy = { listAgents: async () => ({ connected: false, agents: [], projects: [] }), close: async () => {}, correlateWslCliSession: async () => ({ sessionId: "s1", steps: newest ? [newest] : [] }) } as unknown as AgyDesktopAdapter;
+    const agy = { listAgents: async () => ({ connected: false, agents: [], projects: [] }), close: async () => {}, readSteps: async () => ({ steps: newest ? [newest] : [] }) } as unknown as AgyDesktopAdapter;
     const host = createExternalAgentsHost({ herdr, agy, sessions, pollMs: 0 });
     hosts.push(host);
     return (await host.list()).agents[0]!.said;
@@ -157,17 +196,13 @@ describe("what a worker last said, in the list", () => {
     expect(await listed("claude", undefined)).toBeUndefined();
   });
 
-  it("is left out of Codex terminals that share a folder, as either may have said it", async () => {
-    expect(await listed("codex", step("assistant", "Reviewing"), 1)).toBeUndefined();
-    expect(await listed("claude", step("assistant", "Reviewing"), 1)).toBe("Reviewing");
-  });
 });
 
 it("opens a conversation without waiting for a terminal's screen, and says when it was not read whole or at all", async () => {
-  const agent = { id: "herdr:win32:t1", source: "herdr", machine: "win32", program: "claude", title: "T", attention: "working", terminalId: "t1", updatedAt: "" };
+  const agent = { id: "herdr:wsl:t1", source: "herdr", machine: "wsl", program: "claude", title: "T", attention: "working", terminalId: "wsl/t1", updatedAt: "" } as ExternalAgentRecord;
   const herdr = {
-    start: async () => {}, close: async () => {}, subscribe: () => () => {}, isConnected: () => true, endpoint: () => null, rpcCall: async () => ({}),
-    getAgent: () => agent, getAgents: () => [agent], resolveTerminalAddress: () => "t1", getDetail: () => new Promise(() => {}),
+    start: async () => {}, close: async () => {}, subscribe: () => () => {}, isConnected: () => true, endpoint: () => null,
+    getAgent: () => agent, getAgents: () => [agent], getDetail: () => new Promise(() => {}), ...holding(() => [agent]),
   } as unknown as HerdrClient;
   const steps = [{ index: 9, role: "user" as const, summary: "hi" }];
   const correlateTerminal = vi.fn<ClaudeCodexSessionsAdapter["correlateTerminal"]>().mockResolvedValueOnce({ program: "claude", sessionId: "s1", steps, recentOnly: true })
@@ -190,7 +225,7 @@ it("reads a Claude terminal's subagents, one subagent's steps and an image from 
     readSubagentSteps: async (sessionId, id) => (sessionId === "s1" && id === "a1" ? steps("child") : undefined),
     readImage,
   });
-  const id = "herdr:win32:t1";
+  const id = "herdr:wsl:t1";
   expect(await host.readDetail(id)).toMatchObject({ subagents, steps: steps("parent") });
   expect(await host.readDetail(id, "a1")).toMatchObject({ subagents, steps: steps("child") });
   expect(await host.readDetail(id, "gone")).toBeNull();

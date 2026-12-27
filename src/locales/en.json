@@ -13906,6 +13906,8 @@
   "externalAgents.transcript.autoLive": "Handling message {count}",
   "externalAgents.transcript.loading": "Loading the conversation…",
   "externalAgents.transcript.unreadable": "Couldn't read the latest messages. Trying again.",
+  "externalAgents.transcript.unknown": "Can't tell which conversation this terminal is in yet.",
+  "externalAgents.transcript.seeTerminal": "Open the terminal",
   "externalAgents.transcript.program": "Notice from the program",
   "externalAgents.transcript.unread": "Not read yet",
   "externalAgents.blockedPrompt": "This session is waiting for your confirmation.",

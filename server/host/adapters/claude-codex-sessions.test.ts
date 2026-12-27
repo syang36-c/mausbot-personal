@@ -315,47 +315,15 @@ describe("Claude and Codex JSONL parsers", () => {
     const projDir = join(wslClaudeDir, "projects", claudeProjectSlug(cwd));
     mkdirSync(projDir, { recursive: true });
     writeFileSync(join(projDir, `${sessionId}.jsonl`), JSON.stringify({ type: "assistant", message: { model: "claude-opus-5-6", content: "hi", usage: { input_tokens: 180_892 } } }) + "\n");
-    mkdirSync(join(wslClaudeDir, "sessions"));
-    writeFileSync(join(wslClaudeDir, "sessions", "4242.json"), JSON.stringify({ pid: 4242, sessionId, cwd }));
     const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir, wslCodexDir: join(wslClaudeDir, "none") });
     const left = async (settings: string) => {
       writeFileSync(join(wslClaudeDir, "settings.json"), settings);
-      const match = await adapter.correlateTerminal({ machine: "wsl", pid: 4242, cwd, program: "claude", steps: true });
+      const match = await adapter.correlateTerminal({ machine: "wsl", sessionId, cwd, program: "claude", steps: true });
       return [match?.model, match?.contextLeft];
     };
     expect(await left('{"autoCompactWindow":450000}')).toEqual(["Opus 5.6", 60]);
     expect(await left('{"autoCompactWindow":100000}')).toEqual(["Opus 5.6", 0]);
     for (const settings of ["{}", "not json", '{"autoCompactWindow":450000,"autoCompactEnabled":false}']) expect(await left(settings)).toEqual(["Opus 5.6", undefined]);
-  });
-
-  it("finds the Claude a terminal's shell started, not the folder's newest, and leaves the model out of a match by folder", async () => {
-    const wslClaudeDir = makeTempDir("omb-cc-child-"), cwd = "/repo";
-    const projDir = join(wslClaudeDir, "projects", claudeProjectSlug(cwd));
-    mkdirSync(projDir, { recursive: true });
-    mkdirSync(join(wslClaudeDir, "sessions"));
-    writeFileSync(join(wslClaudeDir, "settings.json"), '{"autoCompactWindow":1000}');
-    const session = (sessionId: string, model: string, ageMs: number) => {
-      const file = join(projDir, `${sessionId}.jsonl`);
-      writeFileSync(file, JSON.stringify({ type: "assistant", message: { model, content: sessionId, usage: { input_tokens: 100 } } }) + "\n");
-      utimesSync(file, new Date(Date.now() - ageMs), new Date(Date.now() - ageMs));
-    };
-    session("worker", "claude-sonnet-5-6", 60_000);
-    session("newest", "claude-opus-5-6", 0);
-    writeFileSync(join(wslClaudeDir, "sessions", "502.json"), JSON.stringify({ pid: 502, sessionId: "worker", cwd }));
-    const execFileImpl = vi.fn(async (_file: string, args: readonly string[]) => ({ stdout: args.at(-1) === "500" ? "  501\n  502\n" : "", stderr: "" }));
-    const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir, wslCodexDir: join(wslClaudeDir, "none"), execFileImpl });
-    const find = (pid: number) => adapter.correlateTerminal({ machine: "wsl", pid, cwd, program: "claude", steps: true });
-    expect(await find(500)).toMatchObject({ sessionId: "worker", model: "Sonnet 5.6", contextLeft: 90 });
-    await find(500);
-    expect(execFileImpl).toHaveBeenCalledTimes(1);
-    rmSync(join(wslClaudeDir, "sessions", "502.json"));
-    session("restarted", "claude-opus-5-6", 30_000);
-    writeFileSync(join(wslClaudeDir, "sessions", "600.json"), JSON.stringify({ pid: 600, sessionId: "restarted", cwd }));
-    execFileImpl.mockResolvedValueOnce({ stdout: "  600\n", stderr: "" });
-    expect(await find(500)).toMatchObject({ sessionId: "restarted", model: "Opus 5.6", contextLeft: 90 });
-    const guessed = await find(700);
-    expect(guessed?.sessionId).toBe("newest");
-    expect([guessed?.model, guessed?.contextLeft]).toEqual([undefined, undefined]);
   });
 
   it("tells a Codex session's model, and the context left as Codex counts it", () => {
@@ -453,18 +421,16 @@ describe("createClaudeCodexSessionsAdapter", () => {
     const wslClaudeDir = makeTempDir("omb-subagents-");
     const project = join(wslClaudeDir, "projects", claudeProjectSlug("/work"));
     mkdirSync(join(project, "s1", "subagents"), { recursive: true });
-    mkdirSync(join(wslClaudeDir, "sessions"));
-    writeFileSync(join(wslClaudeDir, "sessions", "7.json"), JSON.stringify({ sessionId: "s1", cwd: "/work", startedAt: Date.parse("2026-12-26T01:00:00Z") }));
     const launch = (id: string, timestamp: string) => ({ type: "user", timestamp, toolUseResult: { status: "async_launched", agentId: id, description: id }, message: { content: [] } });
     writeFileSync(join(project, "s1.jsonl"), lines({ type: "user", message: { content: "派 32 个" } }, launch("dead", "2026-12-26T00:00:00Z"), ...Array.from({ length: 32 }, (_, n) => launch(`n${n}`, "2026-12-26T02:00:00Z"))));
     for (let n = 0; n < 32; n++) writeFileSync(join(project, "s1", "subagents", `agent-n${n}.jsonl`), lines({ type: "user", message: { content: "go" } }));
     const adapter = createClaudeCodexSessionsAdapter({ wslClaudeDir, winHomeDir: "" });
     const opened = () => [...reads.opened, ...reads.files].filter(path => path.includes("/subagents/"));
     reads.opened = []; reads.files = [];
-    const match = await adapter.correlateTerminal({ machine: "wsl", program: "claude", pid: 7, steps: true });
+    const match = await adapter.correlateTerminal({ machine: "wsl", program: "claude", sessionId: "s1", cwd: "/work", startedAt: Date.parse("2026-12-26T01:00:00Z"), steps: true });
     expect(match?.subagents?.map(({ state }) => state)).toEqual(Array(32).fill("running"));
     expect(opened()).toEqual([]);
-    const ended = await adapter.correlateTerminal({ machine: "wsl", program: "claude", pid: 7, steps: true, ended: true });
+    const ended = await adapter.correlateTerminal({ machine: "wsl", program: "claude", sessionId: "s1", cwd: "/work", steps: true, ended: true });
     expect(ended?.subagents?.every(({ state }) => state === "failed")).toBe(true);
     expect((await adapter.readSubagentSteps("s1", "n3", "/work"))?.map(step => step.content)).toEqual(["go"]);
     expect(opened()).toEqual([join(project, "s1", "subagents", "agent-n3.jsonl")]);
@@ -476,11 +442,9 @@ describe("createClaudeCodexSessionsAdapter", () => {
     const sessionId = "session-one";
     const project = join(wslClaudeDir, "projects", claudeProjectSlug(cwd));
     mkdirSync(project, { recursive: true });
-    mkdirSync(join(wslClaudeDir, "sessions"));
-    writeFileSync(join(wslClaudeDir, "sessions", "42.json"), JSON.stringify({ sessionId, cwd, status: "busy" }));
     const file = join(project, sessionId + ".jsonl");
     const adapter = createClaudeCodexSessionsAdapter({ wslClaudeDir, winHomeDir: "" });
-    const read = () => adapter.correlateTerminal({ machine: "wsl", program: "claude", pid: 42, steps: true });
+    const read = () => adapter.correlateTerminal({ machine: "wsl", program: "claude", sessionId, cwd, steps: true });
     const append = (...rows: object[]) => appendFileSync(file, rows.map(row => JSON.stringify({ sessionId, ...row }) + "\n").join(""));
     append({ type: "assistant", message: { content: "previous" } });
     const before = await read();
@@ -695,81 +659,48 @@ describe("createClaudeCodexSessionsAdapter", () => {
     expect(prefixSteps.steps).toHaveLength(1);
 
     // Terminal correlation & steering
-    const claudeCorr = await adapter.correlateTerminal({ machine: "wsl", pid: 215444, cwd, program: "claude" });
-    expect(claudeCorr?.sessionId).toBe(claudeSessionId);
+    const claudeCorr = await adapter.correlateTerminal({ machine: "wsl", sessionId: claudeSessionId, cwd, program: "claude", steps: true });
+    expect(claudeCorr?.steps.length).toBeGreaterThan(0);
 
     const codexCorr = await adapter.correlateTerminal({
       machine: "win32",
-      cwd: "/mnt/c/Users/admin/Documents/ChatGPT",
+      sessionId: winThreadId,
       program: "codex",
+      steps: true,
     });
-    expect(codexCorr?.sessionId).toBe(winThreadId);
+    expect(codexCorr?.cwd).toBe("C:\\Users\\admin\\Documents\\ChatGPT");
 
     const codexSent = await adapter.sendMessage(`codex-standalone:win32:${winThreadId}`, "Add claim 12");
     expect(codexSent).toEqual({ ok: true, started: true, status: "queued" });
   });
 
-  it("matches Codex terminals from one read of the session index and its sessions until the index changes", async () => {
-    const root = makeTempDir("omb-cc-codex-match-");
-    const wslCodexDir = join(root, "wsl-codex");
-    const dayDir = join(wslCodexDir, "sessions", "2026", "12", "07");
-    mkdirSync(dayDir, { recursive: true });
-    const now = Date.parse("2026-12-07T10:00:00Z");
-    const session = (i: number, cwd: string) => {
-      const id = `01a2aaaa-bbbb-7ccc-8ddd-${String(i).padStart(12, "0")}`;
-      writeFileSync(join(dayDir, `rollout-2026-12-07T10-00-00-${id}.jsonl`), JSON.stringify({ type: "session_meta", payload: { id, cwd } }) + "\n", "utf8");
-      return JSON.stringify({ id, thread_name: `s${i}`, updated_at: new Date(now - i * 1000).toISOString() }) + "\n";
-    };
-    const index = join(wslCodexDir, "session_index.jsonl");
-    writeFileSync(index, Array.from({ length: 30 }, (_, i) => session(i + 1, `/work/elsewhere-${i}`)).join(""), "utf8");
+  it("reads a Codex conversation by its id alone, looks through the other days once, and never gives the folder's other one", async () => {
+    const wslCodexDir = makeTempDir("omb-codex-own-"), cwd = "/work";
+    const day = join(wslCodexDir, "sessions", "2026", "12", "27"), older = join(wslCodexDir, "sessions", "2026", "11", "02");
+    for (const dir of [day, older]) mkdirSync(dir, { recursive: true });
+    const own = "01a2b6e2-88de-73c2-9aab-37d900005505", other = "01a2b6e2-88dd-7fe3-af35-b83e6622f08f", imported = "5f1c2d3e-0000-4000-8000-000000000003";
+    const write = (dir: string, id: string, text: string) => writeFileSync(join(dir, `rollout-2026-12-27T01-43-49-${id}.jsonl`), lines(
+      { type: "session_meta", payload: { id, cwd } }, { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text }] } }));
+    write(day, other, "another's"); write(older, imported, "imported");
+    writeFileSync(join(wslCodexDir, "session_index.jsonl"), lines({ id: other, updated_at: "2026-12-27T09:43:49Z" }));
     const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir: "", wslCodexDir });
-    const terminals = ["/work/a", "/work/b", "/work/c", "/work/d"];
-    reads.files.length = 0;
-    reads.opened.length = 0;
+    const read = async (sessionId: string) => (await adapter.correlateTerminal({ machine: "wsl", program: "codex", sessionId, cwd, steps: true }))?.steps.map((step) => step.content);
+    expect(await read(own)).toBeUndefined();
     reads.dirs.length = 0;
-    expect(await adapter.correlateTerminal({ machine: "wsl", cwd: "/work/elsewhere-0", program: "codex" })).toMatchObject({ title: "s1" });
-    expect(reads.dirs).toEqual([dayDir]);
-    for (let round = 0; round < 2; round++) {
-      for (const match of await Promise.all(terminals.map((cwd) => adapter.correlateTerminal({ machine: "wsl", cwd, program: "codex" })))) expect(match).toBeNull();
-    }
-    expect(reads.files.filter((path) => path === index)).toHaveLength(1);
-    expect(reads.opened.filter((path) => path.startsWith(dayDir))).toHaveLength(26);
-
-    writeFileSync(index, session(0, "/work/a"), { flag: "a" });
-    expect(await adapter.correlateTerminal({ machine: "wsl", cwd: "/work/a", program: "codex" })).toMatchObject({ program: "codex", title: "s0" });
-  });
-
-  it("rechecks missing, incomplete and removed sessions without an index change", async () => {
-    const wslCodexDir = makeTempDir("omb-codex-refresh-");
-    const day = join(wslCodexDir, "sessions", "2026", "12", "07");
-    mkdirSync(day, { recursive: true });
-    const index = join(wslCodexDir, "session_index.jsonl");
-    writeFileSync(index, ["latest", "older"].map((id, i) => JSON.stringify({ id, updated_at: `2026-12-07T0${2 - i}:00:00Z` })).join("\n"));
-    const latest = join(day, "rollout-latest.jsonl");
-    const header = JSON.stringify({ type: "session_meta", payload: { cwd: "/work" } }) + "\n";
-    writeFileSync(join(day, "rollout-older.jsonl"), header);
-    const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir: "", wslCodexDir });
-    const match = () => adapter.correlateTerminal({ machine: "wsl", cwd: "/work", program: "codex" });
-    expect((await match())?.sessionId).toBe("older");
-    writeFileSync(latest, '{"type":"session_meta"');
-    expect((await match())?.sessionId).toBe("older");
-    writeFileSync(latest, header);
-    expect((await match())?.sessionId).toBe("latest");
-    rmSync(latest);
-    expect((await match())?.sessionId).toBe("older");
-    expect(reads.files.filter((path) => path === index)).toHaveLength(1);
+    expect(await read(own)).toBeUndefined();
+    expect(reads.dirs).not.toContain(older);
+    write(day, own, "own");
+    expect([await read(own), await read(other), await read(imported)]).toEqual([["own"], ["another's"], ["imported"]]);
   });
 
   it("opens a long Claude conversation from its end, numbered as the whole of it is, and says when it cannot be read", async () => {
     const wslClaudeDir = makeTempDir("omb-cc-quick-");
     const cwd = "/work", sessionId = "5f1c2d3e-0000-4000-8000-000000000002";
     const project = join(wslClaudeDir, "projects", claudeProjectSlug(cwd));
-    mkdirSync(join(wslClaudeDir, "sessions"), { recursive: true });
     mkdirSync(project, { recursive: true });
-    writeFileSync(join(wslClaudeDir, "sessions", "7.json"), JSON.stringify({ pid: 7, sessionId, cwd }));
     const file = join(project, `${sessionId}.jsonl`);
     const read = (quick: boolean, adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir, wslCodexDir: "" })) =>
-      adapter.correlateTerminal({ machine: "wsl", pid: 7, cwd, program: "claude", steps: true, quick });
+      adapter.correlateTerminal({ machine: "wsl", sessionId, cwd, program: "claude", steps: true, quick });
 
     expect(await read(true)).toMatchObject({ steps: [] });
     expect(await read(true)).not.toHaveProperty("stepsUnread");
@@ -796,8 +727,6 @@ describe("createClaudeCodexSessionsAdapter", () => {
     const wslCodexDir = join(root, "wsl-codex");
     const cwd = "/home/yangshuo/project/StoraGent";
     const sessionId = "5f1c2d3e-0000-4000-8000-000000000001";
-    mkdirSync(join(wslClaudeDir, "sessions"), { recursive: true });
-    writeFileSync(join(wslClaudeDir, "sessions", "4242.json"), JSON.stringify({ pid: 4242, sessionId, cwd }), "utf8");
     const projDir = join(wslClaudeDir, "projects", claudeProjectSlug(cwd));
     mkdirSync(projDir, { recursive: true });
     const turns = Array.from({ length: 400 }, (_, i) => JSON.stringify({ type: i % 2 ? "assistant" : "user", cwd, message: { content: `turn ${i} ${"x".repeat(200)}` } }));
@@ -820,23 +749,20 @@ describe("createClaudeCodexSessionsAdapter", () => {
     ].join("\n") + "\n", "utf8");
 
     const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir, wslCodexDir });
-    expect(await adapter.correlateTerminal({ machine: "wsl", pid: 4242, cwd, program: "claude" }))
+    expect(await adapter.correlateTerminal({ machine: "wsl", sessionId, cwd, program: "claude" }))
       .toMatchObject({ program: "claude", sessionId, cwd, costUsd: 3.5, tokensUsed: 8000, steps: [] });
-    expect(await adapter.correlateTerminal({ machine: "wsl", cwd, program: "claude" }))
-      .toMatchObject({ sessionId, costUsd: 3.5, tokensUsed: 8000, steps: [] });
-    expect(await adapter.correlateTerminal({ machine: "wsl", cwd, program: "codex" }))
+    expect(await adapter.correlateTerminal({ machine: "wsl", sessionId: threadId, cwd, program: "codex" }))
       .toMatchObject({ program: "codex", sessionId: threadId, tokensUsed: 12345, steps: [] });
 
-    expect((await adapter.correlateTerminal({ machine: "wsl", pid: 4242, cwd, program: "claude", steps: true }))?.steps).toHaveLength(400);
-    expect((await adapter.correlateTerminal({ machine: "wsl", cwd, program: "codex", steps: true }))?.steps).toHaveLength(400);
+    expect((await adapter.correlateTerminal({ machine: "wsl", sessionId, cwd, program: "claude", steps: true }))?.steps).toHaveLength(400);
+    expect((await adapter.correlateTerminal({ machine: "wsl", sessionId: threadId, cwd, program: "codex", steps: true }))?.steps).toHaveLength(400);
   });
 
   it("finds the newest message at the end of a long log, and keeps it while only tool output follows", async () => {
     const root = makeTempDir("omb-cc-newest-");
     const wslClaudeDir = join(root, "claude"), wslCodexDir = join(root, "codex"), cwd = "/work", sessionId = "5f1c2d3e-0000-4000-8000-000000000003";
     const project = join(wslClaudeDir, "projects", claudeProjectSlug(cwd)), day = join(wslCodexDir, "sessions", "2026", "12", "07");
-    for (const dir of [join(wslClaudeDir, "sessions"), project, day]) mkdirSync(dir, { recursive: true });
-    writeFileSync(join(wslClaudeDir, "sessions", "7.json"), JSON.stringify({ pid: 7, sessionId, cwd }));
+    for (const dir of [project, day]) mkdirSync(dir, { recursive: true });
     writeFileSync(join(wslCodexDir, "session_index.jsonl"), JSON.stringify({ id: "s0", updated_at: "2026-12-07T00:00:00Z" }) + "\n");
     const bulk = "x".repeat(100_000);
     const claude = (role: string, block: object) => JSON.stringify({ type: role, timestamp: "2026-12-07T00:00:01Z", message: { content: [block] } }) + "\n";
@@ -847,14 +773,13 @@ describe("createClaudeCodexSessionsAdapter", () => {
     writeFileSync(codexLog, JSON.stringify({ type: "session_meta", payload: { cwd } }) + "\n" + codexOutput.repeat(5) + codex({ type: "message", role: "assistant", content: [{ type: "output_text", text: "Looking into it" }] }) + codexOutput);
 
     const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir, wslCodexDir });
-    const newest = async (program: string) => (await adapter.correlateTerminal({ machine: "wsl", cwd, program, ...(program === "claude" ? { pid: 7 } : {}) }))?.newest;
-    for (const program of ["claude", "codex"]) expect(await newest(program)).toMatchObject({ role: "assistant", content: "Looking into it" });
+    const newest = async (program: "claude" | "codex") => (await adapter.correlateTerminal({ machine: "wsl", cwd, program, sessionId: program === "claude" ? sessionId : "s0" }))?.newest;
+    for (const program of ["claude", "codex"] as const) expect(await newest(program)).toMatchObject({ role: "assistant", content: "Looking into it" });
     appendFileSync(claudeLog, claudeOutput.repeat(5));
     appendFileSync(codexLog, codexOutput.repeat(5));
-    for (const program of ["claude", "codex"]) expect(await newest(program)).toMatchObject({ content: "Looking into it" });
+    for (const program of ["claude", "codex"] as const) expect(await newest(program)).toMatchObject({ content: "Looking into it" });
     appendFileSync(claudeLog, claude("user", { type: "text", text: "next job" }));
     expect(await newest("claude")).toMatchObject({ role: "user", content: "next job" });
-    expect(await adapter.correlateTerminal({ machine: "wsl", cwd, program: "claude" })).not.toHaveProperty("newest");
   });
 
   it("extracts cwd from >30KB/70KB Codex session_meta, filters Guardian review subagents, and scans full 31-day month", async () => {

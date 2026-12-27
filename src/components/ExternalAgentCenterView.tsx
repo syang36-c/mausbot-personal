@@ -357,7 +357,7 @@ export function ExternalAgentCenterView({
     // A conversation shown from its steps counts as seen only once those steps, for its latest turn, have been read.
     const shown = detailAgentIds.includes(activeAgent.id);
     const read = detailsById[activeAgent.id];
-    if (shown && (!read || read.stepsUnread || (read.agent.turn ?? 0) < (activeAgent.turn ?? 0))) return;
+    if (shown && (!read || read.stepsUnread || read.conversationUnknown || (read.agent.turn ?? 0) < (activeAgent.turn ?? 0))) return;
     const targetId = activeAgent.id;
     const targetTurn = activeAgent.turn;
     const timer = setTimeout(() => {

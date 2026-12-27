@@ -29,15 +29,16 @@ export const QUICK_READ_BYTES = 8 * 1024 * 1024;
 const PID_CACHE_TTL_MS = 4_000;
 const DEFAULT_STALE_SESSION_MS = 90_000;
 
-/** `steps`: read the whole transcript for its steps; without it only the session, cost and tokens are read, from the file's end.
+/** `sessionId`: the conversation the terminal's own process is in, and `startedAt` when that process began.
+ * `steps`: read the whole transcript for its steps; without it only the cost and tokens are read, from the file's end.
  * `quick`: of a long Claude transcript not read yet, only the end.
  * `ended`: the terminal's program has exited, so nothing it started still runs. */
-export interface TerminalCorrelationInput { machine: ExternalAgentMachine; pid?: number; cwd?: string; program?: string; steps?: boolean; quick?: boolean; ended?: boolean; }
+export interface TerminalCorrelationInput { machine: ExternalAgentMachine; program: "claude" | "codex"; sessionId: string; cwd?: string; startedAt?: number; steps?: boolean; quick?: boolean; ended?: boolean; }
 export interface TerminalCorrelationMatch {
-  program: "claude" | "codex"; sessionId: string; cwd?: string; title?: string;
+  program: "claude" | "codex"; sessionId: string; cwd?: string;
   costUsd?: number; tokensUsed?: number; model?: string; contextLeft?: number; steps: ExternalAgentStep[]; subagents?: ExternalSubagent[];
   recentOnly?: true; stepsUnread?: true;
-  /** The last thing said by either side, when the session is known to be this terminal's. */
+  /** The last thing said by either side. */
   newest?: ExternalAgentStep;
 }
 export interface ClaudeCodexExecResult { stdout: string; stderr: string; }
@@ -109,7 +110,9 @@ export function parsePsPidComm(stdout: string): Map<number, string> {
   return map;
 }
 
-const normalizePath = (p?: string) => (p ? windowsToWslPath(p).replace(/\/+$/, "") || "/" : undefined);
+/** When a version 7 UUID was made, which Codex's conversation ids are. */
+const uuidTime = (id: string): number | undefined => (/^[\da-f]{8}-[\da-f]{4}-7/i.test(id) ? Number.parseInt(id.slice(0, 13).replace("-", ""), 16) : undefined);
+
 
 function findNvmBin(wslHome: string, binName: string): string | undefined {
   if (!wslHome) return undefined;
@@ -441,7 +444,6 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
 }
 
 interface CodexRollout { steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string; model?: string; contextLeft?: number }
-interface CodexTerminalCandidate { item: CodexIndexItem; probe?: Promise<{ rolloutPath: string; cwd?: string } | undefined> }
 
 export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps = {}): ClaudeCodexSessionsAdapter {
   const platform = deps.platform ?? process.platform;
@@ -792,7 +794,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     }));
   }
 
-  const codexCandidates = new Map<string, { size: number; mtimeMs: number; list: Promise<CodexTerminalCandidate[]> }>();
+  const codexUnwritten = new Set<string>();
   const codexRootFor = async (machine: ExternalAgentMachine): Promise<string> => (machine === "win32" ? winCodexDir : await wslCodexDir());
 
   async function findCodexRollout(root: string, threadId: string, updatedAtHint?: string): Promise<string | undefined> {
@@ -808,8 +810,9 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     const sessionsDir = join(root, "sessions");
     const suffix = `-${threadId}.jsonl`;
 
-    if (updatedAtHint) {
-      const dt = new Date(updatedAtHint);
+    const madeAt = uuidTime(threadId);
+    for (const hint of [madeAt, updatedAtHint]) {
+      const dt = new Date(hint ?? Number.NaN);
       if (!Number.isNaN(dt.getTime())) {
         for (const delta of [0, -1, 1]) {
           const d = new Date(dt.getTime() + delta * 86_400_000);
@@ -821,6 +824,8 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
         }
       }
     }
+    // A conversation without a rollout yet gets it in the folder of its own day, so the others are searched once.
+    if (codexUnwritten.has(key)) return undefined;
     try {
       for (const y of (await readdir(sessionsDir)).sort().reverse().slice(0, 2)) {
         for (const m of (await readdir(join(sessionsDir, y))).sort().reverse().slice(0, 3)) {
@@ -832,6 +837,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
         }
       }
     } catch { return undefined; }
+    if (madeAt !== undefined) codexUnwritten.add(key);
     return undefined;
   }
 
@@ -1042,35 +1048,6 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     return subagents ? { subagents } : {};
   }
 
-  const claudeUnderShell = new Map<number, { at: number; pid?: number }>();
-
-  /** The session of the Claude a terminal runs: its own process, or the one its shell (`sh -c "… claude"`) started. */
-  async function claudeSessionOf(claudeDir: string, terminalPid: number): Promise<RawClaudeAgentEntry | undefined> {
-    const read = async (pid: number) => {
-      try { return JSON.parse(await readFile(join(claudeDir, "sessions", `${pid}.json`), "utf8")) as RawClaudeAgentEntry; } catch { return undefined; }
-    };
-    const own = await read(terminalPid);
-    if (own) return own;
-    let child = claudeUnderShell.get(terminalPid);
-    if (child?.pid !== undefined) {
-      const session = await read(child.pid);
-      if (session) return session;
-    } else if (child && Date.now() - child.at <= PID_CACHE_TTL_MS) return;
-
-    child = { at: Date.now() };
-    claudeUnderShell.set(terminalPid, child);
-    const ps = ["ps", "-o", "pid=", "--ppid", String(terminalPid)];
-    const [file, ...args] = platform === "win32" ? ["wsl.exe", "-d", wslDistro, "-e", ...ps] : ps;
-    const { stdout } = await runExecFile(file!, args, { timeout: 2_500, env: buildEnv() }).catch(() => ({ stdout: "" }));
-    for (const pid of stdout.split(/\s+/).filter(Boolean).map(Number)) {
-      const session = await read(pid);
-      if (session) {
-        child.pid = pid;
-        return session;
-      }
-    }
-  }
-
   /** Claude Code counts the context against `autoCompactWindow`; no session file names the window it uses without one. */
   async function claudeContextLeft({ contextUsed }: ClaudeStepsResult): Promise<{ contextLeft?: number }> {
     if (contextUsed === undefined) return {};
@@ -1080,74 +1057,21 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     } catch { return {}; }
   }
 
-  async function correlateTerminal(input: TerminalCorrelationInput): Promise<TerminalCorrelationMatch | null> {
-    const prog = (input.program ?? "").toLowerCase();
-    const targetCwd = normalizePath(input.cwd);
-
-    const claudeDir = input.machine === "wsl" && (!prog || prog.includes("claude")) ? await wslClaudeDir() : "";
-    if (claudeDir) {
-      if (typeof input.pid === "number") {
-        try {
-          const meta = await claudeSessionOf(claudeDir, input.pid);
-          if (meta?.sessionId) {
-            if (input.steps) {
-              const t = await readClaudeSteps(meta.sessionId, meta.cwd ?? input.cwd, input.quick);
-              return { program: "claude", sessionId: meta.sessionId, cwd: meta.cwd ?? t.cwd ?? input.cwd, title: meta.name, ...t, newest: newestMessage(t.steps), ...await claudeContextLeft(t), ...subagentsOf(t, input.ended ? Date.now() : meta.startedAt) };
-            }
-            const file = await findClaudeFile(meta.sessionId, meta.cwd ?? input.cwd);
-            const { costUsd, tokensUsed, newest } = file ? await readClaudeSummaryByPath(file) : {};
-            return { program: "claude", sessionId: meta.sessionId, cwd: meta.cwd ?? input.cwd, title: meta.name, costUsd, tokensUsed, newest, steps: [] };
-          }
-        } catch { /* fall through */ }
+  async function correlateTerminal({ machine, program, sessionId, cwd, startedAt, steps, quick, ended }: TerminalCorrelationInput): Promise<TerminalCorrelationMatch | null> {
+    if (program === "claude") {
+      if (steps) {
+        const t = await readClaudeSteps(sessionId, cwd, quick);
+        return { program, sessionId, ...t, cwd: cwd ?? t.cwd, newest: newestMessage(t.steps), ...await claudeContextLeft(t), ...subagentsOf(t, ended ? Date.now() : startedAt) };
       }
-      if (input.cwd && prog.includes("claude")) {
-        const slugDir = join(claudeDir, "projects", claudeProjectSlug(windowsToWslPath(input.cwd)));
-        try {
-          const names = (await readdir(slugDir)).filter((n) => n.endsWith(".jsonl"));
-          const stats = await Promise.all(names.map(async (n) => ({ n, full: join(slugDir, n), mtime: (await statAsync(join(slugDir, n))).mtimeMs })));
-          const latest = stats.sort((a, b) => b.mtime - a.mtime)[0];
-          if (latest) {
-            const { model: _model, newest: _newest, ...t }: ClaudeStepsResult & { newest?: ExternalAgentStep } = input.steps ? await readClaudeByPath(latest.full, input.quick) : { ...(await readClaudeSummaryByPath(latest.full)), steps: [] };
-            return { program: "claude", sessionId: latest.n.replace(/\.jsonl$/, ""), cwd: input.cwd, ...t, ...subagentsOf(t, input.ended ? Date.now() : undefined) };
-          }
-        } catch { /* ignore */ }
-      }
+      const file = await findClaudeFile(sessionId, cwd);
+      const { costUsd, tokensUsed, newest } = file ? await readClaudeSummaryByPath(file) : {};
+      return { program, sessionId, cwd, costUsd, tokensUsed, newest, steps: [] };
     }
-
-    if (prog.includes("codex")) {
-      const root = await codexRootFor(input.machine);
-      if (!root) return null;
-      for (const candidate of await codexTerminalCandidates(root)) {
-        candidate.probe ??= probeCodexSession(root, candidate.item).finally(() => { candidate.probe = undefined; });
-        const match = await candidate.probe;
-        if (!match || (targetCwd && normalizePath(match.cwd) !== targetCwd)) continue;
-        const terminal = { program: "codex" as const, sessionId: candidate.item.id, title: candidate.item.thread_name };
-        if (!input.steps) {
-          const { tokensUsed, newest } = await readCodexSummaryByPath(match.rolloutPath);
-          return { ...terminal, tokensUsed, newest, cwd: match.cwd, steps: [] };
-        }
-        const rollout = await readCodexByPath(match.rolloutPath);
-        return { ...terminal, ...rollout, newest: newestMessage(rollout.steps), cwd: rollout.cwd ?? input.cwd };
-      }
-    }
-    return null;
-  }
-
-  async function probeCodexSession(root: string, item: CodexIndexItem) {
-    const rolloutPath = await findCodexRollout(root, item.id, item.updated_at);
-    if (!rolloutPath) return;
-    const { cwd } = await readCodexHeaderByPath(rolloutPath);
-    if (cwd) return { rolloutPath, cwd };
-  }
-
-  async function codexTerminalCandidates(root: string): Promise<CodexTerminalCandidate[]> {
-    let index: { size: number; mtimeMs: number };
-    try { index = await statAsync(join(root, "session_index.jsonl")); } catch { return []; }
-    const hit = codexCandidates.get(root);
-    if (hit && hit.size === index.size && hit.mtimeMs === index.mtimeMs) return hit.list;
-    const list = readRecentCodexIndex(root, 25).then((items) => items.map((item) => ({ item })));
-    codexCandidates.set(root, { size: index.size, mtimeMs: index.mtimeMs, list });
-    return list;
+    const file = await findCodexRollout(await codexRootFor(machine), sessionId);
+    if (!file) return null;
+    if (!steps) return { program, sessionId, cwd, ...await readCodexSummaryByPath(file), steps: [] };
+    const rollout = await readCodexByPath(file);
+    return { program, sessionId, ...rollout, cwd: rollout.cwd ?? cwd, newest: newestMessage(rollout.steps) };
   }
 
   async function sendMessage(
