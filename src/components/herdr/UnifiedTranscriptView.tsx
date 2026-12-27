@@ -842,7 +842,7 @@ function ConversationTranscript({
             </div>
           )}
           {blocks.length === 0 && !reading && !agent.starting && agent.attention !== "blocked" && !isCoordinatorDown(agent) && (
-            <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t(agent.coordinator ? "externalAgents.coordinator.empty" : "externalAgents.noSteps")}</div>
+            <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t(agent.attention === "working" ? "externalAgents.transcript.emptyBusy" : agent.coordinator ? "externalAgents.coordinator.empty" : "externalAgents.transcript.empty")}</div>
           )}
 
           {agent.attention === "working" && reading !== "loading" && <div className="py-1 ps-1"><WorkingDots /></div>}

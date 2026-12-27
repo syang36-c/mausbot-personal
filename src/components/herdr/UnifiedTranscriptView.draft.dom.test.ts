@@ -42,6 +42,14 @@ const type = (text: string) => act(() => {
 });
 const enter = () => act(() => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
 
+it("says in plain words that nothing was said yet, or that the terminal is at work", () => {
+  show("quiet");
+  expect(host.textContent).toContain("No conversation yet.");
+  show("quiet", undefined, [], "working");
+  expect(host.textContent).toContain("It's working. There is nothing to read yet.");
+  expect(host.textContent).not.toContain("No conversation yet.");
+});
+
 it.each([["true", "auto"], ["false", "smooth"]])("uses the chat column and respects reduced motion %s on jump to latest", (reduced, behavior) => {
   const advanced = vi.spyOn(mode, "useAdvancedMode").mockReturnValue(true);
   document.documentElement.dataset.reducedMotion = reduced;

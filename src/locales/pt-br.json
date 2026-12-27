@@ -14203,7 +14203,6 @@
   "externalAgents.view.steps": "Etapas",
   "externalAgents.viewAria": "Visualização da saída da sessão",
   "externalAgents.noScreen": "Ainda não há saída do terminal.",
-  "externalAgents.noSteps": "Ainda não há etapas estruturadas registradas para esta sessão.",
   "externalAgents.blockedPrompt": "Esta sessão aguarda sua confirmação.",
   "externalAgents.approveEnter": "Aprovar (Enter)",
   "externalAgents.approveYes": "Sim (y)",
