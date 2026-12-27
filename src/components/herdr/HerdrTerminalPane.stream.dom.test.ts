@@ -500,7 +500,7 @@ it("reports an image failure outside the hidden tab and releases its socket", as
   await act(async () => { pasteEvent({ files: [new File(["png"], "x.png", { type: "image/png" })] }); });
   await switchTab("B");
   await act(async () => upload.reject(new Error("failed")));
-  expect(term.dispatch).toHaveBeenCalledWith({ type: "error", message: "Could not paste into shell." });
+  expect(term.dispatch).toHaveBeenCalledWith({ type: "error", message: "Could not paste into Terminal." });
   expect(first.readyState).toBe(FakeSocket.CLOSED);
   expect(first.inputs()).toEqual([]);
   expect(FakeSocket.all[1]!.inputs()).toEqual([]);

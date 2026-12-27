@@ -271,7 +271,7 @@ describe("UnifiedTranscriptView", () => {
     ];
     const blocks = buildUnifiedTranscriptBlocks(steps);
     expect(blocks[0]).toMatchObject({ kind: "user", text: "", images: ["10-0"] });
-    expect(blocks[1]).toMatchObject({ kind: "activity_group", toolsLabel: "Bash ×2 · Read · 2 张图", steps: [
+    expect(blocks[1]).toMatchObject({ kind: "activity_group", toolsLabel: "终端命令 ×2 · 读取文件 · 2 张图", steps: [
       { detail: "Build" }, { detail: "Test · 退出码 2" }, { detail: "shot.png · L3-9", images: ["20-0", "20-1"] },
     ] });
     const html = renderWithStore(createElement(UnifiedTranscriptView, { agent: sampleAgent, steps, onSendMessage: vi.fn() }));
