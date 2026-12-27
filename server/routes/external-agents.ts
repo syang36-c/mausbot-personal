@@ -167,6 +167,7 @@ const sendSchema = z.object({
 
 const keysSchema = z.object({
   keys: z.array(z.string().min(1).max(16_384)).min(1).max(64),
+  panel: z.boolean().optional(),
 }).strict();
 
 const seenSchema = z.object({

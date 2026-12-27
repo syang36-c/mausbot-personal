@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { bestEffortOpenPanel, PANEL_PROGRAMS } from "../../shared/open-panel.ts";
-import type { ExternalAgentDetail, ExternalAgentInterruptResult, ExternalAgentRecord, ExternalAgentSendResult } from "../../shared/external-agents.ts";
+import type { ExternalAgentDetail, ExternalAgentInterruptResult, ExternalAgentKeysResult, ExternalAgentRecord, ExternalAgentSendResult } from "../../shared/external-agents.ts";
 import { extractBlockedPrompt, extractOpenMenu, type ExternalAgentPromptOption } from "../../shared/prompt-options.ts";
 import type { HerdrClient } from "./herdr-client.ts";
 
@@ -32,7 +32,7 @@ function optionsShown({ attention }: ExternalAgentRecord, screenText = ""): Exte
 /** A menu inside a menu leaves one level per Esc. */
 const MOST_LEVELS = 4;
 const REDRAW_MS = 100;
-const REDRAW_READS = 8;
+const REDRAW_READS = 20;
 
 /** What a prompt or an open menu offers, without the row that takes typed text. */
 export const offeredChoices = (agent: ExternalAgentRecord, screenText?: string): string[] =>
@@ -66,7 +66,7 @@ const CODEX_RESTARTS_MS = 700;
 /** Sends `text` to be read at once, or hurries it when it was sent before and waits. */
 export async function sendNow(herdr: HerdrClient, id: string, text: string, waiting: boolean): Promise<ExternalAgentSendResult> {
   const { program = "", attention } = herdr.getAgent(id) ?? {};
-  const type = () => herdr.send(id, { text: typedText(program, text), force: true });
+  const type = () => herdr.send(id, { text: typedText(program, text) });
   if (attention !== "working") return waiting ? { ok: true } : type();
   if (program === "codex") {
     await herdr.interrupt(id);
@@ -110,25 +110,56 @@ export async function refusedCommand(herdr: HerdrClient, id: string, text: strin
       await herdr.sendKeys(id, ["ctrl+u"]);
       return `Codex 没有 ${name} 这个命令，没有执行。`;
     }
-    if (working && screen.includes(`'${name}' is disabled while a task is in progress`)) return `Codex 正在忙，${name} 要等它停下才能用，没有执行。`;
+    // With more words it is a message to Codex, not the command.
+    if (working && text.trim() === name && screen.includes(`'${name}' is disabled while a task is in progress`)) return `Codex 正在忙，${name} 要等它停下才能用，没有执行。`;
   }
   return null;
 }
+
+/** The first line of the panel a terminal has open: `/usage` moves below it. */
+const openPanelTitle = async (herdr: HerdrClient, id: string): Promise<string | null> =>
+  bestEffortOpenPanel((await herdr.getDetail(id, { lines: 0 }))?.screenText ?? "")?.text.split("\n", 1)[0] ?? null;
+
+/** Presses keys in the panel `title`, and gives what is open once Esc has closed it, or `title` when it stays. */
+async function pressInPanel(herdr: HerdrClient, id: string, keys: string[], title: string): Promise<{ result: ExternalAgentKeysResult; open: string | null }> {
+  const result = await herdr.sendKeys(id, keys);
+  let open: string | null = title;
+  for (let read = 0; keys.includes("Escape") && open === title && read < REDRAW_READS; read++) {
+    await delay(REDRAW_MS);
+    open = await openPanelTitle(herdr, id);
+  }
+  return { result, open };
+}
+
+const inPanel = new Map<string, Promise<unknown>>();
+
+/** One use of a terminal's panel at a time: an Esc more than it takes to close one stops a working AI. */
+function oneAtATime<T>(id: string, use: () => Promise<T>): Promise<T> {
+  const mine = (inPanel.get(id) ?? Promise.resolve()).then(use, use);
+  inPanel.set(id, mine);
+  const done = () => { if (inPanel.get(id) === mine) inPanel.delete(id); };
+  mine.then(done, done);
+  return mine;
+}
+
+/** Presses keys meant for an open panel, and drops them when there is none. */
+export const pressPanelKeys = (herdr: HerdrClient, id: string, keys: string[]): Promise<ExternalAgentKeysResult> => oneAtATime(id, async () => {
+  const title = await openPanelTitle(herdr, id);
+  return title === null ? { ok: true } : (await pressInPanel(herdr, id, keys, title)).result;
+});
 
 /** Closes what an AI has open over its message box, such as `/model` or `/usage`: it would take a message typed now as its own
  * keys, and its Enter as a pick. False when it stays open. A prompt the terminal waits on is not closed. */
 export async function closeOpenPanel(herdr: HerdrClient, id: string): Promise<boolean> {
   const agent = herdr.getAgent(id);
   if (!agent || !PANEL_PROGRAMS.has(agent.program) || agent.attention === "blocked") return true;
-  const panel = async () => bestEffortOpenPanel((await herdr.getDetail(id, { lines: 0 }))?.screenText ?? "")?.text ?? null;
-  let open = await panel();
-  for (let level = 0; open !== null && level < MOST_LEVELS; level++) {
-    await herdr.sendKeys(id, ["Escape"]);
-    const before = open;
-    for (let read = 0; open === before && read < REDRAW_READS; read++) {
-      await delay(REDRAW_MS);
-      open = await panel();
+  return oneAtATime(id, async () => {
+    let open = await openPanelTitle(herdr, id);
+    for (let level = 0; open !== null && level < MOST_LEVELS; level++) {
+      const title = open;
+      ({ open } = await pressInPanel(herdr, id, ["Escape"], title));
+      if (open === title) return false;
     }
-  }
-  return open === null;
+    return open === null;
+  });
 }

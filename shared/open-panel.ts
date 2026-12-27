@@ -3,6 +3,8 @@
 const LEAVES = /\besc\b (?:to )?(?:go )?(?:close|back|cancel|exit)\b/i;
 /** The line across the screen that a program draws over a panel, or around its message box. */
 export const ACROSS = /^[─▔]{20}/;
+/** Codex's line over a panel while it works: "• Working (1m 03s)". */
+const BUSY = /^\s*[•◦] .*\((?:\d+[hm] )*\d+s\b/;
 const BLANK_ABOVE = 5;
 const MOST_LINES = 40;
 
@@ -27,9 +29,9 @@ export function bestEffortOpenPanel(screenText: string): OpenPanel | null {
   if (!LEAVES.test(bottom.map((index) => lines[index]!.trim()).join(" "))) return null;
   const hinted = bottom.find((index) => /\besc\b|\benter\b|[←→↑↓]/i.test(lines[index]!))!;
   const above = lines.slice(0, hinted);
-  const rule = above.findLastIndex((line) => ACROSS.test(line));
+  const edge = above.findLastIndex((line) => ACROSS.test(line) || BUSY.test(line));
   const gap = filled.findLast((index, at) => index < hinted && index - (filled[at - 1] ?? -1) > BLANK_ABOVE);
-  const panel = above.slice(Math.max(rule + 1, gap ?? 0)).slice(-MOST_LINES);
+  const panel = above.slice(Math.max(edge + 1, gap ?? 0)).slice(-MOST_LINES);
   const text = panel.join("\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
   // Antigravity's "esc to cancel" also stands right under its message box while it works, and under the commands it completes.
   if (!text.trim() || text.startsWith("> /")) return null;

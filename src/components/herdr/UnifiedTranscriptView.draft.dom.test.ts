@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as mode from "@/lib/interface-mode";
 import { initialState, StoreContext, type AppState } from "@/state/store";
 import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
+import { unreadMessages, type SentMessage } from "@/lib/terminal-composer";
 import { UnifiedTranscriptView } from "./UnifiedTranscriptView";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -207,7 +208,7 @@ it.each(["paste", "drop"] as const)("takes a picture by %s, waits for its upload
   show(id, sent, [], "working");
   expect([thumbs(), box().value, submit().disabled]).toEqual([1, "看这个", false]);
   await act(async () => { submit().click(); });
-  expect(sent).toHaveBeenCalledWith(`看这个\n${STAGED}`, { force: true });
+  expect(sent).toHaveBeenCalledWith(`看这个\n${STAGED}`, { force: false });
   expect([thumbs(), bubbles(), bubbleImages()]).toEqual([0, ["看这个"], [rawUrl(STAGED)]]);
   expect(host.textContent).not.toContain("openmausbot-clipboard");
   show(id, sent, [said(0, "[Image #2] 看这个", { images: ["9-0"] })], "working");
@@ -220,7 +221,7 @@ it("sends a picture without words, and shows a recorded path as the picture", as
   show("image-only", sent, [], "working");
   await give("paste", [picture()]);
   await act(async () => { submit().click(); });
-  expect(sent).toHaveBeenCalledWith(STAGED, { force: true });
+  expect(sent).toHaveBeenCalledWith(STAGED, { force: false });
   expect([waiting(), bubbleImages()]).toEqual([1, [rawUrl(STAGED)]]);
   show("image-only", sent, [said(0, STAGED)], "working");
   expect([waiting(), bubbleImages()]).toEqual([0, [rawUrl(STAGED)]]);
@@ -428,7 +429,7 @@ it("Ctrl+Enter has a working AI read the message at once, and says so by the box
     type("stop that");
     expect(host.textContent).toContain(says);
     await ctrlEnter();
-    expect(post).toHaveBeenCalledExactlyOnceWith("stop that", { force: true, now: "new" });
+    expect(post).toHaveBeenCalledExactlyOnceWith("stop that", { force: false, now: "new" });
   }
 });
 
@@ -446,7 +447,7 @@ it("a message still unread can be read at once from its side, once", async () =>
   showProgram("codex", "urge", post);
   await send("look here");
   await act(async () => buttonSaying("Interrupt and read now")!.click());
-  expect(post.mock.calls).toEqual([["look here", { force: true }], ["look here", { force: true, now: "waiting" }]]);
+  expect(post.mock.calls).toEqual([["look here", { force: false }], ["look here", { force: false, now: "waiting" }]]);
   expect(buttonSaying("Interrupt and read now")).toBeUndefined();
   expect(waiting()).toBe(1);
 });
@@ -460,4 +461,22 @@ it("stops waiting for a command the program does not know, or records by its sho
   expect(waiting()).toBe(1);
   show("unknown", vi.fn(), [said(1, "/pony:tdd one"), { index: 2, role: "assistant", summary: "", content: "Unknown command: /nosuch. Did you mean /x?" }], "working");
   expect(waiting()).toBe(0);
+});
+
+it("drops the hurry of a message the AI has read, or that was not sent, meanwhile", async () => {
+  const outcome = Promise.withResolvers<void>();
+  const post = vi.fn(() => outcome.promise);
+  showProgram("codex", "late-hurry", post);
+  type("look here");
+  enter();
+  await act(async () => buttonSaying("Interrupt and read now")!.click());
+  await act(async () => outcome.reject(new Error("refused")));
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(box().value).toBe("look here");
+});
+
+it("settles when an unknown command from before stands in the conversation", async () => {
+  const steps: ExternalAgentStep[] = [{ index: 1, role: "assistant", summary: "", content: "Unknown command: /nosuch" }];
+  const sent: SentMessage[] = [{ id: 1, text: "hello", at: "", after: 0 }];
+  expect(unreadMessages(sent, steps)).toBe(sent);
 });

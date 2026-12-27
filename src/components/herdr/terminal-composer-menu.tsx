@@ -6,9 +6,10 @@ import { t } from "@/lib/i18n";
 import { imeComposing } from "@/lib/send-key";
 import { api } from "@/state/api";
 import { externalAgentMachineName, type ExternalAgentCommand, type ExternalAgentCommandsResponse, type ExternalAgentRecord } from "../../../shared/external-agents";
+import { PANEL_PROGRAMS } from "../../../shared/open-panel";
 import type { HerdrDirectoryResponse, HerdrFileEntry } from "../../../shared/herdr-workspace-types";
 
-interface Trigger { kind: "command" | "file"; query: string; start: number; end: number }
+interface Trigger { kind: "command" | "skill" | "file"; query: string; start: number; end: number }
 
 /** What is being named at the caret: a command at the start of the message, a Codex `$skill` or an `@file` anywhere. */
 function triggerAt(text: string, caret: number, program: string): Trigger | null {
@@ -16,7 +17,7 @@ function triggerAt(text: string, caret: number, program: string): Trigger | null
   const found = (match: RegExpExecArray | null, kind: Trigger["kind"]) =>
     match && { kind, query: match[1]!, start: caret - match[1]!.length - 1, end: caret };
   return found(/^\s*\/(\S*)$/.exec(before), "command")
-    ?? (program === "codex" ? found(/(?:^|\s)\$(\S*)$/.exec(before), "command") : null)
+    ?? (program === "codex" ? found(/(?:^|\s)\$(\S*)$/.exec(before), "skill") : null)
     ?? found(/(?:^|\s)@(\S*)$/.exec(before), "file");
 }
 
@@ -51,7 +52,7 @@ export function useTerminalComposerMenu({ agent, text, said, inputRef, setText, 
   inputRef: RefObject<HTMLTextAreaElement | null>;
   setText: (text: string) => void;
   send: (command: string) => void;
-}): { menu: ReactNode; onSelect: () => void; onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean; aria: Record<string, string | undefined> } {
+}): { menu: ReactNode; onSelect: () => void; onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean; asksFirst: (typed: string) => boolean; aria: Record<string, string | undefined> } {
   const [caret, setCaret] = useState(text.length);
   const [highlight, setHighlight] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
@@ -65,7 +66,7 @@ export function useTerminalComposerMenu({ agent, text, said, inputRef, setText, 
 
   const trigger = agent.canSend ? triggerAt(text, Math.min(caret, text.length), agent.program) : null;
   const dismissed = trigger !== null && trigger.start === dismissedAt;
-  const wantsCommands = trigger?.kind === "command" && !dismissed && agent.canKeys;
+  const wantsCommands = (trigger?.kind === "command" || trigger?.kind === "skill") && !dismissed && agent.canKeys;
   const folder = trigger?.kind === "file" && !dismissed && agent.cwd ? folderOf(trigger.query) : null;
   const wantsHidden = trigger?.kind === "file" && trigger.query.slice(folder?.length).startsWith(".");
   const machine = externalAgentMachineName(agent);
@@ -91,7 +92,7 @@ export function useTerminalComposerMenu({ agent, text, said, inputRef, setText, 
     return () => { live = false; };
   }, [agent.cwd, machine, folder, wantsHidden]);
 
-  const rows: Row[] = wantsCommands ? best(commands ?? [], trigger!.query, (command) => [command.text.slice(1), command.about]).map(commandRow)
+  const rows: Row[] = wantsCommands ? best((commands ?? []).filter((command) => trigger!.kind === "command" || command.group === "skill"), trigger!.query, (command) => [command.text.slice(1), command.about]).map(commandRow)
     : folder !== null && files?.folder === folder ? best(files.entries, trigger!.query.slice(folder.length), (entry) => [entry.name]).map((entry) => fileRow(entry, folder))
       : [];
   const loading = wantsCommands && !commands;
@@ -118,11 +119,20 @@ export function useTerminalComposerMenu({ agent, text, said, inputRef, setText, 
   };
   const pick = (row: Row, complete = false) => {
     if (!trigger) return;
-    if (row.tap === "confirm" && !complete) return setAsking(row.text);
-    if (row.tap === "send" && !complete) return send(row.text);
     const after = text.slice(trigger.end);
+    if (!complete && !after.trim()) {
+      if (row.tap === "confirm") return setAsking(row.text);
+      if (row.tap === "send") return send(row.text);
+    }
     const named = `${row.text}${row.tap === "open" || /^\s/.test(after) ? "" : " "}`;
     put(`${text.slice(0, trigger.start)}${named}${after}`, trigger.start + named.length);
+  };
+
+  /** Asks about a command typed out that throws something away, as about one picked. */
+  const asksFirst = (typed: string): boolean => {
+    const tap = commands ? commands.find((command) => command.text === typed)?.tap : PANEL_PROGRAMS.has(agent.program) && typed === "/clear" ? "confirm" : undefined;
+    if (tap === "confirm") setAsking(typed);
+    return tap === "confirm";
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
@@ -154,7 +164,7 @@ export function useTerminalComposerMenu({ agent, text, said, inputRef, setText, 
   };
 
   return {
-    onKeyDown,
+    onKeyDown, asksFirst,
     onSelect: () => setCaret(inputRef.current?.selectionStart ?? text.length),
     aria: { "aria-autocomplete": open ? "list" : undefined, "aria-controls": open ? listId : undefined, "aria-activedescendant": rows.length ? `${listId}-${at}` : undefined },
     menu: (

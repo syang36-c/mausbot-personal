@@ -216,6 +216,7 @@ export interface AgySwarmSnapshot {
 
 export interface ExternalAgentSendRequest {
   text: string;
+  /** The text answers what the terminal asks; without it, a terminal that waits for an answer takes no message. */
   force?: boolean;
   wait?: boolean;
   /** Has a working AI read the message at once: a `new` one, or one sent before that is still `waiting` in its queue.
@@ -232,6 +233,8 @@ export interface ExternalAgentSendResult {
 
 export interface ExternalAgentKeysRequest {
   keys: string[];
+  /** The keys are for a panel such as `/model`: they are dropped when it is no longer open, where they would reach the message box. */
+  panel?: boolean;
 }
 
 export interface ExternalAgentKeysResult {

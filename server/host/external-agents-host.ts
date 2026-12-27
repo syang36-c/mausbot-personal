@@ -22,7 +22,7 @@ import { RESUMABLE } from "./agent-resume.ts";
 import { formatAgyConversationTitle, newestMessage } from "./adapters/agy-transcript.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import type { TerminalTalk } from "./machine-facts.ts";
-import { closeOpenPanel, conflict, offeredChoices, pickPromptOption, readTerminal, refusedCommand, sendNow, stopTerminal, typedText } from "./terminal-panel.ts";
+import { closeOpenPanel, conflict, offeredChoices, pickPromptOption, pressPanelKeys, readTerminal, refusedCommand, sendNow, stopTerminal, typedText } from "./terminal-panel.ts";
 import { createTerminalRestore } from "./terminal-restore.ts";
 import { createTerminalTalks } from "./terminal-talks.ts";
 import { createTerminalWaits, type TerminalWaitFrame } from "./terminal-waits.ts";
@@ -33,6 +33,8 @@ import {
 import { createHerdrClient, HerdrRpcError, type HerdrClient } from "./herdr-client.ts";
 import { stageClipboardPasteImage } from "./herdr-fs-resolve.ts";
 import { createHerdrWorkspaceHost, type HerdrWorkspaceHost } from "./herdr-workspace.ts";
+
+const WAITS_FOR_ANSWER = "它正停下来等你回答，这条没有发送。先回答它，再发一次。";
 
 export interface AdoptedBindingEntry {
   botId: string;
@@ -678,6 +680,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     if (picked) return picked;
     if (!await closeOpenPanel(herdr, id)) throw conflict("终端里开着一个界面，没能关掉，消息没有发送。请到终端里关掉它再发。");
     const agent = herdr.getAgent(id);
+    if (agent?.attention === "blocked" && !req.force) throw conflict(WAITS_FOR_ANSWER);
     if (req.now === "waiting") return sendNow(herdr, id, req.text, true);
     if (agent && req.text.startsWith("/") && await agentCommands.lacks(commandTerminal(agent), req.text)) {
       throw conflict(`Claude Code 没有 ${req.text.split(/\s/, 1)[0]} 这个命令，收不到这条，所以没有发送。想当普通话说，就去掉开头的“/”。`);
@@ -702,7 +705,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         result = await sendToTerminal(id, req);
       } catch (error) {
         if (error instanceof HerdrRpcError && error.kind === "blocked") {
-          throw conflict(error.message);
+          throw conflict(WAITS_FOR_ANSWER);
         }
         throw error;
       }
@@ -717,7 +720,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     if (id.startsWith(AGY_AGENT_ID_PREFIX) || id.startsWith(CLAUDE_STANDALONE_PREFIX) || id.startsWith(CODEX_STANDALONE_PREFIX)) {
       return { ok: false, status: "unsupported" };
     }
-    const result = await herdr.sendKeys(id, req.keys);
+    const result = await (req.panel ? pressPanelKeys(herdr, id, req.keys) : herdr.sendKeys(id, req.keys));
     void notifyAgentChanged(id);
     return result;
   };

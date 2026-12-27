@@ -79,7 +79,8 @@ export function unreadMessages(sent: readonly SentMessage[], steps: readonly Ext
   let left = sent;
   for (const step of steps) {
     const unknown = step.role === "assistant" ? UNKNOWN_COMMAND.exec(step.content ?? "")?.[1] : undefined;
-    if (unknown) left = left.filter((message) => step.index <= startOf(message) || message.text.split(/\s/, 1)[0] !== unknown);
+    const dropped = unknown ? left.findIndex((message) => step.index > startOf(message) && message.text.split(/\s/, 1)[0] === unknown) : -1;
+    if (dropped >= 0) left = left.toSpliced(dropped, 1);
     if (step.role !== "user" || !left.length || step.index <= startOf(left[0]!)) continue;
     const key = messageKey(step.content || step.summary, Boolean(step.images?.length));
     const read = left.findIndex((message) => step.index > startOf(message) && messageKey(message.text) === key);
@@ -87,6 +88,9 @@ export function unreadMessages(sent: readonly SentMessage[], steps: readonly Ext
   }
   return left;
 }
+
+/** Whether the conversation has not recorded a message sent from here, and its sending has not failed. */
+export const isUnread = (agentId: string, { id }: SentMessage): boolean => Boolean(composers.get(agentId)?.sent.some((message) => message.id === id));
 
 const sending = new Map<string, Promise<unknown>>();
 

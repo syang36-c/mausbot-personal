@@ -12,6 +12,9 @@ it("reads the panel each program leaves open over its message box", () => {
     "› hello", "• hi", "", "", "", "", "", "  >_ Session status      v0.180.0", "", "  Model:  GPT-6.3 Astra", "", "", "", "  ←/→ tabs · c copy all · esc close",
   ))).toEqual({ text: "  >_ Session status      v0.180.0\n\n  Model:  GPT-6.3 Astra", keys: ["Left", "Right"] });
   expect(bestEffortOpenPanel(screen(
+    "› hello", "", "• Working (3s)", "", "  >_ Session status      v0.180.0", "", "  Model:  GPT-6.3 Astra", "", "  ←/→ tabs · c copy all · esc close",
+  ))?.text).toBe("  >_ Session status      v0.180.0\n\n  Model:  GPT-6.3 Astra");
+  expect(bestEffortOpenPanel(screen(
     RULE, ">", `${RULE} ctx 0% ──`, "└ Context Usage", "□ □   0/512.0k tokens", "", "  ↑/↓ Scroll · ctrl+home Top · esc Close", "      auto · Gemini Neon · low",
   ))).toEqual({ text: "└ Context Usage\n□ □   0/512.0k tokens", keys: ["Up", "Down"] });
   expect(bestEffortOpenPanel(screen(

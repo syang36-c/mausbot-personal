@@ -760,7 +760,7 @@ export function ExternalAgentCenterView({
       runAgentAction(targetAgentId, "send", { text, ...options }),
     [runAgentAction],
   );
-  const handleSendKeys = useCallback((targetAgentId: string, keys: string[]) => runAgentAction(targetAgentId, "keys", { keys }), [runAgentAction]);
+  const handleSendKeys = useCallback((targetAgentId: string, keys: string[], panel?: boolean) => runAgentAction(targetAgentId, "keys", { keys, ...(panel ? { panel } : {}) }), [runAgentAction]);
   const handleInterrupt = useCallback((targetAgentId: string) => runAgentAction(targetAgentId, "interrupt", {}), [runAgentAction]);
   const handleAdopt = useCallback(async () => {
     const target = activeAgent;
@@ -921,7 +921,7 @@ export function ExternalAgentCenterView({
                   onToggleViewMode={activeSpace ? handleToggleViewMode : undefined}
                   onCommitSplitRatio={(splitId, ratio) => void handleCommitSplitRatio(splitId, ratio)}
                   onSendMessage={(aId, text, opts) => handleSendMessage(aId, text, opts)}
-                  onSendKeys={(aId, keys) => handleSendKeys(aId, keys)}
+                  onSendKeys={handleSendKeys}
                   onInterrupt={(aId) => handleInterrupt(aId)}
                   actionError={actionError}
                 />
@@ -1097,7 +1097,7 @@ export function ExternalAgentCenterView({
             error={actionError?.agentId === activeAgent.id ? actionError.message : null}
             busy={busyActionAgentId === activeAgent.id} bubbleColor={chiefBot?.color}
             onSendMessage={(text, opts) => handleSendMessage(activeAgent.id, text, opts)}
-            onSendKeys={(keys) => handleSendKeys(activeAgent.id, keys)}
+            onSendKeys={(keys, panel) => handleSendKeys(activeAgent.id, keys, panel)}
             onInterrupt={() => handleInterrupt(activeAgent.id)}
             {...(activeAgent.hasSwarm ? { onOpenSwarm: () => { setInspectorModeState(null); setSwarmOpen(true); } } : {})}
             className="min-h-0 flex-1"

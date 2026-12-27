@@ -115,7 +115,7 @@ export interface HerdrSplitStageProps {
   onToggleViewMode?: (paneId: string, mode: "terminal" | "chat") => void;
   onCommitSplitRatio: (splitId: string, ratio: number) => void;
   onSendMessage: (agentId: string, text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now">) => Promise<void> | void;
-  onSendKeys: (agentId: string, keys: string[]) => Promise<void> | void;
+  onSendKeys: (agentId: string, keys: string[], panel?: boolean) => Promise<void> | void;
   onInterrupt: (agentId: string) => Promise<void> | void;
   /** The last send, keys or stop that failed, shown in that agent's conversation view. */
   actionError?: { agentId: string; message: string } | null;
@@ -237,7 +237,7 @@ function LeafPaneView({
   onMinimize: (() => void) | undefined;
   onToggleViewMode: ((mode: "terminal" | "chat") => void) | undefined;
   onSendMessage: (text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now">) => Promise<void> | void;
-  onSendKeys: (keys: string[]) => Promise<void> | void;
+  onSendKeys: (keys: string[], panel?: boolean) => Promise<void> | void;
   onInterrupt: () => Promise<void> | void;
 }) {
   const effectiveAgentId =
@@ -414,7 +414,7 @@ function SplitNodeRenderer(
         onMinimize={props.onMinimizePane && (node.terminalId || agent?.terminalId) ? () => props.onMinimizePane?.(node.id) : undefined}
         onToggleViewMode={props.onToggleViewMode ? (mode) => props.onToggleViewMode?.(node.id, mode) : undefined}
         onSendMessage={(text, opts) => (resolvedId ? props.onSendMessage(resolvedId, text, opts) : undefined)}
-        onSendKeys={(keys) => (resolvedId ? props.onSendKeys(resolvedId, keys) : undefined)}
+        onSendKeys={(keys, panel) => (resolvedId ? props.onSendKeys(resolvedId, keys, panel) : undefined)}
         onInterrupt={() => (resolvedId ? props.onInterrupt(resolvedId) : undefined)}
       />
       </PaneDropTarget>

@@ -61,10 +61,10 @@ async function show(program: string, attention: ExternalAgentRecord["attention"]
   await act(async () => root.render(createElement(StoreContext.Provider, { value: store as never }, createElement(UnifiedTranscriptView, { agent, steps, onSendMessage: send }))));
 }
 const box = () => host.querySelector("textarea")!;
-const type = (text: string) => act(async () => {
+const type = (text: string, caret = text.length) => act(async () => {
   const input = box();
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, text);
-  input.setSelectionRange(text.length, text.length);
+  input.setSelectionRange(caret, caret);
   input.dispatchEvent(new Event("input", { bubbles: true }));
 });
 const press = (key: string, init: KeyboardEventInit = {}) => act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init })); });
@@ -105,7 +105,7 @@ it("a skill goes in the box to be told what it is about, and is sent with those 
   expect(rows()).toEqual([]);
   await type("/writing-plans the phone page");
   await press("Enter");
-  expect(send.mock.calls).toEqual([["/writing-plans the phone page", { force: true }]]);
+  expect(send.mock.calls).toEqual([["/writing-plans the phone page", { force: false }]]);
 });
 
 it("Enter on a skill's whole name sends it, and Tab only completes a name", async () => {
@@ -131,6 +131,34 @@ it("a command that throws something away is asked about first, picked or typed o
   await press("Enter");
   await act(async () => button(true).click());
   expect(send.mock.calls.map(([text]) => text)).toEqual(["/clear"]);
+});
+
+it("asks before a command that throws something away however it is sent, also before the list is read", async () => {
+  const asked = () => document.querySelector("[role=alertdialog], [role=dialog]") !== null;
+  await show("claude");
+  await type("/cle");
+  await press("Tab");
+  await press("Enter");
+  expect(asked()).toBe(true);
+  expect(box().value).toBe("/clear ");
+  agentId = `${agentId}-unread`;
+  apiMock.mockReset();
+  await show("codex");
+  apiMock.mockImplementation(() => new Promise(() => {}));
+  await type("/clear");
+  await act(async () => host.querySelector<HTMLButtonElement>("button[type=submit]")!.click());
+  expect(asked()).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("a $ in a message to Codex names skills alone, and a command picked before other words does not drop them", async () => {
+  await show("codex");
+  await type("please check $sta");
+  expect(labels()).toEqual([]);
+  await type("/comp keep this", 5);
+  await press("Enter");
+  expect(send).not.toHaveBeenCalled();
+  expect(box().value).toBe("/compact keep this");
 });
 
 it("Codex's skills are found with / as well as $, and are called by their $ name", async () => {

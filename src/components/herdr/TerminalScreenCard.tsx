@@ -13,7 +13,7 @@ export function TerminalScreenCard({ agent, screenText = "", busy, onSendKeys, o
   agent: ExternalAgentRecord;
   screenText?: string;
   busy: boolean;
-  onSendKeys?: (keys: string[]) => void | Promise<void>;
+  onSendKeys?: (keys: string[], panel?: boolean) => void | Promise<void>;
   onSendText: (text: string) => Promise<void>;
 }) {
   const [answering, setAnswering] = useState(false);
@@ -23,9 +23,9 @@ export function TerminalScreenCard({ agent, screenText = "", busy, onSendKeys, o
   const prompt = useMemo(() => (blocked ? extractBlockedPrompt(screenText) : { question: "", options: panel ? extractOpenMenu(screenText) : [] }), [blocked, panel, screenText]);
   if (!blocked && !panel) return null;
 
-  const press = agent.canKeys ? onSendKeys : undefined;
+  const press = agent.canKeys && onSendKeys ? (keys: string[]) => void (blocked ? onSendKeys(keys) : onSendKeys(keys, true)) : undefined;
   const pick = async ({ action }: ExternalAgentPromptOption) => {
-    if (action.type === "keys") return void press?.(action.keys);
+    if (action.type === "keys") return press?.(action.keys);
     setAnswering(true);
     await onSendText(action.text).finally(() => setAnswering(false));
   };
@@ -40,11 +40,11 @@ export function TerminalScreenCard({ agent, screenText = "", busy, onSendKeys, o
         {press && (
           <div className="flex flex-wrap items-center gap-1.5">
             {keys.map((key) => (
-              <button key={key} type="button" disabled={busy} onClick={() => void press([key])} className={cn("ui-button ui-button-sm ui-button-pill", blocked && "ui-button-primary")}>
+              <button key={key} type="button" disabled={busy} onClick={() => press([key])} className={cn("ui-button ui-button-sm ui-button-pill", blocked && "ui-button-primary")}>
                 {blocked ? t("externalAgents.allowEnter") : KEY_SIGNS[key]}
               </button>
             ))}
-            <button type="button" disabled={busy} onClick={() => void press(["Escape"])} className="ui-button ui-button-sm ui-button-pill">
+            <button type="button" disabled={busy} onClick={() => press(["Escape"])} className="ui-button ui-button-sm ui-button-pill">
               {t(blocked ? "externalAgents.cancelEsc" : "common.close")}
             </button>
           </div>

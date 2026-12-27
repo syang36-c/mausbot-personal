@@ -29,7 +29,7 @@ import { reducedMotion } from "../MenuMotion";
 import type { MausColor } from "@/lib/mascot";
 import { sendKeyLabel, sendsMessage, useSendKey } from "@/lib/send-key";
 import {
-  inTurn, readOwnMessage, runsWhileWorking, stageTerminalImage, unreadMessages, updateTerminalComposer, useTerminalComposer, type SentMessage,
+  inTurn, isUnread, readOwnMessage, runsWhileWorking, stageTerminalImage, unreadMessages, updateTerminalComposer, useTerminalComposer, type SentMessage,
 } from "@/lib/terminal-composer";
 import { useColorUserBubbles } from "@/lib/user-bubble-preference";
 import { userBubbleStyle } from "@/lib/user-bubble-tone";
@@ -635,7 +635,7 @@ export interface UnifiedTranscriptViewProps {
   /** The title of the terminal at an `hc` address, for a message that came from it. */
   senderTitle?: (address: string) => string | undefined;
   onSendMessage: (text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now">) => Promise<void> | void;
-  onSendKeys?: (keys: string[]) => Promise<void> | void;
+  onSendKeys?: (keys: string[], panel?: boolean) => Promise<void> | void;
   onInterrupt?: () => Promise<void> | void;
   onSwitchToTerminal?: () => void;
   /** Set when the conversation coordinates an Antigravity swarm: its swarm steps offer to open the swarm view. */
@@ -725,6 +725,7 @@ function ConversationTranscript({
   const submitDraft = async (command?: string, now?: "new") => {
     const attached = command ? [] : images;
     if (!(command ? agent.canSend : canSubmit)) return;
+    if (!command && menu.asksFirst(draft.trim())) return;
 
     stickToBottomRef.current = true;
     setShowJumpToLatest(false);
@@ -738,7 +739,7 @@ function ConversationTranscript({
     const passing = agent.attention === "blocked" || (typed.startsWith("/") && (agent.attention !== "working" || runsWhileWorking(agent.program, typed)));
     updateTerminalComposer(agent.id, (now) => ({ text: "", images: command ? now.images : [], sent: [...now.sent, message] }));
     try {
-      await inTurn(agent.id, () => onSendMessage(message.text, { force: agent.attention === "blocked" || agent.attention === "working", ...(now ? { now } : {}) }));
+      await inTurn(agent.id, () => onSendMessage(message.text, { force: agent.attention === "blocked", ...(now ? { now } : {}) }));
     } catch {
       // The caller shows the error through `error`.
       updateTerminalComposer(agent.id, (now) => ({
@@ -754,7 +755,7 @@ function ConversationTranscript({
   const hurry = async (message: SentMessage) => {
     const mark = (hurried: boolean) => updateTerminalComposer(agent.id, (now) => ({ sent: now.sent.map((each) => (each.id === message.id ? { ...each, hurried } : each)) }));
     mark(true);
-    try { await inTurn(agent.id, () => onSendMessage(message.text, { force: true, now: "waiting" })); }
+    try { await inTurn(agent.id, () => (isUnread(agent.id, message) ? onSendMessage(message.text, { force: false, now: "waiting" }) : undefined)); }
     catch { mark(false); }
   };
 

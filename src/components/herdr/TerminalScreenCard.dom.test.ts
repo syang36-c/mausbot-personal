@@ -29,14 +29,14 @@ it("shows a menu the terminal has open, picks from it and closes it", () => {
   expect(labels).toEqual(["Close", "1. Opus 5.6", "2. Haiku 5.5 ✔"]);
   click("1. Opus 5.6");
   click("Close");
-  expect(press.mock.calls).toEqual([[["Up", "Enter"]], [["Escape"]]]);
+  expect(press.mock.calls).toEqual([[["Up", "Enter"], true], [["Escape"], true]]);
 });
 
 it("gives a slider its arrows and Enter, also while the AI works", () => {
   const { press, labels, click } = show(EFFORT, { program: "antigravity", attention: "working" });
   expect(labels).toEqual(["←", "→", "Enter", "Close"]);
   click("→");
-  expect(press).toHaveBeenCalledWith(["Right"]);
+  expect(press).toHaveBeenCalledWith(["Right"], true);
 });
 
 it("shows nothing for a shell, a terminal that has ended or a screen with no panel", () => {

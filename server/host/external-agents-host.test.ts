@@ -121,7 +121,7 @@ describe("a message to a terminal with a panel open over its message box", () =>
   const terminal = (attention: ExternalAgentRecord["attention"], escapes: number, program = "antigravity") => {
     const shown = terminalShowing(PANEL, attention, program);
     const pressed = () => shown.inputs.filter((input) => Array.isArray(input)).length;
-    shown.herdr.getDetail = async () => ({ agent: shown.terminals[0]!, screenText: pressed() >= escapes ? REST : PANEL });
+    shown.herdr.getDetail = async () => ({ agent: shown.terminals[0]!, screenText: pressed() >= escapes ? REST : PANEL.replace("Usage", `Usage ${pressed()}`) });
     return shown;
   };
   for (const attention of ["idle", "working"] as const) it(`closes it first while ${attention}, level by level`, async () => {
@@ -129,10 +129,27 @@ describe("a message to a terminal with a panel open over its message box", () =>
     await host.send("herdr:win32:t1", { text: "hello", force: attention === "working" });
     expect(inputs).toEqual([["Escape"], ["Escape"], "hello"]);
   });
+  it("presses Esc once for a panel that moves and is slow to go, as the next Esc would stop the AI", async () => {
+    const { host, herdr, inputs, terminals } = terminal("working", 1);
+    let reads = 0;
+    herdr.getDetail = async () => ({ agent: terminals[0]!, screenText: inputs.length && ++reads > 4 ? REST : `${PANEL.replace("\n\n", `\n${"~".repeat(reads)}\n`)}` });
+    await host.send("herdr:win32:t1", { text: "hello", force: true });
+    expect(inputs).toEqual([["Escape"], "hello"]);
+  });
   it("says so and types nothing when it does not close", async () => {
-    const { host, inputs } = terminal("idle", Infinity);
+    const { host, herdr, inputs, terminals } = terminal("idle", Infinity);
+    herdr.getDetail = async () => ({ agent: terminals[0]!, screenText: PANEL });
     await expect(host.send("herdr:win32:t1", { text: "hello" })).rejects.toMatchObject({ status: 409 });
-    expect(inputs).not.toContain("hello");
+    expect(inputs).toEqual([["Escape"]]);
+  });
+  it("presses a panel's keys only while it is open, also when a message closes it at the same time", async () => {
+    const { host, inputs } = terminal("working", 1);
+    const id = "herdr:win32:t1";
+    await Promise.all([host.send(id, { text: "hello" }), host.sendKeys(id, { keys: ["Escape"], panel: true })]);
+    await host.sendKeys(id, { keys: ["Up", "Enter"], panel: true });
+    expect(inputs).toEqual([["Escape"], "hello"]);
+    await host.sendKeys(id, { keys: ["Escape"] });
+    expect(inputs).toHaveLength(3);
   });
   it("gives the panel as it stands, as reading history waits for a moving one to rest", async () => {
     const { host, herdr, terminals } = terminal("idle", 1);
@@ -172,7 +189,14 @@ describe("a message an AI's own box would hold back", () => {
     const screen = "■ '/compact' is disabled while a task is\n  in progress.\n\n• Working (2s • esc to interrupt)\n\n› Ask Codex";
     expect(await sent("codex", "/compact", screen, "working")).toEqual({ inputs: ["/compact"], failure: [409, "Codex 正在忙，/compact 要等它停下才能用，没有执行。"] });
     expect((await sent("codex", "/compact", screen)).failure).toBeNull();
+    expect((await sent("codex", "/compact keep the pong", screen, "working")).failure).toBeNull();
   });
+});
+
+it("does not answer a prompt with a message written before it came up", async () => {
+  const { host, inputs } = terminalShowing(TRUST, "blocked", "claude");
+  await expect(host.send("herdr:win32:t1", { text: "2" })).rejects.toMatchObject({ status: 409, message: "它正停下来等你回答，这条没有发送。先回答它，再发一次。" });
+  expect(inputs).toEqual([]);
 });
 
 describe("a message a working AI is to read at once", () => {
