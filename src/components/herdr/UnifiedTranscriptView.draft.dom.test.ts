@@ -366,6 +366,18 @@ describe("where the view stays", () => {
     expect(outside("答0")).toBe(false);
   });
 
+  it("keeps a line open while it is read, though the reply before it has scrolled away", () => {
+    const turns = (count: number) => [...ASKED, ...Array.from({ length: count }, (_, at) => [letter(2 + at * 2, `信${at}`), heard(3 + at * 2, `答${at}`)]).flat()];
+    const { size, readAt } = laidOut({ 3: 300, 5: 1500, 7: 1700 });
+    size.scrollHeight = 3000;
+    show("place-open-line", undefined, turns(3));
+    readAt(700);
+    act(() => host.querySelectorAll<HTMLButtonElement>("[data-auto-run] > button")[1]!.click());
+    expect(host.textContent).toContain("信1");
+    show("place-open-line", undefined, turns(4));
+    expect(host.textContent).toContain("信1");
+  });
+
   it("opens at the last thing said to the person, from what it last showed and again from what is on file", () => {
     const { size, top, readAt } = laidOut({ 1: 300, 8: 900 });
     size.scrollHeight = 2000;

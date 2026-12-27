@@ -10,14 +10,14 @@ const OPENING_READS = 2;
 
 const boxOf = (scroller: HTMLElement, step: number) => scroller.querySelector(`[data-step="${step}"]`)?.getBoundingClientRect();
 
-/** The steps whose replies are on screen now, on the page itself: one inside an opened run stays there. */
+/** The steps whose replies are on screen now, on the page itself: one inside an opened run stays there. The reply above them counts too, as folding it would join the run on screen to an earlier one. */
 export function repliesOnScreen(scroller: HTMLElement | null): ReadonlySet<number> {
   if (!scroller) return new Set();
   const view = scroller.getBoundingClientRect();
-  return new Set([...scroller.querySelectorAll<HTMLElement>("[data-step]")].filter((row) => {
-    const box = row.getBoundingClientRect();
-    return box.bottom > view.top && box.top < view.bottom && !row.closest("[data-auto-run]");
-  }).map((row) => Number(row.dataset.step)));
+  const rows = [...scroller.querySelectorAll<HTMLElement>("[data-step]")].filter((row) => !row.closest("[data-auto-run]"));
+  const boxes = rows.map((row) => row.getBoundingClientRect());
+  const above = boxes.findLastIndex((box) => box.height > 0 && box.bottom <= view.top);
+  return new Set(rows.filter((_, at) => at === above || (boxes[at]!.bottom > view.top && boxes[at]!.top < view.bottom)).map((row) => Number(row.dataset.step)));
 }
 
 /**
