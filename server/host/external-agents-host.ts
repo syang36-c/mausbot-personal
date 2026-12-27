@@ -20,6 +20,7 @@ import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
 import { createAgentCommands } from "./agent-commands.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
+import { createTerminalRestore } from "./terminal-restore.ts";
 import { createTerminalWaits, type TerminalWaitFrame } from "./terminal-waits.ts";
 import {
   CLAUDE_STANDALONE_PREFIX, CODEX_STANDALONE_PREFIX,
@@ -190,6 +191,10 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return Buffer.from(stdout ?? "", "base64").toString("utf8");
   });
   const waits = createTerminalWaits({ dataDir, connected: () => herdr.isConnected(), send: (frame) => deps.onWait?.(frame) });
+  const restore = createTerminalRestore({ dataDir, herdr, changed: (id) => {
+    const agent = herdr.getAgent(id);
+    if (agent) emit({ type: "external_agent.updated", agent: withAdoptionAndSeen(agent), at: new Date().toISOString() });
+  } });
   const listeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
   const seenTurns = new Map<string, number>();
   const previouslyWorkingIds = new Set<string>();
@@ -265,7 +270,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     deps.onBroadcast?.(event);
   };
 
-  const withAdoptionAndSeen = (agent: ExternalAgentRecord): ExternalAgentRecord => {
+  const withAdoptionAndSeen = (known: ExternalAgentRecord): ExternalAgentRecord => {
+    const failure = known.program === "shell" ? restore.failure(known.id) : undefined;
+    const agent: ExternalAgentRecord = failure ? { ...known, attention: "error", statusMessage: failure } : known;
     const adopted = deps.adoptedBindings?.().find((entry) => matchesBinding(agent, entry.binding));
     const adoptFields = adopted ? { adoptedBotId: adopted.botId, adoptedThreadId: adopted.threadId } : {};
 
@@ -478,7 +485,13 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     closed = false;
     unsubHerdr = herdr.subscribe((change) => {
       waits.changed(change);
+      restore.changed(change);
       if (change.docsChanged) emit({ type: "external_agent.updated", docsChanged: true, at: new Date().toISOString() });
+      if (change.resynced) {
+        correlationCache.clear();
+        void list().then(({ agents }) => { if (!closed) emit({ type: "external_agent.updated", agents, at: new Date().toISOString() }); });
+        return;
+      }
       if (change.removedId) {
         correlationCache.delete(change.removedId);
         const address = herdr.resolveTerminalAddress(change.removedId);
@@ -1030,6 +1043,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     ptyAddress: async id => { await ensureStarted(); return herdr.resolveTerminalAddress(id); },
     close: async () => {
       closed = true;
+      restore.close();
       if (agyPollTimer) clearTimeout(agyPollTimer);
       agyPollTimer = null;
       if (seenFlushTimer) saveSeenStoreNow();

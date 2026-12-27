@@ -43,6 +43,8 @@ class FakeHerdrCore {
     },
   ];
   remoteFiles = new Map<string, string>();
+  /** The home folder each machine's shell prints; one without an entry cannot be asked. */
+  homes: Record<string, string> = {};
   afterSnapshot?: () => void;
   seq = 10;
   failConnectCount = 0;
@@ -137,6 +139,12 @@ class FakeHerdrCore {
         if (idx < 0) { fail("machine_unknown", "unknown machine"); return; }
         const [removed] = this.machines.splice(idx, 1);
         reply({ removed: removed!.name });
+        return;
+      }
+      case "machine.exec": {
+        const home = this.homes[String(req.params.on)];
+        if (home === undefined || "timeout_s" in req.params) { fail("unavailable", "unavailable"); return; }
+        reply({ code: 0, stdout: Buffer.from(home).toString("base64"), stderr: "" });
         return;
       }
       case "doc.get":
@@ -444,6 +452,51 @@ function bridge(fake: FakeHerdrCore, openTransport = fake.connect) {
     openTransport,
   });
 }
+
+it("starts a terminal in the home folder its own machine names", async () => {
+  const fake = new FakeHerdrCore();
+  fake.homes = { wsl: "/home/ann", box: "/root" };
+  const client = bridge(fake);
+  await client.start();
+  const startedIn = async (request: { cwd?: string; on?: string }) => {
+    await client.spawn({ program: "shell", ...request });
+    return fake.calls.findLast(({ method }) => method === "terminal.run")!.params.cwd;
+  };
+  expect(await startedIn({})).toBe("/home/ann");
+  expect(await startedIn({ cwd: "~/repo" })).toBe("/home/ann/repo");
+  expect(await startedIn({ cwd: "~", on: "box" })).toBe("/root");
+  // herdr starts a terminal in the machine's home when it is given no folder.
+  expect(await startedIn({ on: "silent" })).toBeUndefined();
+  const runs = () => fake.calls.filter(({ method }) => method === "terminal.run").length, before = runs();
+  await expect(client.spawn({ program: "shell", cwd: "~/repo", on: "silent" })).rejects.toThrow("silent");
+  expect(runs()).toBe(before);
+  await client.close();
+});
+
+it.each(["missed", "reconnect"])("tells every listener the whole list after a resync: %s", async (how) => {
+  const fake = new FakeHerdrCore();
+  fake.terminals = [{ address: "wsl/t1", state: "live" }, { address: "wsl/t2", state: "live" }];
+  const herdr = createHerdrClient({ endpoint: { kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }, openTransport: fake.connect, reconnectInitialMs: 1 });
+  const dataDir = mkdtempSync(join(tmpdir(), "herdr-resync-"));
+  const host = createExternalAgentsHost({
+    herdr, dataDir, pollMs: 0,
+    agy: { close: async () => {}, listAgents: async () => ({ connected: true, agents: [], projects: [] }) } as never,
+    sessions: { correlateTerminal: async () => null, listAgents: async () => [] } as never,
+  });
+  try {
+    await host.start();
+    await host.list();
+    const lists: string[][] = [];
+    host.subscribe(({ agents }) => { if (agents) lists.push(agents.map(({ id }) => id)); });
+    fake.terminals = [{ address: "wsl/t2", state: "live" }];
+    if (how === "missed") fake.pushNotification({ method: "missed", params: { seq: 20, terminals: fake.terminals } });
+    else fake.dropSubscribers();
+    await vi.waitFor(() => expect(lists.at(-1)).toEqual(["herdr:wsl:t2"]));
+  } finally {
+    await host.close();
+    await removeTempDir(dataDir);
+  }
+});
 
 it("counts a terminal as at work while one it started is, at any depth, but not for a plain shell left open", () => {
   const terminal = (address: string, state?: string, parent?: string) => ({ address, state: "live", parent, ...(state ? { status: { state } } : {}) }) as unknown as HerdrTerminal;

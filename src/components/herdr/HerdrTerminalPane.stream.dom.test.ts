@@ -495,3 +495,15 @@ it("reports an image failure outside the hidden tab and releases its socket", as
   expect(first.inputs()).toEqual([]);
   expect(FakeSocket.all[1]!.inputs()).toEqual([]);
 });
+
+it("says over the terminal why its conversation did not come back, until the shell is in use again", async () => {
+  const statusMessage = "没能自动恢复这里原来的 Claude 对话。", failed = { ...agent, attention: "error" as const, statusMessage };
+  await act(async () => render({ agent: failed }));
+  FakeSocket.all[0]!.open();
+  expect(notice()).toBe(statusMessage);
+  await act(async () => render({ agent: { ...agent, statusMessage } }));
+  expect(notice()).toBe("");
+  await act(async () => render({ agent: failed }));
+  FakeSocket.all[0]!.drop();
+  expect(notice()).toContain("Reconnecting");
+});

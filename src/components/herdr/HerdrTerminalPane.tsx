@@ -226,6 +226,7 @@ export function HerdrTerminalPane({
   const [connection, setConnection] = useState<"live" | "reconnecting" | "exited">("live");
   const [attachError, setAttachError] = useState<string | null>(null);
   const finished = agent.attention === "finished";
+  const shellError = agent.program === "shell" && agent.attention === "error" ? agent.statusMessage : undefined;
   const { onOpenInWorkbench } = useWorkspaceFileContext();
 
   const callbacks = { onSplitRight: canSplit && onSplitRight, onSplitDown: canSplit && onSplitDown, onToggleZoom, onClosePane, onMinimumSize, focused, finished, onPendingInput, dispatch, name: agent.title || agent.id };
@@ -769,9 +770,9 @@ export function HerdrTerminalPane({
         </div>
       </div>
 
-      {(finished || connection !== "live" || attachError) && (
-        <div role="status" className="shrink-0 border-b border-hairline/60 bg-warning/10 px-3 py-1 text-[12px] leading-4 text-ink-secondary">
-          {finished || connection === "exited" ? t("externalAgents.pane.exited") : attachError ?? t("externalAgents.pane.reconnecting")}
+      {(finished || connection !== "live" || attachError || shellError) && (
+        <div role="status" dir="auto" className="shrink-0 select-text break-words border-b border-hairline/60 bg-warning/10 px-3 py-1 text-[12px] leading-4 text-ink-secondary">
+          {finished || connection === "exited" ? t("externalAgents.pane.exited") : attachError ?? (connection === "live" ? shellError : t("externalAgents.pane.reconnecting"))}
         </div>
       )}
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-2 py-1.5" onContextMenu={handleTerminalContextMenu}>

@@ -1,5 +1,4 @@
 import { homedir } from "node:os";
-const remoteHomeCache = new Map<string, string>();
 /**
  * Client and state reducer for herdr-core (v0.1.22+, OpenRPC 1.3.2 over JSON-RPC 2.0).
  * In plain newline mode, `events.subscribe` converts its stream into a push-only
@@ -47,7 +46,9 @@ export interface HerdrHelloResult {
 export interface HerdrScreenResult { text: string; complete: boolean; how: string; why?: string | null }
 export interface HerdrSendOptions { text: string; force?: boolean; ifStatus?: "idle" | "working"; wait?: boolean; timeoutSec?: number }
 export interface HerdrListOptions { includeFinished?: boolean; includeShells?: boolean }
-export interface HerdrChangeEvent { agents: ExternalAgentRecord[]; changed?: ExternalAgentRecord; removedId?: string; docsChanged?: boolean }
+/** `closingId`: a terminal that is about to be closed on purpose; it may outlive the attempt.
+ * `resynced`: `agents` was read anew, and says nothing of what became of a terminal it lacks. */
+export interface HerdrChangeEvent { agents: ExternalAgentRecord[]; changed?: ExternalAgentRecord; removedId?: string; closingId?: string; docsChanged?: boolean; resynced?: boolean }
 
 export interface HerdrClientDeps {
   platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; resourcesPath?: string;
@@ -68,6 +69,7 @@ export interface HerdrClient {
   getAgents(options?: HerdrListOptions): ExternalAgentRecord[];
   listAgents(options?: HerdrListOptions): Promise<ExternalAgentRecord[]>;
   getAgent(idOrTerminal: string): ExternalAgentRecord | null;
+  getTerminal(idOrTerminal: string): HerdrTerminal | null;
   getDetail(idOrTerminal: string, options?: { lines?: number }): Promise<ExternalAgentDetail | null>;
   readScreen(idOrTerminal: string, options?: { lines?: number }): Promise<HerdrScreenResult>;
   send(idOrTerminal: string, options: HerdrSendOptions | string): Promise<ExternalAgentSendResult>;
@@ -284,14 +286,14 @@ export class HerdrEventReducer {
   }
 
   applyNotification(message: Record<string, unknown>): {
-    terminalsChanged: boolean; docsChanged: boolean; changedAddress?: string; removedAddress?: string;
+    terminalsChanged: boolean; docsChanged: boolean; changedAddress?: string; removedAddress?: string; resynced?: boolean;
   } {
     const method = typeof message.method === "string" ? message.method : "";
     const params = message.params && typeof message.params === "object" ? (message.params as Record<string, unknown>) : {};
     if (method === "missed") {
       this.highSeen.clear();
       this.reset({ seq: typeof params.seq === "number" ? params.seq : this.seq, terminals: Array.isArray(params.terminals) ? (params.terminals as HerdrTerminal[]) : [] });
-      return { terminalsChanged: true, docsChanged: true };
+      return { terminalsChanged: true, docsChanged: true, resynced: true };
     }
     if (method === "heartbeat") {
       if (typeof params.seq === "number" && params.seq > this.seq) this.seq = params.seq;
@@ -397,6 +399,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   const listeners = new Set<(event: HerdrChangeEvent) => void>();
   const localTemplates = new Set<string>();
   const remoteTemplateCache = new Map<string, Set<string>>();
+  const remoteHomeCache = new Map<string, string>();
 
   let activeEndpoint: HerdrEndpoint | null = null, subSession: JsonRpcLineSession | null = null;
   let rpcSession: JsonRpcLineSession | null = null, rpcConnecting: Promise<JsonRpcLineSession> | null = null;
@@ -507,7 +510,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     return records;
   }
 
-  function emitChange(info: { changedAddress?: string; removedAddress?: string; docsChanged?: boolean }): void {
+  function emitChange(info: { changedAddress?: string; removedAddress?: string; closingAddress?: string; docsChanged?: boolean; resynced?: boolean }): void {
     if (listeners.size === 0) return;
     const allTerminals = reducer.allTerminals();
     const changed = info.changedAddress ? allTerminals.find((terminal) => terminal.address === info.changedAddress) : undefined;
@@ -515,7 +518,9 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       agents: filterAndProject(allTerminals),
       ...(changed && !isWaiter(changed) ? { changed: toExternalAgentRecord(changed, allTerminals) } : {}),
       ...(info.removedAddress ? { removedId: idFromAddress(info.removedAddress) } : {}),
+      ...(info.closingAddress ? { closingId: idFromAddress(info.closingAddress) } : {}),
       ...(info.docsChanged ? { docsChanged: true } : {}),
+      ...(info.resynced ? { resynced: true } : {}),
     };
     for (const listener of listeners) listener(payload);
   }
@@ -607,7 +612,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       for (const message of pending) apply(message);
       connected = true;
       reconnectDelay = reconnectInitialMs;
-      emitChange({});
+      emitChange({ docsChanged: true, resynced: true });
     } catch {
       session?.close();
       if (epoch !== generation) return;
@@ -662,6 +667,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       const terminal = reducer.getTerminal(resolveTerminalAddress(idOrTerminal));
       return terminal ? toExternalAgentRecord(terminal, reducer.allTerminals()) : null;
     },
+    getTerminal: (idOrTerminal) => reducer.getTerminal(resolveTerminalAddress(idOrTerminal)),
     async readScreen(idOrTerminal: string, options?: { lines?: number }): Promise<HerdrScreenResult> {
       const res = await rpcCall<{ text: string; complete: boolean; how: string; why?: string | null }>("terminal.read", { terminal: resolveTerminalAddress(idOrTerminal), lines: options?.lines ?? 120 });
       return { text: res.text ?? "", complete: Boolean(res.complete), how: res.how ?? "screen", why: res.why ?? null };
@@ -733,33 +739,26 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
           throw new HerdrRpcError("Cannot spawn a win32 terminal from a WSL-only herdr-core connection", { kind: "invalid_params" });
         }
       }
-      const resolveTargetHome = async (): Promise<string> => {
-        if (!onMachine && requestedMachine === "win32") return homedir();
-        const cacheKey = onMachine || requestedMachine;
-        const cached = remoteHomeCache.get(cacheKey);
+      const resolveTargetHome = async (): Promise<string | undefined> => {
+        if (!onMachine) return homedir();
+        const cached = remoteHomeCache.get(onMachine);
         if (cached) return cached;
         try {
-          const res = await rpcCall<{ stdout?: string; code?: number }>(
-            "machine.exec",
-            { ...(onMachine ? { on: onMachine } : {}), argv: ["sh", "-c", 'printf %s "$HOME"'], timeout_s: 5 },
-            6_000,
-          );
-          const detected = (res.stdout ?? "").trim();
-          if (res.code === 0 && detected.startsWith("/")) {
-            remoteHomeCache.set(cacheKey, detected);
-            return detected;
-          }
-        } catch { /* machine unreachable */ }
-        return hostKind === "wsl-local" ? homedir() : "/home/yangshuo";
+          const res = await rpcCall<{ stdout?: string; code?: number }>("machine.exec", { on: onMachine, argv: ["sh", "-c", 'printf %s "$HOME"'], timeout: 5 }, 6_000);
+          const home = Buffer.from(res.stdout ?? "", "base64").toString("utf8").trim();
+          if (res.code !== 0 || !home.startsWith("/")) return undefined;
+          remoteHomeCache.set(onMachine, home);
+          return home;
+        } catch { return undefined; }
       };
       let effectiveCwd = request.cwd?.trim() || "";
-      if (effectiveCwd === "~" || effectiveCwd.startsWith("~/") || effectiveCwd.startsWith("~\\")) {
-        const home = await resolveTargetHome();
-        const rest = effectiveCwd.slice(1).replace(/^[\\/]+/, "");
+      const inHome = /^~(?:[\\/]+(.*))?$/.exec(effectiveCwd);
+      if (inHome || (!effectiveCwd && (onMachine || requestedMachine === "wsl"))) {
+        const home = await resolveTargetHome(), rest = inHome?.[1] ?? "";
+        // herdr itself starts a terminal in the machine's home when it is given no folder.
+        if (!home && rest) throw new HerdrRpcError(`Could not read the home folder of ${onMachine}`, { kind: "unavailable" });
         const sep = !onMachine && requestedMachine === "win32" ? "\\" : "/";
-        effectiveCwd = rest ? `${home.replace(/[\\/]+$/, "")}${sep}${rest}` : home;
-      } else if (!effectiveCwd && (onMachine || requestedMachine === "wsl")) {
-        effectiveCwd = await resolveTargetHome();
+        effectiveCwd = home && rest ? `${home.replace(/[\\/]+$/, "")}${sep}${rest}` : home ?? "";
       }
       const argv = buildSpawnArgv(request, {
         availableTemplates: await templatesForTarget(onMachine),
@@ -795,6 +794,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
 
     async closeAgent(idOrTerminal: string): Promise<ExternalAgentCloseResult> {
       const terminal = resolveTerminalAddress(idOrTerminal);
+      emitChange({ closingAddress: terminal });
       sizer.detach(terminal);
       let current = reducer.getTerminal(terminal);
       if (!current) {
