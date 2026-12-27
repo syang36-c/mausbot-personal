@@ -59,6 +59,13 @@ export async function pickPromptOption(herdr: HerdrClient, id: string, text: str
   return null;
 }
 
+/** Whether a terminal waits for an answer, and not only until it takes in the one just given. */
+export async function staysBlocked(herdr: HerdrClient, id: string): Promise<boolean> {
+  const blocked = () => herdr.getAgent(id)?.attention === "blocked";
+  for (let read = 0; blocked() && read < REDRAW_READS; read++) await delay(REDRAW_MS);
+  return blocked();
+}
+
 /** What Claude Code 2.1 (`chat:sendNow`) and Antigravity 1.6 press to have a waiting message read. Codex 0.180 has Esc alone. */
 const READ_NOW: Readonly<Record<string, string>> = { claude: "ctrl+enter", antigravity: "alt+m" };
 const CODEX_RESTARTS_MS = 700;

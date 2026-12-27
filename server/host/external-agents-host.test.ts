@@ -199,6 +199,13 @@ it("does not answer a prompt with a message written before it came up", async ()
   expect(inputs).toEqual([]);
 });
 
+it("waits for a prompt just answered to go before it types the next message", async () => {
+  const { host, inputs, terminals } = terminalShowing("", "blocked", "claude");
+  setTimeout(() => { terminals[0]!.attention = "working"; }, 300);
+  await host.send("herdr:win32:t1", { text: "because it is safe" });
+  expect(inputs).toEqual(["because it is safe"]);
+});
+
 describe("a message a working AI is to read at once", () => {
   const urge = async (program: string, now: "new" | "waiting", after: ExternalAgentRecord["attention"] = "idle", attention: ExternalAgentRecord["attention"] = "working") => {
     const { host, herdr, inputs, terminals } = terminalShowing("", attention, program);

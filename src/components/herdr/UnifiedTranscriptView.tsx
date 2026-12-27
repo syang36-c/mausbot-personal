@@ -711,7 +711,12 @@ function ConversationTranscript({
     el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
   }, [draft]);
 
+  // Until the screen is read again, what is typed after an answer is a message.
+  const answeredScreen = useRef<string | null>(null);
+  const asks = () => agent.attention === "blocked" && answeredScreen.current !== (screenText ?? "");
+  const pressKeys = onSendKeys && ((keys: string[], panel?: boolean) => { answeredScreen.current = screenText ?? ""; return onSendKeys(keys, panel); });
   const sendAnswer = async (text: string) => {
+    answeredScreen.current = screenText ?? "";
     stickToBottomRef.current = true;
     setShowJumpToLatest(false);
     // A failed send is shown through `error` by the caller.
@@ -736,10 +741,11 @@ function ConversationTranscript({
     };
     const unsend = (now: { sent: readonly SentMessage[] }) => ({ sent: now.sent.filter((each) => each.id !== message.id) });
     // Neither an answer to a prompt nor a command that runs at once is sure to be recorded in the conversation.
-    const passing = agent.attention === "blocked" || (typed.startsWith("/") && (agent.attention !== "working" || runsWhileWorking(agent.program, typed)));
+    const force = asks();
+    const passing = force || (typed.startsWith("/") && (agent.attention !== "working" || runsWhileWorking(agent.program, typed)));
     updateTerminalComposer(agent.id, (now) => ({ text: "", images: command ? now.images : [], sent: [...now.sent, message] }));
     try {
-      await inTurn(agent.id, () => onSendMessage(message.text, { force: agent.attention === "blocked", ...(now ? { now } : {}) }));
+      await inTurn(agent.id, () => onSendMessage(message.text, { force, ...(now ? { now } : {}) }));
     } catch {
       // The caller shows the error through `error`.
       updateTerminalComposer(agent.id, (now) => ({
@@ -883,7 +889,7 @@ function ConversationTranscript({
 
           {agent.attention === "working" && reading !== "loading" && <div className="py-1 ps-1"><WorkingDots /></div>}
 
-          <TerminalScreenCard agent={agent} screenText={screenText} busy={busy} onSendKeys={onSendKeys} onSendText={sendAnswer} />
+          <TerminalScreenCard agent={agent} screenText={screenText} busy={busy} onSendKeys={pressKeys} onSendText={sendAnswer} />
         </div>
       </div>
 

@@ -22,7 +22,7 @@ import { RESUMABLE } from "./agent-resume.ts";
 import { formatAgyConversationTitle, newestMessage } from "./adapters/agy-transcript.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import type { TerminalTalk } from "./machine-facts.ts";
-import { closeOpenPanel, conflict, offeredChoices, pickPromptOption, pressPanelKeys, readTerminal, refusedCommand, sendNow, stopTerminal, typedText } from "./terminal-panel.ts";
+import { closeOpenPanel, conflict, offeredChoices, pickPromptOption, pressPanelKeys, readTerminal, refusedCommand, sendNow, staysBlocked, stopTerminal, typedText } from "./terminal-panel.ts";
 import { createTerminalRestore } from "./terminal-restore.ts";
 import { createTerminalTalks } from "./terminal-talks.ts";
 import { createTerminalWaits, type TerminalWaitFrame } from "./terminal-waits.ts";
@@ -680,7 +680,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     if (picked) return picked;
     if (!await closeOpenPanel(herdr, id)) throw conflict("终端里开着一个界面，没能关掉，消息没有发送。请到终端里关掉它再发。");
     const agent = herdr.getAgent(id);
-    if (agent?.attention === "blocked" && !req.force) throw conflict(WAITS_FOR_ANSWER);
+    if (!req.force && await staysBlocked(herdr, id)) throw conflict(WAITS_FOR_ANSWER);
     if (req.now === "waiting") return sendNow(herdr, id, req.text, true);
     if (agent && req.text.startsWith("/") && await agentCommands.lacks(commandTerminal(agent), req.text)) {
       throw conflict(`Claude Code 没有 ${req.text.split(/\s/, 1)[0]} 这个命令，收不到这条，所以没有发送。想当普通话说，就去掉开头的“/”。`);

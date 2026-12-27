@@ -480,3 +480,19 @@ it("settles when an unknown command from before stands in the conversation", asy
   const sent: SentMessage[] = [{ id: 1, text: "hello", at: "", after: 0 }];
   expect(unreadMessages(sent, steps)).toBe(sent);
 });
+
+it("sends what is typed right after an option is picked, as a message and not as another answer", async () => {
+  const post = vi.fn(async () => {});
+  const press = vi.fn();
+  const showPrompt = (busy: boolean) => act(() => root.render(createElement(StoreContext.Provider, { value: store as never }, createElement(UnifiedTranscriptView, {
+    agent: { ...agent("picked", "blocked"), program: "claude" }, steps: [], busy, screenText: "Allow bash command?\n❯ 1. Yes\n  2. No", onSendMessage: post, onSendKeys: press,
+  }))));
+  showPrompt(false);
+  type("because it is safe");
+  await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "1. Yes")!.click());
+  showPrompt(true);
+  await act(async () => enter());
+  expect(press).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledExactlyOnceWith("because it is safe", { force: false });
+  expect(box().value).toBe("");
+});
