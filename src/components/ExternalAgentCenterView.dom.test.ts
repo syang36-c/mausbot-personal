@@ -940,13 +940,18 @@ it("shows the default a coordinator runs on before its first turn, when none was
   expect(page.rows()).toEqual(["Opus 5.6", "✓ Fable 5.2", "✓ Low"]);
 });
 
-it("opens the models of a coordinator that is at work, and says to wait instead of changing them", async () => {
-  const page = await openModels({ attention: "working", chosenModel: { model: "claude-opus-5-6", name: "Opus 5.6", turn: 2 } });
+it("changes the model of a coordinator that is at work, and not of one that waits for an answer", async () => {
+  const chosenModel = { model: "claude-opus-5-6", name: "Opus 5.6", turn: 2 };
+  const page = await openModels({ attention: "working", chosenModel });
   await page.open();
-  expect(page.menu()!.textContent).toContain("Busy. You can change this once it stops");
   await page.choose("Fable 5.2");
-  expect(page.sent()).toEqual([]);
-  expect(page.rows()).toContain("✓ Opus 5.6");
+  expect(page.sent()).toEqual([{ model: "claude-fable-5-2" }]);
+  api.mockClear();
+  const waiting = await openModels({ attention: "blocked", chosenModel });
+  await waiting.open();
+  expect(waiting.menu()!.textContent).toContain("It is waiting for your answer");
+  await waiting.choose("Fable 5.2");
+  expect(waiting.sent()).toEqual([]);
 });
 
 it("names the model a new coordinator starts on when none is picked", async () => {

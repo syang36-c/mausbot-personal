@@ -24,6 +24,9 @@ function bestEffortPicker(screen: string): { rows: string[]; at: number; folded:
   };
 }
 
+/** Its second question, on a conversation already under way: the answer that changes the model is the one it starts on. */
+const bestEffortAsksAgain = (screen: string) => /^\s*1\.\s+Yes, switch to /.test([...screen.matchAll(/^\s*❯(.*)$/gm)].at(-1)?.[1] ?? "");
+
 /** Claude Code's `/model NAME` and Enter in its picker make the model the default of every new session; `s` there does not.
  * So the picker is worked key by key, each step read off the screen: a sent `/model` can get an Enter too many. */
 async function switchClaude(herdr: HerdrClient, id: string, { model, effort }: TerminalModelChoice): Promise<string | undefined> {
@@ -47,7 +50,12 @@ async function switchClaude(herdr: HerdrClient, id: string, { model, effort }: T
   const picker = await until(bestEffortPicker);
   if (!picker) throw conflict("Claude Code 没有打开模型选单，没有换。");
   const leave = async (why: string) => {
-    await press("Escape");
+    // Its second question goes back to the picker. With nothing open, Escape would stop the turn it is in.
+    if (bestEffortAsksAgain(await screen())) {
+      await press("Escape");
+      await until((text) => !bestEffortAsksAgain(text));
+    }
+    if (bestEffortPicker(await screen())) await press("Escape");
     return conflict(why);
   };
   if (model) {
@@ -74,16 +82,19 @@ async function switchClaude(herdr: HerdrClient, id: string, { model, effort }: T
   }
   const level = bestEffortPicker(await screen())?.effort;
   await press("s");
-  if (!await until((text) => !bestEffortPicker(text))) throw await leave("Claude Code 没有接受这个选择，没有换。");
+  let closed = 0;
+  const next = await until((text) => bestEffortAsksAgain(text) ? "asks" : !bestEffortPicker(text) && ++closed > 1 && "done");
+  if (next === "asks") await press("Enter");
+  if (!next || !await until((text) => !bestEffortAsksAgain(text))) throw await leave("Claude Code 没有接受这个选择，没有换。");
   return level;
 }
 
-/** Changes what a terminal's AI runs on from its next message. Codex and Claude Code keep it to this session; Antigravity
- * 1.6 has no such command, and makes it the default of its new conversations. */
+/** Changes what a terminal's AI runs on, at work or not: the turn it is in goes on. Codex and Claude Code keep it to this
+ * session; Antigravity 1.6 has no such command, and makes it the default of its new conversations. */
 export async function switchModel(herdr: HerdrClient, id: string, { model, effort }: TerminalModelChoice): Promise<void> {
   const agent = herdr.getAgent(id);
   if (agent?.attention === "blocked") throw conflict("它正停下来等你回答，先回答它再换模型。");
-  if (agent?.attention !== "idle" && agent?.attention !== "done") throw conflict("它正在忙，等它停下来再换模型。");
+  if (!agent || agent.attention === "finished") throw conflict("这个终端已经退出，没有换模型。");
   let level = effort;
   if (agent.program === "claude") level = await switchClaude(herdr, id, { model, effort });
   else if (agent.program === "codex") await herdr.send(id, { text: ["/model", model, effort && `--reasoning=${effort}`].filter(Boolean).join(" ") });
@@ -92,7 +103,7 @@ export async function switchModel(herdr: HerdrClient, id: string, { model, effor
     if (effort) await herdr.send(id, { text: `/effort ${effort}` });
   } else throw conflict("这个终端换不了模型。");
   const turn = agent.turn ?? 0, before = agent.chosenModel && turn <= agent.chosenModel.turn ? agent.chosenModel : undefined;
-  await herdr.labelAgent(id, { labels: { "herdr.model": modelLabel({ model: model ?? before?.model, effort: level ?? (model ? undefined : before?.effort) }, turn) } });
+  await herdr.labelAgent(id, { labels: { "herdr.model": modelLabel({ model: model ?? before?.model, effort: level ?? (model ? undefined : before?.effort) }, agent.attention === "working" && !agent.helping ? turn + 1 : turn) } });
 }
 
 /** `herdr.model`: the model, the thinking level and the turn they were picked at; `-` for a part left to the engine. */

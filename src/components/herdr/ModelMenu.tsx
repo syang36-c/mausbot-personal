@@ -101,8 +101,7 @@ export function ModelMenu({ agent, now, switching, button, header, onPick, onClo
   }, [models, ref]);
 
   const wait = switching ? t("externalAgents.model.switching", { name: now.name ?? "" })
-    : agent.attention === "blocked" ? t("externalAgents.model.blocked")
-    : agent.attention !== "idle" && agent.attention !== "done" ? t("externalAgents.model.busy") : undefined;
+    : agent.attention === "blocked" ? t("externalAgents.model.blocked") : undefined;
   const older = models?.filter((each) => each.older) ?? [], showOlder = olderOpen || Boolean(inUse?.older);
   const efforts = inUse ? inUse.efforts : [...new Set(models?.flatMap((each) => each.efforts))];
   const row = (key: string, label: string, checked: boolean, choice: TerminalModelChoice, name?: string) => (
