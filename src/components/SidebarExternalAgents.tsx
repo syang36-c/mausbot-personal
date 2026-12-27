@@ -628,7 +628,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
           const rowOf = ({ agent, lead, minimized }: SpaceTerminal) => renamingAgent?.id === agent.id ? (
             <AgentRenameRow key={agent.id} agent={agent} draft={renamingAgent.draft} setRenaming={setRenamingAgent} commitRename={commitAgentRename} className="ps-10" />
           ) : (
-            <SpaceAgentRow key={agent.id} agent={agent} spaceId={space.id} spaceName={space.name} led={Boolean(lead) && !isSearchMode} minimized={minimized && !lead}
+            <SpaceAgentRow key={agent.id} agent={agent} spaceId={space.id} spaceName={space.name} led={Boolean(lead) && !isSearchMode} minimized={minimized && !lead && !(isChatView && stagePanes?.shown.includes(agent.id))}
               waitedOn={everyTerminal.some((terminal) => terminal.lead?.id === agent.id && agentMark(terminal.agent) === "needs")}
               active={isChatView && focusedAgentId === agent.id} shown={isChatView && Boolean(stagePanes?.shown.includes(agent.id))} advanced={advanced} locale={locale}
               menuOpen={menu?.kind === "agent" && menu.agentId === agent.id}
