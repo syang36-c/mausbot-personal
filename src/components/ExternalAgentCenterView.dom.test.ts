@@ -429,6 +429,30 @@ it("opens a coordinator's worker on its conversation, under a way back to the co
   expect(stage.tab.root).not.toMatchObject({ viewMode: "chat" });
 });
 
+it("goes back to the coordinator when a worker opened from it is closed or minimized", async () => {
+  await openOverview("- [正在做] Build · t1", [{ id: "t1", title: "Build" }]);
+  space.tabs[0]!.root = leaf("other");
+  await render("left");
+  await render("t1");
+  act(() => stage.onMinimizePane!(stage.tab.root.id));
+  expect(select).toHaveBeenLastCalledWith(space.id, "left");
+  select.mockClear();
+  revealWorkspaceAgent(space.id, "t1");
+  api.mockImplementation(async (path: string) => { if (path.endsWith("/close")) await act(async () => root.render(createElement(ExternalAgentCenterView, { agentId: null, spaceId: space.id }))); return null; });
+  await act(async () => stage.onClosePane(stage.tab.root.id, "t1"));
+  await vi.waitFor(() => expect(select).toHaveBeenCalledWith(space.id, "left"));
+  act(() => { agentRevealed(); clearWorkspaceSelection(); });
+});
+
+it("keeps the way back over a worker that covers the coordinator beside it", async () => {
+  await openOverview("- [正在做] Build · t1", [{ id: "t1", title: "Build" }]);
+  space.tabs[0]!.root = { kind: "split", id: "s", direction: "row", ratio: 0.5, first: leaf("left"), second: leaf("t1") };
+  await render("t1");
+  expect(button("Back to Coordinator")).toBeUndefined();
+  act(() => stage.onToggleZoom("t1"));
+  expect(button("Back to Coordinator")).toBeDefined();
+});
+
 it("calls the coordinator by the name it was given, everywhere on its page", async () => {
   await openOverview("- [正在做] Build · t1", [{ id: "t1", title: "Build" }]);
   const title = () => host.querySelector("[data-coordinator-page] h1")!.textContent;
@@ -505,7 +529,7 @@ it("lists the coordinator's tasks by what they need, in its own words, and count
   expect(strip.textContent).toBe("1 needs you · 2 in progress · 1 to install · 1 without a state");
   expect(panel.textContent).not.toContain("Running cd");
   expect(panel.querySelector('[role="progressbar"]')).toBeNull();
-  expect([...panel.querySelectorAll('[data-status-mark="working"]')].map((mark) => mark.closest("li")!.textContent!.includes("Build") || mark.getAttribute("aria-label"))).toEqual(["Working", true]);
+  expect([...panel.querySelectorAll('[data-status-mark="working"]')].map((mark) => mark.closest("li")!.textContent!.includes("Build") || mark.getAttribute("aria-label"))).toEqual([true, "Working"]);
   expect(fold("Done")!.textContent).toBe("Done1");
   expect([...controlled(fold("Done")!).querySelectorAll("li")].map(words)).toEqual(["Check | on your desktop"]);
   expect(controlled(fold("Done")!).hidden).toBe(true);
@@ -863,10 +887,10 @@ it("says outright when a task has nobody on it: its worker failed, was closed, l
 });
 
 it("shows a task once when the list has not named its worker yet, with the worker of the same name", async () => {
-  const { panel, row } = await openOverview("- [排队] About page · after the text\n- [正在做] Contact page\n- [排队] Later", [
-    { id: "t1", title: "About page", attention: "working" }, { id: "t2", title: "Contact page", attention: "done", turn: 1 },
+  const { panel, row } = await openOverview("- [排队] About page · after the text\n- [正在做] Contact page\n- [排队] Later\n- [排队] Icons · after the pages\n- [排队] Next · t2", [
+    { id: "t1", title: "About page", attention: "working" }, { id: "t2", title: "Contact", attention: "done", turn: 1 }, { id: "t3", title: "Contact page", attention: "done", turn: 1 }, { id: "t4", title: "Icons", attention: "error" },
   ]);
-  expect(groups(panel)).toEqual({ "Working 2": ["About page", "Contact page | Stopped, waiting for the coordinator to look"], "Queued 1": ["Later"] });
+  expect(groups(panel)).toEqual({ "Working 3": ["Icons | Stopped with an error", "About page", "Contact page | Stopped, waiting for the coordinator to look"], "Queued 2": ["Later", "Next"] });
   act(() => row("About page").querySelector("button")!.click());
   expect(getAgentToReveal()).toBe("t1");
   act(() => { agentRevealed(); clearWorkspaceSelection(); });

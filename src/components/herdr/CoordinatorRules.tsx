@@ -5,6 +5,7 @@ import { ChatMarkdown } from "@/components/ChatMarkdown";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { useCopyFeedback } from "@/lib/copy-text";
+import { failureText } from "@/lib/failure-text";
 import { normalizeWorkspaceMachineBucket } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { api, ApiError } from "@/state/api";
@@ -62,7 +63,7 @@ export function CoordinatorRules({ machine, onTell, onClose }: {
     } catch (cause) {
       setError(cause instanceof ApiError && cause.status === 409
         ? { message: t("herdr.document.conflict"), changed: true }
-        : { message: t("externalAgents.coordinator.rules.saveFailed", { reason: cause instanceof Error ? cause.message : String(cause) }) });
+        : { message: t("externalAgents.coordinator.rules.saveFailed", { reason: failureText(cause) }) });
       return false;
     } finally {
       setSaving(false);

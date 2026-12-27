@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import { openExternalLink } from "@/lib/app-links";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy-text";
-import { nameToEdit, shortenAgentHomePath } from "@/lib/external-agents-store";
+import { compactSidebarRowTitle, nameToEdit, shortenAgentHomePath } from "@/lib/external-agents-store";
 import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { activeLocale, t } from "@/lib/i18n";
 import { stageTerminalImage } from "@/lib/terminal-composer";
@@ -230,7 +230,7 @@ export function HerdrTerminalPane({
   const shellError = agent.program === "shell" && agent.attention === "error" ? agent.statusMessage : undefined;
   const { onOpenInWorkbench } = useWorkspaceFileContext();
 
-  const callbacks = { onSplitRight: canSplit && onSplitRight, onSplitDown: canSplit && onSplitDown, onToggleZoom, onClosePane, onMinimumSize, focused, finished, onPendingInput, dispatch, name: agent.title || agent.id };
+  const callbacks = { onSplitRight: canSplit && onSplitRight, onSplitDown: canSplit && onSplitDown, onToggleZoom, onClosePane, onMinimumSize, focused, finished, onPendingInput, dispatch, name: compactSidebarRowTitle(agent, null) || agent.id };
   const callbacksRef = useRef(callbacks);
   callbacksRef.current = callbacks;
   const agentContext = { cwd: agent.cwd, machine: externalAgentMachineName(agent), program: agent.program, onOpenInWorkbench };
@@ -434,7 +434,7 @@ export function HerdrTerminalPane({
       queue.length = 0;
       pending = false;
       callbacksRef.current.onPendingInput?.(false);
-      report("externalAgents.pane.inputCancelled", agent.title || agent.id);
+      report("externalAgents.pane.inputCancelled", callbacksRef.current.name);
     };
     cancelInputRef.current = cancelInput;
     const send = (data: string) => wsRef.current!.send(JSON.stringify({ type: "input", data }));
@@ -680,7 +680,7 @@ export function HerdrTerminalPane({
     e.preventDefault();
     const trimmed = renameDraft.trim();
     setRenaming(false);
-    if (!trimmed || trimmed === agent.title) return;
+    if (!trimmed || trimmed === nameToEdit(agent)) return;
     if (onRename) await onRename(trimmed);
     else {
       await api(`/api/external-agents/${encodeURIComponent(agent.id)}/label`, {

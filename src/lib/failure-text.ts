@@ -12,4 +12,4 @@ export function failureText(err: unknown, sending = false): string {
 
 /** The words of a failure that is over once the app is connected again. */
 export const isUnreachedText = (text: string | null | undefined): boolean =>
-  text === t("externalAgents.unreached") || text === t("externalAgents.unreached.send");
+  Boolean(text && ["externalAgents.unreached", "externalAgents.unreached.send"].some((key) => text.endsWith(t(key as "externalAgents.unreached"))));

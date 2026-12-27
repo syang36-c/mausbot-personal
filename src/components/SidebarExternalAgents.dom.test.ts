@@ -671,8 +671,8 @@ describe("the space's one list of terminals", () => {
     it("opens the coordinator from the space's name, and the one just started from the menu", async () => {
       await draw();
       act(() => spaceRow().click());
-      expect(external.getSelectedExternalAgentId()).toBe(lead.id);
-      act(() => clearWorkspaceSelection());
+      expect([external.getSelectedExternalAgentId(), external.getAgentToReveal()]).toEqual([lead.id, lead.id]);
+      act(() => { external.agentRevealed(); clearWorkspaceSelection(); });
       agents = [of(1), of(2), of(3), of(4)];
       await draw();
       const known = fixture.api.getMockImplementation()!;
@@ -681,6 +681,19 @@ describe("the space's one list of terminals", () => {
       await act(async () => host.querySelector<HTMLButtonElement>('[data-sidebar-space-group] [aria-haspopup="menu"]')!.click());
       await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent!.includes("总协调者"))!.click());
       await vi.waitFor(() => expect(external.getSelectedExternalAgentId()).toBe("herdr:wsl:t9"));
+      act(() => { external.agentRevealed(); clearWorkspaceSelection(); });
+      agents = [of(2), of(4), lead];
+      await draw();
+      act(() => { window.dispatchEvent(new CustomEvent("omb:new-space-menu", { detail: { x: 0, y: 0 } })); });
+      await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent!.includes("总协调者"))!.click());
+      await vi.waitFor(() => expect(external.getSelectedExternalAgentId()).toBe(lead.id));
+      act(() => external.agentRevealed());
+    });
+
+    it("shows the menu of new spaces while a search finds nothing", async () => {
+      await draw({ query: "没有这样的" });
+      act(() => { window.dispatchEvent(new CustomEvent("omb:new-space-menu", { detail: { x: 0, y: 0 } })); });
+      expect(document.body.querySelector('[role="menu"]')!.textContent).toContain("只开终端");
     });
 
     it("shows the coordinator's own name once it has one, and offers no program's title as a start for it", async () => {

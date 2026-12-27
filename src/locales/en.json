@@ -13998,6 +13998,7 @@
   "externalAgents.spaces.none": "No spaces yet",
   "externalAgents.spaces.about": "A space is a folder. Tell its coordinator what you need, and it hands the work out to other terminals.",
   "externalAgents.spaces.unconnected": "The terminal service isn't connected. Your spaces show up here once it is.",
+  "externalAgents.spaces.away": "{name} isn't connected. The space opens once it is.",
   "externalAgents.spaces.opening": "Opening the space…",
   "externalAgents.spaces.unread": "Couldn't read your spaces. Trying again.",
   "externalAgents.coordinator.backTo": "Back to {name}",

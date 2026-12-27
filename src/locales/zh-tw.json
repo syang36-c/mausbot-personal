@@ -11411,6 +11411,7 @@
   "externalAgents.spaces.none": "還沒有空間",
   "externalAgents.spaces.about": "空間就是一個資料夾。你把想做的事告訴裡面的總協調者，它會分給其他終端機去做。",
   "externalAgents.spaces.unconnected": "終端機服務還沒連上，連上後空間會出現在這裡。",
+  "externalAgents.spaces.away": "{name} 還沒連上，連上後就開啟這個空間。",
   "externalAgents.spaces.opening": "正在開啟空間…",
   "externalAgents.spaces.unread": "沒能讀到空間，正在重試。",
   "externalAgents.coordinator.backTo": "返回{name}",

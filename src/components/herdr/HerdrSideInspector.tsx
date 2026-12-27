@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { FileIcon } from "@/components/herdr/FileIcon";
 import { cn } from "@/lib/cn";
+import { failureText } from "@/lib/failure-text";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
@@ -291,7 +292,7 @@ export function HerdrSideInspector({
     if (!actionRoot) return;
     await api("/api/external-agents/fs/reveal", {
       method: "POST", body: JSON.stringify({ machine: machineParam, cwd: actionRoot, path: relPath }),
-    }).catch((err: unknown) => (mode === "files" ? setTreeError : setGitError)(err instanceof Error ? err.message : t("files.failed")));
+    }).catch((err: unknown) => (mode === "files" ? setTreeError : setGitError)(failureText(err)));
   };
 
   const openInDefaultApp = (relPath: string) => {
@@ -334,7 +335,7 @@ export function HerdrSideInspector({
         ? await fetchChangesImpl({ cwd: rootPath, machine: machineParam })
         : await api(`/api/external-agents/git/changes?${query.toString()}`, { background: true });
       if (rootPathRef.current === rootPath) setGitStatus(normalizeGitStatus(raw));
-    } catch (err) { setGitError(err instanceof Error ? err.message : t("files.failed")); }
+    } catch (err) { setGitError(failureText(err)); }
     finally { setLoadingGit(false); }
   }, [rootPath, machineParam, fetchChangesImpl]);
 
@@ -363,7 +364,7 @@ export function HerdrSideInspector({
     setCreatingWorktree(true);
     setGitError(null);
     try { await onCreateWorktree(branch); setWorktreeBranch(""); setWorktreeOpen(false); }
-    catch (err) { setGitError(err instanceof Error ? err.message : t("files.failed")); }
+    catch (err) { setGitError(failureText(err)); }
     finally { setCreatingWorktree(false); }
   };
 

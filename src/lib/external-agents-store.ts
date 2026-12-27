@@ -449,7 +449,8 @@ export function selectWorkspaceSpace(spaceId: string | null, preferredAgentId?: 
 
 /** Opens a space where its work is told: at its coordinator, if it has one. */
 export function openWorkspaceSpace(spaceId: string): void {
-  selectWorkspaceSpace(spaceId, snapshot.agents.find((a) => a.coordinator && isLiveExternalAgent(a) && resolveSpaceForAgent(a, snapshot.spaces)?.id === spaceId)?.id ?? null);
+  const lead = snapshot.agents.find((a) => a.coordinator && isLiveExternalAgent(a) && resolveSpaceForAgent(a, snapshot.spaces)?.id === spaceId);
+  if (lead) revealWorkspaceAgent(spaceId, lead.id); else selectWorkspaceSpace(spaceId, null);
 }
 
 export function clearWorkspaceSelection(): void {

@@ -8,6 +8,7 @@ import {
   type SwarmMemberView, type SwarmModel, type TaskState, type ThreadRow,
 } from "@/lib/agy-swarm-model";
 import { cn } from "@/lib/cn";
+import { failureText } from "@/lib/failure-text";
 import { t } from "@/lib/i18n";
 import { api } from "@/state/api";
 import type { AgySwarmMessage, AgySwarmSnapshot } from "../../../shared/external-agents";
@@ -43,7 +44,7 @@ export function AgySwarmView({ agentId, onClose }: { agentId: string; onClose: (
         setSwarm(next);
         setError(null);
       } catch (err) {
-        if (alive) setError(err instanceof Error ? err.message : t("files.failed"));
+        if (alive) setError(failureText(err));
       }
       if (alive) timer = setTimeout(() => void load(), POLL_MS);
     };

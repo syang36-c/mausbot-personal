@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { cn } from "@/lib/cn";
+import { failureText } from "@/lib/failure-text";
 import { useCopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { api, ApiError } from "@/state/api";
@@ -253,7 +254,7 @@ function DocumentView({
         show(next);
       }
     } catch (err) {
-      if (!isDirectMedia && shownDocId.current === id) setError(err instanceof Error ? err.message : t("files.failed"));
+      if (!isDirectMedia && shownDocId.current === id) setError(failureText(err));
     } finally {
       if (shownDocId.current === id) setLoading(false);
     }
@@ -325,7 +326,7 @@ function DocumentView({
       if (shownDocId.current !== id) return;
       setSaveError(err instanceof ApiError && err.status === 409
         ? { message: t("herdr.document.conflict"), conflict: true }
-        : { message: err instanceof Error ? err.message : t("files.failed") });
+        : { message: failureText(err) });
     } finally {
       setSaving(false);
     }
@@ -358,7 +359,7 @@ function DocumentView({
         cwd: doc.cwd || "",
         path: doc.path,
       }),
-    }).catch((err: unknown) => setSaveError({ message: err instanceof Error ? err.message : t("files.failed") }));
+    }).catch((err: unknown) => setSaveError({ message: failureText(err) }));
   }, [doc.cwd, doc.machine, doc.path]);
 
   const segments = useMemo(() => splitPathSegments(doc.path), [doc.path]);

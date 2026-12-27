@@ -12919,6 +12919,7 @@
   "externalAgents.spaces.none": "还没有空间",
   "externalAgents.spaces.about": "空间就是一个文件夹。你把想做的事告诉里面的总协调者，它会分给别的终端去做。",
   "externalAgents.spaces.unconnected": "终端服务还没连上，连上后空间会出现在这里。",
+  "externalAgents.spaces.away": "{name} 还没连上，连上后就打开这个空间。",
   "externalAgents.spaces.opening": "正在打开空间…",
   "externalAgents.spaces.unread": "没能读到空间，正在重试。",
   "externalAgents.coordinator.backTo": "返回{name}",

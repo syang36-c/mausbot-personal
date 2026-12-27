@@ -20,7 +20,7 @@ import { cn } from "@/lib/cn";
 import { coordinatorChoices, openedTerminal, startCoordinator } from "@/lib/coordinator-start";
 import { failureText as errorText, isUnreachedText } from "@/lib/failure-text";
 import { keepZoomedPanes, newLayoutId, newTerminalPane, newTerminalTab, readZoomedPanes } from "@/lib/herdr-layout";
-import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, keepOpenedConversation, normalizeWorkspaceMachineBucket, openedConversation, removeWorkspaceSpace, renameExternalAgent, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
+import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, getSelectedWorkspaceSpaceId, keepOpenedConversation, normalizeWorkspaceMachineBucket, openedConversation, removeWorkspaceSpace, renameExternalAgent, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { usePageVisible } from "@/lib/page-visible";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
@@ -131,14 +131,15 @@ export function ExternalAgentCenterView({
     setActionError((now) => isUnreachedText(now?.message) ? null : now);
     setWorkspaceError((now) => isUnreachedText(now) ? null : now);
   }, []);
-  useEffect(() => { if (connected) reachedAgain(); }, [connected, reachedAgain]);
-  useEffect(() => { if (connected && isUnreachedText(storeError)) dispatch({ type: "error", message: null }); }, [connected]);
+  useEffect(() => { if (connected) { reachedAgain(); if (isUnreachedText(storeError)) dispatch({ type: "error", message: null }); } }, [connected, reachedAgain]);
   useEffect(() => {
     if (!adoptedFlash) return;
     const timer = setTimeout(() => setAdoptedFlash(false), 2_000);
     return () => clearTimeout(timer);
   }, [adoptedFlash]);
   const selection = useRef(0);
+  const chosen = useRef(agentId);
+  chosen.current = agentId;
   const [focusRequest, setFocusRequest] = useState(0);
   const [restoring, setRestoring] = useState<ExternalAgentRecord | null>(null);
   const terminalsListed = useTerminalsListed();
@@ -476,7 +477,7 @@ export function ExternalAgentCenterView({
         await refresh();
         return created?.agent ?? null;
       } catch (err) {
-        setWorkspaceError(err instanceof Error ? err.message : String(err));
+        setWorkspaceError(errorText(err));
         return null;
       } finally {
         setSpawningPane(false);
@@ -595,7 +596,8 @@ export function ExternalAgentCenterView({
         const request = selection.current;
         if (targetAgentId && !(await closeAgents([targetAgentId]))) return;
         if (!space || !tab) {
-          if (request === selection.current) { if (space) selectWorkspaceSpace(space.id, back); else clearWorkspaceSelection(); }
+          // Closing it has already let go of its selection.
+          if (request === selection.current || (space && getSelectedWorkspaceSpaceId() === space.id && !chosen.current)) { if (space) selectWorkspaceSpace(space.id, back); else clearWorkspaceSelection(); }
           await refresh();
           return;
         }
@@ -605,7 +607,7 @@ export function ExternalAgentCenterView({
         await refresh();
       })());
     },
-    [activeSpace, activeTab, agentsById, closeAgents, confirmCloseIfBusy, persistSpaceTabs, refresh, zoomedPaneByTab, setTabZoom],
+    [activeSpace, activeTab, lead?.id, agentsById, closeAgents, confirmCloseIfBusy, persistSpaceTabs, refresh, zoomedPaneByTab, setTabZoom],
   );
   const handleMinimizePane = useCallback(
     (paneId: string) => {
@@ -880,7 +882,7 @@ export function ExternalAgentCenterView({
           </div>
         )}
 
-        {lead && activeSpace && <BackToCoordinator lead={lead} space={activeSpace} beside={activeTab} />}
+        {lead && activeSpace && <BackToCoordinator lead={lead} space={activeSpace} beside={activeTab && zoomedPaneByTab[activeTab.id] ? null : activeTab} />}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <div ref={workbench} className="flex min-w-0 flex-1">
             <div

@@ -295,7 +295,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
   }, [listed]);
 
   if (!available && !isSearchMode) return null;
-  if (isSearchMode && filteredSpaces.length === 0) return null;
+  if (isSearchMode && filteredSpaces.length === 0 && !menu) return null;
 
   const menuTerminal = menu?.kind === "agent" ? terminalsBySpace.get(menu.spaceId)?.find(({ agent }) => agent.id === menu.agentId) : undefined;
 
@@ -338,7 +338,9 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
       }))?.space;
       if (space) upsertWorkspaceSpace(space);
       await refresh();
-      if (space) openStarted(space);
+      // A folder whose space has a coordinator already gives that one back.
+      if (space && coordinator && agents.some((agent) => agent.coordinator && resolveSpaceForAgent(agent, spaces)?.id === space.id)) openSpace(space);
+      else if (space) openStarted(space);
     } catch (cause) {
       dispatch({ type: "error", message: failureText(cause) });
     }

@@ -9,6 +9,7 @@ import {
   upsertWorkspaceSpace, saveWorkspaceSpaceTabs,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
+import { failureText } from "@/lib/failure-text";
 import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
 import { api } from "@/state/store";
 import type {
@@ -145,7 +146,7 @@ export function SpawnExternalAgentDialog({
       setNewMachineName("");
       setNewMachineVia("");
     } catch (err) {
-      setSpawnError(err instanceof Error ? err.message : String(err));
+      setSpawnError(failureText(err));
     } finally {
       setConnectingMachine(false);
     }
@@ -216,7 +217,7 @@ export function SpawnExternalAgentDialog({
 
       await onCompleted({ agent: created?.agent });
     } catch (err) {
-      setSpawnError(err instanceof Error ? err.message : String(err));
+      setSpawnError(failureText(err));
       setSpawning(false);
     }
   };

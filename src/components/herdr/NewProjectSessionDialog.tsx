@@ -5,6 +5,7 @@ import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
 import { Select } from "@/components/Select";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { BotCreationDraft } from "@/lib/bot-creation-draft";
+import { failureText } from "@/lib/failure-text";
 import { cn } from "@/lib/cn";
 import { createConfiguredBot } from "@/lib/create-configured-bot";
 import {
@@ -235,7 +236,7 @@ export function NewProjectSessionDialog({
       onClose();
       onOpened?.();
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : String(err));
+      setSubmitError(failureText(err));
       setSubmitting(false);
     }
   };
