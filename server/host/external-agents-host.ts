@@ -1002,6 +1002,8 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
 
   const inferAgentMachine = (id: string): ExternalAgentMachine => {
     const lower = id.toLowerCase();
+    if (lower.startsWith(CLAUDE_STANDALONE_PREFIX) || lower.startsWith(`${CODEX_STANDALONE_PREFIX}wsl:`)) return "wsl";
+    if (lower.startsWith(`${CODEX_STANDALONE_PREFIX}win32:`)) return "win32";
     if (lower.startsWith("herdr:wsl") || lower.startsWith("wsl/") || lower.startsWith("wsl:")) return "wsl";
     if (lower.startsWith("herdr:win32") || lower.startsWith("win32/") || lower.startsWith("win32:") || lower.startsWith(AGY_AGENT_ID_PREFIX)) {
       return "win32";

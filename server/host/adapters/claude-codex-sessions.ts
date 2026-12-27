@@ -1035,15 +1035,23 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     const own = await read(terminalPid);
     if (own) return own;
     let child = claudeUnderShell.get(terminalPid);
-    if (!child || (child.pid === undefined && Date.now() - child.at > PID_CACHE_TTL_MS)) {
-      child = { at: Date.now() };
-      claudeUnderShell.set(terminalPid, child);
-      const ps = ["ps", "-o", "pid=", "--ppid", String(terminalPid)];
-      const [file, ...args] = platform === "win32" ? ["wsl.exe", "-d", wslDistro, "-e", ...ps] : ps;
-      const { stdout } = await runExecFile(file!, args, { timeout: 2_500, env: buildEnv() }).catch(() => ({ stdout: "" }));
-      for (const pid of stdout.split(/\s+/).filter(Boolean).map(Number)) if (await read(pid)) { child.pid = pid; break; }
+    if (child?.pid !== undefined) {
+      const session = await read(child.pid);
+      if (session) return session;
+    } else if (child && Date.now() - child.at <= PID_CACHE_TTL_MS) return;
+
+    child = { at: Date.now() };
+    claudeUnderShell.set(terminalPid, child);
+    const ps = ["ps", "-o", "pid=", "--ppid", String(terminalPid)];
+    const [file, ...args] = platform === "win32" ? ["wsl.exe", "-d", wslDistro, "-e", ...ps] : ps;
+    const { stdout } = await runExecFile(file!, args, { timeout: 2_500, env: buildEnv() }).catch(() => ({ stdout: "" }));
+    for (const pid of stdout.split(/\s+/).filter(Boolean).map(Number)) {
+      const session = await read(pid);
+      if (session) {
+        child.pid = pid;
+        return session;
+      }
     }
-    return child.pid === undefined ? undefined : read(child.pid);
   }
 
   /** Claude Code counts the context against `autoCompactWindow`; no session file names the window it uses without one. */

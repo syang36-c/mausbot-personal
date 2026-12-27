@@ -97,8 +97,8 @@ export function isExplicitBinaryMime(mimeType: string): boolean {
 }
 
 let cachedWslDistroUnc: string | null = null;
-export function detectWslDistroUncRoot(): string | null {
-  if (process.platform !== "win32") return null;
+export function detectWslDistroUncRoot(platform = process.platform): string | null {
+  if (platform !== "win32") return null;
   if (cachedWslDistroUnc) return cachedWslDistroUnc;
   const preferred = `\\\\wsl.localhost\\${process.env.OMB_WSL_DISTRO || "Ubuntu-24.04"}`;
   if (existsSync(preferred)) {
@@ -618,7 +618,7 @@ export async function stageClipboardPasteImage(
     if (opts.clipboardTempDir) {
       hostDir = opts.clipboardTempDir;
     } else if (platform === "win32") {
-      const distro = opts.wslDistro || process.env.OMB_WSL_DISTRO || "Ubuntu-24.04";
+      const distro = opts.wslDistro || process.env.OMB_WSL_DISTRO || win32.basename(detectWslDistroUncRoot(platform)!);
       const wslLocalhostRoot = `\\\\wsl.localhost\\${distro}\\tmp`;
       const wslDollarRoot = `\\\\wsl$\\${distro}\\tmp`;
       const baseTmp = existsSync(wslLocalhostRoot) || !existsSync(wslDollarRoot) ? wslLocalhostRoot : wslDollarRoot;
@@ -627,7 +627,8 @@ export async function stageClipboardPasteImage(
       hostDir = "/tmp/openmausbot-clipboard";
     }
     await mkdir(hostDir, { recursive: true });
-    await writeFile(hostJoin(hostDir, fileName), decoded);
+    const join = platform === "win32" && !opts.clipboardTempDir ? win32.join : hostJoin;
+    await writeFile(join(hostDir, fileName), decoded);
     void pruneStagedImages(hostDir);
     const shellSafe = /\s/.test(posixPath) ? `'${posixPath.replace(/'/g, "'\\''")}' ` : `${posixPath} `;
     return { ok: true, path: posixPath, shellText: shellSafe };

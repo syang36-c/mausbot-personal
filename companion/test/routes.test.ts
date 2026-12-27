@@ -193,7 +193,6 @@ describe("what the app may do", () => {
     ["GET", "/api/external-agents/herdr:wsl:t2z/screen"],
     ["GET", "/api/external-agents/herdr:wsl:t2z/image"],
     ["GET", "/api/external-agents/herdr:wsl:t2z/commands"],
-    ["GET", "/api/external-agents/herdr%3Awsl%3At2z/pty-stream"],
     ["GET", "/api/external-agents/spaces"],
     ["POST", "/api/external-agents/spaces"],
     ["PUT", "/api/external-agents/spaces/wsl%2Fsp62a26465"],
@@ -784,6 +783,7 @@ describe("browser control", () => {
       ["POST", "/api/external-agents/../send"],
       ["POST", "/api/external-agents/%2e%2e/send"],
       ["POST", "/api/external-agents/herdr%3Awsl%3At2z/exec"],
+      ["GET", "/api/external-agents/herdr%3Awsl%3At2z/pty-stream"],
       ["GET", "/api/external-agents/spawn"],
     ] as Array<[string, string]>) {
       expect(allowed(method, path), `${method} ${path}`).toBe(false);

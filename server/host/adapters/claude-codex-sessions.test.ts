@@ -322,6 +322,11 @@ describe("Claude and Codex JSONL parsers", () => {
     expect(await find(500)).toMatchObject({ sessionId: "worker", model: "Sonnet 5.6", contextLeft: 90 });
     await find(500);
     expect(execFileImpl).toHaveBeenCalledTimes(1);
+    rmSync(join(wslClaudeDir, "sessions", "502.json"));
+    session("restarted", "claude-opus-5-6", 30_000);
+    writeFileSync(join(wslClaudeDir, "sessions", "600.json"), JSON.stringify({ pid: 600, sessionId: "restarted", cwd }));
+    execFileImpl.mockResolvedValueOnce({ stdout: "  600\n", stderr: "" });
+    expect(await find(500)).toMatchObject({ sessionId: "restarted", model: "Opus 5.6", contextLeft: 90 });
     const guessed = await find(700);
     expect(guessed?.sessionId).toBe("newest");
     expect([guessed?.model, guessed?.contextLeft]).toEqual([undefined, undefined]);
