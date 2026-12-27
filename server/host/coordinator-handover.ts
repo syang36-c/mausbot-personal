@@ -124,7 +124,7 @@ export function createCoordinatorHandover({ herdr, replacePane, talkOf, lastWord
     if (asked && asked !== "ready") return (next.turn ?? 0) > Number(asked) ? fail(next, await lastWords(next.id)) : undefined;
     if (!now && lead && isMidTurn(lead)) return;
     if (asked) {
-      const title = lead?.named ? { "herdr.title": lead.title } : {};
+      const title: Record<string, string> = lead?.named ? { "herdr.title": lead.title } : {};
       return finish((await label(next.id, { "herdr.role": "coordinator", "herdr.handover": "", ...title }))!);
     }
     try { await tell(next.id, prepare(hcName(labelsOf(next.id)["herdr.replaces"]!, next.terminalId!), !lead || isCoordinatorDown(lead))); }
@@ -162,7 +162,7 @@ export function createCoordinatorHandover({ herdr, replacePane, talkOf, lastWord
       if ("agentId" in request) {
         const next = herdr.getAgent(request.agentId);
         if (!next || next.program === "shell" || next.attention === "finished" || !next.space || next.space !== lead.space) throw conflict("这个终端当不了这个空间的总协调者，没有换。");
-        for (let at: ExternalAgentRecord | undefined = next; at?.endsWithParent; at = herdr.getAgent(at.parent!)) {
+        for (let at: ExternalAgentRecord | null = next; at?.endsWithParent; at = herdr.getAgent(at.parent!)) {
           if (at.parent === lead.id) throw conflict("这个终端会跟着现在的总协调者一起停下，不能接它的班。");
         }
         await label(next.id, { ...labels, "herdr.role": "appointee" });

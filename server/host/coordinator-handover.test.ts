@@ -20,7 +20,7 @@ const pane = (id: string) => ({ id: `tb-${id}`, name: "", root: { id: `tb-${id}`
 /** A herdr-core whose space `sp1` has coordinator t1, and the host over it. A terminal it starts is t9, a Codex still loading. */
 async function space(...terminals: HerdrTerminal[]) {
   const core = { terminals, killed: [] as string[], sent: [] as [string, string][], closed: [] as string[], refuses: new Set<string>(), unkillable: false, said: "", seq: 1,
-    doc: { spaces: [{ id: "sp1", name: "", folder: "/work/shop", tabs: [pane("t1")] }] } as { spaces: { tabs: { root: unknown }[] }[] } };
+    doc: { spaces: [{ id: "sp1", name: "", folder: "/work/shop", tabs: [pane("t1")] }] } as { spaces: { id: string; name: string; folder: string; tabs: { root: unknown }[] }[] } };
   const lines = new Set<(line: string) => void>();
   const find = (address: unknown) => core.terminals.find((each) => each.address === address);
   const event = (terminal: string, type: string, data: unknown) => { for (const deliver of lines) deliver(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { seq: ++core.seq, type, terminal, data } })); };
