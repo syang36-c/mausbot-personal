@@ -378,22 +378,24 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
   };
 
   const lastSpaces = new Map<string, HerdrSpace[]>(), unread = new Set<string>();
-  let lastRemoteNames: string[] = [];
+  let lastRemotes: Array<{ name: string; connected: boolean }> = [];
 
   return {
     async listSpaces(): Promise<HerdrWorkspaceSnapshot> {
-      const [agents, remoteNames] = await Promise.all([
+      const [agents, remotes] = await Promise.all([
         deps.herdrClient.listAgents({ includeShells: true }),
         deps.herdrClient.listMachines().then(
-          (machines) => (lastRemoteNames = machines.filter((m) => m.state === "connected" && !m.temporary).map((m) => m.name)),
-          () => lastRemoteNames,
+          (machines) => (lastRemotes = machines.filter((m) => !m.temporary).map((m) => ({ name: m.name, connected: m.state === "connected" }))),
+          () => lastRemotes,
         ),
       ]);
       const primary = hostKind() === "win32-bridge" ? "win32" : "wsl";
-      const machineNames = [...new Set([primary, ...remoteNames])];
+      const machineNames = [...new Set([primary, ...remotes.map(({ name }) => name)])];
+      const down = new Set(remotes.flatMap(({ name, connected }) => (connected ? [] : [name])));
       const versions: Record<string, number> = {}, allSpaces: HerdrSpace[] = [];
 
       await Promise.all(machineNames.map(async (machine) => {
+        if (down.has(machine)) { allSpaces.push(...(lastSpaces.get(machine) ?? [])); return; }
         try {
           const { doc, version } = await readMachineDoc(machine);
           versions[machine] = version;
@@ -531,6 +533,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         return doc;
       });
       if (failure) throw failure;
+      lastSpaces.set(machine, (lastSpaces.get(machine) ?? []).filter(({ id }) => !group.members.has(localId(id, machine))));
       return { ok: true, removed: spaceId };
     },
     async createWorktreeSpace(request: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult> {

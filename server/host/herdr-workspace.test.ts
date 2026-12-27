@@ -268,35 +268,46 @@ describe("createHerdrWorkspaceHost", () => {
     }
   });
 
-  it("keeps a machine's last spaces through a failed read, and drops them once the machine is gone", async () => {
-    const wslDoc = { version: 7, value: { spaces: [{ id: "sp1", name: "wiki", folder: "", tabs: [] }] } };
-    let failDoc = false, failMachines = false, wslState = "connected";
+  it("keeps a machine's last spaces while it does not answer or is not connected, and drops them once it is removed", async () => {
+    let wslDoc = { version: 7, value: { spaces: [{ id: "sp1", name: "wiki", folder: "/wiki", tabs: [] }, { id: "sp2", name: "blog", folder: "/blog", tabs: [] }] } };
+    let failDoc = false, failMachines = false, removed = false, wslState = "connected";
     const host = createHerdrWorkspaceHost({
       herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
         listAgents: async () => [],
         listMachines: async () => {
           if (failMachines) throw new Error("machine.list timed out");
-          return [{ name: "wsl", target: "wsl.exe", state: wslState, via: true }];
+          return removed ? [] : [{ name: "wsl", target: "wsl.exe", state: wslState, via: true }];
         },
         spawn: vi.fn(), labelAgent: vi.fn(), closeAgent: vi.fn(),
       },
       rpcCall: async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
+        if (method === "doc.set") { wslDoc = { version: wslDoc.version + 1, value: params.value as typeof wslDoc.value }; return { version: wslDoc.version } as T; }
         if (method !== "doc.get") throw new Error(`unexpected ${method}`);
         if (params.on !== "wsl") return { version: 1, value: { spaces: [] } } as T;
+        if (wslState !== "connected") throw new Error("wsl was asked while it is down");
         if (failDoc) throw new Error("doc.get timed out");
         return structuredClone(wslDoc) as T;
       },
     } as never);
     const names = async () => (await host.listSpaces()).spaces.map((space) => `${space.machine}:${space.name}`);
 
-    expect(await names()).toEqual(["wsl:wiki"]);
+    const both = ["wsl:wiki", "wsl:blog"];
+    expect(await names()).toEqual(both);
     failDoc = true;
-    expect(await names(), "WSL's document did not answer this time").toEqual(["wsl:wiki"]);
+    expect(await names(), "WSL's document did not answer this time").toEqual(both);
     failDoc = false; failMachines = true;
-    expect(await names(), "herdr's machine list did not answer this time").toEqual(["wsl:wiki"]);
-    failMachines = false; wslState = "disconnected";
-    expect(await names(), "WSL is no longer connected").toEqual([]);
+    expect(await names(), "herdr's machine list did not answer this time").toEqual(both);
+    failMachines = false; wslState = "unreachable";
+    expect(await names(), "WSL is down").toEqual(both);
+    wslState = "connected";
+    await host.deleteSpace("wsl/sp2");
+    wslState = "unreachable";
+    expect(await names(), "WSL is down, and one was closed just before").toEqual(["wsl:wiki"]);
+    wslState = "connected";
+    expect(await names(), "WSL is back").toEqual(["wsl:wiki"]);
+    removed = true;
+    expect(await names(), "WSL was removed from herdr").toEqual([]);
   });
 
   it("reconstructs real Win + WSL Spaces/Tabs/Splits from doc.get(herdr-app), preserves unknown fields on update, and detects detached git HEAD", async () => {
