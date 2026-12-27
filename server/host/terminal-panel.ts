@@ -81,16 +81,27 @@ export async function sendNow(herdr: HerdrClient, id: string, text: string, wait
   return sent;
 }
 
-/** Stops a terminal. Antigravity 1.6 then puts a message that waited back in its box, where the next one would join it: Enter sends it. */
-export async function stopTerminal(herdr: HerdrClient, id: string): Promise<ExternalAgentInterruptResult> {
+/** Esc. Antigravity 1.6 then puts a message that waited back in its box, where the next one would join it: Enter sends it. */
+async function pressStop(herdr: HerdrClient, id: string, enter: (press: () => Promise<unknown>) => Promise<unknown>): Promise<ExternalAgentInterruptResult> {
   const waiting = herdr.getAgent(id)?.program === "antigravity"
     && /to edit queued messages\b/.test((await herdr.getDetail(id, { lines: 0 }))?.screenText ?? "");
   const result = await herdr.interrupt(id);
-  if (waiting) {
-    await delay(REDRAW_MS * 4);
-    await herdr.sendKeys(id, ["Enter"]);
-  }
+  if (waiting) await enter(async () => { await delay(REDRAW_MS * 4); return herdr.sendKeys(id, ["Enter"]); });
   return result;
+}
+
+/** Stops a terminal, after what was asked of it before. Once it works, a message asked for before is there, and the stop
+ * no longer waits for herdr-core's answer to it: herdr-core 0.1 holds the answer to a send with `wait` until the turn
+ * ends, and for 5 s when no turn starts. */
+export function stopTerminal(herdr: HerdrClient, id: string): Promise<ExternalAgentInterruptResult> {
+  let stop: Promise<ExternalAgentInterruptResult> | undefined;
+  const works = () => { const { attention, helping } = herdr.getAgent(id) ?? {}; return attention === "blocked" || (attention === "working" && !helping); };
+  const inTurn = inOrder(id, async () => { if (!stop) await (stop = pressStop(herdr, id, (press) => press())); });
+  const ahead = (async () => {
+    while (!stop && !works()) await delay(REDRAW_MS);
+    return stop ??= pressStop(herdr, id, (press) => inOrder(id, press));
+  })();
+  return Promise.race([inTurn.then(() => stop!), ahead]);
 }
 
 const COMPLETES_AT_END = /(?:^|\s)[@$]\S+$/;

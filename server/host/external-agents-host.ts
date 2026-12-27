@@ -753,7 +753,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     } else if (id.startsWith(CLAUDE_STANDALONE_PREFIX) || id.startsWith(CODEX_STANDALONE_PREFIX)) {
       result = await sessions.interrupt(id);
     } else {
-      result = await inOrder(id, () => stopTerminal(herdr, id));
+      result = await stopTerminal(herdr, id);
     }
     void notifyAgentChanged(id);
     return result;

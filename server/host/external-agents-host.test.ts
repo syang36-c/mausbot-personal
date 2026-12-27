@@ -175,6 +175,45 @@ it("does a message, keys and a stop in the order they were asked for, however lo
   expect(inputs).toEqual(["one", ["Up"], "two", "(interrupt)", ["Down"]]);
 });
 
+describe("a stop asked for while herdr-core still holds its answer to a message", () => {
+  const QUEUED = "▸ hello\n  ⎿  Sending to agent...\n────\n>\n────\n  Press up to edit queued messages";
+  /** A message that starts a turn 30 ms after it is asked for, and is answered only by `answer`. */
+  const held = (program: string, screen = "") => {
+    const terminal = terminalShowing(screen, "idle", program);
+    let answer!: () => void;
+    terminal.herdr.send = async (_id, options) => {
+      await new Promise((typed) => setTimeout(typed, 30));
+      terminal.inputs.push((options as { text: string }).text);
+      terminal.terminals[0]!.attention = "working";
+      await new Promise<void>((done) => { answer = done; });
+      return { ok: true };
+    };
+    const within = <T,>(stop: Promise<T>) => Promise.race([stop, new Promise<string>((done) => setTimeout(() => done("waited for the answer"), 500))]);
+    return { ...terminal, id: "herdr:win32:t1", within, answer: () => answer() };
+  };
+
+  it("stops the turn that message started, without waiting for the answer", async () => {
+    const { host, id, inputs, within, answer } = held("claude");
+    const sent = host.send(id, { text: "one", wait: true });
+    expect(await within(host.interrupt(id))).toEqual({ ok: true });
+    expect(inputs).toEqual(["one", "(interrupt)"]);
+    answer();
+    await sent;
+  });
+
+  it("presses Antigravity's Enter only after that message is answered, so it joins nothing being typed", async () => {
+    const { host, id, inputs, answer } = held("antigravity", QUEUED);
+    const sent = host.send(id, { text: "one", wait: true });
+    const stopped = host.interrupt(id);
+    await vi.waitFor(() => expect(inputs).toEqual(["one", "(interrupt)"]));
+    await new Promise((later) => setTimeout(later, 600));
+    expect(inputs).toEqual(["one", "(interrupt)"]);
+    answer();
+    await Promise.all([sent, stopped]);
+    expect(inputs).toEqual(["one", "(interrupt)", ["Enter"]]);
+  });
+});
+
 describe("a command that opens a panel", () => {
   const MODEL = ["▔".repeat(60), "  Select model", "", "  ❯ 1.  Opus 5.6 ✔", "", "  enter to save · esc to cancel"].join("\n");
   it("is done once the panel is there, not when herdr-core answers seconds later", async () => {
