@@ -95,7 +95,8 @@ function sseRoute(res: ServerResponse, events: number, size: number, gapMs: numb
 }
 
 function origin(req: IncomingMessage, res: ServerResponse): void {
-  const url = new URL(req.url ?? "/", "http://origin");
+  if (!req.url?.startsWith("/")) return void res.writeHead(404).end(`no route: ${req.method} ${req.url}`);
+  const url = new URL(req.url, "http://origin");
   const number = (name: string, fallback: number) => {
     const value = Number(url.searchParams.get(name));
     return Number.isSafeInteger(value) && value >= 0 ? value : fallback;

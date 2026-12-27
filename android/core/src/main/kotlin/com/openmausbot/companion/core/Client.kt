@@ -174,7 +174,7 @@ class CompanionClient(
     private val baseClient: OkHttpClient = OkHttpClient(),
     private val tunnel: E2eTunnel? = token?.let { E2eTunnels.forConnection(connection, it, baseClient) },
 ) {
-    private val base: OkHttpClient = tunnel?.let { baseClient.newBuilder().socketFactory(it.socketFactory).dns(it.dns).build() } ?: baseClient
+    private val base: OkHttpClient = tunnel?.client(baseClient) ?: baseClient
     private val endpoint = tunnel?.let { ConnectionEndpoint(it.baseUrl, it.dns) } ?: connection.httpEndpoint(base.dns)
 
     private val actionClient = base.newBuilder()
@@ -1938,7 +1938,7 @@ class CompanionClient(
                 pairRequestId?.let { add("pairRequestId" to it) }
                 replacesToken?.let { add("replacesToken" to it) }
             }
-            val pairClient = (tunnel?.let { client.newBuilder().socketFactory(it.socketFactory).build() } ?: client).newBuilder()
+            val pairClient = (tunnel?.client(client) ?: client).newBuilder()
                 .dns(companion.endpoint?.dns ?: client.dns)
                 .callTimeout(PAIR_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .connectTimeout(PAIR_TIMEOUT_SECONDS, TimeUnit.SECONDS)

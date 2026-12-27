@@ -5,6 +5,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.Socket
 import java.net.SocketAddress
 import java.net.SocketException
@@ -70,6 +71,9 @@ class E2eTunnel(
         override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket = unsupported()
         private fun unsupported(): Socket = throw SocketException("connect through createSocket()")
     }
+
+    /** [base] sending through this link. The system's HTTP proxy is for the link itself: a request inside it that OkHttp words for a proxy has no route on the computer. */
+    fun client(base: OkHttpClient): OkHttpClient = base.newBuilder().socketFactory(socketFactory).dns(dns).proxy(Proxy.NO_PROXY).build()
 
     /** Never waits on a dial: [connectLock] only guards the two fields, so the main thread may call this. */
     fun close() {

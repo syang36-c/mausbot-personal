@@ -4,7 +4,13 @@ import com.openmausbot.companion.core.CompanionClient
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.E2ePin
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -55,7 +61,7 @@ class E2eTunnelInteropTest {
     private fun tunnel(route: String = "direct", token: String = ready.getValue("deviceToken")): E2eTunnel =
         E2eTunnel(fromB64u(ready.getValue("k"))!!, token, listOf(httpRoute(route)), OkHttpClient()).also { tunnels += it }
 
-    private fun client(t: E2eTunnel) = OkHttpClient.Builder().socketFactory(t.socketFactory).dns(t.dns)
+    private fun client(t: E2eTunnel) = t.client(OkHttpClient()).newBuilder()
         .readTimeout(20, TimeUnit.SECONDS).build()
 
     private fun url(t: E2eTunnel, path: String) = t.baseUrl.resolve(path)!!
@@ -137,6 +143,20 @@ class E2eTunnelInteropTest {
         val port = ready.getValue("port").toInt()
         val connection = Connection(name = "fixture", host = "127.0.0.1", port = port, e2e = E2ePin(ready.getValue("k")))
         val health = CompanionClient(connection, ready.getValue("deviceToken")).health()
+        assertEquals("true", health["ok"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun aSystemHttpProxyDoesNotReachRequestsInsideTheTunnel() = runBlocking {
+        val port = ready.getValue("port").toInt()
+        val connection = Connection(name = "fixture", host = "127.0.0.1", port = port, e2e = E2ePin(ready.getValue("k")))
+        val proxied = OkHttpClient.Builder().proxySelector(object : ProxySelector() {
+            override fun select(uri: URI): List<Proxy> = listOf(
+                if (uri.host == E2eTunnel.PLACEHOLDER_HOST) Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", 9)) else Proxy.NO_PROXY,
+            )
+            override fun connectFailed(uri: URI, address: SocketAddress, error: IOException) = Unit
+        }).build()
+        val health = CompanionClient(connection, ready.getValue("deviceToken"), proxied).health()
         assertEquals("true", health["ok"]?.jsonPrimitive?.content)
     }
 }
