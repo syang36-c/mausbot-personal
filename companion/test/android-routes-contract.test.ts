@@ -28,12 +28,17 @@ const PRE_EXISTING_UNALLOWLISTED_RATCHET = new Set<string>([
   "POST /api/device/tool-result",
 ]);
 
-function normalizeKotlinRouteTemplate(raw: string): string {
-  return raw
-    .replace(/\$\{safeRouteId\([^)]+\)\}/g, "id1")
-    .replace(/\$\{segment\([^)]+\)\}/g, "id1")
-    .replace(/\$\{[^}]+\}/g, "id1")
-    .replace(/\$[A-Za-z_][A-Za-z0-9_]*/g, "id1");
+function expandKotlinRouteTemplate(raw: string): string[] {
+  const lastSlash = raw.lastIndexOf("/");
+  const action = raw.slice(lastSlash + 1);
+  const choice = /^\$\{if\s*\(\w+\)\s*"([^"]+)"\s*else\s*"([^"]+)"\}$/.exec(action);
+  const normalize = (path: string) => path.replace(/\$\{[^}]+\}|\$[A-Za-z_]\w*/g, "id1");
+  const prefix = normalize(raw.slice(0, lastSlash + 1));
+  if (choice) return choice.slice(1).map(value => prefix + value);
+  if (action === "$action" && prefix.endsWith("/connector-cards/id1/")) {
+    return ["resume", "dismiss"].map(value => prefix + value);
+  }
+  return [normalize(raw)];
 }
 
 function extractBalancedCalls(source: string, callee: string): Array<{ index: number; callText: string }> {
@@ -70,16 +75,17 @@ export function extractClientRoutes(kotlinSource: string): ClientRouteCall[] {
   const found: ClientRouteCall[] = [];
   const seen = new Set<string>();
   const add = (method: string, raw: string) => {
-    const path = normalizeKotlinRouteTemplate(raw);
-    const id = `${method} ${path}`;
-    if (seen.has(id)) return;
-    seen.add(id);
-    found.push({ method, path, raw });
+    for (const path of expandKotlinRouteTemplate(raw)) {
+      const id = `${method} ${path}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      found.push({ method, path, raw });
+    }
   };
 
   for (const { index, callText } of extractBalancedCalls(kotlinSource, "makeRequest")) {
     const direct =
-      /^makeRequest\(\s*(?:method\s*=\s*)?"(GET|POST|PUT|PATCH|DELETE)"\s*,\s*(?:path\s*=\s*)?"([^"]+)"/.exec(callText);
+      /^makeRequest\(\s*(?:method\s*=\s*)?"(GET|POST|PUT|PATCH|DELETE)"\s*,\s*(?:path\s*=\s*)?"(.*?)"\s*[,)]/.exec(callText);
     if (direct) {
       add(direct[1]!, direct[2]!);
       continue;
@@ -128,6 +134,28 @@ export function findUnallowlistedAndroidRoutes(
 }
 
 describe("Android Client.kt vs companion/src/routes.ts contract", () => {
+  it("checks both sign-in outcomes and both connector card actions sent by Android", () => {
+    const routes = extractClientRoutes(readFileSync(CLIENT_KT, "utf8"));
+    const cards = routes.filter(({ path }) => /\/(sign-in|connector)-cards\//.test(path));
+    expect(cards.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "POST /api/bots/id1/sign-in-cards/id1/done",
+      "POST /api/bots/id1/sign-in-cards/id1/cancel",
+      "POST /api/bots/id1/connector-cards/id1/resume",
+      "POST /api/bots/id1/connector-cards/id1/dismiss",
+    ]);
+  });
+
+  it("reports an unlisted conditional branch and keeps unrelated action variables separate", () => {
+    const { unexpected } = findUnallowlistedAndroidRoutes(`
+      makeRequest(method = "POST", path = "/api/bots/$bot/sign-in-cards/$msg/\${if (done) "done" else "unknown"}", body = body)
+      makeRequest("POST", "/api/other/$action")
+    `);
+    expect(unexpected).toEqual([
+      expect.stringContaining("POST /api/bots/id1/sign-in-cards/id1/unknown "),
+      expect.stringContaining("POST /api/other/id1 "),
+    ]);
+  });
+
   it("flags an un-allowlisted synthetic route with actionable guidance naming companion/src/routes.ts", () => {
     const synthetic = `
       class FakeClient {
