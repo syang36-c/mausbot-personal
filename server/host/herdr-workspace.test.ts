@@ -52,7 +52,7 @@ describe("shared split-tree helpers", () => {
 });
 
 describe("createHerdrWorkspaceHost", () => {
-  it("groups saved panes and phone launches into one space per machine folder", async () => {
+  it("shows a phone launch in the space of its folder, and opens that folder again in the same space", async () => {
     const cwd = "/home/yangshuo/project/StoraGent";
     const agents = [
       sampleAgent({ id: "herdr:wsl:t1", terminalId: "wsl/t1", program: "antigravity", space: "wsl/sp1" }),
@@ -62,8 +62,7 @@ describe("createHerdrWorkspaceHost", () => {
     const tab = (terminal: string) => ({ id: "tab-" + terminal, root: { type: "block", content: { terminal } } });
     let version = 1;
     let value: unknown = { spaces: [
-      { id: "sp1", folder: cwd, color: "ansi1", tabs: [tab("t1")] },
-      { id: "sp2", tabs: [tab("t2ct")] },
+      { id: "sp1", folder: cwd, color: "ansi1", tabs: [tab("t1"), tab("t2ct")] },
       { id: "sp3", folder: cwd.toLowerCase(), tabs: [] },
     ] };
     const closed: string[] = [];
@@ -138,7 +137,7 @@ describe("createHerdrWorkspaceHost", () => {
     expect(again.tabs).toHaveLength(2);
   });
 
-  it("keeps a terminal minimized when its label names a space that was merged away", async () => {
+  it("keeps a terminal minimized when its label names a space that is gone", async () => {
     const cwd = "/home/yangshuo/project/StoraGent";
     const agents = [
       sampleAgent({ id: "herdr:wsl:t1", terminalId: "wsl/t1", space: "wsl/sp1" }),
@@ -148,7 +147,7 @@ describe("createHerdrWorkspaceHost", () => {
     const tab = (terminal: string) => ({ id: "tab-" + terminal, root: { type: "block", content: { terminal } } });
     let version = 1;
     let value: unknown = { spaces: [
-      { id: "sp1", folder: cwd, tabs: [tab("t1"), tab("t3")] }, { id: "sp2", folder: cwd, tabs: [tab("t2")] },
+      { id: "sp1", folder: cwd, tabs: [tab("t1"), tab("t3")] },
       { id: "elsewhere", folder: "/home/yangshuo/other", tabs: [] },
     ] };
     const labelAgent = vi.fn(async (address: string, { space }: { space?: string }) => {
@@ -171,10 +170,79 @@ describe("createHerdrWorkspaceHost", () => {
       },
     });
     const space = (await host.listSpaces()).spaces.find(s => s.id === "wsl/sp1")!;
-    expect(space.tabs.map(t => t.id)).toEqual(["wsl/tab-t1", "wsl/tab-t3", "wsl/tab-t2"]);
+    expect(space.tabs.map(t => t.id)).toEqual(["wsl/tab-t1", "wsl/tab-t3", "wsl/tb-t2"]);
     await host.updateSpace(space.id, { version: space.version, tabs: space.tabs.slice(0, 1) });
     expect((await host.listSpaces()).spaces.find(s => s.id === "wsl/sp1")!.tabs.map(t => t.id)).toEqual(["wsl/tab-t1"]);
     expect(labelAgent).toHaveBeenCalledExactlyOnceWith("wsl/t2", { space: "wsl/sp1" });
+  });
+
+  describe("a space the person did not delete", () => {
+    const tab = (terminal: string) => ({ id: "tab-" + terminal, root: { type: "block", content: { terminal } } });
+    /** t1 works in /work/a, t2 in /work/b. */
+    function twoTerminals(spaces: unknown[]) {
+      const agents = [["t1", "/work/a", "wsl/a"], ["t2", "/work/b", "wsl/b"]].map(([t, cwd, space]) =>
+        sampleAgent({ id: `herdr:wsl:${t}`, terminalId: `wsl/${t}`, cwd, space }));
+      const doc = { version: 1, value: { spaces } as { spaces: Array<Record<string, unknown>> } };
+      const host = createHerdrWorkspaceHost({
+        herdrClient: {
+          wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "wsl-local" }),
+          listAgents: async () => agents, listMachines: async () => [], announceClosing: vi.fn(), closeAgent: vi.fn(async () => ({ ok: true })),
+          spawn: vi.fn(async () => ({ ok: true, terminalId: "wsl/t9" })), labelAgent: vi.fn(),
+        },
+        rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+          if (method === "doc.get") return structuredClone(doc) as T;
+          if (method === "doc.set") {
+            doc.value = structuredClone(params.value) as typeof doc.value;
+            return { version: ++doc.version } as T;
+          }
+          return { code: 128 } as T;
+        },
+      });
+      const shown = async () => (await host.listSpaces()).spaces.map(s =>
+        [s.id, s.cwd, s.tabs.flatMap(t => collectHerdrLeafPanes(t.root).map(p => p.terminalId))]);
+      return { host, agents, doc, shown };
+    }
+
+    it("stays with a terminal of another space's folder in it, moved into it while empty", async () => {
+      const { host, agents, doc, shown } = twoTerminals([
+        { id: "a", folder: "/work/a", tabs: [tab("t1")] }, { id: "b", folder: "/work/b", tabs: [tab("t2")] }, { id: "e", folder: "/work/e", tabs: [] },
+      ]);
+      const [a, , e] = (await host.listSpaces()).spaces;
+      await host.updateSpace(e!.id, { version: e!.version, tabs: a!.tabs });
+      agents[0]!.space = "wsl/e";
+      await host.updateSpace(a!.id, { version: e!.version! + 1, tabs: [] });
+      expect(await shown()).toEqual([["wsl/a", "/work/a", []], ["wsl/b", "/work/b", ["wsl/t2"]], ["wsl/e", "/work/e", ["wsl/t1"]]]);
+      expect(doc.value.spaces.map(s => s.id)).toEqual(["a", "b", "e"]);
+    });
+
+    it("keeps its folder and the terminals moved into it when its own terminal is closed", async () => {
+      const { host, agents, shown } = twoTerminals([{ id: "a", folder: "/work/a", tabs: [] }, { id: "b", folder: "/work/b", tabs: [tab("t2"), tab("t1")] }]);
+      agents.splice(1, 1);
+      await host.removeTerminal("wsl/t2");
+      expect(await shown()).toEqual([["wsl/a", "/work/a", []], ["wsl/b", "/work/b", ["wsl/t1"]]]);
+    });
+
+    it("saves the folder of an older space that has none, before a terminal from elsewhere can stand for it", async () => {
+      const { host, agents, shown } = twoTerminals([{ id: "a", folder: "/work/a", tabs: [tab("t1")] }, { id: "b", tabs: [tab("t2")] }]);
+      const [a, b] = (await host.listSpaces()).spaces;
+      await host.updateSpace(b!.id, { version: b!.version, tabs: [...b!.tabs, ...a!.tabs] });
+      agents.splice(1, 1);
+      await host.removeTerminal("wsl/t2");
+      expect((await shown())[1]).toEqual(["wsl/b", "/work/b", ["wsl/t1"]]);
+    });
+
+    it("is not merged with another of the same folder, nor deleted with it", async () => {
+      const { host, shown } = twoTerminals([{ id: "a", folder: "/work/a", tabs: [tab("t1")] }, { id: "b", folder: "/work/a", tabs: [] }]);
+      expect((await shown()).map(([id]) => id)).toEqual(["wsl/a", "wsl/b"]);
+      await host.deleteSpace("wsl/a");
+      expect((await shown()).map(([id]) => id)).toEqual(["wsl/b"]);
+    });
+
+    it("is found by its own folder when one is opened there, not by the folder of a terminal in it", async () => {
+      const { host, shown } = twoTerminals([{ id: "a", folder: "/work/a", tabs: [tab("t2")] }, { id: "b", folder: "/work/b", tabs: [tab("t1")] }]);
+      expect((await host.createSpace({ machine: "wsl", cwd: "/work/b" })).id).toBe("wsl/b");
+      expect((await shown()).map(([, , terminals]) => terminals)).toEqual([["wsl/t2"], ["wsl/t1", "wsl/t9"]]);
+    });
   });
 
   it("cleans up only an uncommitted launch and reuses its verified worktree on retry", async () => {

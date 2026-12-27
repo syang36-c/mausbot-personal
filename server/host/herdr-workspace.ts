@@ -43,10 +43,7 @@ interface RawDocNode {
 interface RawDocTab { id?: string; name?: string; root?: RawDocNode; [key: string]: unknown }
 interface RawDocSpace { id?: string; name?: string; folder?: string; color?: string; tabs?: RawDocTab[]; [key: string]: unknown }
 interface RawHerdrDocument { spaces?: RawDocSpace[] }
-interface FolderSpace {
-  raw: RawDocSpace & { id: string; tabs: RawDocTab[] };
-  members: Set<string>;
-}
+type SavedSpace = RawDocSpace & { id: string; tabs: RawDocTab[] };
 interface ExecResultWire { code?: number | null; stdout?: string; stderr?: string; timed_out?: boolean }
 interface GitPlaceCacheEntry {
   at: number; branch?: string; detached?: boolean;
@@ -105,13 +102,9 @@ function machineTerminals(machine: string, agents: ExternalAgentRecord[]) {
   return terminals;
 }
 
-function replaceFolder(doc: RawHerdrDocument, group: FolderSpace | undefined, space: RawDocSpace) {
+function putSpace(doc: RawHerdrDocument, space: RawDocSpace): RawHerdrDocument {
   const spaces = doc.spaces ?? [];
-  if (!group) return { spaces: [...spaces, space] };
-  return { spaces: spaces.flatMap(s => {
-    if (s.id === group.raw.id) return [space];
-    return s.id && group.members.has(s.id) ? [] : [s];
-  }) };
+  return { spaces: spaces.some(s => s.id === space.id) ? spaces.map(s => s.id === space.id ? space : s) : [...spaces, space] };
 }
 
 function removeTerminals(doc: RawHerdrDocument, terminals: Set<string>): boolean {
@@ -325,44 +318,40 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     });
 
     const leaves = tabs.flatMap(t => collectHerdrLeafPanes(t.root));
-    const cwd = leaves.map(l => l.terminalId && byTerminal.get(l.terminalId)?.cwd).find(Boolean) || rawSpace.folder?.trim() || "";
+    const cwd = rawSpace.folder?.trim() || leaves.map(l => l.terminalId && byTerminal.get(l.terminalId)?.cwd).find(Boolean) || "";
     return { tabs, leaves, cwd };
   }
 
-  async function folderSpaces(doc: RawHerdrDocument, machine: string, terminals: ReadonlyMap<string, ExternalAgentRecord>) {
-    const groups = new Map<string, FolderSpace>();
-    const byId = new Map<string, FolderSpace>();
+  /** The saved spaces, each with the terminals started for it outside the layout, and the first one of each folder. */
+  async function savedSpaces(doc: RawHerdrDocument, machine: string, terminals: ReadonlyMap<string, ExternalAgentRecord>) {
+    const byId = new Map<string, SavedSpace>();
+    const byFolder = new Map<string, SavedSpace>();
     const mounted = new Set<string>();
     for (const raw of doc.spaces ?? []) {
-      const id = raw.id || randomHexId("sp");
-      const { leaves, cwd } = parseLayout(raw, machine, terminals);
+      const space = { ...raw, id: raw.id || randomHexId("sp"), tabs: [...raw.tabs ?? []] };
+      const { leaves, cwd } = parseLayout(space, machine, terminals);
       for (const leaf of leaves) if (leaf.terminalId) mounted.add(leaf.terminalId);
-      const key = folderKey(machine, await resolveMachineCwd(machine, cwd)) || `id:${id}`;
-      const group: FolderSpace = groups.get(key) ?? { raw: { ...raw, id, tabs: [] }, members: new Set() };
-      if (Array.isArray(raw.tabs)) group.raw.tabs.push(...raw.tabs);
-      group.members.add(id);
-      byId.set(id, group);
-      groups.set(key, group);
+      const key = folderKey(machine, await resolveMachineCwd(machine, cwd));
+      byId.set(space.id, space);
+      if (key && !byFolder.has(key)) byFolder.set(key, space);
     }
     for (const [address, agent] of terminals) {
-      if (!agent.space || mounted.has(address)) continue;
-      const id = localId(agent.space, machine);
-      const owner = byId.get(id);
-      if (owner?.raw.id === id) continue;
-      const group = owner ?? groups.get(folderKey(machine, await resolveMachineCwd(machine, agent.cwd)));
-      if (!group) continue;
+      if (!agent.space || mounted.has(address) || byId.has(localId(agent.space, machine))) continue;
+      const space = byFolder.get(folderKey(machine, await resolveMachineCwd(machine, agent.cwd)));
+      if (!space) continue;
       const terminal = localId(address, machine);
-      group.raw.tabs.push({
+      space.tabs.push({
         id: `tb-${terminal}`, name: agent.title,
         root: { id: `p-${terminal}`, type: "block", content: { terminal } },
       });
     }
-    return groups;
+    return { spaces: [...byId.values()], byId, byFolder };
   }
 
   async function hydrateSpace(rawSpace: RawDocSpace, machine: string, byTerminal: ReadonlyMap<string, ExternalAgentRecord>): Promise<HerdrSpace> {
     const spaceId = qualifyId(rawSpace.id || randomHexId("sp"), machine);
-    const { tabs, cwd } = parseLayout(rawSpace, machine, byTerminal);
+    const layout = parseLayout(rawSpace, machine, byTerminal), tabs = layout.tabs;
+    const cwd = await resolveMachineCwd(machine, layout.cwd);
     const rawName = (rawSpace.name ?? "").trim();
     const gitInfo = await probeGitPlace(machine, cwd);
 
@@ -402,8 +391,8 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
           const { doc, version } = await readMachineDoc(machine);
           versions[machine] = version;
           const byTerminal = machineTerminals(machine, agents);
-          const groups = await folderSpaces(doc, machine, byTerminal);
-          const hydrated = await Promise.all([...groups.values()].map(({ raw }) => hydrateSpace(raw, machine, byTerminal)));
+          const { spaces } = await savedSpaces(doc, machine, byTerminal);
+          const hydrated = await Promise.all(spaces.map(raw => hydrateSpace(raw, machine, byTerminal)));
           for (const space of hydrated) space.version = version;
           allSpaces.push(...hydrated);
           lastSpaces.set(machine, hydrated); unread.delete(machine);
@@ -427,12 +416,12 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const key = folderKey(machine, resolvedCwd);
       const [{ doc, version: docVersion }, agents] = await Promise.all([readMachineDoc(machine), deps.herdrClient.listAgents({ includeShells: true })]);
       const byTerm = machineTerminals(machine, agents);
-      const existing = (await folderSpaces(doc, machine, byTerm)).get(key);
+      const existing = (await savedSpaces(doc, machine, byTerm)).byFolder.get(key);
       if (request.coordinator && existing && [...byTerm.values()].some(a =>
-        a.coordinator && a.attention !== "finished" && a.space && existing.members.has(localId(a.space, machine)))) {
-        return { ...await hydrateSpace(existing.raw, machine, byTerm), version: docVersion };
+        a.coordinator && a.attention !== "finished" && a.space && localId(a.space, machine) === existing.id)) {
+        return { ...await hydrateSpace(existing, machine, byTerm), version: docVersion };
       }
-      const rawSpaceId = existing?.raw.id || randomHexId("sp"), rawTabId = randomHexId("tb"), rawPaneId = randomHexId("p");
+      const rawSpaceId = existing?.id || randomHexId("sp"), rawTabId = randomHexId("tb"), rawPaneId = randomHexId("p");
       const explicitName = request.name?.trim() || (isHomeSpace ? "~" : "");
       const spawnRes = await deps.herdrClient.spawn({
         source: "herdr", machine: machine === "win32" ? "win32" : "wsl", ...(machine !== "win32" && machine !== deps.herdrClient.wslMachineName ? { on: machine } : {}),
@@ -451,10 +440,10 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       let saved: RawDocSpace = newRawSpace;
       try {
         ({ version } = await mutateMachineDoc(machine, async current => {
-          const group = (await folderSpaces(current, machine, byTerm)).get(key);
-          if (!group && existing) throw Object.assign(new Error("Space layout changed"), { status: 409 });
-          saved = group ? { ...group.raw, tabs: [...group.raw.tabs, ...newRawSpace.tabs] } : newRawSpace;
-          return replaceFolder(current, group, saved);
+          const space = (await savedSpaces(current, machine, byTerm)).byFolder.get(key);
+          if (!space && existing) throw Object.assign(new Error("Space layout changed"), { status: 409 });
+          saved = space ? { ...space, folder: space.folder || newRawSpace.folder, tabs: [...space.tabs, ...newRawSpace.tabs] } : newRawSpace;
+          return putSpace(current, saved);
         }));
       } catch (error) {
         const current = await readMachineDoc(machine);
@@ -475,11 +464,9 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       let updatedRaw: RawDocSpace | undefined;
       let tabsBefore: RawDocTab[] = [];
       const { doc: saved, version } = await mutateMachineDoc(machine, async (doc, currentVersion) => {
-        const groups = await folderSpaces(doc, machine, byTerm);
-        const group = [...groups.values()].find(g => g.raw.id === targetLocalId);
-        if (!group) throw Object.assign(new Error("Space no longer exists"), { status: 404 });
+        const existing = (await savedSpaces(doc, machine, byTerm)).byId.get(targetLocalId);
+        if (!existing) throw Object.assign(new Error("Space no longer exists"), { status: 404 });
         if (patch.tabs && patch.version !== currentVersion) throw Object.assign(new Error("Space layout changed"), { status: 409 });
-        const existing = group.raw;
         tabsBefore = existing.tabs;
         const nextTabs = patch.tabs
           ? patch.tabs.map((tab) => {
@@ -487,8 +474,8 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
               return { ...existing.tabs.find((old) => old.id === tLocal), id: tLocal, name: tab.named === false ? "" : tab.title, root: serializePaneTree(tab.root, machine, tLocal) };
             })
           : existing.tabs;
-        updatedRaw = { ...existing, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}), ...(patch.cwd !== undefined ? { folder: patch.cwd.trim() } : {}), ...(patch.color !== undefined ? { color: patch.color } : {}), tabs: nextTabs };
-        return replaceFolder(doc, group, updatedRaw);
+        updatedRaw = { ...existing, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}), folder: patch.cwd?.trim() ?? parseLayout(existing, machine, byTerm).cwd, ...(patch.color !== undefined ? { color: patch.color } : {}), tabs: nextTabs };
+        return putSpace(doc, updatedRaw);
       });
       const terminalsIn = (tabs: RawDocTab[] | undefined) => new Set(parseLayout({ tabs }, machine, byTerm).leaves.map(l => l.terminalId));
       const before = terminalsIn(tabsBefore), after = terminalsIn(updatedRaw!.tabs);
@@ -513,11 +500,10 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const closed = new Set<string>();
       let failure: unknown;
       const [{ doc }, agents] = await Promise.all([readMachineDoc(machine), deps.herdrClient.listAgents({ includeShells: true })]);
-      const groups = [...(await folderSpaces(doc, machine, machineTerminals(machine, agents))).values()];
-      const group = groups.find(g => g.raw.id === target);
-      if (!group) return { ok: true, removed: spaceId };
+      const { spaces: saved, byId } = await savedSpaces(doc, machine, machineTerminals(machine, agents));
+      if (!byId.has(target)) return { ok: true, removed: spaceId };
       if (options?.closeTerminals !== false) {
-        const spaces = groups.map(({ raw: s }) => ({
+        const spaces = saved.map(s => ({
           id: qualifyId(s.id, machine),
           tabs: s.tabs.map(tab => ({ root: parsePaneTree(tab.root, machine, tab.id || "tb", deps.herdrClient.wslMachineName) })),
         }));
@@ -533,11 +519,11 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       }
       await mutateMachineDoc(machine, doc => {
         if (failure) return removeTerminals(doc, closed) ? doc : null;
-        doc.spaces = doc.spaces?.filter(s => !s.id || !group.members.has(s.id));
+        doc.spaces = doc.spaces?.filter(s => s.id !== target);
         return doc;
       });
       if (failure) throw failure;
-      lastSpaces.set(machine, (lastSpaces.get(machine) ?? []).filter(({ id }) => !group.members.has(localId(id, machine))));
+      lastSpaces.set(machine, (lastSpaces.get(machine) ?? []).filter(({ id }) => localId(id, machine) !== target));
       return { ok: true, removed: spaceId };
     },
     async createWorktreeSpace(request: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult> {
