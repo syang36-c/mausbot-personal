@@ -218,6 +218,9 @@ export interface ExternalAgentSendRequest {
   text: string;
   force?: boolean;
   wait?: boolean;
+  /** Has a working AI read the message at once: a `new` one, or one sent before that is still `waiting` in its queue.
+   * Codex is interrupted for it, Claude Code moves a running command to the background, and Antigravity ends its step first. */
+  now?: "new" | "waiting";
 }
 
 export interface ExternalAgentSendResult {

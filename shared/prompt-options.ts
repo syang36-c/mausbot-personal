@@ -1,4 +1,5 @@
 /** Extracts structured quick-reply options from blocked CLI/TUI terminal screens. */
+import { ACROSS } from "./open-panel.ts";
 
 export type ExternalAgentPromptAction =
   | { type: "keys"; keys: string[] }
@@ -281,7 +282,8 @@ function tryExtractYesNoPrompt(lines: string[]): ExtractedBlockedPrompt | null {
 /** The options of a menu left open in a terminal, such as `/model`. Its key hints name both Enter and Esc on the last lines of the
  * screen: Claude Code 2.1 and Codex 0.180 end with them, Antigravity 1.6 puts its status line below, and a narrow screen wraps them. */
 export function extractOpenMenu(screenText: string): ExternalAgentPromptOption[] {
-  const lines = screenText.split("\n").map(stripAnsiAndBorders);
+  const shown = screenText.split("\n");
+  const lines = shown.slice(shown.findLastIndex((line) => ACROSS.test(line)) + 1).map(stripAnsiAndBorders);
   while (lines.length && !lines.at(-1)!.trim()) lines.pop();
   const bottom = lines.flatMap((line, index) => (line.trim() ? [index] : [])).slice(-3);
   if (![/\benter\b/i, /\besc\b/i].every((key) => bottom.some((index) => key.test(lines[index]!)))) return [];

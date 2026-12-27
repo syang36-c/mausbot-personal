@@ -58,11 +58,16 @@ export interface SentMessage {
   at: string;
   /** The index of the newest step when it was sent; the conversation records it after that one. */
   after: number;
+  /** The AI was told to read it at once. */
+  hurried?: boolean;
 }
+
+const UNKNOWN_COMMAND = /^Unknown command: (\/[^\s.]+)/;
 
 function messageKey(raw: string, hasImages = false): string {
   const { text, imagePaths } = readOwnMessage(cleanHarnessStepText(raw), hasImages);
-  return text.replace(new RegExp(IMAGE_MARKER, "g"), "").replace(/\s+/g, "") || (hasImages || imagePaths.length ? "\0image" : "");
+  // A plugin's command answers to its short name too, and is recorded by its full one.
+  return text.replace(new RegExp(IMAGE_MARKER, "g"), "").replace(/^\/(?:[^\s:]+:)+/, "/").replace(/\s+/g, "") || (hasImages || imagePaths.length ? "\0image" : "");
 }
 
 /** The messages the conversation has not recorded yet. A terminal reads messages in the order they were sent, so one it has recorded also ends the wait of those before it. */
@@ -73,6 +78,8 @@ export function unreadMessages(sent: readonly SentMessage[], steps: readonly Ext
   const startOf = (message: SentMessage) => (message.after > newest ? -1 : message.after);
   let left = sent;
   for (const step of steps) {
+    const unknown = step.role === "assistant" ? UNKNOWN_COMMAND.exec(step.content ?? "")?.[1] : undefined;
+    if (unknown) left = left.filter((message) => step.index <= startOf(message) || message.text.split(/\s/, 1)[0] !== unknown);
     if (step.role !== "user" || !left.length || step.index <= startOf(left[0]!)) continue;
     const key = messageKey(step.content || step.summary, Boolean(step.images?.length));
     const read = left.findIndex((message) => step.index > startOf(message) && messageKey(message.text) === key);
@@ -80,6 +87,24 @@ export function unreadMessages(sent: readonly SentMessage[], steps: readonly Ext
   }
   return left;
 }
+
+const sending = new Map<string, Promise<unknown>>();
+
+/** Sends a terminal's messages one after another, in the order they were written. */
+export function inTurn(agentId: string, send: () => unknown): Promise<unknown> {
+  const before = sending.get(agentId);
+  const mine = before ? before.then(send, send) : Promise.resolve(send());
+  sending.set(agentId, mine);
+  const done = () => { if (sending.get(agentId) === mine) sending.delete(agentId); };
+  mine.then(done, done);
+  return mine;
+}
+
+const OPENS_AT_ONCE = /^\/(?:model|effort|usage|clear)\b/;
+
+/** Whether a command does not wait for the turn to end: it opens a panel, or Codex runs or refuses it there and then. */
+export const runsWhileWorking = (program: string, command: string): boolean =>
+  program === "codex" || OPENS_AT_ONCE.test(command) || (program === "antigravity" && /^\/context\b/.test(command));
 
 export interface TerminalComposer {
   text: string;

@@ -23,7 +23,7 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  apiMock.mockReset();
+  apiMock.mockReset().mockResolvedValue({ commands: [] });
   store.dispatch.mockReset();
 });
 afterEach(() => {
@@ -387,4 +387,77 @@ describe("where the view stays", () => {
     show("place-asked", undefined, [...ASKED, said(2, "装吧")], "working");
     expect(top()).toBe(1000);
   });
+});
+
+it("shows a command that waits for the turn to end as unread, and one that runs at once not", async () => {
+  show("cmd-1", vi.fn(), [], "working");
+  type("/tdd now");
+  await act(async () => enter());
+  expect(host.querySelector('[data-look="user-bubble"]')?.textContent).toContain("/tdd now");
+  show("cmd-2", vi.fn(), [], "working");
+  type("/usage");
+  await act(async () => enter());
+  expect(host.querySelector('[data-look="user-bubble"]')).toBeNull();
+});
+
+it("takes the next message while one is still being sent, and sends them in the order they were written", async () => {
+  const settle: Array<() => void> = [];
+  const post = vi.fn((_text: string) => new Promise<void>((resolve) => { settle.push(resolve); }));
+  show("queue", post);
+  type("/status");
+  enter();
+  type("hello");
+  enter();
+  expect(box().value).toBe("");
+  expect(post.mock.calls.map(([text]) => text)).toEqual(["/status"]);
+  await act(async () => settle[0]!());
+  expect(post.mock.calls.map(([text]) => text)).toEqual(["/status", "hello"]);
+  await act(async () => settle[1]!());
+});
+
+const ctrlEnter = () => act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })); });
+const showProgram = (program: string, id: string, post: (text: string, options?: object) => Promise<void> | void, attention: ExternalAgentRecord["attention"] = "working") =>
+  act(() => root.render(createElement(StoreContext.Provider, { value: store as never }, createElement(UnifiedTranscriptView, { agent: { ...agent(id, attention), program }, steps: [], onSendMessage: post }))));
+const buttonSaying = (text: string) => [...host.querySelectorAll("button")].find((button) => button.textContent === text);
+
+it("Ctrl+Enter has a working AI read the message at once, and says so by the box, and that it interrupts Codex", async () => {
+  for (const [program, says] of [["claude", "Ctrl+Enter: Read now"], ["codex", "Ctrl+Enter: Interrupt and read now"]] as const) {
+    const post = vi.fn();
+    showProgram(program, `now-${program}`, post);
+    expect(host.textContent).not.toContain("Ctrl+Enter");
+    type("stop that");
+    expect(host.textContent).toContain(says);
+    await ctrlEnter();
+    expect(post).toHaveBeenCalledExactlyOnceWith("stop that", { force: true, now: "new" });
+  }
+});
+
+it("a message to an AI at rest is an ordinary one with Ctrl+Enter too", async () => {
+  const post = vi.fn();
+  showProgram("claude", "now-idle", post, "idle");
+  type("hello");
+  expect(host.textContent).not.toContain("Ctrl+Enter");
+  await ctrlEnter();
+  expect(post).toHaveBeenCalledExactlyOnceWith("hello", { force: false });
+});
+
+it("a message still unread can be read at once from its side, once", async () => {
+  const post = vi.fn();
+  showProgram("codex", "urge", post);
+  await send("look here");
+  await act(async () => buttonSaying("Interrupt and read now")!.click());
+  expect(post.mock.calls).toEqual([["look here", { force: true }], ["look here", { force: true, now: "waiting" }]]);
+  expect(buttonSaying("Interrupt and read now")).toBeUndefined();
+  expect(waiting()).toBe(1);
+});
+
+it("stops waiting for a command the program does not know, or records by its short name", async () => {
+  show("unknown", vi.fn(), [], "working");
+  await send("/tdd one");
+  await send("/nosuch two");
+  expect(waiting()).toBe(2);
+  show("unknown", vi.fn(), [said(1, "/pony:tdd one")], "working");
+  expect(waiting()).toBe(1);
+  show("unknown", vi.fn(), [said(1, "/pony:tdd one"), { index: 2, role: "assistant", summary: "", content: "Unknown command: /nosuch. Did you mean /x?" }], "working");
+  expect(waiting()).toBe(0);
 });

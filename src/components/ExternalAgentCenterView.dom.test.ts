@@ -1156,3 +1156,21 @@ it("shows cancellation from the previous terminal on the active workspace", asyn
   await render("other");
   expect(host.querySelector('[role="alert"]')?.textContent).toContain(storeError);
 });
+
+it("looks at a terminal's screen while a message to it is still being sent, and again once a key has changed it", async () => {
+  await render();
+  await act(async () => stage.onToggleViewMode!("right", "chat"));
+  vi.useFakeTimers();
+  const sent = Promise.withResolvers<unknown>();
+  api.mockImplementation((path: string) => path.endsWith("/send") ? sent.promise : Promise.resolve(null));
+  const before = screenReads().length;
+  let sending!: Promise<void>;
+  await act(async () => { sending = stage.onSendMessage!("right", "/status") as Promise<void>; await vi.advanceTimersByTimeAsync(1_000); });
+  expect(screenReads().length).toBeGreaterThan(before);
+  expect(stage.busyActionAgentId).toBeNull();
+  await act(async () => { sent.resolve({ ok: true }); await sending; await vi.advanceTimersByTimeAsync(3_000); });
+  await act(async () => { await stage.onSendKeys!("right", ["Escape"]); });
+  const pressed = screenReads().length;
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(screenReads().length).toBeGreaterThan(pressed);
+});

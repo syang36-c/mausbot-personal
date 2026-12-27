@@ -440,7 +440,7 @@ describe("createExternalAgentsHost integration", () => {
     const fixture = await startFixture();
     fixture.host.readDetail = host.readDetail;
     const read = async (screenText: string, agent: ExternalAgentRecord = idle) => {
-      getDetail.mockResolvedValueOnce({ agent, screenText });
+      getDetail.mockResolvedValue({ agent, screenText });
       const response = await fetch(fixture.base + "/api/external-agents/" + encodeURIComponent(agent.id) + "/screen?after=3");
       return ((await response.json()) as { agent: ExternalAgentRecord }).agent;
     };

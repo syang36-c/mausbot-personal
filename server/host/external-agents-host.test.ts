@@ -39,10 +39,11 @@ function terminalShowing(screenText: string | undefined, attention: ExternalAgen
     send: vi.fn(async (_id: string, options: { text: string }) => { inputs.push(options.text); return { ok: true }; }),
     sendKeys: vi.fn(async (_id: string, keys: string[]) => { inputs.push(keys); return { ok: true }; }),
     ...(sessions ? holding(() => terminals) : {}),
+    interrupt: vi.fn(async () => { inputs.push("(interrupt)"); return { ok: true }; }),
   } as unknown as HerdrClient;
   const host = createExternalAgentsHost({ herdr, pollMs: 0, ...(sessions ? { sessions: sessions as ClaudeCodexSessionsAdapter } : {}) });
   hosts.push(host);
-  return { inputs, host, terminals, answer: (text: string) => host.send(agent.id, { text, force: true }) };
+  return { inputs, host, herdr, terminals, answer: (text: string) => host.send(agent.id, { text, force: true }) };
 }
 
 describe("answering a blocked terminal", () => {
@@ -112,6 +113,120 @@ describe("answering a blocked terminal", () => {
     await expect(answer("hello")).rejects.toMatchObject({ status: 409 });
     expect(inputs).toEqual([["Down", "Enter"]]);
   });
+});
+
+describe("a message to a terminal with a panel open over its message box", () => {
+  const PANEL = ["─".repeat(60), "└ Context Usage", "", "  ↑/↓ Scroll · esc Close"].join("\n");
+  const REST = ["─".repeat(60), "> ", "─".repeat(60), "? for shortcuts"].join("\n");
+  const terminal = (attention: ExternalAgentRecord["attention"], escapes: number, program = "antigravity") => {
+    const shown = terminalShowing(PANEL, attention, program);
+    const pressed = () => shown.inputs.filter((input) => Array.isArray(input)).length;
+    shown.herdr.getDetail = async () => ({ agent: shown.terminals[0]!, screenText: pressed() >= escapes ? REST : PANEL });
+    return shown;
+  };
+  for (const attention of ["idle", "working"] as const) it(`closes it first while ${attention}, level by level`, async () => {
+    const { host, inputs } = terminal(attention, 2);
+    await host.send("herdr:win32:t1", { text: "hello", force: attention === "working" });
+    expect(inputs).toEqual([["Escape"], ["Escape"], "hello"]);
+  });
+  it("says so and types nothing when it does not close", async () => {
+    const { host, inputs } = terminal("idle", Infinity);
+    await expect(host.send("herdr:win32:t1", { text: "hello" })).rejects.toMatchObject({ status: 409 });
+    expect(inputs).not.toContain("hello");
+  });
+  it("gives the panel as it stands, as reading history waits for a moving one to rest", async () => {
+    const { host, herdr, terminals } = terminal("idle", 1);
+    herdr.getDetail = async (_id, options) => (options?.lines === 0 ? { agent: terminals[0]!, screenText: PANEL } : new Promise(() => {}));
+    expect((await host.readDetail("herdr:win32:t1"))?.screenText).toBe(PANEL);
+  });
+  it("leaves a shell's screen alone", async () => {
+    const { host, inputs } = terminal("idle", Infinity, "shell");
+    await host.send("herdr:win32:t1", { text: "ls" });
+    expect(inputs).toEqual(["ls"]);
+  });
+});
+
+describe("a message an AI's own box would hold back", () => {
+  const sent = async (program: string, text: string, screen = "", attention: ExternalAgentRecord["attention"] = "idle") => {
+    const { host, inputs } = terminalShowing(screen, attention, program);
+    const failure = await host.send("herdr:win32:t1", { text, force: attention === "working" }).then(() => null, (error: Error & { status?: number }) => [error.status, error.message]);
+    return { inputs, failure };
+  };
+
+  it("ends a file or skill named last with a space, so that Enter sends instead of completing it", async () => {
+    expect((await sent("codex", "read @notes.txt")).inputs).toEqual(["read @notes.txt "]);
+    expect((await sent("codex", "$tdd")).inputs).toEqual(["$tdd "]);
+    expect((await sent("antigravity", "read @a/b.txt")).inputs).toEqual(["read @a/b.txt "]);
+    expect((await sent("codex", "mail me@home.com")).inputs).toEqual(["mail me@home.com"]);
+    expect((await sent("claude", "read @notes.txt")).inputs).toEqual(["read @notes.txt"]);
+    expect((await sent("shell", "echo $HOME")).inputs).toEqual(["echo $HOME"]);
+  });
+
+  it("says a command Codex does not know was not run, and takes it out of its box", async () => {
+    const { inputs, failure } = await sent("codex", "/nosuch thing", "• Unrecognized command '/nosuch'. Type \"/\" for\n  a list of supported commands.\n\n› /nosuch thing\n\n  GPT-6.3");
+    expect(failure).toEqual([409, "Codex 没有 /nosuch 这个命令，没有执行。"]);
+    expect(inputs).toEqual(["/nosuch thing", ["ctrl+u"]]);
+  });
+
+  it("says a command Codex refuses while it works was not run", async () => {
+    const screen = "■ '/compact' is disabled while a task is\n  in progress.\n\n• Working (2s • esc to interrupt)\n\n› Ask Codex";
+    expect(await sent("codex", "/compact", screen, "working")).toEqual({ inputs: ["/compact"], failure: [409, "Codex 正在忙，/compact 要等它停下才能用，没有执行。"] });
+    expect((await sent("codex", "/compact", screen)).failure).toBeNull();
+  });
+});
+
+describe("a message a working AI is to read at once", () => {
+  const urge = async (program: string, now: "new" | "waiting", after: ExternalAgentRecord["attention"] = "idle", attention: ExternalAgentRecord["attention"] = "working") => {
+    const { host, herdr, inputs, terminals } = terminalShowing("", attention, program);
+    herdr.interrupt = async () => { inputs.push("(interrupt)"); terminals[0]!.attention = after; return { ok: true, key: "esc", outcome: "stopped" }; };
+    await host.send("herdr:win32:t1", { text: "stop that", force: true, now });
+    return inputs;
+  };
+
+  it("is typed and hurried with the program's own key, or only hurried when it was sent before", async () => {
+    expect(await urge("claude", "new")).toEqual(["stop that", ["ctrl+enter"]]);
+    expect(await urge("claude", "waiting")).toEqual([["ctrl+enter"]]);
+    expect(await urge("antigravity", "new")).toEqual(["stop that", ["alt+m"]]);
+    expect(await urge("antigravity", "waiting")).toEqual([["alt+m"]]);
+  });
+
+  it("interrupts Codex, which has no such key, and is typed again unless Codex sends the one that waited itself", async () => {
+    expect(await urge("codex", "new")).toEqual(["(interrupt)", "stop that"]);
+    expect(await urge("codex", "waiting")).toEqual(["(interrupt)", "stop that"]);
+    expect(await urge("codex", "waiting", "working")).toEqual(["(interrupt)"]);
+    expect(await urge("codex", "new", "working")).toEqual(["(interrupt)", "stop that"]);
+  });
+
+  it("is an ordinary message to an AI at rest", async () => {
+    for (const program of ["claude", "codex", "antigravity"]) {
+      expect(await urge(program, "new", "idle", "idle")).toEqual(["stop that"]);
+      expect(await urge(program, "waiting", "idle", "idle")).toEqual([]);
+    }
+  });
+});
+
+it("sends the message that waited when Antigravity is stopped, as Antigravity puts it back in its box for the next one to join", async () => {
+  const stop = async (screen: string, program = "antigravity") => {
+    const { host, inputs } = terminalShowing(screen, "working", program);
+    await host.interrupt("herdr:win32:t1");
+    return inputs;
+  };
+  const queued = "▸ hello\n  ⎿  Sending to agent...\n────\n>\n────\n  Press up to edit queued messages";
+  expect(await stop(queued)).toEqual(["(interrupt)", ["Enter"]]);
+  expect(await stop("⣻ Running command... 10s\n────\n>\n────\nesc to cancel")).toEqual(["(interrupt)"]);
+  expect(await stop(queued, "claude")).toEqual(["(interrupt)"]);
+});
+
+it("refuses a command Claude Code does not have, which it would drop at the end of its turn, and types nothing", async () => {
+  const answer = JSON.stringify({ response: { response: { commands: [{ name: "pony:tdd", description: "", aliases: ["tdd"] }, { name: "rename", description: "", builtin: true }] } } });
+  const rpcCall = vi.fn(async () => ({ code: 0, stdout: Buffer.from(answer).toString("base64") }));
+  const { host, inputs } = terminalShowing("", "working", "claude", undefined, "wsl/t1", rpcCall as unknown as HerdrClient["rpcCall"]);
+  const send = (text: string) => host.send("herdr:win32:t1", { text, force: true });
+  await expect(send("/swarm 你好")).rejects.toMatchObject({ status: 409, message: "Claude Code 没有 /swarm 这个命令，收不到这条，所以没有发送。想当普通话说，就去掉开头的“/”。" });
+  expect(inputs).toEqual([]);
+  const known = ["/tdd now", "/pony:tdd", "/rename x", "/resume", "/tmp/a.png look", "/mcp__docs__find x"];
+  for (const text of known) await send(text);
+  expect(inputs).toEqual(known);
 });
 
 it("asks the terminal's own machine for its commands, and has none for what takes no keys", async () => {

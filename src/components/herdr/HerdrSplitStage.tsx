@@ -23,6 +23,7 @@ import type { MausColor } from "@/lib/mascot";
 import type {
   ExternalAgentDetail,
   ExternalAgentRecord,
+  ExternalAgentSendRequest,
 } from "../../../shared/external-agents";
 import {
   findHerdrPane,
@@ -113,7 +114,7 @@ export interface HerdrSplitStageProps {
   /** Absent outside a space, where a pane's view mode is not kept. */
   onToggleViewMode?: (paneId: string, mode: "terminal" | "chat") => void;
   onCommitSplitRatio: (splitId: string, ratio: number) => void;
-  onSendMessage: (agentId: string, text: string, options?: { force?: boolean }) => Promise<void> | void;
+  onSendMessage: (agentId: string, text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now">) => Promise<void> | void;
   onSendKeys: (agentId: string, keys: string[]) => Promise<void> | void;
   onInterrupt: (agentId: string) => Promise<void> | void;
   /** The last send, keys or stop that failed, shown in that agent's conversation view. */
@@ -195,7 +196,7 @@ function LeafPaneView({
   focusRequest,
   onPendingInput,
   isZoomed,
-  busyAction,
+  busy,
   error,
   bubbleColor,
   senderTitle,
@@ -221,7 +222,7 @@ function LeafPaneView({
   focusRequest?: number;
   onPendingInput: (pending: boolean) => void;
   isZoomed: boolean;
-  busyAction: string | null;
+  busy: boolean;
   error: string | null;
   bubbleColor?: MausColor;
   senderTitle: (address: string) => string | undefined;
@@ -235,7 +236,7 @@ function LeafPaneView({
   onClose: () => void;
   onMinimize: (() => void) | undefined;
   onToggleViewMode: ((mode: "terminal" | "chat") => void) | undefined;
-  onSendMessage: (text: string, options?: { force?: boolean }) => Promise<void> | void;
+  onSendMessage: (text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now">) => Promise<void> | void;
   onSendKeys: (keys: string[]) => Promise<void> | void;
   onInterrupt: () => Promise<void> | void;
 }) {
@@ -330,7 +331,7 @@ function LeafPaneView({
       reading={reading}
       screenText={detail?.screenText}
       error={error}
-      busyAction={busyAction}
+      busy={busy}
       bubbleColor={bubbleColor}
       senderTitle={senderTitle}
       onSendMessage={onSendMessage}
@@ -400,7 +401,7 @@ function SplitNodeRenderer(
         focusRequest={props.focusRequest}
         onPendingInput={pending => props.onPendingInput(node.id, pending)}
         isZoomed={props.zoomedPaneId === node.id}
-        busyAction={resolvedId && props.busyActionAgentId === resolvedId ? "send" : null}
+        busy={Boolean(resolvedId) && props.busyActionAgentId === resolvedId}
         error={resolvedId && props.actionError?.agentId === resolvedId ? props.actionError.message : null}
         bubbleColor={props.bubbleColor}
         senderTitle={(address) => props.agentsByTerminal.get(address.includes("/") ? address : `${agent?.terminalId?.includes("/") ? `${agent.terminalId.split("/")[0]}/` : ""}${address}`)?.title}

@@ -162,6 +162,7 @@ const sendSchema = z.object({
   text: z.string().min(1).max(100_000),
   force: z.boolean().optional(),
   wait: z.boolean().optional(),
+  now: z.enum(["new", "waiting"]).optional(),
 }).strict();
 
 const keysSchema = z.object({

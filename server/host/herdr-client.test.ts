@@ -27,6 +27,7 @@ import {
 } from "./herdr-client.ts";
 
 class FakeHerdrCore {
+  holdSendMs = 0;
   readonly connections: FakePipe[] = [];
   readonly calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   terminals: HerdrTerminal[] = [];
@@ -182,7 +183,7 @@ class FakeHerdrCore {
           fail("blocked", "terminal is blocked", "resolve permission prompt first");
           return;
         }
-        reply({ turn: (found.turn ?? 0) + 1, started: true, status: "working" });
+        setTimeout(() => reply({ turn: (found.turn ?? 0) + 1, started: true, status: "working" }), this.holdSendMs);
         return;
       }
       case "terminal.keys":
@@ -470,6 +471,16 @@ it("starts a terminal in the home folder its own machine names", async () => {
   const runs = () => fake.calls.filter(({ method }) => method === "terminal.run").length, before = runs();
   await expect(client.spawn({ program: "shell", cwd: "~/repo", on: "silent" })).rejects.toThrow("silent");
   expect(runs()).toBe(before);
+  await client.close();
+});
+
+it("waits for a message the core holds back while a person types, as it is still delivered", async () => {
+  const fake = new FakeHerdrCore();
+  fake.terminals = [{ address: "wsl/t1", state: "live" }];
+  fake.holdSendMs = 80;
+  const client = createHerdrClient({ endpoint: { kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }, openTransport: fake.connect, callTimeoutMs: 40 });
+  await client.start();
+  expect(await client.send("herdr:wsl:t1", { text: "yes", force: true })).toMatchObject({ ok: true });
   await client.close();
 });
 

@@ -15,7 +15,6 @@ import {
   type ExternalAgentStep, type ExternalAgentTemplateInfo, type ExternalAgentTargetBinding, type ExternalAgentUpdatedEvent,
   type ExternalDesktopProvidersConfig, type AgySwarmSnapshot,
 } from "../../shared/external-agents.ts";
-import { extractBlockedPrompt, extractOpenMenu, type ExternalAgentPromptOption } from "../../shared/prompt-options.ts";
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
 import { createAgentCommands } from "./agent-commands.ts";
@@ -23,6 +22,7 @@ import { RESUMABLE } from "./agent-resume.ts";
 import { formatAgyConversationTitle, newestMessage } from "./adapters/agy-transcript.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import type { TerminalTalk } from "./machine-facts.ts";
+import { closeOpenPanel, conflict, offeredChoices, pickPromptOption, readTerminal, refusedCommand, sendNow, stopTerminal, typedText } from "./terminal-panel.ts";
 import { createTerminalRestore } from "./terminal-restore.ts";
 import { createTerminalTalks } from "./terminal-talks.ts";
 import { createTerminalWaits, type TerminalWaitFrame } from "./terminal-waits.ts";
@@ -33,15 +33,6 @@ import {
 import { createHerdrClient, HerdrRpcError, type HerdrClient } from "./herdr-client.ts";
 import { stageClipboardPasteImage } from "./herdr-fs-resolve.ts";
 import { createHerdrWorkspaceHost, type HerdrWorkspaceHost } from "./herdr-workspace.ts";
-
-/** The row of a question that takes typed text. */
-const TYPING_ROW_RE = /\btype something\b/i;
-
-/** The options on a terminal's screen: a prompt it waits on, or a menu left open while it is not working. */
-function optionsShown({ attention }: ExternalAgentRecord, screenText = ""): ExternalAgentPromptOption[] {
-  if (attention === "blocked") return extractBlockedPrompt(screenText).options;
-  return attention === "working" || attention === "finished" ? [] : extractOpenMenu(screenText);
-}
 
 export interface AdoptedBindingEntry {
   botId: string;
@@ -152,12 +143,6 @@ function notFound(message: string): Error {
   return Object.assign(new Error(message), { status: 404 });
 }
 
-/** An option's own words: "2. [ ] Green" is "green". */
-const optionKey = (text: string) => text.trim().replace(/^\d{1,2}[.)]\s+/, "").replace(/^\[.\]\s+/, "").toLowerCase();
-
-function conflict(message: string): Error {
-  return Object.assign(new Error(message), { status: 409 });
-}
 
 export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): ExternalAgentsHost {
   const enabled = deps.enabled ?? true;
@@ -170,7 +155,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const agy = deps.agy ?? createAgyDesktopAdapter({ ...deps.agyDeps, platform });
   const sessions = deps.sessions ?? createClaudeCodexSessionsAdapter();
   const talks = createTerminalTalks(herdr);
-  const commandsOf = createAgentCommands(async ({ input, ...params }) => {
+  const agentCommands = createAgentCommands(async ({ input, ...params }) => {
     const { stdout } = await herdr.rpcCall<{ stdout?: string }>(
       "machine.exec", { ...params, ...(input ? { input: Buffer.from(input).toString("base64") } : {}) }, (params.timeout + 1) * 1000);
     return Buffer.from(stdout ?? "", "base64").toString("utf8");
@@ -579,14 +564,16 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return agy.readSwarm(id).catch(() => null);
   };
 
+  const commandTerminal = (agent: ExternalAgentRecord) => {
+    const [on, local] = herdr.resolveTerminalAddress(agent.id).split("/");
+    const at = local === undefined ? { windows: agent.machine === "win32" } : { on };
+    return { ...at, program: agent.program, ...(agent.cwd ? { cwd: agent.cwd } : {}) };
+  };
   const readCommands = async (id: string) => {
     if (!enabled) return null;
     await ensureStarted();
     const agent = herdr.getAgent(id);
-    if (!agent?.canKeys) return null;
-    const [on, local] = herdr.resolveTerminalAddress(id).split("/");
-    const at = local === undefined ? { windows: agent.machine === "win32" } : { on };
-    return { commands: [...await commandsOf({ ...at, program: agent.program, ...(agent.cwd ? { cwd: agent.cwd } : {}) })] };
+    return agent?.canKeys ? { commands: [...await agentCommands.list(commandTerminal(agent))] } : null;
   };
 
   const readDetail = async (id: string, subagentId?: string, quick = false): Promise<ExternalAgentDetail | null> => {
@@ -619,7 +606,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     }
 
     const known = quick ? herdr.getAgent(id) : null;
-    const herdrDetail: ExternalAgentDetail | null = known ? { agent: known } : await herdr.getDetail(id, { lines: 160 });
+    const herdrDetail: ExternalAgentDetail | null = known ? { agent: known } : await readTerminal(herdr, id);
     if (!herdrDetail) return null;
     let agent = withAdoptionAndSeen(herdrDetail.agent);
     let steps = herdrDetail.steps;
@@ -644,7 +631,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       } else if (talk === undefined) read = { conversationUnknown: true };
     }
 
-    const choices = optionsShown(agent, herdrDetail.screenText).map((option) => option.label).filter((label) => !TYPING_ROW_RE.test(label));
+    const choices = offeredChoices(agent, herdrDetail.screenText);
     return {
       ...herdrDetail,
       agent,
@@ -686,25 +673,20 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     }
   };
 
-  /** A cursor menu ignores typed text, and the Enter after it confirms the highlighted row. Null leaves `text` to be typed. */
-  const pickPromptOption = async (id: string, text: string): Promise<ExternalAgentSendResult | null> => {
-    const detail = await herdr.getDetail(id);
-    if (!detail) return null;
-    if (detail.agent.attention === "blocked" && detail.screenText === undefined) throw conflict("读不到这个终端的屏幕，没有发送，请再试一次。");
-    const options = optionsShown(detail.agent, detail.screenText);
-    const wanted = optionKey(text);
-    const picked = options.find((option) => optionKey(option.label) === wanted) ?? options[Number(wanted) - 1];
-    if (picked?.action.type === "keys") return herdr.sendKeys(id, picked.action.keys);
-    if (picked?.action.type === "send") return herdr.send(id, { text: picked.action.text, force: true });
-    if (!options.some((option) => option.action.type === "keys")) return null;
-    const typing = options.find((option) => TYPING_ROW_RE.test(option.label));
-    if (typing?.action.type !== "keys") {
-      const listed = options.map((option, index) => (/^\d/.test(option.label) ? option.label : `${index + 1}. ${option.label}`));
-      throw conflict(`这里要选一项：${listed.join(" / ")}。想说别的，先点“取消”。`);
+  const sendToTerminal = async (id: string, req: ExternalAgentSendRequest): Promise<ExternalAgentSendResult> => {
+    const picked = req.force ? await pickPromptOption(herdr, id, req.text) : null;
+    if (picked) return picked;
+    if (!await closeOpenPanel(herdr, id)) throw conflict("终端里开着一个界面，没能关掉，消息没有发送。请到终端里关掉它再发。");
+    const agent = herdr.getAgent(id);
+    if (req.now === "waiting") return sendNow(herdr, id, req.text, true);
+    if (agent && req.text.startsWith("/") && await agentCommands.lacks(commandTerminal(agent), req.text)) {
+      throw conflict(`Claude Code 没有 ${req.text.split(/\s/, 1)[0]} 这个命令，收不到这条，所以没有发送。想当普通话说，就去掉开头的“/”。`);
     }
-    const toTypingRow = typing.action.keys.slice(0, -1);
-    if (toTypingRow.length) await herdr.sendKeys(id, toTypingRow);
-    return null;
+    const result = req.now ? await sendNow(herdr, id, req.text, false)
+      : await herdr.send(id, { text: typedText(agent?.program, req.text), force: req.force, wait: req.wait });
+    const refusal = await refusedCommand(herdr, id, req.text, !req.now && agent?.attention === "working");
+    if (refusal) throw conflict(refusal);
+    return result;
   };
 
   const send = async (id: string, req: ExternalAgentSendRequest): Promise<ExternalAgentSendResult> => {
@@ -717,8 +699,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       result = await sessions.sendMessage(id, req.text);
     } else {
       try {
-        result = (req.force ? await pickPromptOption(id, req.text) : null)
-          ?? await herdr.send(id, { text: req.text, force: req.force, wait: req.wait });
+        result = await sendToTerminal(id, req);
       } catch (error) {
         if (error instanceof HerdrRpcError && error.kind === "blocked") {
           throw conflict(error.message);
@@ -750,7 +731,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     } else if (id.startsWith(CLAUDE_STANDALONE_PREFIX) || id.startsWith(CODEX_STANDALONE_PREFIX)) {
       result = await sessions.interrupt(id);
     } else {
-      result = await herdr.interrupt(id);
+      result = await stopTerminal(herdr, id);
     }
     void notifyAgentChanged(id);
     return result;

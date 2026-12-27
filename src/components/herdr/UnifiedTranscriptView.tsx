@@ -14,7 +14,7 @@ import {
   bubbleJoins, joinedCorners, SIMPLE_BUBBLE_MAX, SIMPLE_BUBBLE_TEXT,
   SIMPLE_STACKED, SIMPLE_USER_BUBBLE, type BubbleJoin, type TranscriptSlot,
 } from "@/components/chat-bubble";
-import { ELEVATED_CARD, ELEVATED_COMPOSER } from "@/components/elevated";
+import { ELEVATED_COMPOSER } from "@/components/elevated";
 import { attachNoticeText } from "@/lib/attach-notice";
 import { cn } from "@/lib/cn";
 import {
@@ -27,20 +27,22 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { reducedMotion } from "../MenuMotion";
 import type { MausColor } from "@/lib/mascot";
-import { imeComposing } from "@/lib/send-key";
+import { sendKeyLabel, sendsMessage, useSendKey } from "@/lib/send-key";
 import {
-  readOwnMessage, stageTerminalImage, unreadMessages, updateTerminalComposer, useTerminalComposer, type SentMessage,
+  inTurn, readOwnMessage, runsWhileWorking, stageTerminalImage, unreadMessages, updateTerminalComposer, useTerminalComposer, type SentMessage,
 } from "@/lib/terminal-composer";
 import { useColorUserBubbles } from "@/lib/user-bubble-preference";
 import { userBubbleStyle } from "@/lib/user-bubble-tone";
 import { formatTime } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
-import { stepSpeaker, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentStep, type ExternalAgentToolCall } from "../../../shared/external-agents";
+import { stepSpeaker, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest, type ExternalAgentStep, type ExternalAgentToolCall } from "../../../shared/external-agents";
 import { plainPreviewText } from "../../../shared/plain-preview";
-import { extractBlockedPrompt, type ExternalAgentPromptOption } from "../../../shared/prompt-options";
 import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
 import { foldAutoTurns } from "./auto-turns";
 import { buildRawFileUrl } from "./HerdrRichPreview";
+import { readNowWords } from "./read-now";
+import { useTerminalComposerMenu } from "./terminal-composer-menu";
+import { TerminalScreenCard } from "./TerminalScreenCard";
 import { openFileReferenceMenu, openFileReferenceOnClick, useWorkspaceFileContext } from "./UniversalFilePreview";
 import { repliesOnScreen, useTranscriptPlace } from "./use-transcript-place";
 
@@ -155,7 +157,7 @@ export function mergeToolCallAndResultDetail(
 }
 
 export type UnifiedTranscriptBlock =
-  | { kind: "user"; index: number; text: string; timestamp?: string; images?: string[]; imagePaths?: string[]; unread?: boolean }
+  | { kind: "user"; index: number; text: string; timestamp?: string; images?: string[]; imagePaths?: string[]; unread?: SentMessage }
   /** `closing`: its turn was over once it was said. */
   | { kind: "assistant"; index: number; text: string; timestamp?: string; closing?: boolean }
   /** `from` is the sending terminal's `hc` address and name, or what sent it when that was no terminal. */
@@ -478,9 +480,11 @@ function ActivityDisclosure({
 }
 
 function UserMessageRow({
-  agentId, block, join, ownBubbleStyle,
+  agentId, block, join, ownBubbleStyle, readNow, onReadNow,
 }: {
   agentId: string;
+  readNow: ReturnType<typeof readNowWords>;
+  onReadNow: (message: SentMessage) => void;
   block: Extract<UnifiedTranscriptBlock, { kind: "user" }>;
   join: BubbleJoin;
   ownBubbleStyle: ReturnType<typeof userBubbleStyle> | undefined;
@@ -497,7 +501,14 @@ function UserMessageRow({
           {clock && !block.unread && <span className="text-[12px] font-medium leading-4 tabular-nums text-ink-tertiary">{clock}</span>}
           {block.text && <CopyButton text={block.text} className={messageActionClass} />}
         </div>
-        {block.unread && <span data-unread="" className="shrink-0 self-end pb-1.5 text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.transcript.unread")}</span>}
+        {block.unread && (
+          <span data-unread="" className="flex shrink-0 flex-col items-end self-end pb-1.5 text-[12px] leading-4 text-ink-tertiary">
+            {t("externalAgents.transcript.unread")}
+            {readNow && !block.unread.hurried && (
+              <button type="button" title={readNow.about} onClick={() => onReadNow(block.unread!)} className="text-ink-secondary underline underline-offset-2 hover:text-ink">{readNow.label}</button>
+            )}
+          </span>
+        )}
         <div
           data-chat-bubble="simple"
           data-look="user-bubble"
@@ -618,11 +629,12 @@ export interface UnifiedTranscriptViewProps {
   reading?: ConversationReading;
   screenText?: string;
   error?: string | null;
-  busyAction?: string | null;
+  /** Keys or a stop are on their way to the terminal. */
+  busy?: boolean;
   bubbleColor?: MausColor;
   /** The title of the terminal at an `hc` address, for a message that came from it. */
   senderTitle?: (address: string) => string | undefined;
-  onSendMessage: (text: string, options?: { force?: boolean }) => Promise<void> | void;
+  onSendMessage: (text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now">) => Promise<void> | void;
   onSendKeys?: (keys: string[]) => Promise<void> | void;
   onInterrupt?: () => Promise<void> | void;
   onSwitchToTerminal?: () => void;
@@ -639,10 +651,11 @@ export function UnifiedTranscriptView(props: UnifiedTranscriptViewProps) {
 }
 
 function ConversationTranscript({
-  agent, steps, reading, screenText, error, busyAction = null, bubbleColor = "chrome", senderTitle,
+  agent, steps, reading, screenText, error, busy = false, bubbleColor = "chrome", senderTitle,
   onSendMessage, onSendKeys, onInterrupt, onSwitchToTerminal, onOpenSwarm, hideComposer = false, className,
 }: UnifiedTranscriptViewProps) {
   const advanced = useAdvancedMode();
+  const sendKey = useSendKey();
   const phone = useMediaQuery(PHONE_LAYOUT);
   const colorBubbles = useColorUserBubbles();
   const ownBubbleStyle = useMemo(() => (colorBubbles ? userBubbleStyle(bubbleColor) : undefined), [colorBubbles, bubbleColor]);
@@ -662,7 +675,7 @@ function ConversationTranscript({
   }, [agent.id, unread, sent, steps]);
   const blocks = useMemo(() => [
     ...recorded,
-    ...unread.map((message): UnifiedTranscriptBlock => ({ kind: "user", index: -message.id, ...readOwnMessage(message.text), timestamp: message.at, unread: true })),
+    ...unread.map((message): UnifiedTranscriptBlock => ({ kind: "user", index: -message.id, ...readOwnMessage(message.text), timestamp: message.at, unread: message })),
   ], [recorded, unread]);
   const personSpoke = blocks.some((block) => block.kind === "user");
   const joins = useMemo(() => {
@@ -672,11 +685,6 @@ function ConversationTranscript({
     }));
     return bubbleJoins(slots);
   }, [blocks]);
-
-  const blockedPrompt = useMemo(
-    () => (agent.attention === "blocked" && screenText ? extractBlockedPrompt(screenText) : { options: [] }),
-    [agent.attention, screenText],
-  );
 
   const display = formatAgentDisplay(agent, advanced);
   const brandName = agentBrandLabel(agent.program, agent.source);
@@ -703,50 +711,51 @@ function ConversationTranscript({
     el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
   }, [draft]);
 
-  const handlePickOption = async (opt: ExternalAgentPromptOption) => {
-    if (busyAction) return;
-    if (opt.action.type === "keys") {
-      if (agent.canKeys && onSendKeys) await onSendKeys(opt.action.keys);
-      return;
-    }
-    if (agent.canSend) {
-      stickToBottomRef.current = true;
-      setShowJumpToLatest(false);
-      // A failed send is shown through `error` by the caller.
-      await Promise.resolve(onSendMessage(opt.action.text, { force: true })).catch(() => {});
-    }
+  const sendAnswer = async (text: string) => {
+    stickToBottomRef.current = true;
+    setShowJumpToLatest(false);
+    // A failed send is shown through `error` by the caller.
+    await Promise.resolve(onSendMessage(text, { force: true })).catch(() => {});
   };
 
   const uploading = images.some((image) => image.uploading);
   const canSubmit = agent.canSend && !uploading && Boolean(draft.trim() || images.length);
 
-  const submitDraft = async () => {
-    if (!canSubmit || busyAction) return;
+  /** Sends what is in the box, or `command` in its place. */
+  const submitDraft = async (command?: string, now?: "new") => {
+    const attached = command ? [] : images;
+    if (!(command ? agent.canSend : canSubmit)) return;
 
     stickToBottomRef.current = true;
     setShowJumpToLatest(false);
-    const typed = draft.trim();
+    const typed = command ?? draft.trim();
     const message: SentMessage = {
-      id: ++lastSentId, text: [typed, ...images.map((image) => image.path)].filter(Boolean).join("\n"),
+      ...(now ? { hurried: true } : {}), id: ++lastSentId, text: [typed, ...attached.map((image) => image.path)].filter(Boolean).join("\n"),
       at: new Date().toISOString(), after: steps.at(-1)?.index ?? -1,
     };
     const unsend = (now: { sent: readonly SentMessage[] }) => ({ sent: now.sent.filter((each) => each.id !== message.id) });
-    // Neither an answer to a prompt nor a command run at rest is sure to be recorded in the conversation.
-    const passing = agent.attention === "blocked" || (typed.startsWith("/") && agent.attention !== "working");
-    updateTerminalComposer(agent.id, (now) => ({ text: "", images: [], sent: [...now.sent, message] }));
+    // Neither an answer to a prompt nor a command that runs at once is sure to be recorded in the conversation.
+    const passing = agent.attention === "blocked" || (typed.startsWith("/") && (agent.attention !== "working" || runsWhileWorking(agent.program, typed)));
+    updateTerminalComposer(agent.id, (now) => ({ text: "", images: command ? now.images : [], sent: [...now.sent, message] }));
     try {
-      await onSendMessage(message.text, {
-        force: agent.attention === "blocked" || agent.attention === "working",
-      });
+      await inTurn(agent.id, () => onSendMessage(message.text, { force: agent.attention === "blocked" || agent.attention === "working", ...(now ? { now } : {}) }));
     } catch {
       // The caller shows the error through `error`.
       updateTerminalComposer(agent.id, (now) => ({
-        ...unsend(now), text: [draft, now.text].filter(Boolean).join("\n"), images: [...images, ...now.images],
+        ...unsend(now), text: [draft, now.text].filter(Boolean).join("\n"), images: [...attached, ...now.images],
       }));
       return;
     }
-    images.forEach(releaseAttachmentImagePreview);
+    attached.forEach(releaseAttachmentImagePreview);
     if (passing) updateTerminalComposer(agent.id, unsend);
+  };
+
+  const readNow = agent.attention === "working" && agent.canKeys ? readNowWords(agent.program) : null;
+  const hurry = async (message: SentMessage) => {
+    const mark = (hurried: boolean) => updateTerminalComposer(agent.id, (now) => ({ sent: now.sent.map((each) => (each.id === message.id ? { ...each, hurried } : each)) }));
+    mark(true);
+    try { await inTurn(agent.id, () => onSendMessage(message.text, { force: true, now: "waiting" })); }
+    catch { mark(false); }
   };
 
   const removeImage = (image: ImageAttachment) => {
@@ -802,11 +811,18 @@ function ConversationTranscript({
   const previews = images.map((image) => ({ id: image.id, src: image.previewUrl ?? "", name: image.name }));
   const previewIndex = previews.findIndex((image) => image.id === previewId);
 
+  const menu = useTerminalComposerMenu({
+    agent, text: draft, inputRef: textareaRef, send: (command) => void submitDraft(command),
+    said: useMemo(() => blocks.flatMap((block) => (block.kind === "user" && block.text ? [block.text] : [])), [blocks]),
+    setText: (text) => updateTerminalComposer(agent.id, () => ({ text })),
+  });
+
   const handleFormSubmit = (e: FormEvent) => { e.preventDefault(); void submitDraft(); };
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!imeComposing(e.nativeEvent) && e.key === "Enter" && !e.shiftKey) {
+    if (menu.onKeyDown(e)) return;
+    if (sendsMessage(e.nativeEvent, sendKey)) {
       e.preventDefault();
-      void submitDraft();
+      void submitDraft(undefined, readNow && sendKey !== "mod-enter" && (e.ctrlKey || e.metaKey) ? "new" : undefined);
     }
   };
 
@@ -820,7 +836,7 @@ function ConversationTranscript({
   );
 
   const blockRow = (block: UnifiedTranscriptBlock, last: boolean, idx?: number): ReactNode => {
-    if (block.kind === "user") return <UserMessageRow agentId={agent.id} key={`u-${block.index}`} block={block} join={joins[idx ?? -1] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
+    if (block.kind === "user") return <UserMessageRow agentId={agent.id} key={`u-${block.index}`} block={block} readNow={readNow} onReadNow={hurry} join={joins[idx ?? -1] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
     if (block.kind === "letter") return <LetterRow key={`l-${block.index}`} block={block} senderTitle={senderTitle} />;
     if (block.kind === "assistant") return <AssistantMessageRow key={`a-${block.index}`} block={block} />;
     if (block.kind === "auto_run") {
@@ -866,55 +882,15 @@ function ConversationTranscript({
 
           {agent.attention === "working" && reading !== "loading" && <div className="py-1 ps-1"><WorkingDots /></div>}
 
-          {agent.attention === "blocked" && (
-            <div data-testid="blocked-decision-card" className={cn("flex w-full flex-col gap-2.5 rounded-xl px-4 py-3", ELEVATED_CARD)}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span dir="auto" className="min-w-0 flex-1 text-[13px] font-medium leading-[18px] text-ink">
-                  {blockedPrompt.question || t("externalAgents.blockedPrompt")}
-                </span>
-                {agent.canKeys && onSendKeys && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {blockedPrompt.options.length === 0 && (
-                      <button type="button" disabled={busyAction !== null} onClick={() => void onSendKeys(["Enter"])} className="ui-button ui-button-sm ui-button-pill ui-button-primary">
-                        {t("externalAgents.allowEnter")}
-                      </button>
-                    )}
-                    <button type="button" disabled={busyAction !== null} onClick={() => void onSendKeys(["Escape"])} className="ui-button ui-button-sm ui-button-pill">
-                      {t("externalAgents.cancelEsc")}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {blockedPrompt.options.length > 0 && (
-                <div role="group" aria-label={t("externalAgents.decisionAria")} className="flex flex-wrap items-center gap-1.5">
-                  {blockedPrompt.options.map((opt, idx) => {
-                    const enabled = opt.action.type === "keys" ? Boolean(agent.canKeys && onSendKeys) : agent.canSend;
-                    if (!enabled) return null;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        dir="auto"
-                        disabled={busyAction !== null}
-                        onClick={() => void handlePickOption(opt)}
-                        className={cn("ui-button ui-button-sm ui-button-pill max-w-full truncate", idx === 0 && "ui-button-primary")}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+          <TerminalScreenCard agent={agent} screenText={screenText} busy={busy} onSendKeys={onSendKeys} onSendText={sendAnswer} />
         </div>
       </div>
 
       {!hideComposer && (
         <div className="relative shrink-0 bg-app px-5 pt-2 pb-4 max-md:px-3">
           {showJumpToLatest && <JumpToLatestButton hasNewReply={showJumpToLatest === "reply"} onClick={jumpToLatest} className="-top-10 bottom-auto" />}
-          <form onSubmit={handleFormSubmit} data-look="composer" data-advanced-composer={advanced && !phone ? "" : undefined} className={cn("mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-2 rounded-[18px] px-3.5 pt-3 pb-2.5", ELEVATED_COMPOSER, dropping && "ring-2 ring-focus")}>
+          <form onSubmit={handleFormSubmit} data-look="composer" data-advanced-composer={advanced && !phone ? "" : undefined} className={cn("relative mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-2 rounded-[18px] px-3.5 pt-3 pb-2.5", ELEVATED_COMPOSER, dropping && "ring-2 ring-focus")}>
+            {menu.menu}
             {images.length > 0 && (
               <div className="flex gap-2 overflow-x-auto pt-1.5 pe-1.5 *:shrink-0">
                 {images.map((image) => (
@@ -928,7 +904,9 @@ function ConversationTranscript({
               dir="auto"
               disabled={!agent.canSend}
               value={draft}
-              onChange={(e) => { const text = e.target.value; updateTerminalComposer(agent.id, () => ({ text })); }}
+              onChange={(e) => { const text = e.target.value; updateTerminalComposer(agent.id, () => ({ text })); menu.onSelect(); }}
+              onSelect={menu.onSelect}
+              {...menu.aria}
               onPaste={handlePaste}
               onKeyDown={handleKeyDown}
               placeholder={agent.canSend ? t("externalAgents.composer.placeholder", { name: display.title }) : t("externalAgents.composer.readOnly")}
@@ -952,10 +930,13 @@ function ConversationTranscript({
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
+                {readNow && canSubmit && sendKey !== "mod-enter" && (
+                  <span title={readNow.about} className="text-[12px] leading-4 text-ink-tertiary max-md:hidden">{sendKeyLabel("mod-enter")}: {readNow.label}</span>
+                )}
                 {canStop && (
                   <button
                     type="button"
-                    disabled={busyAction !== null}
+                    disabled={busy}
                     onClick={() => void onInterrupt?.()}
                     aria-label={t("externalAgents.interrupt")}
                     title={t("externalAgents.interrupt")}
@@ -967,7 +948,7 @@ function ConversationTranscript({
 
                 <button
                   type="submit"
-                  disabled={!canSubmit || busyAction === "send"}
+                  disabled={!canSubmit}
                   aria-label={t("externalAgents.composer.sendAria", { name: display.title })}
                   title={t("externalAgents.send")}
                   className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-app transition-opacity duration-[120ms] hover:opacity-90 disabled:opacity-25 motion-reduce:transition-none"

@@ -16,6 +16,7 @@ import { cleanHarnessStepText } from "./agy-desktop.ts";
 import { newestMessage, oneLine, shortModelName } from "./agy-transcript.ts";
 import { appendedJsonl, jsonlRows, type JsonlParse } from "./appended-jsonl.ts";
 import { imageRefs, readTranscriptImage, type TranscriptImageFile } from "./transcript-images.ts";
+import { claudeLocalCommand, claudeLocalContent, claudeLocalStep, claudeSwitchedModel, codexAdded } from "./program-rows.ts";
 import { detectWindowsHomeOnWsl, wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
 
 const execFileAsync = promisify(execFileCb);
@@ -166,12 +167,6 @@ function parseClaudeCostMetrics(rawSlice: string): { costUsd?: number; tokensUse
   return { ...(costUsd !== undefined ? { costUsd } : {}), ...(tokensUsed !== undefined ? { tokensUsed } : {}) };
 }
 
-function claudeLocalCommand(content: string): string {
-  const name = /^<command-name>(\/[^\s<]+)<\/command-name>/.exec(content)?.[1];
-  const args = /<command-args>([\s\S]*)<\/command-args>$/.exec(content)?.[1];
-  return name && args !== undefined ? [name, args.trim()].filter(Boolean).join(" ") : content;
-}
-
 /** `command`, else `cmd`: a shell line, or an argument list whose last part is the script. */
 function commandOf(input: Record<string, unknown>): string | undefined {
   const command = input.command ?? input.cmd;
@@ -277,6 +272,11 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
       model = shortModelName(answer.model);
       contextUsed = contextOf(answer.usage);
     }
+    const local = claudeLocalContent(entry);
+    const localStep = local && claudeLocalStep(local);
+    const switched = local && claudeSwitchedModel(local);
+    if (switched) model = shortModelName(switched);
+    if (localStep) steps.push({ index: stepIndex++, ...localStep, summary: summarizeLine(localStep.content, ""), ...(typeof entry.timestamp === "string" ? { timestamp: entry.timestamp } : {}) });
     // What the person sends while Claude works is recorded only as this attachment.
     const queued = entry.type === "attachment" ? entry.attachment as { type?: unknown; commandMode?: unknown; isMeta?: unknown; prompt?: unknown } | undefined : undefined;
     const sentWhileWorking = queued?.type === "queued_command" && queued.commandMode === "prompt" && queued.isMeta !== true;
@@ -290,8 +290,6 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
       // Claude Code's own rows; of these, only a prompt it had scheduled opens a turn.
       const scheduled = entry.isMeta === true && entry.promptSource === "system";
       if (entry.isMeta === true && !scheduled) continue;
-      const switched = entry.rowSource === "local" ? /^<local-command-stdout>Set model to `([^`]+?)(?: \(default\))?`/.exec(rawContent)?.[1] : undefined;
-      if (switched) model = shortModelName(switched);
       const text = type === "user" && entry.rowSource === "local" ? claudeLocalCommand(rawContent) : type === "user" ? withoutNoticeIds(rawContent) : rawContent;
       const cleaned = cleanHarnessStepText(text, type);
       if (cleaned) steps.push({ index: stepIndex++, role: type, summary: summarizeLine(cleaned, `${type} message`), content: cleaned, timestamp, ...(scheduled ? { origin: "program" } : {}) });
@@ -422,6 +420,7 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
     if (pType === "message") {
       if (payload.role === "system" || payload.role === "developer") continue;
       const role: ExternalAgentStep["role"] = payload.role === "user" ? "user" : "assistant";
+      if (role === "user" && codexAdded(payload)) continue;
       const blocks = Array.isArray(payload.content) ? (payload.content as Array<Record<string, unknown>>) : [];
       const text = cleanHarnessStepText(blocks.map((b) => (typeof b?.text === "string" ? b.text : "")).filter((t) => t && !/^<\/?image\b[^>]*>$/.test(t)).join("\n"), role);
       const images = imageRefs(offset)(blocks);

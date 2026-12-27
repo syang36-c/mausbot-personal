@@ -22,7 +22,7 @@ describe("a terminal's commands", () => {
       { name: "logout", description: "x", builtin: true },
       { name: "__remote-workflow", description: "x" },
     ));
-    expect(await createAgentCommands(exec)(CLAUDE)).toEqual([
+    expect(await createAgentCommands(exec).list(CLAUDE)).toEqual([
       { text: "/compact", about: "压缩对话，腾出空间", group: "builtin", tap: "send" },
       { text: "/clear", about: "清空对话，从头开始", group: "builtin", tap: "confirm" },
       { text: "/docx", about: "Use this for Word files.", group: "skill", tap: "fill" },
@@ -37,13 +37,13 @@ describe("a terminal's commands", () => {
     const commands = await createAgentCommands(answering(codexSays(
       { name: "tdd", description: "Test first.", enabled: true },
       { name: "off", description: "Off.", enabled: false },
-    )))(CODEX);
-    expect(texts(commands)).toEqual(["/compact", "/model", "/clear", "/status", "$tdd"]);
+    ))).list(CODEX);
+    expect(texts(commands)).toEqual(["/compact", "/model", "/clear", "/status", "/review", "/init", "$tdd"]);
   });
 
   it("gives a program on Windows itself its built-in commands, and does not ask it", async () => {
     const exec = answering();
-    expect(texts(await createAgentCommands(exec)({ ...CODEX, on: undefined, windows: true }))).toEqual(["/compact", "/model", "/clear", "/status"]);
+    expect(texts(await createAgentCommands(exec).list({ ...CODEX, on: undefined, windows: true }))).toEqual(["/compact", "/model", "/clear", "/status", "/review", "/init"]);
     expect(exec).not.toHaveBeenCalled();
   });
 
@@ -68,25 +68,27 @@ describe("a terminal's commands", () => {
         "/home/me/.claude/skills/broken/SKILL.md\0no front matter\0",
       ].join(""),
     );
-    const commands = await createAgentCommands(exec)(AGY);
+    const commands = await createAgentCommands(exec).list(AGY);
     expect(texts(commands)).toEqual([
       "/compact", "/model", "/clear", "/effort", "/context", "/usage",
+      "/plan", "/goal", "/grill-me", "/browser", "/schedule", "/teamwork", "/learn", "/boost",
       "/own", "/colab:op", "/docx", "/config:..:..:..:.claude:plugins:pony:skills:lazy",
     ]);
-    expect(commands[6]).toEqual({ text: "/own", about: "Does own well.", group: "skill", tap: "fill" });
+    expect(commands).toContainEqual({ text: "/own", about: "Does own well.", group: "skill", tap: "fill" });
     expect(exec.mock.calls[1]![0].argv).toEqual(expect.arrayContaining(["/home/me/.claude/skills", "/home/me/synced"]));
   });
 
   it("falls back to the built-in commands when the program does not answer, and asks again soon", async () => {
     let now = 0;
     const exec = vi.fn<AgentCommandsExec>(async () => { throw new Error("timeout"); });
-    const commandsOf = createAgentCommands(exec, () => now);
-    expect(texts(await commandsOf(CLAUDE))).toEqual(["/compact", "/model", "/clear", "/effort", "/context", "/usage"]);
+    const commandsOf = createAgentCommands(exec, () => now).list;
+    const builtins = ["/compact", "/model", "/clear", "/effort", "/context", "/usage", "/goal", "/loop", "/simplify", "/security-review", "/init", "/recap"];
+    expect(texts(await commandsOf(CLAUDE))).toEqual(builtins);
     await commandsOf(CLAUDE);
     expect(exec).toHaveBeenCalledTimes(1);
     now = 31_000;
     exec.mockResolvedValueOnce("{}\n");
-    expect(texts(await commandsOf(CLAUDE))).toHaveLength(6);
+    expect(texts(await commandsOf(CLAUDE))).toEqual(builtins);
     expect(exec).toHaveBeenCalledTimes(2);
   });
 
@@ -94,7 +96,7 @@ describe("a terminal's commands", () => {
     let now = 0;
     const waiting: Array<(answer: string) => void> = [];
     const exec = vi.fn<AgentCommandsExec>(() => new Promise((resolve) => { waiting.push(resolve); }));
-    const commandsOf = createAgentCommands(exec, () => now);
+    const commandsOf = createAgentCommands(exec, () => now).list;
     const all = [commandsOf(CLAUDE), commandsOf(CLAUDE), commandsOf({ ...CLAUDE, cwd: "/other" })];
     await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(1));
     waiting[0]!(claudeSays());
@@ -111,7 +113,7 @@ describe("a terminal's commands", () => {
 
   it("has nothing for a shell", async () => {
     const exec = answering();
-    expect(await createAgentCommands(exec)({ program: "shell", on: "wsl" })).toEqual([]);
+    expect(await createAgentCommands(exec).list({ program: "shell", on: "wsl" })).toEqual([]);
     expect(exec).not.toHaveBeenCalled();
   });
 });

@@ -1,31 +1,36 @@
 import type { RefObject } from "react";
-import { BookOpen, GitFork, ListTodo, MessageCircleQuestion, Sparkles, Target } from "lucide-react";
+import { BookOpen, File, Folder, GitFork, ListTodo, MessageCircleQuestion, Sparkles, Target } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
-import type { ComposerSlashCommand } from "@/lib/composer-commands";
 import type { MenuMotion } from "./MenuMotion";
 
-/** The composer's / list: room commands like /goal, then the bot's skills. */
-export function SlashCommandMenu({ listId, listRef, motion, commands, highlight, onPick, onHighlight }: {
+export interface MenuCommand { kind: "command" | "skill" | "file" | "folder"; id: string; label: string; description: string }
+
+/** The list over a composer: room commands like /goal, then the bot's skills; or what a terminal's program takes. */
+export function SlashCommandMenu<C extends MenuCommand>({ listId, listRef, motion, commands, highlight, onPick, onHighlight, title, loading }: {
   listId: string;
   listRef: RefObject<HTMLDivElement | null>;
   motion: MenuMotion;
-  commands: ComposerSlashCommand[];
+  commands: readonly C[];
   highlight: number;
-  onPick: (command: ComposerSlashCommand) => void;
+  onPick: (command: C) => void;
   onHighlight: (index: number) => void;
+  title?: string;
+  /** The commands are still being read. */
+  loading?: boolean;
 }) {
   if (!motion.shown) return null;
   return (
     <div
       id={listId} ref={listRef}
       role="listbox"
-      aria-label={t("composer.commands.aria")}
+      aria-label={title ?? t("composer.commands.aria")}
       className={cn("absolute bottom-full left-2 z-20 mb-2 max-h-80 w-80 max-w-[calc(100%-1rem)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl border border-hairline/40 bg-raised shadow-lg", motion.className)} {...motion.exitProps}
     >
       <div className="border-b border-hairline/20 px-3 py-2 text-[12px] font-medium text-ink-secondary">
-        {t("composer.commands.title")}
+        {title ?? t("composer.commands.title")}
       </div>
+      {loading && <div role="status" className="px-3 py-2.5 text-xs text-ink-secondary">{t("skills.loading")}</div>}
       {commands.map((command, index) => (
         <button
           key={`${command.kind}:${command.id}`}
@@ -44,6 +49,10 @@ export function SlashCommandMenu({ listId, listRef, motion, commands, highlight,
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
             {command.kind === "skill" ? (
               <Sparkles size={15} aria-hidden="true" />
+            ) : command.kind === "file" ? (
+              <File size={15} aria-hidden="true" />
+            ) : command.kind === "folder" ? (
+              <Folder size={15} aria-hidden="true" />
             ) : command.id === "goal" ? (
               <Target size={15} aria-hidden="true" />
             ) : command.id === "fork" ? (
@@ -58,14 +67,14 @@ export function SlashCommandMenu({ listId, listRef, motion, commands, highlight,
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-[14px] font-medium text-accent">{command.label}</span>
+              <span data-command-label="" className="truncate text-[14px] font-medium text-accent">{command.label}</span>
               {command.kind === "skill" && (
                 <span className="shrink-0 rounded-full bg-accent/10 px-1.5 text-[11px] font-medium leading-4 text-accent">{t("composer.command.skillTag")}</span>
               )}
             </span>
-            <span className="block truncate text-xs text-ink-secondary">
+            {command.description && <span className="block truncate text-xs text-ink-secondary">
               {command.description}
-            </span>
+            </span>}
           </span>
         </button>
       ))}

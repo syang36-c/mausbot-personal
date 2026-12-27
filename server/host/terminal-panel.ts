@@ -1,0 +1,134 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { bestEffortOpenPanel, PANEL_PROGRAMS } from "../../shared/open-panel.ts";
+import type { ExternalAgentDetail, ExternalAgentInterruptResult, ExternalAgentRecord, ExternalAgentSendResult } from "../../shared/external-agents.ts";
+import { extractBlockedPrompt, extractOpenMenu, type ExternalAgentPromptOption } from "../../shared/prompt-options.ts";
+import type { HerdrClient } from "./herdr-client.ts";
+
+const isPanelOpen = (detail: ExternalAgentDetail | null): boolean =>
+  Boolean(detail?.screenText && PANEL_PROGRAMS.has(detail.agent.program) && bestEffortOpenPanel(detail.screenText));
+
+/** A terminal with some of its history, or with its screen alone while a panel is open: herdr-core 0.1 reads history once the
+ * screen rests, and Claude Code's `/usage` moves for as long as it is open. */
+export async function readTerminal(herdr: HerdrClient, id: string): Promise<ExternalAgentDetail | null> {
+  const now = await herdr.getDetail(id, { lines: 0 });
+  return isPanelOpen(now) ? now : herdr.getDetail(id, { lines: 160 });
+}
+
+export function conflict(message: string): Error {
+  return Object.assign(new Error(message), { status: 409 });
+}
+
+/** The row of a question that takes typed text. */
+const TYPING_ROW_RE = /\btype something\b/i;
+/** An option's own words: "2. [ ] Green" is "green". */
+const optionKey = (text: string) => text.trim().replace(/^\d{1,2}[.)]\s+/, "").replace(/^\[.\]\s+/, "").toLowerCase();
+
+/** The options on a terminal's screen: a prompt it waits on, or a menu left open while it is not working. */
+function optionsShown({ attention }: ExternalAgentRecord, screenText = ""): ExternalAgentPromptOption[] {
+  if (attention === "blocked") return extractBlockedPrompt(screenText).options;
+  return attention === "working" || attention === "finished" ? [] : extractOpenMenu(screenText);
+}
+
+/** A menu inside a menu leaves one level per Esc. */
+const MOST_LEVELS = 4;
+const REDRAW_MS = 100;
+const REDRAW_READS = 8;
+
+/** What a prompt or an open menu offers, without the row that takes typed text. */
+export const offeredChoices = (agent: ExternalAgentRecord, screenText?: string): string[] =>
+  optionsShown(agent, screenText).map((option) => option.label).filter((label) => !TYPING_ROW_RE.test(label));
+
+/** A cursor menu ignores typed text, and the Enter after it confirms the highlighted row. Null leaves `text` to be typed. */
+export async function pickPromptOption(herdr: HerdrClient, id: string, text: string): Promise<ExternalAgentSendResult | null> {
+  const detail = await readTerminal(herdr, id);
+  if (!detail) return null;
+  if (detail.agent.attention === "blocked" && detail.screenText === undefined) throw conflict("读不到这个终端的屏幕，没有发送，请再试一次。");
+  const options = optionsShown(detail.agent, detail.screenText);
+  const wanted = optionKey(text);
+  const picked = options.find((option) => optionKey(option.label) === wanted) ?? options[Number(wanted) - 1];
+  if (picked?.action.type === "keys") return herdr.sendKeys(id, picked.action.keys);
+  if (picked?.action.type === "send") return herdr.send(id, { text: picked.action.text, force: true });
+  if (!options.some((option) => option.action.type === "keys")) return null;
+  const typing = options.find((option) => TYPING_ROW_RE.test(option.label));
+  if (typing?.action.type !== "keys") {
+    const listed = options.map((option, index) => (/^\d/.test(option.label) ? option.label : `${index + 1}. ${option.label}`));
+    throw conflict(`这里要选一项：${listed.join(" / ")}。想说别的，先点“取消”。`);
+  }
+  const toTypingRow = typing.action.keys.slice(0, -1);
+  if (toTypingRow.length) await herdr.sendKeys(id, toTypingRow);
+  return null;
+}
+
+/** What Claude Code 2.1 (`chat:sendNow`) and Antigravity 1.6 press to have a waiting message read. Codex 0.180 has Esc alone. */
+const READ_NOW: Readonly<Record<string, string>> = { claude: "ctrl+enter", antigravity: "alt+m" };
+const CODEX_RESTARTS_MS = 700;
+
+/** Sends `text` to be read at once, or hurries it when it was sent before and waits. */
+export async function sendNow(herdr: HerdrClient, id: string, text: string, waiting: boolean): Promise<ExternalAgentSendResult> {
+  const { program = "", attention } = herdr.getAgent(id) ?? {};
+  const type = () => herdr.send(id, { text: typedText(program, text), force: true });
+  if (attention !== "working") return waiting ? { ok: true } : type();
+  if (program === "codex") {
+    await herdr.interrupt(id);
+    await delay(CODEX_RESTARTS_MS);
+    // Codex sends a message it had not taken in yet itself, and leaves one it had without an answer.
+    return waiting && herdr.getAgent(id)?.attention === "working" ? { ok: true } : type();
+  }
+  const sent = waiting ? { ok: true } : await type();
+  if (READ_NOW[program]) await herdr.sendKeys(id, [READ_NOW[program]]);
+  return sent;
+}
+
+/** Stops a terminal. Antigravity 1.6 then puts a message that waited back in its box, where the next one would join it: Enter sends it. */
+export async function stopTerminal(herdr: HerdrClient, id: string): Promise<ExternalAgentInterruptResult> {
+  const waiting = herdr.getAgent(id)?.program === "antigravity"
+    && /to edit queued messages\b/.test((await herdr.getDetail(id, { lines: 0 }))?.screenText ?? "");
+  const result = await herdr.interrupt(id);
+  if (waiting) {
+    await delay(REDRAW_MS * 4);
+    await herdr.sendKeys(id, ["Enter"]);
+  }
+  return result;
+}
+
+const COMPLETES_AT_END = /(?:^|\s)[@$]\S+$/;
+const REFUSAL_READS = 5;
+
+/** What to type so that Enter sends `text`: Codex and Antigravity complete a file or skill named last instead. */
+export function typedText(program: string | undefined, text: string): string {
+  return (program === "codex" || program === "antigravity") && COMPLETES_AT_END.test(text) ? `${text} ` : text;
+}
+
+/** Why Codex 0.180 did not run the command just sent, or null. It tells its screen only, and an unknown one stays in its box. */
+export async function refusedCommand(herdr: HerdrClient, id: string, text: string, working: boolean): Promise<string | null> {
+  const name = /^\/\S+/.exec(text)?.[0];
+  if (!name || herdr.getAgent(id)?.program !== "codex") return null;
+  for (let read = 0; read < REFUSAL_READS; read++) {
+    await delay(REDRAW_MS);
+    const screen = ((await herdr.getDetail(id, { lines: 0 }))?.screenText ?? "").replace(/\s+/g, " ");
+    if (screen.includes(`Unrecognized command '${name}'`)) {
+      await herdr.sendKeys(id, ["ctrl+u"]);
+      return `Codex 没有 ${name} 这个命令，没有执行。`;
+    }
+    if (working && screen.includes(`'${name}' is disabled while a task is in progress`)) return `Codex 正在忙，${name} 要等它停下才能用，没有执行。`;
+  }
+  return null;
+}
+
+/** Closes what an AI has open over its message box, such as `/model` or `/usage`: it would take a message typed now as its own
+ * keys, and its Enter as a pick. False when it stays open. A prompt the terminal waits on is not closed. */
+export async function closeOpenPanel(herdr: HerdrClient, id: string): Promise<boolean> {
+  const agent = herdr.getAgent(id);
+  if (!agent || !PANEL_PROGRAMS.has(agent.program) || agent.attention === "blocked") return true;
+  const panel = async () => bestEffortOpenPanel((await herdr.getDetail(id, { lines: 0 }))?.screenText ?? "")?.text ?? null;
+  let open = await panel();
+  for (let level = 0; open !== null && level < MOST_LEVELS; level++) {
+    await herdr.sendKeys(id, ["Escape"]);
+    const before = open;
+    for (let read = 0; open === before && read < REDRAW_READS; read++) {
+      await delay(REDRAW_MS);
+      open = await panel();
+    }
+  }
+  return open === null;
+}

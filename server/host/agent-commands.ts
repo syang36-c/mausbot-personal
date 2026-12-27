@@ -25,9 +25,21 @@ const MENUS = [
 
 /** Checked against Claude Code 2.1.358, Codex 0.180.0 and Antigravity 1.6.4. Codex sets the effort in `/model`. */
 const BUILTIN: Readonly<Record<string, readonly ExternalAgentCommand[]>> = {
-  claude: MENUS,
-  codex: [COMPACT, builtin("model", "换模型和思考强度"), CLEAR, builtin("status", "看上下文、额度和当前设置")],
-  antigravity: MENUS,
+  claude: [
+    ...MENUS, builtin("goal", "定个目标，做到为止", "fill"), builtin("loop", "隔一段时间重复做一件事", "fill"),
+    builtin("simplify", "精简改过的代码", "fill"), builtin("security-review", "检查改动的安全问题", "fill"),
+    builtin("init", "给项目写 CLAUDE.md", "fill"), builtin("recap", "一句话说说做到哪了"),
+  ],
+  codex: [
+    COMPACT, builtin("model", "换模型和思考强度"), CLEAR, builtin("status", "看上下文、额度和当前设置"),
+    builtin("review", "审查改动"), builtin("init", "给项目写 AGENTS.md", "fill"),
+  ],
+  antigravity: [
+    ...MENUS, builtin("plan", "先想好方案再动手", "fill"), builtin("goal", "定个目标，做到为止", "fill"),
+    builtin("grill-me", "反复提问，把方案问清楚", "fill"), builtin("browser", "用浏览器办事", "fill"),
+    builtin("schedule", "定时或重复做一件事", "fill"), builtin("teamwork", "让几个 AI 一起做大项目", "fill"),
+    builtin("learn", "把刚学到的记成规则或技能", "fill"), builtin("boost", "多个 AI 合力解决难题", "fill"),
+  ],
 };
 
 const SENTENCES = new Intl.Segmenter("en", { granularity: "sentence" });
@@ -41,14 +53,24 @@ const WITH_PATH = `for d in "$HOME/.nvm/versions/node"/*/bin "$HOME/.local/bin" 
 /** Runs `$2...` with stdin held open, and ends at the line that holds `$1`: Codex stops when its stdin closes, answered or not. */
 const ASK = `${WITH_PATH}; mark=$1; shift; exec grep -m1 -F -- "$mark" < <({ cat; sleep ${ANSWER_SECONDS}; } | "$@" 2>/dev/null)`;
 
+/** The commands of Claude Code 2.1.358's terminal that it does not report. */
+const CLAUDE_TERMINAL_ONLY = new Set((
+  "access add-dir artifacts autofix-pr background branch btw buddy bug cd changelog chrome copy design diff exit export feedback fork help hooks ide "
+  + "install-github-app install-slack-app keybindings letter login logout memory mobile permissions plan plugin powerup privacy-settings quit radio "
+  + "rate-limit-options remote-control remote-env resume rewind sandbox scroll-speed send-to-project ship skills slides snow status statusline steward "
+  + "stickers subtask tasks teleport terminal-setup theme tui upgrade voice web-setup whiteboard"
+).split(" "));
+
+interface Answer { commands: ExternalAgentCommand[]; /** Every name the program takes, when it told. */ names?: ReadonlySet<string> }
+
 const claudeAnswer = z.object({ response: z.object({ response: z.object({ commands: z.array(z.object({
-  name: z.string(), description: z.string().default(""), builtin: z.boolean().optional(),
+  name: z.string(), description: z.string().default(""), builtin: z.boolean().optional(), aliases: z.array(z.string()).default([]),
 })) }) }) });
 
 /** Claude Code ends a skill's description with where it came from. */
 const CLAUDE_SOURCE = / \((?:user|project|local|claude\.ai sync)\)$/;
 
-async function askClaude(exec: AgentCommandsExec, at: CommandTerminal): Promise<ExternalAgentCommand[]> {
+async function askClaude(exec: AgentCommandsExec, at: CommandTerminal): Promise<Answer> {
   const answer = await exec({
     argv: ["bash", "-c", ASK, "ask", '"control_response"', "claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
       "--verbose", "--no-session-persistence", "--settings", '{"disableAllHooks":true}', "--strict-mcp-config"],
@@ -57,13 +79,14 @@ async function askClaude(exec: AgentCommandsExec, at: CommandTerminal): Promise<
   });
   const { commands } = claudeAnswer.parse(JSON.parse(answer)).response.response;
   const own = new Set(commands.flatMap((command) => (command.builtin ? [`/${command.name}`] : [])));
-  return [
+  const listed = [
     ...BUILTIN.claude!.filter((command) => own.has(command.text)),
     ...commands.filter((command) => !command.builtin && !command.name.startsWith("__")).map(({ name, description }) => {
       const plugin = `(${name.split(":")[0]}) `;
       return skillCommand(`/${name}`, (description.startsWith(plugin) ? description.slice(plugin.length) : description).replace(CLAUDE_SOURCE, ""));
     }),
   ];
+  return { commands: listed, names: new Set(commands.flatMap((command) => [command.name, ...command.aliases])) };
 }
 
 const codexAnswer = z.object({ result: z.object({ data: z.array(z.object({ skills: z.array(z.object({
@@ -130,35 +153,48 @@ function frontMatter(text: string): unknown {
   try { return head === undefined ? undefined : parseYaml(head); } catch { return undefined; }
 }
 
-function ask(exec: AgentCommandsExec, at: CommandTerminal): Promise<ExternalAgentCommand[]> | undefined {
+async function ask(exec: AgentCommandsExec, at: CommandTerminal): Promise<Answer | undefined> {
   if (at.windows) return undefined;
-  if (at.program === "codex") return askCodex(exec, at);
-  return at.program === "claude" ? askClaude(exec, at) : readAgy(exec, at);
+  if (at.program === "claude") return askClaude(exec, at);
+  return { commands: await (at.program === "codex" ? askCodex(exec, at) : readAgy(exec, at)) };
 }
 
 /** Answers are kept per machine, program and folder, and one program is asked at a time: Claude takes 300 MB to start. */
 export function createAgentCommands(exec: AgentCommandsExec, now: () => number = Date.now) {
-  const kept = new Map<string, { until: number; commands: Promise<ExternalAgentCommand[]> }>();
+  const kept = new Map<string, { until: number; answer: Promise<Answer> }>();
   let last: Promise<unknown> = Promise.resolve();
+  const keyOf = (at: CommandTerminal) => JSON.stringify([at.on, at.program, at.cwd]);
 
-  return (at: CommandTerminal): Promise<readonly ExternalAgentCommand[]> => {
+  const read = (at: CommandTerminal): Promise<Answer> => {
     const table = BUILTIN[at.program];
-    if (!table) return Promise.resolve([]);
-    const key = JSON.stringify([at.on, at.program, at.cwd]);
-    const hit = kept.get(key);
-    if (hit && hit.until > now()) return hit.commands;
-    const entry = { until: Infinity, commands: last.then(async () => {
+    if (!table) return Promise.resolve({ commands: [] });
+    const hit = kept.get(keyOf(at));
+    if (hit && hit.until > now()) return hit.answer;
+    const entry = { until: Infinity, answer: last.then(async (): Promise<Answer> => {
       try {
         const answered = await ask(exec, at);
         entry.until = now() + KEPT_MS;
-        return answered ?? [...table];
+        return answered ?? { commands: [...table] };
       } catch {
         entry.until = now() + KEPT_UNANSWERED_MS;
-        return [...table];
+        return { commands: [...table] };
       }
     }) };
-    kept.set(key, entry);
-    last = entry.commands;
-    return entry.commands;
+    kept.set(keyOf(at), entry);
+    last = entry.answer;
+    return entry.answer;
+  };
+
+  return {
+    list: async (at: CommandTerminal): Promise<readonly ExternalAgentCommand[]> => (await read(at)).commands,
+    /** Whether the program is sure not to have the command `text` starts with. Only Claude Code tells all it has. */
+    async lacks(at: CommandTerminal, text: string): Promise<boolean> {
+      const name = /^\/([\w:.-]+)(?=\s|$)/.exec(text)?.[1];
+      if (at.program !== "claude" || !name || name.startsWith("mcp__") || CLAUDE_TERMINAL_ONLY.has(name)) return false;
+      const missing = async () => { const { names } = await read(at); return Boolean(names && !names.has(name)); };
+      if (!await missing()) return false;
+      kept.delete(keyOf(at));
+      return missing();
+    },
   };
 }

@@ -125,6 +125,23 @@ describe("Claude and Codex JSONL parsers", () => {
       .toEqual(["/compact keep <notes>\nonly", partial, command]);
   });
 
+  it("shows a command Claude Code runs itself as the person's, and what it printed as the reply", () => {
+    const local = (content: string) => ({ type: "system", subtype: "local_command", content, level: "info", isMeta: false });
+    const named = (name: string, args = "") => local(`<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args>${args}</command-args>`);
+    const { steps, model } = parseClaudeTranscriptJsonl([
+      named("context"), local("<local-command-stdout> \u001b[1mContext usage\u001b[22m\n\u001b[38;2;1;1;1m⛁ \u001b[39m  Haiku 5.5</local-command-stdout>"),
+      named("model", "haiku"), local("<local-command-stdout>Set model to `Haiku 5.5`</local-command-stdout>"),
+      named("effort"), local("<local-command-stdout></local-command-stdout>"),
+      { type: "system", subtype: "turn_duration", content: "x" },
+    ].map((row) => JSON.stringify(row)).join("\n"));
+    expect(steps.map((step) => [step.role, step.content])).toEqual([
+      ["user", "/context"], ["assistant", "```\n Context usage\n⛁   Haiku 5.5\n```"],
+      ["user", "/model haiku"], ["assistant", "Set model to `Haiku 5.5`"],
+      ["user", "/effort"],
+    ]);
+    expect(model).toBe("Haiku 5.5");
+  });
+
   it("shows what the person sends while Claude works, and neither task notices nor harness rows as theirs", () => {
     const queued = (attachment: object) => ({ type: "attachment", timestamp: "2026-12-26T01:00:00Z", attachment: { type: "queued_command", commandMode: "prompt", ...attachment } });
     const rows = [
@@ -161,6 +178,35 @@ describe("Claude and Codex JSONL parsers", () => {
       { type: "user", promptSource: "typed", message: { content: "thanks" } },
     ].map(row => JSON.stringify(row)).join("\n"));
     expect(steps.map(step => [step.content, step.origin])).toEqual([["keep an eye on the build", "program"], ["thanks", undefined]]);
+  });
+
+  it("shows what a command Claude Code records as a message printed, and a command it does not know", () => {
+    const own = (content: string) => ({ type: "user", rowSource: "local", message: { role: "user", content } });
+    const raw = [
+      own("<command-name>/effort</command-name>\n<command-message>effort</command-message>\n<command-args></command-args>"),
+      own("<local-command-stdout>Cancelled</local-command-stdout>"),
+      own("<local-command-stdout></local-command-stdout>"),
+      { type: "system", subtype: "informational", level: "warning", content: "Unknown command: /nosuch" },
+      { type: "system", subtype: "informational", content: "Something else" },
+    ].map((row) => `${JSON.stringify(row)}\n`).join("");
+    expect(parseClaudeTranscriptJsonl(raw).steps.map(({ role, content }) => [role, content])).toEqual([
+      ["user", "/effort"], ["assistant", "Cancelled"], ["assistant", "Unknown command: /nosuch"],
+    ]);
+  });
+
+  it("leaves out what Codex adds to a conversation in the person's name", () => {
+    const message = (text: string, ...content_item_kinds: string[]) => ({ type: "response_item", payload: {
+      type: "message", role: "user", content: [{ type: "input_text", text }],
+      ...(content_item_kinds.length ? { internal_chat_message_metadata_passthrough: { content_item_kinds } } : {}),
+    } });
+    const raw = [
+      message("# AGENTS.md instructions for /repo", "agents_md.instructions", "environments.environment_context"),
+      message("$tdd fix it", "user.text"),
+      message("<skill>\n<name>tdd</name>\nbody</skill>", "skills.selected_skill_instructions"),
+      message("from an older Codex"),
+      message("unsorted", "unknown"),
+    ].map((row) => `${JSON.stringify(row)}\n`).join("");
+    expect(parseCodexRolloutJsonl(raw).steps.map((step) => step.content)).toEqual(["$tdd fix it", "from an older Codex", "unsorted"]);
   });
 
   it("marks what Codex says before its turn is over", () => {
@@ -462,7 +508,7 @@ describe("createClaudeCodexSessionsAdapter", () => {
     const compacted = await read();
     expect(compacted?.sessionId).toBe(sessionId);
     expect(compacted?.steps.map(step => [step.role, step.content])).toEqual([
-      ["assistant", "previous"], ["user", "/compact"], ["user", "设置监控"],
+      ["assistant", "previous"], ["user", "/compact"], ["assistant", "Compacted"], ["user", "设置监控"],
     ]);
     append({ type: "assistant", message: { content: "monitoring" } });
     expect((await read())?.steps).toEqual([...compacted!.steps, expect.objectContaining({ role: "assistant", content: "monitoring" })]);

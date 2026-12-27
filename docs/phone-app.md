@@ -42,6 +42,8 @@ Query parameters only the phone sends: `GET /api/bots?soul=0` drops each bot's `
 - `text` is sent through `/api/external-agents/:id/send` as it stands: `/name`, or `$name` for a Codex skill. A skill's name can hold colons, and an Antigravity one can be long (`/config:..:..:..:.claude:plugins:marketplaces:ponytail:skills:ponytail`).
 - `about` is one line of at most 160 characters: ours in Chinese for `builtin`, the first sentence of the skill's own description, in its own language, for `skill`.
 - `tap`: `send` goes at once, `fill` goes in the box with a space after it, `confirm` is asked about first.
+- `/send` with a command the program does not have, or one Codex refuses while it works, answers 409 with a Chinese `error` to show, and nothing is left in the terminal's box. A panel such as `/usage`, left open over that box, is closed before a message is typed.
+- `/send` takes `now` while the program works. `"new"` sends the text and has it read at once; `"waiting"` does it for one sent before, with the same text. Claude Code moves a running command to the background for it, Codex is interrupted, and Antigravity ends the step it is on first.
 - 404 for anything but a live terminal (`canKeys`). A plain shell, or a program without a list, gives an empty `commands`.
 - The first answer takes about a second, 5 at most, longer while another terminal's program is being asked; the computer keeps it for five minutes. When the program does not answer only the `builtin` ones come, and it is asked again after half a minute; a program running on Windows itself, not in WSL, always gives only those.
 

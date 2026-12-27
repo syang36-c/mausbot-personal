@@ -44,6 +44,9 @@ export interface HerdrHelloResult {
   generation: number; version: string; core: { id: string; name: string }; framed: boolean; methods: string[]; features: string[];
 }
 export interface HerdrScreenResult { text: string; complete: boolean; how: string; why?: string | null }
+/** herdr-core holds a message back while a person has a draft in the terminal, 60 s at most, and then delivers it. */
+const SEND_HELD_MS = 60_000;
+
 export interface HerdrSendOptions { text: string; force?: boolean; ifStatus?: "idle" | "working"; wait?: boolean; timeoutSec?: number }
 export interface HerdrListOptions { includeFinished?: boolean; includeShells?: boolean }
 /** `closingId`: a terminal that is about to be closed on purpose; it may outlive the attempt.
@@ -705,7 +708,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
         terminal, text: options.text, force: Boolean(options.force), wait: Boolean(options.wait),
         ...(options.ifStatus ? { if: options.ifStatus } : {}), ...(options.timeoutSec !== undefined ? { timeout: options.timeoutSec } : {}),
       };
-      const rpcTimeout = options.wait ? Math.max(callTimeoutMs, ((options.timeoutSec ?? 180) + 5) * 1000) : callTimeoutMs;
+      const rpcTimeout = options.wait ? Math.max(callTimeoutMs, ((options.timeoutSec ?? 180) + 5) * 1000) : callTimeoutMs + SEND_HELD_MS;
       const res = await rpcCall<{ turn: number; started?: boolean | null; status?: string | null }>("terminal.send", params, rpcTimeout);
       return { ok: true, turn: res.turn, started: res.started ?? null, status: res.status ?? null };
     },

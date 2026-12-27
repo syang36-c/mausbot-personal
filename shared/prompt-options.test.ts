@@ -194,6 +194,10 @@ describe("extractOpenMenu", () => {
     )).toEqual([["Gemini Neon       (current)", "Enter"], ["Gemini Carbon", "Down Enter"]]);
   });
 
+  it("reads no options above the line a panel starts under", () => {
+    expect(picks("> /model", "  ⎿  Exited /model command", "─".repeat(60), "Set Effort", "", "  ◂  ◉────○  ▸", "    low   high", "", "Keyboard: ←/→ Effort  enter Select  esc Go Back")).toEqual([]);
+  });
+
   it("reads no menu from a reply's list, or when the last lines name no Enter and Esc", () => {
     expect(picks("● Do this:", "  1. Press enter", "  2. Press esc", "", "❯ ", "  ~/repo (main)", "  ⏵⏵ auto mode on (shift+tab to cycle)")).toEqual([]);
     expect(picks("❯ 1. Yes", "  2. No", "", "  esc to close")).toEqual([]);

@@ -23,7 +23,7 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import { externalAgentMachineName, isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSpawnResult } from "../../shared/external-agents";
+import { externalAgentMachineName, isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest, type ExternalAgentSpawnResult } from "../../shared/external-agents";
 import { collectHerdrLeafPanes, findHerdrPane, herdrSpaceTerminals, herdrAgentsOutsideTabs, placeHerdrAgentPane, removeHerdrPane, splitHerdrPane, updateHerdrSplitRatio, type CoordinatorEngine, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrPaneSide, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
 /** The tab a space shows: the one holding the chosen agent, none for a chosen terminal kept out of every tab (minimized,
@@ -735,35 +735,33 @@ export function ExternalAgentCenterView({
   /** Posts a send, keys or stop. A failure shows in the agent's conversation view; a failed send also rejects, so the composer keeps the draft. */
   const runAgentAction = useCallback(
     async (targetAgentId: string, action: "send" | "keys" | "interrupt", body: unknown) => {
-      setBusyActionAgentId(targetAgentId);
+      const look = (ms: number) => setTimeout(() => void fetchAgentDetail(targetAgentId), ms);
+      // herdr-core answers a send up to 5 s later, when no turn starts.
+      const looks = action === "send" ? [look(800), look(2_500)] : (setBusyActionAgentId(targetAgentId), []);
       setActionError(null);
       try {
         await api(`/api/external-agents/${encodeURIComponent(targetAgentId)}/${action}`, { method: "POST", body: JSON.stringify(body) });
       } catch (err) {
+        looks.forEach(clearTimeout);
         setActionError({ agentId: targetAgentId, message: errorText(err) });
         if (action === "send") throw err;
         return;
       } finally {
-        setBusyActionAgentId(null);
+        if (action !== "send") setBusyActionAgentId(null);
       }
+      if (action === "keys") look(400);
       await fetchAgentDetail(targetAgentId);
       await refresh();
     },
     [fetchAgentDetail, refresh],
   );
   const handleSendMessage = useCallback(
-    (targetAgentId: string, text: string, options?: { force?: boolean }) =>
-      runAgentAction(targetAgentId, "send", { text, ...(options?.force ? { force: true } : {}) }),
+    (targetAgentId: string, text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now">) =>
+      runAgentAction(targetAgentId, "send", { text, ...options }),
     [runAgentAction],
   );
-  const handleSendKeys = useCallback(
-    (targetAgentId: string, keys: string[]) => runAgentAction(targetAgentId, "keys", { keys }),
-    [runAgentAction],
-  );
-  const handleInterrupt = useCallback(
-    (targetAgentId: string) => runAgentAction(targetAgentId, "interrupt", {}),
-    [runAgentAction],
-  );
+  const handleSendKeys = useCallback((targetAgentId: string, keys: string[]) => runAgentAction(targetAgentId, "keys", { keys }), [runAgentAction]);
+  const handleInterrupt = useCallback((targetAgentId: string) => runAgentAction(targetAgentId, "interrupt", {}), [runAgentAction]);
   const handleAdopt = useCallback(async () => {
     const target = activeAgent;
     if (!target || adopting) return;
@@ -1097,7 +1095,7 @@ export function ExternalAgentCenterView({
             agent={activeAgent} steps={agentDetail?.steps ?? []} screenText={agentDetail?.screenText}
             reading={conversationReading(agentDetail, failedReads.has(activeAgent.id))}
             error={actionError?.agentId === activeAgent.id ? actionError.message : null}
-            busyAction={busyActionAgentId === activeAgent.id ? "send" : null} bubbleColor={chiefBot?.color}
+            busy={busyActionAgentId === activeAgent.id} bubbleColor={chiefBot?.color}
             onSendMessage={(text, opts) => handleSendMessage(activeAgent.id, text, opts)}
             onSendKeys={(keys) => handleSendKeys(activeAgent.id, keys)}
             onInterrupt={() => handleInterrupt(activeAgent.id)}
