@@ -39,8 +39,10 @@ import { stepSpeaker, type ExternalAgentDetail, type ExternalAgentRecord, type E
 import { plainPreviewText } from "../../../shared/plain-preview";
 import { extractBlockedPrompt, type ExternalAgentPromptOption } from "../../../shared/prompt-options";
 import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
+import { foldAutoTurns } from "./auto-turns";
 import { buildRawFileUrl } from "./HerdrRichPreview";
 import { openFileReferenceMenu, openFileReferenceOnClick, useWorkspaceFileContext } from "./UniversalFilePreview";
+import { repliesOnScreen, useTranscriptPlace } from "./use-transcript-place";
 
 const USER_COLLAPSE_CHARS = 600;
 const USER_COLLAPSE_LINES = 8;
@@ -154,11 +156,12 @@ export function mergeToolCallAndResultDetail(
 
 export type UnifiedTranscriptBlock =
   | { kind: "user"; index: number; text: string; timestamp?: string; images?: string[]; imagePaths?: string[]; unread?: boolean }
-  | { kind: "assistant"; index: number; text: string; timestamp?: string }
+  /** `closing`: its turn was over once it was said. */
+  | { kind: "assistant"; index: number; text: string; timestamp?: string; closing?: boolean }
   /** `from` is the sending terminal's `hc` address and name, or what sent it when that was no terminal. */
   | { kind: "letter"; index: number; from: string; text: string; timestamp?: string }
-  /** Turns in a row that something other than the person started, by `count` messages. */
-  | { kind: "auto_run"; index: number; count: number; blocks: UnifiedTranscriptBlock[] }
+  /** Turns in a row that something other than the person started, by `count` messages; `earlier` of them had words for the person, since followed by newer ones. */
+  | { kind: "auto_run"; index: number; count: number; earlier: number; blocks: UnifiedTranscriptBlock[] }
   | { kind: "activity_group"; startIndex: number; totalCount: number; toolsLabel: string; steps: ActivityItem[] };
 
 interface ActivityItem { index: number; label: string; detail: string; filePath?: string; images?: string[] }
@@ -176,7 +179,8 @@ function fileDetail({ filePath, startLine, endLine }: ExternalAgentToolCall): st
   return name && startLine ? `${name} · L${startLine}${endLine ? `-${endLine}` : "+"}` : name;
 }
 
-export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]): UnifiedTranscriptBlock[] {
+/** `onScreen`: the steps whose replies the person has in view, which stay in full. */
+export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[], onScreen: ReadonlySet<number> = new Set()): UnifiedTranscriptBlock[] {
   const top: UnifiedTranscriptBlock[] = [];
   const groups: Extract<UnifiedTranscriptBlock, { kind: "activity_group" }>[] = [];
   /** Where the current turn's blocks go: `top`, or the run it belongs to. */
@@ -185,10 +189,8 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
   let pendingToolQueue: PendingToolEntry[] = [];
 
   const startAutoTurn = (index: number) => {
-    const prev = top.at(-1);
-    const run = prev?.kind === "auto_run" ? prev : { kind: "auto_run" as const, index, count: 0, blocks: [] };
-    if (run !== prev) top.push(run);
-    blocks = run.blocks;
+    blocks = [];
+    top.push({ kind: "auto_run", index, count: 0, earlier: 0, blocks });
   };
 
   const ensureActivityGroup = (index: number) => {
@@ -288,7 +290,7 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
     if (step.role !== "system") turnOpen = step.role === "tool" || hasToolCalls || !step.content || Boolean(step.interim);
     if (step.role === "assistant" && !isPureToolCall) {
       pendingToolQueue = [];
-      if (rawText) blocks.push({ kind: "assistant", index: step.index, text: rawText, timestamp: step.timestamp });
+      if (rawText) blocks.push({ kind: "assistant", index: step.index, text: rawText, timestamp: step.timestamp, ...(turnOpen ? {} : { closing: true }) });
       if (hasToolCalls) enqueueStepToolCalls(step, toolPrefixMatch?.[1]);
       continue;
     }
@@ -342,7 +344,7 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
   }
   const shown = (list: UnifiedTranscriptBlock[]) => list.filter((b) => b.kind !== "activity_group" || b.steps.length > 0);
   for (const block of top) if (block.kind === "auto_run") block.blocks = shown(block.blocks);
-  return shown(top);
+  return foldAutoTurns(shown(top), onScreen);
 }
 
 function formatStepClock(timestamp: string | undefined): string | null {
@@ -550,7 +552,7 @@ function LetterRow({ block, senderTitle }: {
 function AssistantMessageRow({ block }: { block: Extract<UnifiedTranscriptBlock, { kind: "assistant" }> }) {
   const clock = formatStepClock(block.timestamp);
   return (
-    <div {...{ [MESSAGE_ROW]: "" }} data-look="message-bot" className="group flex w-full flex-col items-start">
+    <div {...{ [MESSAGE_ROW]: "" }} data-look="message-bot" data-step={block.index} className="group flex w-full flex-col items-start">
       <div data-chat-bubble="simple" data-look="bot-bubble" className={cn("w-full max-w-(--chat-prose-max) text-ink", SIMPLE_BUBBLE_TEXT)}>
         <ChatMarkdown text={block.text} />
       </div>
@@ -562,15 +564,16 @@ function AssistantMessageRow({ block }: { block: Extract<UnifiedTranscriptBlock,
   );
 }
 
-/** The turns the person did not start, on one line with the start of the last reply. */
+/** The turns the person did not start, on one line; while they go on, with what was said last. */
 function AutoRunRow({ block, state, defaultOpen, children }: {
-  block: Extract<UnifiedTranscriptBlock, { kind: "auto_run" }>; state: "done" | "newest" | "live" | "waiting"; defaultOpen: boolean; children: ReactNode;
+  block: Extract<UnifiedTranscriptBlock, { kind: "auto_run" }>; state: "done" | "live" | "waiting"; defaultOpen: boolean; children: ReactNode;
 }) {
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? defaultOpen;
   const waiting = state === "waiting";
-  const reply = block.blocks.findLast((each) => each.kind === "assistant");
-  const clock = formatStepClock(reply?.timestamp);
+  const last = block.blocks.findLast((each) => each.kind === "assistant" || each.kind === "letter");
+  const said = state !== "done" && last?.kind === "assistant" ? last : undefined;
+  const clock = formatStepClock(last?.timestamp);
   return (
     <div data-auto-run={state} className="flex w-full max-w-(--chat-prose-max) flex-col">
       <button type="button" aria-expanded={open} onClick={() => setToggled(!open)}
@@ -586,9 +589,10 @@ function AutoRunRow({ block, state, defaultOpen, children }: {
             {(waiting || state === "live") && <StatusMark mark={waiting ? "needs" : "working"} label={waiting ? undefined : ""} />}
             {t(state === "live" ? "externalAgents.transcript.autoLive" : "externalAgents.transcript.autoDone", { count: block.count })}
           </span>
-          {reply && !open && (
-            <span dir="auto" className={cn("min-w-0 grow basis-64 [overflow-wrap:anywhere]", waiting ? "line-clamp-4 text-ink" : state === "newest" ? "line-clamp-2 text-ink-secondary" : "line-clamp-1 text-ink-tertiary")}>
-              {plainPreviewText(reply.text.slice(0, 600))}
+          {block.earlier > 0 && !open && <span className="tabular-nums text-ink-tertiary">{t("externalAgents.transcript.autoEarlier", { count: block.earlier })}</span>}
+          {said && !open && (
+            <span dir="auto" className={cn("min-w-0 grow basis-64 [overflow-wrap:anywhere]", waiting ? "line-clamp-4 text-ink" : "line-clamp-1 text-ink-tertiary")}>
+              {plainPreviewText(said.text.slice(0, 600))}
             </span>
           )}
         </span>
@@ -646,13 +650,11 @@ function ConversationTranscript({
   const { text: draft, images, sent } = useTerminalComposer(agent.id);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
-  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const stickToBottomRef = useRef(true);
 
-  const recorded = useMemo(() => buildUnifiedTranscriptBlocks(steps), [steps]);
+  const recorded = useMemo(() => buildUnifiedTranscriptBlocks(steps, repliesOnScreen(scrollerRef.current)), [steps]);
   const unread = useMemo(() => unreadMessages(sent, steps), [sent, steps]);
   useEffect(() => {
     if (unread !== sent) updateTerminalComposer(agent.id, (now) => ({ sent: unreadMessages(now.sent, steps) }));
@@ -679,26 +681,19 @@ function ConversationTranscript({
   const brandName = agentBrandLabel(agent.program, agent.source);
   const canStop = Boolean(onInterrupt) && agent.canInterrupt && (agent.attention === "working" || agent.attention === "blocked");
 
+  const { stickToBottomRef, showJumpToLatest, setShowJumpToLatest, handleScroll } = useTranscriptPlace(scrollerRef, { agent, steps, blocks });
   const jumpToLatest = useCallback(() => {
     const el = scrollerRef.current;
     if (!el) return;
     stickToBottomRef.current = true;
     setShowJumpToLatest(false);
     el.scrollTo({ top: el.scrollHeight, behavior: reducedMotion() ? "auto" : "smooth" });
-  }, []);
+  }, [setShowJumpToLatest, stickToBottomRef]);
 
   useEffect(() => {
     const el = scrollerRef.current;
     if (el && stickToBottomRef.current) el.scrollTop = el.scrollHeight;
-  }, [blocks.length, images.length, agent.id, agent.attention]);
-
-  const handleScroll = () => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    stickToBottomRef.current = distance < 24;
-    setShowJumpToLatest(distance > 220);
-  };
+  }, [images.length, stickToBottomRef]);
 
   useLayoutEffect(() => {
     const el = textareaRef.current;
@@ -828,9 +823,9 @@ function ConversationTranscript({
     if (block.kind === "letter") return <LetterRow key={`l-${block.index}`} block={block} senderTitle={senderTitle} />;
     if (block.kind === "assistant") return <AssistantMessageRow key={`a-${block.index}`} block={block} />;
     if (block.kind === "auto_run") {
-      const state = !last ? "done" : agent.attention === "working" ? "live" : agent.attention === "blocked" ? "waiting" : "newest";
+      const state = !last ? "done" : agent.attention === "working" ? "live" : agent.attention === "blocked" ? "waiting" : "done";
       return (
-        <AutoRunRow key={`r-${block.index}`} block={block} state={state} defaultOpen={!personSpoke}>
+        <AutoRunRow key={`r-${block.index}`} block={block} state={state} defaultOpen={!personSpoke && !agent.coordinator}>
           {block.blocks.map((each, at) => blockRow(each, last && at === block.blocks.length - 1))}
         </AutoRunRow>
       );
@@ -911,7 +906,7 @@ function ConversationTranscript({
 
       {!hideComposer && (
         <div className="relative shrink-0 bg-app px-5 pt-2 pb-4 max-md:px-3">
-          {showJumpToLatest && <JumpToLatestButton onClick={jumpToLatest} className="-top-10 bottom-auto" />}
+          {showJumpToLatest && <JumpToLatestButton hasNewReply={showJumpToLatest === "reply"} onClick={jumpToLatest} className="-top-10 bottom-auto" />}
           <form onSubmit={handleFormSubmit} data-look="composer" data-advanced-composer={advanced && !phone ? "" : undefined} className={cn("mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-2 rounded-[18px] px-3.5 pt-3 pb-2.5", ELEVATED_COMPOSER, dropping && "ring-2 ring-focus")}>
             {images.length > 0 && (
               <div className="flex gap-2 overflow-x-auto pt-1.5 pe-1.5 *:shrink-0">

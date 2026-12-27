@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as mode from "@/lib/interface-mode";
 import { initialState, StoreContext, type AppState } from "@/state/store";
 import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
@@ -243,57 +243,148 @@ it("removes a picture, says when an upload fails, and gives pictures back when t
   expect(store.dispatch).toHaveBeenCalledWith({ type: "error", message: expect.stringContaining("image-fail") });
 });
 
-const heard = (index: number, content: string): ExternalAgentStep => ({ index, role: "assistant", summary: content, content });
+const heard = (index: number, content: string, extra: Partial<ExternalAgentStep> = {}): ExternalAgentStep => ({ index, role: "assistant", summary: content, content, ...extra });
+const letter = (index: number, content: string) => said(index, `<hc from="t2 fix">${content}</hc>`);
 const ASKED = [said(0, "到哪了？"), heard(1, "两个在做。")];
-const WORKED = [said(2, `<hc from="t2 fix">改好了</hc>`), heard(3, "**收下**，已合并。"), said(4, `<hc from="t3 look">看完了</hc>`), heard(5, "两件都做完了，等你说装不装。")];
+const QUIET = [letter(2, "改好了"), heard(3, "先核对。", { interim: true }), heard(4, "已处理。"), letter(5, "看完了"), heard(6, "已处理。")];
 const run = () => host.querySelector<HTMLButtonElement>("[data-auto-run] > button")!;
 
-it("keeps automatic turns on one line that carries the last reply, and opens them in full", () => {
-  show("auto-run", undefined, [...ASKED, ...WORKED]);
+it("keeps automatic turns on one line, shows what they end with for the person, and opens them in full", () => {
+  show("auto-run", undefined, [...ASKED, ...QUIET]);
   expect(run().getAttribute("aria-expanded")).toBe("false");
   expect(run().textContent).toContain("Messages handled: 2");
-  expect(run().textContent).toContain("两件都做完了，等你说装不装。");
-  expect(host.textContent).toContain("两个在做。");
-  expect(host.textContent).not.toContain("改好了");
+  for (const text of ["改好了", "先核对", "已处理"]) expect(host.textContent).not.toContain(text);
+  show("auto-run", undefined, [...ASKED, ...QUIET, letter(7, "装好了"), heard(8, "都做完了，现在装吗？")]);
+  expect(run().textContent).toContain("Messages handled: 3");
+  expect(host.textContent).toContain("都做完了，现在装吗？");
   act(() => run().click());
-  for (const text of ["改好了", "收下", "看完了", "两件都做完了"]) expect(host.textContent).toContain(text);
-  show("auto-run", undefined, [...ASKED, ...WORKED, said(6, "<hc>t4 build exited (exit 1).</hc>"), heard(7, "构建失败了。")]);
+  for (const text of ["改好了", "先核对", "看完了", "装好了"]) expect(host.textContent).toContain(text);
+  show("auto-run", undefined, [...ASKED, ...QUIET, letter(7, "装好了"), heard(8, "都做完了，现在装吗？"), letter(9, "又一封")]);
   expect(run().getAttribute("aria-expanded")).toBe("true");
-  expect(host.textContent).toContain("t4 build exited (exit 1).");
 });
 
-it("says an automatic turn is still going, and stands out when it waits for the person", () => {
-  show("auto-live", undefined, [...ASKED, ...WORKED], "working");
-  expect(run().textContent).toContain("Handling message 2");
+it("says how many earlier replies a line holds", () => {
+  const talked = Array.from({ length: 5 }, (_, at) => [letter(2 + at * 2, `信${at}`), heard(3 + at * 2, `答${at}`)]).flat();
+  show("auto-earlier", undefined, [...ASKED, ...talked]);
+  expect(run().textContent).toContain("Earlier replies inside: 2");
+  expect(host.textContent).not.toContain("答1");
+  for (const text of ["答2", "答3", "答4"]) expect(host.textContent).toContain(text);
+});
+
+it("says an automatic turn is still going and what it is at, and stands out when it waits for the person", () => {
+  const going = [...ASKED, letter(2, "改好了"), heard(3, "先核对。", { interim: true })];
+  show("auto-live", undefined, going, "working");
+  expect(run().textContent).toContain("Handling message 1");
+  expect(run().textContent).toContain("先核对。");
   expect(run().parentElement!.dataset.autoRun).toBe("live");
-  show("auto-live", undefined, [...ASKED, ...WORKED], "blocked");
+  show("auto-live", undefined, going, "blocked");
   expect(run().parentElement!.dataset.autoRun).toBe("waiting");
-  show("auto-live", undefined, [...ASKED, ...WORKED, said(6, "装吧")], "working");
+  show("auto-live", undefined, [...going, said(4, "装吧")], "working");
   expect(run().parentElement!.dataset.autoRun).toBe("done");
+  show("auto-live", undefined, [...ASKED, ...QUIET, letter(7, "又一封")], "blocked");
+  expect(run().textContent).not.toContain("已处理");
 });
 
 it("shows a conversation the person never spoke in, until they do", () => {
-  show("auto-only", undefined, WORKED);
+  show("auto-only", undefined, QUIET);
   expect(run().getAttribute("aria-expanded")).toBe("true");
-  show("auto-only", undefined, [...WORKED, said(6, "停一下")]);
+  show("auto-only", undefined, [...QUIET, said(7, "停一下")]);
   expect(run().getAttribute("aria-expanded")).toBe("false");
 });
 
-it("leaves the view where the person is reading when something new arrives", async () => {
-  const long = `<hc from="t2 fix">改好了</hc>`;
-  show("auto-read", undefined, ASKED);
-  const scroller = host.querySelector<HTMLElement>(".overflow-y-auto")!;
-  const size = { scrollHeight: 1000, clientHeight: 500 };
-  for (const key of ["scrollHeight", "clientHeight"] as const) Object.defineProperty(scroller, key, { get: () => size[key] });
-  const readAt = (top: number) => act(() => { scroller.scrollTop = top; scroller.dispatchEvent(new Event("scroll")); });
-  readAt(500);
-  show("auto-read", undefined, [...ASKED, said(2, long)]);
-  expect(scroller.scrollTop).toBe(1000);
-  readAt(440);
-  show("auto-read", undefined, [...ASKED, said(2, long), heard(3, "收下。"), said(4, "好")]);
-  expect(scroller.scrollTop).toBe(440);
-  readAt(500);
-  await act(async () => { run().click(); size.scrollHeight = 1600; await new Promise((resolve) => requestAnimationFrame(resolve)); });
-  show("auto-read", undefined, [...ASKED, said(2, long), heard(3, "收下。"), said(4, "好"), heard(5, "嗯。")]);
-  expect(scroller.scrollTop).toBe(500);
+/** A scroller 500 high whose rows happy-dom cannot lay out: `size` gives its height, `tops` where a reply starts in it. */
+const laidOut = (tops: Record<number, number> = {}) => {
+  const size = { scrollHeight: 1000 };
+  const isScroller = (el: Element) => el.classList.contains("overflow-y-auto") && el.tagName === "DIV";
+  const top = () => host.querySelector<HTMLElement>("div.overflow-y-auto")!.scrollTop;
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) { return isScroller(this) ? size.scrollHeight : 0; });
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) { return isScroller(this) ? 500 : 0; });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (isScroller(this)) return new DOMRect(0, 0, 400, 500);
+    const at = tops[Number((this as HTMLElement).dataset.step)];
+    return at === undefined ? new DOMRect() : new DOMRect(0, at - top(), 400, 100);
+  });
+  const readAt = (y: number) => act(() => { const el = host.querySelector("div.overflow-y-auto")!; el.scrollTop = y; el.dispatchEvent(new Event("scroll")); });
+  return { size, top, readAt };
+};
+const jump = () => host.querySelector<HTMLButtonElement>("button.-top-10");
+
+describe("where the view stays", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("follows an answer to the person, and leaves it in place once automatic turns follow", () => {
+    const { size, top, readAt } = laidOut({ 3: 1150 });
+    show("place", undefined, [said(0, "到哪了？")], "working");
+    readAt(500);
+    size.scrollHeight = 1100;
+    show("place", undefined, ASKED, "working");
+    expect(top()).toBe(1100);
+    readAt(600);
+    size.scrollHeight = 1140;
+    show("place", undefined, [...ASKED, letter(2, "改好了")], "working");
+    expect(top()).toBe(600);
+    expect(jump()?.textContent).toBe("");
+    size.scrollHeight = 1300;
+    show("place", undefined, [...ASKED, letter(2, "改好了"), heard(3, "装吗？")]);
+    expect(top()).toBe(600);
+    expect(jump()!.textContent).toBe("New reply");
+    act(() => jump()!.click());
+    readAt(800);
+    expect(jump()).toBeNull();
+  });
+
+  it("goes to the end when the person sends a message during automatic turns", async () => {
+    const { size, top, readAt } = laidOut();
+    show("place-send", undefined, [...ASKED, ...QUIET], "working");
+    readAt(100);
+    size.scrollHeight = 1400;
+    await send("装吧");
+    expect(top()).toBe(1400);
+  });
+
+  it("does not move a reader who scrolled away from an answer", () => {
+    const { size, top, readAt } = laidOut();
+    show("place-read", undefined, ASKED, "working");
+    readAt(440);
+    size.scrollHeight = 1600;
+    show("place-read", undefined, [...ASKED, heard(2, "还有一件。")], "working");
+    expect(top()).toBe(440);
+  });
+
+  it("keeps an earlier reply where it is read: in full on the page, or inside the line that was opened", () => {
+    const turns = (count: number) => [...ASKED, ...Array.from({ length: count }, (_, at) => [letter(2 + at * 2, `信${at}`), heard(3 + at * 2, `答${at}`)]).flat()];
+    const outside = (text: string) => [...host.querySelectorAll("[data-step]")].some((row) => row.textContent!.includes(text) && !row.closest("[data-auto-run]"));
+    laidOut({ 3: 300 });
+    show("place-old", undefined, turns(3));
+    show("place-old", undefined, turns(4));
+    expect(outside("答0")).toBe(true);
+    show("place-in-line", undefined, turns(5));
+    act(() => run().click());
+    show("place-in-line", undefined, turns(6));
+    expect(host.textContent).toContain("答0");
+    expect(outside("答0")).toBe(false);
+  });
+
+  it("opens at the last thing said to the person, from what it last showed and again from what is on file", () => {
+    const { size, top, readAt } = laidOut({ 1: 300, 8: 900 });
+    size.scrollHeight = 2000;
+    show("place-open");
+    readAt(5);
+    show("place-open", undefined, [...ASKED, ...QUIET], "working");
+    expect(top()).toBe(284);
+    const all = [...ASKED, ...QUIET, letter(7, "装好了"), heard(8, "现在装吗？"), letter(9, "又一封")];
+    show("place-open", undefined, all, "working");
+    expect(top()).toBe(884);
+    size.scrollHeight = 2500;
+    show("place-open", undefined, [...all, heard(10, "已处理。")]);
+    expect(top()).toBe(884);
+  });
+
+  it("opens at the end while the person's own message waits for its answer, and when the last reply is in view there", () => {
+    const { top } = laidOut({ 1: 900 });
+    show("place-end", undefined, ASKED);
+    expect(top()).toBe(1000);
+    show("place-asked", undefined, [...ASKED, said(2, "装吧")], "working");
+    expect(top()).toBe(1000);
+  });
 });

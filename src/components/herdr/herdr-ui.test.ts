@@ -182,9 +182,41 @@ describe("UnifiedTranscriptView", () => {
       "> 装吧", "< 在装。",
     )))).toEqual([
       "user:现在到哪了？", "activity_group", "assistant:两个在做。",
-      [4, "letter:改好了", "activity_group", "assistant:收下 t2。", "letter:Review finished", "assistant:审查过了。",
-        "letter:t3 build exited (exit 0).", "assistant:构建好了。", "letter:继续跟进", "assistant:都做完了。"],
+      [2, "letter:改好了", "activity_group", "assistant:收下 t2。", "letter:Review finished"], "assistant:审查过了。",
+      [1, "letter:t3 build exited (exit 0)."], "assistant:构建好了。",
+      [1, "letter:继续跟进"], "assistant:都做完了。",
       "user:装吧", "assistant:在装。",
+    ]);
+  });
+
+  it("shows what an automatic turn ends with, and folds one that ends with nothing to say, or with words said on the way", () => {
+    const letter = (text: string) => `> <hc from="t2 fix">${text}</hc>`;
+    expect(shape(buildUnifiedTranscriptBlocks(talk(
+      "> 到哪了？", "< 在做。",
+      letter("一"), "< 我先核对。", CALL, RESULT, "< 已处理",
+      letter("二"), { role: "assistant", content: "再看一眼。", interim: true }, CALL, RESULT, "< **已处理。**",
+      letter("三"), CALL, RESULT, "< t2 的问题已处理，要现在装吗？",
+      letter("四"), { role: "assistant", content: "先读屏幕。", interim: true },
+    )))).toEqual([
+      "user:到哪了？", "assistant:在做。",
+      [3, "letter:一", "assistant:我先核对。", "activity_group", "assistant:已处理",
+        "letter:二", "assistant:再看一眼。", "activity_group", "assistant:**已处理。**", "letter:三", "activity_group"],
+      "assistant:t2 的问题已处理，要现在装吗？",
+      [1, "letter:四", "assistant:先读屏幕。"],
+    ]);
+  });
+
+  it("keeps the last three replies since the person spoke in full, and any older one that is on screen", () => {
+    const turns = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => [`> <hc from="t2 fix">信${from + at}</hc>`, `< 答${from + at}`]).flat();
+    const steps = talk("> 开始", "< 好。", ...turns(1, 5), "> 继续", "< 好。", ...turns(6, 6));
+    expect(shape(buildUnifiedTranscriptBlocks(steps))).toEqual([
+      "user:开始", "assistant:好。", [3, "letter:信1", "assistant:答1", "letter:信2", "assistant:答2", "letter:信3"], "assistant:答3",
+      [1, "letter:信4"], "assistant:答4", [1, "letter:信5"], "assistant:答5",
+      "user:继续", "assistant:好。", [1, "letter:信6"], "assistant:答6",
+    ]);
+    expect(buildUnifiedTranscriptBlocks(steps)[2]).toMatchObject({ kind: "auto_run", earlier: 2 });
+    expect(shape(buildUnifiedTranscriptBlocks(steps, new Set([5]))).slice(0, 6)).toEqual([
+      "user:开始", "assistant:好。", [2, "letter:信1", "assistant:答1", "letter:信2"], "assistant:答2", [1, "letter:信3"], "assistant:答3",
     ]);
   });
 

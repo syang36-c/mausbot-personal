@@ -145,6 +145,15 @@ describe("Claude and Codex JSONL parsers", () => {
     expect(steps[0]).toMatchObject({ summary: "stop after this", timestamp: "2026-12-26T01:00:00Z" });
   });
 
+  it("marks what Claude says on the way to a tool, and not what it ends its turn with", () => {
+    const { steps } = parseClaudeTranscriptJsonl([
+      { type: "assistant", message: { stop_reason: "tool_use", content: [{ type: "text", text: "先看一眼。" }] } },
+      { type: "assistant", message: { stop_reason: "tool_use", content: [{ type: "tool_use", id: "x", name: "Bash", input: { command: "ls" } }] } },
+      { type: "assistant", message: { stop_reason: "end_turn", content: [{ type: "text", text: "看完了。" }] } },
+    ].map((row) => JSON.stringify(row)).join("\n"));
+    expect(steps.map((step) => [step.content, step.interim])).toEqual([["先看一眼。", true], [undefined, undefined], ["看完了。", undefined]]);
+  });
+
   it("marks what the program itself says to Claude, and leaves out its notes about pictures", () => {
     const { steps } = parseClaudeTranscriptJsonl([
       { type: "user", isMeta: true, message: { content: "[Image: original 2560x1720, displayed at 2000x1344.]" } },

@@ -269,7 +269,7 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
     if (subagentEvent) subagentEvents.push(subagentEvent);
     if (!cwd && typeof entry.cwd === "string" && entry.cwd) cwd = entry.cwd;
     if (entry.subtype === "compact_boundary") contextUsed = undefined;
-    const answer = entry.type === "assistant" && entry.isSidechain !== true ? entry.message as { model?: unknown; usage?: Record<string, unknown> } | undefined : undefined;
+    const answer = entry.type === "assistant" && entry.isSidechain !== true ? entry.message as { model?: unknown; stop_reason?: unknown; usage?: Record<string, unknown> } | undefined : undefined;
     if (typeof answer?.model === "string" && answer.model !== "<synthetic>") {
       model = shortModelName(answer.model);
       contextUsed = contextOf(answer.usage);
@@ -331,7 +331,7 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
     const summary = toolName && !content ? `Tool call: ${toolName}` : summarizeLine(content ?? thinking, "");
     steps.push({
       index: stepIndex++, role: type, summary, content, thinking, toolName,
-      ...(toolCalls.length ? { toolCalls } : {}), ...(images.length ? { images } : {}), timestamp,
+      ...(toolCalls.length ? { toolCalls } : {}), ...(images.length ? { images } : {}), timestamp, ...(content && answer?.stop_reason === "tool_use" ? { interim: true } : {}),
     });
   }
   return {

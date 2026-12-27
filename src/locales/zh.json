@@ -12823,6 +12823,7 @@
   "externalAgents.noScreen": "暂无终端画面输出。",
   "externalAgents.noSteps": "该会话暂无结构化步骤记录。",
   "externalAgents.transcript.autoDone": "自动处理了 {count} 条消息",
+  "externalAgents.transcript.autoEarlier": "内有较早的回复 {count} 条",
   "externalAgents.transcript.autoLive": "正在处理第 {count} 条消息",
   "externalAgents.transcript.loading": "正在读取对话…",
   "externalAgents.transcript.unreadable": "没能读到最新内容，正在重试。",

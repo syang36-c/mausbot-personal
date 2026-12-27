@@ -14787,6 +14787,7 @@
   "voice.liveCall.readAloud": "Gemini 即時通話會用上方的朗讀音色逐字讀出回覆。",
   "devices.reach.relayConnecting": "連上 {app} 後即可隨處連線。",
   "externalAgents.transcript.autoDone": "自動處理了 {count} 則訊息",
+  "externalAgents.transcript.autoEarlier": "內有較早的回覆 {count} 則",
   "externalAgents.transcript.autoLive": "正在處理第 {count} 則訊息",
   "externalAgents.transcript.loading": "正在讀取對話…",
   "externalAgents.transcript.unreadable": "沒能讀到最新內容，正在重試。",

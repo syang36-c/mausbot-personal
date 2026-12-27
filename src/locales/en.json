@@ -13902,6 +13902,7 @@
   "externalAgents.noScreen": "No terminal output yet.",
   "externalAgents.noSteps": "No structured steps recorded for this session yet.",
   "externalAgents.transcript.autoDone": "Messages handled: {count}",
+  "externalAgents.transcript.autoEarlier": "Earlier replies inside: {count}",
   "externalAgents.transcript.autoLive": "Handling message {count}",
   "externalAgents.transcript.loading": "Loading the conversation…",
   "externalAgents.transcript.unreadable": "Couldn't read the latest messages. Trying again.",
