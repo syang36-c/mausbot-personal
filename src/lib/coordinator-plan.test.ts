@@ -32,3 +32,18 @@ it("never takes a task without one of the five states for installed", () => {
 it("finds nothing to show in an empty or foreign file", () => {
   expect(parseCoordinatorPlan("just text\n")).toEqual({ goal: "", tasks: [], decisions: [] });
 });
+
+it("reads what a question says below its line, and its choices", () => {
+  expect(parseCoordinatorPlan([
+    "- [等你定] 三处要不要改？ · 推荐都改", "  评审提了三处：按钮太小、", "  颜色太浅、缺一张图。", "", "  - 都改（推荐）", "  - 只改按钮", "  - 只改按钮",
+    "- [正在做] 迁移镜像 · t3cd", "  - 已拷 2 TB", "  - [排队] 更新连接器", "\t等迁移做完", "## 决定", "- 旧镜像先留着", "  没有别的理由",
+  ].join("\n"))).toEqual({
+    goal: "",
+    tasks: [
+      { name: "三处要不要改？", state: "decide", note: "推荐都改", details: "评审提了三处：按钮太小、\n颜色太浅、缺一张图。", options: ["都改（推荐）", "只改按钮"] },
+      { name: "迁移镜像", state: "doing", terminal: "t3cd", details: "已拷 2 TB" },
+      { name: "更新连接器", state: "queued", details: "等迁移做完" },
+    ],
+    decisions: ["旧镜像先留着"],
+  });
+});

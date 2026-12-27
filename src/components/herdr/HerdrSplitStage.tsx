@@ -350,7 +350,7 @@ function LeafPaneView({
       )}
     >
       {agent?.coordinator ? (
-        <CoordinatorPage agent={agent} space={space} drag={drag} controls={controls}>{transcript}</CoordinatorPage>
+        <CoordinatorPage agent={agent} space={space} steps={detail?.steps ?? []} drag={drag} controls={controls} onSendMessage={onSendMessage}>{transcript}</CoordinatorPage>
       ) : (
         <>
           <div {...drag} className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5 select-none">

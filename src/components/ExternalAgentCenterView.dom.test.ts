@@ -389,7 +389,12 @@ async function openOverview(list: string, started: Partial<ExternalAgentRecord>[
   const controlled = (button: Element) => document.getElementById(button.getAttribute("aria-controls")!)!;
   const fold = (name: string) => [...panel.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((b) => b.textContent!.startsWith(name));
   const row = (name: string) => [...panel.querySelectorAll("li")].find((li) => li.textContent!.includes(name))!;
-  return { panel, strip, controlled, fold, row };
+  const rewrite = async (next: string) => {
+    list = next;
+    agents = agents.map((agent) => agent.id === "left" ? { ...agent, updatedAt: `${agent.updatedAt}+` } : agent);
+    await render("left");
+  };
+  return { panel, strip, controlled, fold, row, rewrite };
 }
 const words = (row: Element) => ['[dir="auto"]', "[data-task-note]"].map((part) => row.querySelector(part)?.textContent).filter(Boolean).join(" | ");
 const groups = (panel: Element) => Object.fromEntries([...panel.querySelectorAll("section")].map((group) => [group.querySelector("h3")!.textContent, [...group.querySelectorAll("li")].map(words)]));
@@ -441,18 +446,26 @@ it("goes to a worker's terminal from anywhere on its row, and shows every word w
   act(() => { agentRevealed(); clearWorkspaceSelection(); });
 });
 
-it("names each worker's AI on its row, and quotes what it last said, or nothing", async () => {
+it("names each worker's AI on its row, and quotes what each last said only once asked to, from then on", async () => {
   const { panel, row } = await openOverview("- [正在做] Build · t1\n- [正在做] Review · t2\n- [正在做] Look · t3\n- [正在做] Deploy · t4\n- [排队] Later", [
     { id: "t1", program: "claude", attention: "working", said: "Found the cause, fixing it" }, { id: "t2", program: "codex", attention: "done", turn: 1, said: "Two defects left" },
     { id: "t3", program: "antigravity", attention: "blocked", said: "Which one do you want?" }, { id: "t4", program: "claude", attention: "working", statusMessage: "Running make" },
   ]);
   const ai = (name: string) => row(name).querySelector('svg[role="img"]')?.getAttribute("aria-label") ?? null;
   expect(["Build", "Review", "Look", "Deploy", "Later"].map(ai)).toEqual(["Claude Code", "Codex", "Antigravity", "Claude Code", null]);
-  const said = (name: string) => row(name).querySelector("[data-worker-said]")?.textContent ?? null;
-  expect(["Build", "Review", "Look", "Deploy", "Later"].map(said)).toEqual(["Found the cause, fixing it", "Two defects left", "Which one do you want?", null, null]);
+  const said = () => ["Build", "Review", "Look", "Deploy", "Later"].map((name) => row(name).querySelector("[data-worker-said]")?.textContent ?? null);
+  const toggle = () => host.querySelector<HTMLButtonElement>("[data-coordinator-page] aside h3 button")!;
+  expect(said()).toEqual([null, null, null, null, null]);
   expect(row("Review").textContent).toContain("Stopped");
   expect(row("Look").textContent).toContain("A worker is waiting for you");
   expect(panel.textContent).not.toMatch(/A worker is on it|Running make/);
+  expect([toggle().textContent, toggle().getAttribute("aria-expanded")]).toEqual(["Working 3", "false"]);
+  act(() => toggle().click());
+  expect(said()).toEqual(["Found the cause, fixing it", "Two defects left", "Which one do you want?", null, null]);
+  await reopen("left");
+  expect(toggle().getAttribute("aria-expanded")).toBe("true");
+  act(() => toggle().click());
+  expect(host.querySelector("[data-coordinator-page] aside [data-worker-said]")).toBeNull();
 });
 
 it("draws no focus ring in the overview after a click, until a key moves the focus", async () => {
@@ -463,6 +476,77 @@ it("draws no focus ring in the overview after a click, until a key moves the foc
   expect(panel.hasAttribute("data-pointer-used")).toBe(true);
   press("Tab");
   expect(panel.hasAttribute("data-pointer-used")).toBe(false);
+});
+
+const ASKED = "- [等你定] Fix all three? · I would\n  The review found three.\n  - All of them\n  - Only the button\n- [等你定] Which name?";
+const sends = () => api.mock.calls.filter(([path]) => String(path).endsWith("/send")).map(([path, init]) => [path, JSON.parse(init.body)]);
+const choice = (row: Element, label: string) => [...row.querySelectorAll<HTMLButtonElement>("[data-ask-choice]")].find((each) => each.textContent === label);
+const type = (field: HTMLTextAreaElement, text: string) => act(() => {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const enter = (field: HTMLTextAreaElement) => act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+
+it("answers a question on the list with one of its choices, once, as a message the conversation shows", async () => {
+  const { panel, strip, row } = await openOverview(ASKED);
+  expect(row("Fix all three?").textContent).toContain("The review found three.");
+  expect(choice(row("Which name?"), "All of them")).toBeUndefined();
+  agents = agents.map((agent) => agent.id === "left" ? { ...agent, attention: "working" } : agent);
+  await render("left");
+  const reads = api.getMockImplementation()!, receipt = Promise.withResolvers<null>();
+  api.mockImplementation(async (path: string) => path.endsWith("/send") ? receipt.promise : reads(path));
+  await act(async () => choice(row("Fix all three?"), "All of them")!.click());
+  expect(row("Fix all three?").textContent).toContain("Answered: All of them");
+  await act(async () => receipt.resolve(null));
+  expect(sends()).toEqual([["/api/external-agents/left/send", { text: "On “Fix all three?”: All of them", force: true }]]);
+  expect(row("Fix all three?").textContent).toContain("Answered: All of them");
+  expect(row("Fix all three?").querySelector("button, textarea")).toBeNull();
+  expect(host.textContent).toContain("On “Fix all three?”: All of them");
+  expect(strip.textContent).toBe("1 needs you");
+  expect(panel.querySelector("h3")!.textContent).toBe("Needs you 1");
+});
+
+it("sends an answer in the person's own words, and keeps them when it does not go", async () => {
+  const { row } = await openOverview(ASKED);
+  const reads = api.getMockImplementation()!;
+  api.mockImplementation(async (path: string) => { if (path.endsWith("/send")) throw new Error("offline"); return reads(path); });
+  const field = () => row("Which name?").querySelector("textarea")!;
+  type(field(), "Atlas");
+  await enter(field());
+  expect(sends()).toHaveLength(1);
+  expect(field().value).toBe("Atlas");
+  expect(row("Which name?").querySelector('[role="alert"]')!.textContent).toContain("send your answer");
+  api.mockImplementation(reads);
+  await enter(field());
+  expect(sends().at(-1)).toEqual(["/api/external-agents/left/send", { text: "On “Which name?”: Atlas" }]);
+  expect(row("Which name?").textContent).toContain("Answered: Atlas");
+  expect(row("Which name?").querySelector('[role="alert"]')).toBeNull();
+});
+
+it("holds an answer back while the coordinator itself waits on a prompt, and says so", async () => {
+  const { row } = await openOverview(ASKED);
+  agents = agents.map((agent) => agent.id === "left" ? { ...agent, attention: "blocked" } : agent);
+  await render("left");
+  await act(async () => choice(row("Fix all three?"), "All of them")!.click());
+  expect(sends()).toEqual([]);
+  expect(row("Fix all three?").querySelector('[role="alert"]')!.textContent).toContain("waiting on a prompt");
+  expect(choice(row("Fix all three?"), "All of them")!.disabled).toBe(false);
+});
+
+it("keeps the words and the cursor of an answer while the list is written again, and asks a changed question anew", async () => {
+  const { row, rewrite } = await openOverview(ASKED);
+  const field = row("Which name?").querySelector("textarea")!;
+  field.focus();
+  type(field, "Atl");
+  await rewrite("- [等你定] New one?\n- [正在做] Build\n- [等你定] Which name? · by noon");
+  expect([row("Which name?").querySelector("textarea"), field.value, document.activeElement]).toEqual([field, "Atl", field]);
+  await rewrite("- [正在做] Build");
+  expect([row("Which name?").querySelector("textarea"), field.value, document.activeElement]).toEqual([field, "Atl", field]);
+  expect(row("Which name?").textContent).toContain("no longer on the list");
+  await enter(field);
+  expect(sends()).toHaveLength(1);
+  await rewrite("- [等你定] Which name? · Atlas is taken");
+  expect(row("Which name?").querySelector("textarea")!.value).toBe("");
 });
 
 it("never ticks off a terminal the list does not name, and keeps one that waits for the person in sight", async () => {
