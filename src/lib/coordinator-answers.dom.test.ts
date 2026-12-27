@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from "vitest";
-import type { CoordinatorTask } from "./coordinator-plan";
+import type { OverviewRow } from "../../shared/coordinator-overview";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 const open = async () => {
@@ -14,24 +14,28 @@ const open = async () => {
   return { ...store, act, read: () => now };
 };
 
-it("remembers what was answered through a restart, until the question leaves the list or is asked anew", async () => {
-  const which: CoordinatorTask = { name: "Which?", state: "decide", options: ["A", "B"] }, name: CoordinatorTask = { name: "Name?", state: "decide" };
+it("remembers what was answered through a restart, until the question is no longer asked or the list is written again", async () => {
+  const which: OverviewRow = { key: "list:Which?", name: "Which?", state: "decide", asks: true, options: ["A", "B"] }, name: OverviewRow = { key: "list:Name?", name: "Name?", state: "decide", asks: true };
   const before = await open();
-  before.act(() => { before.updateCoordinatorAnswer("wsl/a", which, { sent: "A", to: "t1" }); before.updateCoordinatorAnswer("wsl/a", name, { draft: "Atl" }); });
+  before.act(() => { before.updateCoordinatorAnswer("wsl/a", which, { sent: "A", to: "t1", listAt: "03:14" }); before.updateCoordinatorAnswer("wsl/a", name, { draft: "Atl" }); });
   const after = await open();
   expect(after.read()).toMatchObject({ "Which?": { sent: "A" }, "Name?": { draft: "Atl" } });
-  after.act(() => after.settleCoordinatorAnswers("wsl/a", [which], "t1"));
+  after.act(() => after.settleCoordinatorAnswers("wsl/a", { rows: [which], writtenAt: "03:14" }, "t1"));
+  expect(Object.keys(after.read()), "a question that is gone keeps the words being written to it").toEqual(["Which?", "Name?"]);
+  after.act(() => after.settleCoordinatorAnswers("wsl/a", { rows: [{ ...which, state: "answered" }, name], writtenAt: "03:14" }, "t1"));
   expect(Object.keys(after.read())).toEqual(["Which?", "Name?"]);
-  after.act(() => after.settleCoordinatorAnswers("wsl/a", [{ ...which, options: ["B", "C"] }, name], "t1"));
-  expect(Object.keys(after.read())).toEqual(["Name?"]);
-  after.act(() => { after.updateCoordinatorAnswer("wsl/a", name, { draft: "" }); after.settleCoordinatorAnswers("wsl/a", [which], "t1"); });
+  after.act(() => after.settleCoordinatorAnswers("wsl/a", { rows: [which, name], writtenAt: "03:22" }, "t1"));
+  expect(Object.keys(after.read()), "the list was written again with the question still on it").toEqual(["Name?"]);
+  after.act(() => { after.updateCoordinatorAnswer("wsl/a", which, { sent: "B", to: "t1", listAt: "03:22" }); after.settleCoordinatorAnswers("wsl/a", { rows: [name], writtenAt: "03:22" }, "t1"); });
+  expect(Object.keys(after.read()), "the answer was heard: the question is gone").toEqual(["Name?"]);
+  after.act(() => { after.updateCoordinatorAnswer("wsl/a", name, { draft: "" }); after.settleCoordinatorAnswers("wsl/a", { rows: [], writtenAt: "03:22" }, "t1"); });
   expect(after.read()).toEqual({});
 });
 
 it("has an answer the former coordinator never put on the list ready to be sent to the one after it", async () => {
-  const which: CoordinatorTask = { name: "Which?", state: "decide", options: ["A", "B"] };
+  const which: OverviewRow = { key: "list:Which?", name: "Which?", state: "decide", asks: true, options: ["A", "B"] };
   const store = await open();
-  store.act(() => { store.updateCoordinatorAnswer("wsl/b", which, { sent: "A", to: "t1" }); store.settleCoordinatorAnswers("wsl/b", [which], "t9"); });
+  store.act(() => { store.updateCoordinatorAnswer("wsl/b", which, { sent: "A", to: "t1", listAt: "03:14" }); store.settleCoordinatorAnswers("wsl/b", { rows: [which], writtenAt: "03:14" }, "t9"); });
   const kept = JSON.parse(localStorage.getItem("omb-coordinator-answers")!)["wsl/b"]["Which?"];
   expect(kept).toMatchObject({ draft: "A" });
   expect(kept).not.toHaveProperty("sent");

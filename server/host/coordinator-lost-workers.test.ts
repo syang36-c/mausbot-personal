@@ -60,3 +60,12 @@ it("lets go of those missed before the list was last written, and of one whose t
   expect(lost.in("wsl/sp1", 2_500)).toEqual([]);
   expect(open().in("wsl/sp1"), "for good").toEqual([]);
 });
+
+it("does not take a terminal that is still open for gone: a worker that became the coordinator is no lost worker", () => {
+  const { state, open } = world(), lost = open();
+  lost.changed();
+  state.agents = [agent("t1", { coordinator: true, title: "迁移镜像", named: true }), { ...worker("t2", "换图"), parent: "t1" }];
+  state.now = 2_000;
+  lost.changed();
+  expect(lost.in("wsl/sp1")).toEqual([]);
+});

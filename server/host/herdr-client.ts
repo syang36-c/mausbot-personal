@@ -16,7 +16,9 @@ import type {
   ExternalAgentRecord, ExternalAgentResizeResult, ExternalAgentSendResult, ExternalAgentSpawnRequest,
   ExternalAgentSpawnResult, ExternalAgentTemplateInfo, FormerCoordinator,
 } from "../../shared/external-agents.ts";
-import { herdrAddressOfAgentId, isCoordinatorDown } from "../../shared/external-agents.ts";
+import { herdrAddressOfAgentId, isCoordinatorDown,
+  AI_PROGRAM_ALIASES as PROGRAM_ALIASES,
+} from "../../shared/external-agents.ts";
 import { COORDINATOR_ENGINES } from "../../shared/herdr-workspace-types.ts";
 import type { TerminalTalk } from "./machine-facts.ts";
 import { createStartupWatch } from "./startup-questions.ts";
@@ -101,13 +103,6 @@ export interface HerdrClient {
 
 const SHELL_NAMES = new Set(["zsh", "bash", "fish", "sh", "dash", "nu", "pwsh", "powershell", "cmd", "elvish", "xonsh", "tcsh", "csh", "ksh", "ion"]);
 const INTERPRETER_NAMES = new Set(["node", "bun", "bunx", "deno", "python", "python3", "npx", "pnpm", "yarn", "uv", "uvx", "ruby", "bundle", "env", "sudo", "nice", "time"]);
-const PROGRAM_ALIASES: Readonly<Record<string, string>> = {
-  claude: "claude", "claude-code": "claude", codex: "codex", agy: "antigravity", antigravity: "antigravity",
-  pi: "pi", pig: "pig", opencode: "opencode", cursor: "cursor", "cursor-agent": "cursor", agent: "cursor",
-  copilot: "copilot", "github-copilot": "copilot", amp: "amp", grok: "grok", "grok-build": "grok",
-  goose: "goose", gemini: "gemini", kimi: "kimi", "kimi-code": "kimi", kimicodecli: "kimi",
-  kiro: "kiro", "kiro-cli": "kiro", hermes: "hermes", crush: "crush", omp: "omp", "oh-my-pi": "omp", qoder: "qoder", qodercli: "qoder",
-};
 const WORKER_TEMPLATES: Readonly<Record<string, string>> = {
   claude: "claude-worker", codex: "codex-worker", agy: "agy-worker", antigravity: "agy-worker",
 };

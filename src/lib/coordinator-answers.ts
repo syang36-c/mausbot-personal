@@ -1,13 +1,16 @@
 import { useSyncExternalStore } from "react";
-import type { CoordinatorTask } from "@/lib/coordinator-plan";
+import type { CoordinatorOverview, OverviewRow } from "../../shared/coordinator-overview";
 
 export interface CoordinatorAnswer {
-  /** The question as the list asked it when the person last touched its answer. */
-  task: CoordinatorTask;
+  /** The question as it was asked when the person last touched its answer. */
+  task: OverviewRow;
   draft: string;
+  /** Sent a moment ago: the question is out of sight here until the coordinator's conversation shows the answer, or its list is written again. */
   sent?: string;
   /** The coordinator it was sent to. */
   to?: string;
+  /** `writtenAt` of the overview the answer was sent on. */
+  listAt?: string;
   failed?: "send" | "blocked";
   /** Why it did not go, in the words of what refused it. */
   reason?: string;
@@ -23,7 +26,6 @@ const bySpace = new Map<string, Answers>(Object.entries(stored()));
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 
-const asked = ({ note, details, options }: CoordinatorTask) => JSON.stringify([note, details, options]);
 const publish = (space: string, answers: Answers) => {
   if (Object.keys(answers).length) bySpace.set(space, answers);
   else bySpace.delete(space);
@@ -31,18 +33,18 @@ const publish = (space: string, answers: Answers) => {
   for (const listener of listeners) listener();
 };
 
-export function updateCoordinatorAnswer(space: string, task: CoordinatorTask, change: Partial<CoordinatorAnswer>): void {
+export function updateCoordinatorAnswer(space: string, task: OverviewRow, change: Partial<CoordinatorAnswer>): void {
   const answers = bySpace.get(space) ?? NONE;
   publish(space, { ...answers, [task.name]: { ...(answers[task.name] ?? { draft: "" }), task, ...change } });
 }
 
-/** Lets go of answers whose question left the list or was asked anew; words still being written stay, and what an earlier
- * coordinator was told and never put on the list is there to be sent again. */
-export function settleCoordinatorAnswers(space: string, tasks: readonly CoordinatorTask[], lead: string): void {
+/** Lets go of answers whose question is no longer asked, or was asked again by a list written since; words still being written
+ * stay, and what an earlier coordinator was told and never took up is there to be sent again. */
+export function settleCoordinatorAnswers(space: string, { rows, writtenAt }: Pick<CoordinatorOverview, "rows" | "writtenAt">, lead: string): void {
   const answers = bySpace.get(space) ?? NONE;
-  const kept = Object.entries(answers).filter(([name, { task, draft, sent }]) => {
-    const now = tasks.find((each) => each.state === "decide" && each.name === name);
-    return sent === undefined ? Boolean(now) || draft !== "" : now !== undefined && asked(now) === asked(task);
+  const kept = Object.entries(answers).filter(([name, { draft, sent, listAt }]) => {
+    const asked = rows.some((row) => row.asks && row.name === name);
+    return sent === undefined ? asked || draft !== "" : asked && listAt === writtenAt;
   });
   const unheard = ({ sent, to }: CoordinatorAnswer) => sent !== undefined && to !== lead;
   if (kept.length < Object.keys(answers).length || kept.some(([, answer]) => unheard(answer))) {

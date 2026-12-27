@@ -33,12 +33,14 @@ export function createLostWorkers({ dataDir, herdr, now = Date.now }: { dataDir:
       const agents = herdr.getAgents();
       for (const lead of agents) {
         if (!lead.coordinator || !lead.space) continue;
-        const seen = spaces[lead.space] ??= {}, open = new Set<string>();
+        const seen = spaces[lead.space] ??= {}, open = new Set<string>(), live = new Set(agents.map(({ id }) => id));
         for (const { worker, task } of coordinatorWorkers(lead, agents)) {
           if (!task || !worker.named) continue;
           open.add(worker.id);
           seen[worker.id] = { name: worker.title.trim() };
         }
+        // One that is still open only stopped being this coordinator's worker: it took over as coordinator, or lost its name.
+        for (const id of Object.keys(seen)) if (!open.has(id) && live.has(id)) delete seen[id];
         const gone = Object.entries(seen).filter(([id]) => !open.has(id));
         for (const [, entry] of gone) entry.goneAt ??= now();
         for (const [id] of gone.sort(([, a], [, b]) => b.goneAt! - a.goneAt!).slice(KEEP)) delete seen[id];

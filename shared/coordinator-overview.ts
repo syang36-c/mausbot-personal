@@ -1,4 +1,4 @@
-import { PASTE_WRAPPER, stepSpeaker, type ExternalAgentRecord, type ExternalAgentStep } from "./external-agents.ts";
+import { isAiProgram, PASTE_WRAPPER, stepSpeaker, type ExternalAgentRecord, type ExternalAgentStep } from "./external-agents.ts";
 
 /** Where a row stands, in the order rows come. `answered`: a question the person has spoken after; `before`: queued in a list
  * written before a worker it does not name was started; `other`: a terminal of the coordinator's that is no task. */
@@ -86,16 +86,16 @@ export function parseCoordinatorList(markdown: string): { goal: string; tasks: L
   return list;
 }
 
-/** The terminals a coordinator started, or that were started for its space by one that is gone, each with how many terminals
- * it started in turn. `task`: it is an AI or was given a name, so it is on something. */
-export function coordinatorWorkers(lead: ExternalAgentRecord, terminals: readonly ExternalAgentRecord[]): { worker: ExternalAgentRecord; helpers: number; task: boolean }[] {
+/** The terminals a coordinator started, or that were started for its space by one that is gone, each with the terminals it
+ * started in turn. `task`: it is an AI or was given a name, so it is on something; a plain command without a name is not. */
+export function coordinatorWorkers(lead: ExternalAgentRecord, terminals: readonly ExternalAgentRecord[]): { worker: ExternalAgentRecord; helpers: ExternalAgentRecord[]; task: boolean }[] {
   const open = new Set(terminals.map(({ id }) => id));
-  const helpersOf = (id: string, seen = new Set([id])): number => terminals.reduce((count, each) =>
-    each.parent !== id || seen.has(each.id) ? count : count + 1 + helpersOf(each.id, seen.add(each.id)), 0);
+  const helpersOf = (id: string, seen = new Set([id])): ExternalAgentRecord[] => terminals.flatMap((each) =>
+    (each.parent !== id || seen.has(each.id) ? [] : [each, ...helpersOf(each.id, seen.add(each.id))]));
   return terminals
     .filter(({ id, source, coordinator, parent, space }) => source === "herdr" && !coordinator && id !== lead.id && parent !== undefined
       && (parent === lead.id || (space !== undefined && space === lead.space && !open.has(parent))))
-    .map((worker) => ({ worker, helpers: helpersOf(worker.id), task: worker.program !== "shell" || Boolean(worker.named) }));
+    .map((worker) => ({ worker, helpers: helpersOf(worker.id), task: Boolean(worker.named) || isAiProgram(worker.program) }));
 }
 
 export interface OverviewFacts {
@@ -113,17 +113,17 @@ export interface OverviewFacts {
 
 /** A terminal shows a shell while the AI in it starts. */
 const STARTING_MS = 60_000;
-/** How far into an answer given on a question's row the question's name stands: after `答“`, `On “` and the like. */
-const ANSWER_LEAD = 12;
+/** What an answer given on a question's own row begins with, around the question's name, in each language the desktop and the
+ * phone send it in (`externalAgents.coordinator.answer`). */
+const ANSWER_FORMS = [["答“", "”："], ["答「", "」："], ["On “", "”: "]] as const;
 const FOLDERS = /(?<![\w:/\\.])(?:~|[A-Za-z]:)?[\\/](?:[\w.@%+-]+[\\/])+(?=[\w.@%+-])/g;
 const TERMINAL_COMMAND = /`hc [^`]*`|\bhc send \S+(?: "[^"]*")?/g;
 const SENTENCE = /^.+?(?:[。！？!?]|\.(?=\s|$))/;
 
-/** A worker's words to its coordinator, down to their first sentence and without the folders and commands that say nothing to the person. */
-function firstSentence(said: string): string {
-  const plain = said.replace(TERMINAL_COMMAND, "").replace(FOLDERS, "").replace(/\s+/g, " ").trim();
-  return SENTENCE.exec(plain)?.[0] ?? plain;
-}
+/** A worker's words to its coordinator, without the folders and commands that say nothing to the person. */
+export const plainSaid = (said: string): string => said.replace(TERMINAL_COMMAND, "").replace(FOLDERS, "").replace(/[^\S\n]+/g, " ").trim();
+
+const firstSentence = (said: string): string => { const plain = plainSaid(said).replace(/\s+/g, " "); return SENTENCE.exec(plain)?.[0] ?? plain; };
 
 export function coordinatorOverview({ coordinator, terminals, list, steps, lost, now }: OverviewFacts): CoordinatorOverview {
   const { goal, tasks, decisions } = parseCoordinatorList(list?.text ?? "");
@@ -141,13 +141,13 @@ export function coordinatorOverview({ coordinator, terminals, list, steps, lost,
 
   const said = steps.flatMap((step) => (step.role === "user" && Date.parse(step.timestamp ?? "") > since && stepSpeaker(step).by === "person"
     ? [(step.content || step.summary).replace(PASTE_WRAPPER, "").trim()] : []));
-  const answers = (text: string, name: string) => { const found = text.indexOf(name); return found >= 0 && found <= ANSWER_LEAD; };
+  const answers = (text: string, name: string) => ANSWER_FORMS.some(([before, after]) => text.startsWith(`${before}${name}${after}`));
   const questions = tasks.filter((task) => task.state === "decide");
   const spoken = said.some((text) => !questions.some(({ name }) => answers(text, name)));
 
   const rows: OverviewRow[] = [], shown = new Set<string>(), keys = new Map<string, number>();
   const keyOf = (name: string) => { const nth = keys.get(name) ?? 0; keys.set(name, nth + 1); return nth ? `list:${name}:${nth}` : `list:${name}`; };
-  const on = ({ worker, helpers }: (typeof workers)[number]) => ({ worker: worker.id, ...(helpers ? { helpers } : {}), ...(worker.said ? { progress: firstSentence(worker.said) } : {}) });
+  const on = ({ worker, helpers }: (typeof workers)[number]) => ({ worker: worker.id, ...(helpers.length ? { helpers: helpers.length } : {}), ...(worker.said ? { progress: firstSentence(worker.said) } : {}) });
 
   for (const name of missed) if (!tasks.some((task) => (task.state === "install" || task.state === "done") && task.name === name)) rows.push({ key: `lost:${name}`, name, state: "doing", trouble: "lost" });
   for (const { name, state, note, details, options } of tasks) {
@@ -156,7 +156,7 @@ export function coordinatorOverview({ coordinator, terminals, list, steps, lost,
       if (!said.some((text) => answers(text, name))) rows.push({ key: keyOf(name), name, state: spoken ? "answered" : "decide", asks: true, ...words, ...(options ? { options } : {}) });
     } else if (state === "install" || state === "done") {
       const same = named(name);
-      if (same.some(({ worker }) => isBusy(worker))) continue;
+      if (same.some(({ worker, helpers }) => isBusy(worker) || helpers.some(({ attention }) => attention === "blocked"))) continue;
       const kept = same.find(({ worker }) => !shown.has(worker.id));
       if (kept) shown.add(kept.worker.id);
       rows.push({ key: keyOf(name), name, state, ...words, ...(kept ? on(kept) : {}) });
@@ -168,7 +168,9 @@ export function coordinatorOverview({ coordinator, terminals, list, steps, lost,
     const { worker, task } = each;
     if (shown.has(worker.id)) continue;
     const row = { key: `worker:${worker.id}`, name: worker.named ? worker.title.trim() : "", ...on(each) };
-    if (worker.attention === "blocked") rows.push({ ...row, state: "decide" });
+    // The one that asks is the one to open.
+    const asking = [worker, ...each.helpers].find(({ attention }) => attention === "blocked");
+    if (asking) rows.push({ ...row, state: "decide", worker: asking.id });
     else if (!task) rows.push({ ...row, state: "other" });
     else if (worker.attention === "error") rows.push({ ...row, state: "doing", trouble: "error" });
     else if (worker.attention !== "working" && worker.program === "shell" && now - Date.parse(worker.startedAt ?? "") > STARTING_MS) rows.push({ ...row, state: "doing", trouble: "shell" });

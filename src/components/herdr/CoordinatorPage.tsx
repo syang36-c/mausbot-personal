@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleAlert, CircleDashed, CircleDot, CircleHelp, Cpu, MessageSquareText, ScrollText, Terminal } from "lucide-react";
 import { AskChoices, AskError, AskReply } from "@/components/AskCard";
@@ -14,137 +14,68 @@ import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { cn } from "@/lib/cn";
 import { updateCoordinatorAnswer, useCoordinatorAnswers, type CoordinatorAnswer } from "@/lib/coordinator-answers";
 import { foldCoordinatorGroup, showCoordinatorSaid, useCoordinatorFolds } from "@/lib/coordinator-folds";
-import { type CoordinatorPlan, type CoordinatorTask, type CoordinatorTaskState } from "@/lib/coordinator-plan";
-import {
-  agentMark, compactSidebarRowTitle, compareExternalAgents, coordinatorOf, resolveSpaceForAgent, revealWorkspaceAgent,
-  useExternalAgentsStore,
-} from "@/lib/external-agents-store";
+import { formatTime } from "@/lib/clock-time";
+import { agentMark, compactSidebarRowTitle, resolveSpaceForAgent, revealWorkspaceAgent, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { inTurn, moveTerminalDraft, updateTerminalComposer, type SendsMessage } from "@/lib/terminal-composer";
-import { useCoordinatorPlan } from "@/lib/use-coordinator-plan";
+import { useCoordinatorOverview } from "@/lib/use-coordinator-overview";
 import { ApiError } from "@/state/api";
+import { plainSaid, type CoordinatorOverview, type OverviewRow, type OverviewState } from "../../../shared/coordinator-overview";
 import { externalAgentMachineName, isCoordinatorDown, type ExternalAgentRecord, type ExternalAgentStep, type FormerCoordinator } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
-interface OverviewRow {
-  key: string;
-  name: string;
-  note?: string;
-  details?: string;
-  /** A question the list asks the person, answered on its row. */
-  question?: CoordinatorTask;
-  answer?: CoordinatorAnswer;
-  /** Absent on a terminal no task names, once it is neither working nor waiting. */
-  state?: CoordinatorTaskState;
-  worker?: ExternalAgentRecord;
-  /** What the worker is up to belongs to this row, not to another task it was given. */
-  live?: boolean;
-  /** Why nobody is on it. */
-  trouble?: Trouble;
-  /** The list says it is being done, not by whom. */
-  unnamed?: boolean;
-}
-
-type Trouble = "error" | "gone" | "shell";
+/** A row of the server's with what the person is writing to it, or a question they were answering that is no longer asked. */
+type PageRow = OverviewRow & { answer?: CoordinatorAnswer };
 
 /** In the order the overview shows them: first what needs the person. */
-const OPEN_STATES: CoordinatorTaskState[] = ["decide", "doing", "install", "unclear", "queued"];
+const STATES: OverviewState[] = ["decide", "doing", "install", "unclear", "queued", "answered", "before", "done", "other"];
+const FOLDED_AT_FIRST: OverviewState[] = ["answered", "before", "done", "other"];
 
-/** A terminal shows a shell while the AI in it starts. */
-const STARTING_MS = 60_000;
-
-const address = (terminal?: string) => terminal?.split("/").at(-1);
-
-/** The open tasks; the finished ones; and the quiet terminals no task speaks for. */
-function overviewRows(plan: CoordinatorPlan, answers: Readonly<Record<string, CoordinatorAnswer>>, peers: readonly ExternalAgentRecord[], started: readonly ExternalAgentRecord[], spaceName: string, isGone: (terminal: string) => boolean) {
-  const named = new Map<string, number>();
-  /** By the terminal the list names; until it names one, by the title its coordinator gave the terminal. */
-  const workerOf = (task: CoordinatorTask) => task.terminal ? peers.find((peer) => address(peer.terminalId) === address(task.terminal))
-    : task.state === "done" || task.state === "decide" ? undefined
-    : started.find((peer) => compactSidebarRowTitle(peer, spaceName) === task.name && !plan.tasks.some((each) => each.terminal && address(each.terminal) === address(peer.terminalId)));
-  const open: OverviewRow[] = [], done: OverviewRow[] = [], others: OverviewRow[] = [];
-  const pending = plan.tasks.filter((task) => task.state !== "done");
-  const speaker = (worker: ExternalAgentRecord) => {
-    const given = pending.filter((task) => workerOf(task) === worker);
-    return given.find((task) => task.state === "doing") ?? given[0];
-  };
-  const isAsked = (name: string) => plan.tasks.some((task) => task.state === "decide" && task.name === name);
-  for (const answer of Object.values(answers)) {
-    if (answer.sent !== undefined || isAsked(answer.task.name)) continue;
-    const { name, details } = answer.task;
-    open.push({ key: name, name, note: t("externalAgents.coordinator.question.gone"), details, state: "decide", question: answer.task, answer });
-  }
-  for (const task of plan.tasks) {
-    const { name, details } = task, worker = workerOf(task);
-    const live = Boolean(worker) && speaker(worker!) === task;
-    const answered = task.state === "decide" && answers[name]?.sent !== undefined;
-    // Its answer is in the conversation; the list still asks until the coordinator writes it anew.
-    if (answered && !(live && worker!.attention === "blocked")) continue;
-    // A worker that started since the list was written.
-    const begun = live && task.state === "queued" && (worker!.attention === "working" || worker!.attention === "error" || (!task.terminal && hasStopped(worker!)));
-    const state = live && worker!.attention === "blocked" ? "decide" : begun ? "doing" : task.state;
-    const trouble = task.state !== "done" && live && worker!.attention === "error" ? "error"
-      : task.state !== "doing" ? undefined
-      : task.terminal && isGone(task.terminal) ? "gone"
-      : live && worker!.program === "shell" && Date.now() - Date.parse(worker!.startedAt ?? "") > STARTING_MS ? "shell" : undefined;
-    // Words written before its worker stopped or went say the opposite of what is so.
-    const outdated = begun || trouble || (live && state === "doing" && hasStopped(worker!));
-    const note = outdated ? undefined : task.note;
-    const nth = named.get(name) ?? 0;
-    named.set(name, nth + 1);
-    (state === "done" ? done : open).push({
-      key: nth ? `${name} ${nth}` : name, name, note, details, worker, live, state, trouble, unnamed: task.state === "doing" && !task.terminal && !worker,
-      ...(task.state === "decide" && !answered ? { question: task, answer: answers[name] } : {}),
-    });
-  }
-  for (const worker of started) {
-    if (speaker(worker)) continue;
-    const failed = worker.attention === "error", state = worker.attention === "blocked" ? "decide" : failed || worker.attention === "working" ? "doing" : undefined;
-    if ((!state || failed) && done.some((row) => row.worker === worker)) continue;
-    (state ? open : others).push({ key: worker.id, name: compactSidebarRowTitle(worker, spaceName), worker, live: true, state, trouble: failed ? "error" : undefined, note: state && t("externalAgents.coordinator.unlisted") });
-  }
-  open.sort((a, b) => Number(!a.trouble) - Number(!b.trouble));
-  return { open, done, others };
+/** The server's rows as this person sees them: without the questions they answered a moment ago, with those they were still writing to. */
+function pageRows({ rows }: CoordinatorOverview, answers: Readonly<Record<string, CoordinatorAnswer>>): PageRow[] {
+  const isAsked = (name: string) => rows.some((row) => row.asks && row.name === name);
+  const left = Object.values(answers).filter(({ sent, task }) => sent === undefined && !isAsked(task.name))
+    .map((answer): PageRow => ({ ...answer.task, state: "decide", asks: true, note: t("externalAgents.coordinator.question.gone"), answer }));
+  return [...left, ...rows.flatMap((row): PageRow[] => (!row.asks ? [row] : answers[row.name]?.sent !== undefined ? [] : [{ ...row, answer: answers[row.name] }]))];
 }
 
-/** Its turn is over. A plain command never takes one. */
-const hasStopped = ({ attention, turn = 0 }: ExternalAgentRecord) => attention === "done" || attention === "error" || (attention === "idle" && turn > 0);
-
-function stateWord(state: CoordinatorTaskState): string {
+function stateWord(state: OverviewState): string {
   if (state === "decide") return t("externalAgents.coordinator.state.decide");
   if (state === "install") return t("externalAgents.coordinator.state.install");
   if (state === "doing") return t("externalAgents.coordinator.state.doing");
   if (state === "queued") return t("externalAgents.coordinator.state.queued");
   if (state === "unclear") return t("externalAgents.coordinator.state.unclear");
-  return t("externalAgents.coordinator.done");
+  if (state === "answered") return t("externalAgents.coordinator.state.answered");
+  if (state === "before") return t("externalAgents.coordinator.state.before");
+  return state === "done" ? t("externalAgents.coordinator.done") : t("externalAgents.coordinator.others");
 }
 
-/** Where its worker's state is not the task's own. */
-function workerWord({ state, worker, live, trouble, unnamed }: OverviewRow): string | undefined {
+/** What keeps the row from going on. */
+function workerWord({ state, trouble, stopped, asks, worker }: PageRow): string | undefined {
   if (trouble === "error") return t("externalAgents.coordinator.worker.error");
-  if (trouble === "gone") return t("externalAgents.coordinator.worker.gone");
+  if (trouble === "lost") return t("externalAgents.coordinator.worker.gone");
   if (trouble === "shell") return t("externalAgents.coordinator.worker.shell");
-  if (unnamed) return t("externalAgents.coordinator.worker.nobody");
-  if (live && worker!.attention === "blocked") return t("externalAgents.coordinator.worker.waiting");
-  return live && state === "doing" && hasStopped(worker!) ? t("externalAgents.coordinator.worker.stopped") : undefined;
+  if (trouble === "nobody") return t("externalAgents.coordinator.worker.nobody");
+  if (state === "decide" && !asks && worker) return t("externalAgents.coordinator.worker.waiting");
+  return stopped ? t("externalAgents.coordinator.worker.stopped") : undefined;
 }
 
-function StateIcon({ row }: { row: OverviewRow }) {
+function StateIcon({ row, working }: { row: PageRow; working: boolean }) {
   const quiet = { size: 14, className: "text-ink-tertiary", "aria-hidden": true } as const;
   if (row.trouble) return <CircleAlert size={14} className={row.trouble === "error" ? "text-danger" : "text-warning"} aria-hidden="true" />;
   if (row.state === "decide") return <StatusMark mark="needs" size={14} label="" />;
   if (row.state === "install") return <CircleDot size={14} className="text-ink-secondary" aria-hidden="true" />;
-  if (row.state === "doing") return row.live && row.worker!.attention === "working" ? <StatusMark mark="working" size={14} label="" /> : <CircleDashed {...quiet} />;
-  if (row.state === "queued") return <Circle {...quiet} />;
-  if (row.state === "unclear") return <CircleHelp {...quiet} />;
+  if (row.state === "doing") return working ? <StatusMark mark="working" size={14} label="" /> : <CircleDashed {...quiet} />;
+  if (row.state === "queued" || row.state === "before") return <Circle {...quiet} />;
+  if (row.state === "unclear" || row.state === "answered") return <CircleHelp {...quiet} />;
   return row.state === "done" ? <Check size={14} className="text-success" aria-hidden="true" /> : <Terminal {...quiet} />;
 }
 
 const PRESSABLE = "transition-colors duration-[120ms] motion-reduce:transition-none hover:bg-ink/[0.06] active:bg-ink/[0.08] focus-visible:-outline-offset-2!";
 
-type Reply = (question: CoordinatorTask, text: string) => void;
+type Reply = (question: OverviewRow, text: string) => void;
 
-function QuestionAnswer({ question, answer, space, onReply }: { question: CoordinatorTask; answer?: CoordinatorAnswer; space: string; onReply: Reply }) {
+function QuestionAnswer({ question, answer, space, onReply }: { question: OverviewRow; answer?: CoordinatorAnswer; space: string; onReply: Reply }) {
   const { name, options = [] } = question;
   return (
     <div className="flex flex-col gap-1.5">
@@ -156,31 +87,32 @@ function QuestionAnswer({ question, answer, space, onReply }: { question: Coordi
   );
 }
 
-/** One task, or a terminal no task names: a block that opens its worker's terminal, or plain words when it has none. */
-function Row({ row, said, onSaid, onOpen, space, onReply }: { row: OverviewRow } & RowActions) {
-  const { name, state, worker, live } = row;
-  const word = workerWord(row);
-  const lastSaid = live ? worker!.said : undefined, saidShown = said.includes(row.key), saidId = useId();
+/** One task, or a terminal that is none: a block that opens its worker's terminal, or plain words when it has none. */
+function Row({ row, worker, said, onSaid, onOpen, space, spaceName, onReply }: { row: PageRow; /** The terminal on it, while it is open. */ worker?: ExternalAgentRecord } & RowActions) {
+  const { answer, ...asked } = row, { state } = row;
+  const name = row.name || (worker ? compactSidebarRowTitle(worker, spaceName) : "");
+  const word = workerWord(row), helpers = row.helpers ? t("externalAgents.coordinator.worker.helpers", { count: row.helpers }) : undefined;
+  const lastSaid = worker?.said, saidShown = said.includes(row.key), saidId = useId();
   const layout = "flex w-full items-start gap-2 rounded-xl px-2.5 text-start text-[12px] leading-4 text-ink-tertiary";
   const words = (
     <>
-      <span className="flex h-[18px] w-4 shrink-0 items-center justify-center"><StateIcon row={row} /></span>
+      <span className="flex h-[18px] w-4 shrink-0 items-center justify-center"><StateIcon row={row} working={worker?.attention === "working"} /></span>
       <span className="min-w-0 flex-1 break-words">
         <span className="flex items-start gap-2">
-          <span dir="auto" className={cn("min-w-0 flex-1 text-[13px] leading-[18px]", !state || state === "queued" || state === "done" ? "text-ink-secondary" : "font-medium text-ink")}>{name}</span>
+          <span dir="auto" className={cn("min-w-0 flex-1 text-[13px] leading-[18px]", state === "decide" || state === "doing" || state === "install" || state === "unclear" ? "font-medium text-ink" : "text-ink-secondary")}>{name}</span>
           {worker && (
             <span className="flex h-[18px] shrink-0 items-center gap-1.5">
-              {live && state !== "doing" && worker.attention === "working" && <StatusMark mark="working" size={14} />}
               <AgentBrandIcon program={worker.program} source={worker.source} size={16} title={agentBrandLabel(worker.program, worker.source)} />
               <ArrowUpRight size={14} className="text-ink-secondary rtl:-scale-x-100" aria-hidden="true" />
             </span>
           )}
         </span>
-        {(word || row.note) && (
-          <span data-task-note="" className="mt-0.5 block">{word && <span className={cn(row.trouble === "error" ? "text-danger" : row.trouble && "text-ink")}>{word}</span>}{word && row.note && " · "}{row.note && <bdi>{row.note}</bdi>}</span>
+        {(word || helpers || row.note) && (
+          <span data-task-note="" className="mt-0.5 block">{word && <span className={cn(row.trouble === "error" ? "text-danger" : row.trouble && "text-ink")}>{word}</span>}{word && (helpers || row.note) && " · "}{helpers}{helpers && row.note && " · "}{row.note && <bdi>{row.note}</bdi>}</span>
         )}
         {row.details && <span data-task-details="" dir="auto" className="mt-1.5 block whitespace-pre-line text-[13px] leading-[18px] text-ink">{row.details}</span>}
-        {saidShown && lastSaid && <span id={saidId} data-worker-said="" dir="auto" className="mt-1 block whitespace-pre-line">{plainSaid(lastSaid)}</span>}
+        {saidShown && lastSaid ? <span id={saidId} data-worker-said="" dir="auto" className="mt-1 block whitespace-pre-line">{plainSaid(lastSaid)}</span>
+          : row.progress && <span data-worker-progress="" dir="auto" className="mt-0.5 block truncate">{row.progress}</span>}
       </span>
     </>
   );
@@ -197,18 +129,12 @@ function Row({ row, said, onSaid, onOpen, space, onReply }: { row: OverviewRow }
           )}
         </div>
       ) : <div className={cn(layout, "py-1")}>{words}</div>}
-      {row.question && <div className="pb-1 pe-2.5 ps-[34px] pt-1"><QuestionAnswer question={row.question} answer={row.answer} space={space} onReply={onReply} /></div>}
+      {row.asks && <div className="pb-1 pe-2.5 ps-[34px] pt-1"><QuestionAnswer question={asked} answer={answer} space={space} onReply={onReply} /></div>}
     </li>
   );
 }
 
-const FOLDERS = /(?<![\w:/\\.])(?:~|[A-Za-z]:)?[\\/](?:[\w.@%+-]+[\\/])+(?=[\w.@%+-])/g;
-const TERMINAL_COMMAND = /`hc [^`]*`|\bhc send \S+(?: "[^"]*")?/g;
-
-/** A worker's words to its coordinator, without the folders and commands that say nothing to the person. */
-const plainSaid = (said: string) => said.replace(TERMINAL_COMMAND, "").replace(FOLDERS, "").trim();
-
-interface RowActions { space: string; /** The rows whose worker's last words are shown. */ said: readonly string[]; onSaid: (row: string) => void; onOpen: (agent: ExternalAgentRecord) => void; onReply: Reply }
+interface RowActions { space: string; /** Stands for a worker nobody named, with its terminal's title. */ spaceName: string; /** The rows whose worker's last words are shown. */ said: readonly string[]; onSaid: (row: string) => void; onOpen: (agent: ExternalAgentRecord) => void; onReply: Reply }
 
 interface Group {
   name: string;
@@ -218,7 +144,7 @@ interface Group {
   needsPerson?: boolean;
   foldedAtFirst?: boolean;
   /** Those nobody is on, counted on its heading while it is folded. */
-  idle?: readonly OverviewRow[];
+  idle?: readonly PageRow[];
   content: ReactNode;
 }
 
@@ -246,11 +172,9 @@ function GroupSection({ group: { label, count, needsPerson, idle = [], content }
   );
 }
 
-const countIn = (rows: readonly OverviewRow[], state: CoordinatorTaskState) => rows.filter((row) => row.state === state).length;
-
-function countsOf(rows: readonly OverviewRow[]): string {
-  const count = (state: CoordinatorTaskState) => countIn(rows, state);
-  const decide = count("decide"), install = count("install"), doing = count("doing"), unclear = count("unclear"), idle = rows.filter((row) => row.trouble).length;
+function countsOf(rows: readonly PageRow[]): string {
+  const count = (state: OverviewState) => rows.filter((row) => row.state === state).length;
+  const decide = count("decide"), install = count("install"), unclear = count("unclear"), idle = rows.filter((row) => row.trouble).length, doing = rows.filter((row) => row.state === "doing" && !row.trouble).length;
   return [
     decide > 0 && t("externalAgents.coordinator.count.decide", { count: decide }),
     idle > 0 && t("externalAgents.coordinator.count.idle", { count: idle }),
@@ -260,35 +184,40 @@ function countsOf(rows: readonly OverviewRow[]): string {
   ].filter(Boolean).join(" · ");
 }
 
-function Overview({ plan, formers, rows, space, onOpen, onReply }: { plan: CoordinatorPlan; formers: readonly FormerCoordinator[]; rows: ReturnType<typeof overviewRows> } & Pick<RowActions, "space" | "onOpen" | "onReply">) {
+function Overview({ overview, formers, rows, agents, space, spaceName, onOpen, onReply }: { overview: CoordinatorOverview; formers: readonly FormerCoordinator[]; rows: readonly PageRow[]; agents: readonly ExternalAgentRecord[] } & Pick<RowActions, "space" | "spaceName" | "onOpen" | "onReply">) {
   const { folded, said } = useCoordinatorFolds(space);
-  const listed = [...rows.open, ...rows.done, ...rows.others];
   const onSaid = (row: string) => {
-    const others = said.filter((each) => each !== row && listed.some(({ key }) => key === each));
+    const others = said.filter((each) => each !== row && rows.some(({ key }) => key === each));
     showCoordinatorSaid(space, said.includes(row) ? others : [...others, row]);
   };
-  const of = (name: string, label: string, group: OverviewRow[], more?: Partial<Group>): Group => ({
-    name, label, count: group.length, idle: group.filter((row) => row.trouble), ...more,
-    content: <ul className="flex flex-col gap-1.5">{group.map((row) => <Row key={row.key} row={row} space={space} said={said} onSaid={onSaid} onOpen={onOpen} onReply={onReply} />)}</ul>,
-  });
+  const of = (state: OverviewState): Group => {
+    const group = rows.filter((row) => row.state === state);
+    return {
+      name: state, label: stateWord(state), count: group.length, idle: group.filter((row) => row.trouble), needsPerson: state === "decide", foldedAtFirst: FOLDED_AT_FIRST.includes(state),
+      content: <ul className="flex flex-col gap-1.5">{group.map((row) => <Row key={row.key} row={row} worker={agents.find(({ id }) => id === row.worker)} space={space} spaceName={spaceName} said={said} onSaid={onSaid} onOpen={onOpen} onReply={onReply} />)}</ul>,
+    };
+  };
   const groups: Group[] = [
-    ...OPEN_STATES.map((state) => of(state, stateWord(state), rows.open.filter((row) => row.state === state), { needsPerson: state === "decide" })),
-    of("done", t("externalAgents.coordinator.done"), rows.done, { foldedAtFirst: true }),
-    of("others", t("externalAgents.coordinator.others"), rows.others, { foldedAtFirst: true }),
-    { name: "decisions", label: t("externalAgents.coordinator.decisions"), count: plan.decisions.length, foldedAtFirst: true, content: (
+    ...STATES.map(of),
+    { name: "decisions", label: t("externalAgents.coordinator.decisions"), count: overview.decisions.length, foldedAtFirst: true, content: (
       <ul className="flex list-disc flex-col gap-1.5 py-1.5 pe-2.5 ps-7 marker:text-ink-tertiary">
-        {plan.decisions.map((decision, index) => <li key={`${index}-${decision}`} dir="auto" className="break-words text-[13px] leading-[18px] text-ink-secondary">{decision}</li>)}
+        {overview.decisions.map((decision, index) => <li key={`${index}-${decision}`} dir="auto" className="break-words text-[13px] leading-[18px] text-ink-secondary">{decision}</li>)}
       </ul>
     ) },
     { name: "formers", label: t("externalAgents.handover.formers"), count: formers.length, foldedAtFirst: true, content: <FormerCoordinators formers={formers} /> },
   ];
   return (
     <div className="px-3 py-4">
-      {plan.goal && <h2 dir="auto" className="break-words px-2.5 text-[17px] font-semibold leading-6 tracking-[-0.01em] text-ink">{plan.goal}</h2>}
-      {plan.tasks.length + rows.open.length === 0 && <p className="px-2.5 pt-0.5 text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.coordinator.noTasks")}</p>}
+      {overview.goal && <h2 dir="auto" className="break-words px-2.5 text-[17px] font-semibold leading-6 tracking-[-0.01em] text-ink">{overview.goal}</h2>}
+      {rows.length === 0 && !overview.unread && <p className="px-2.5 pt-0.5 text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.coordinator.noTasks")}</p>}
       {groups.filter((group) => group.count > 0).map((group) => (
         <GroupSection key={group.name} group={group} folded={folded[group.name] ?? Boolean(group.foldedAtFirst)} onFold={(next) => foldCoordinatorGroup(space, group.name, next)} />
       ))}
+      {(overview.unread || (overview.writtenAt && rows.length > 0)) && (
+        <p data-list-written="" className={cn("px-2.5 text-[12px] leading-4 text-ink-tertiary", rows.length > 0 && "mt-4")}>
+          {overview.unread ? t("externalAgents.coordinator.unread") : t("externalAgents.coordinator.writtenAt", { time: formatTime(Date.parse(overview.writtenAt!)) })}
+        </p>
+      )}
     </div>
   );
 }
@@ -298,8 +227,8 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   agent: ExternalAgentRecord; /** What its session file last names. */ runsOn: ModelInUse; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: (lead: SidebarMenuItem[]) => ReactNode; /** Stands in for its name while that is changed. */ nameField?: ReactNode;
   onSendMessage: SendsMessage; children: ReactNode;
 }) {
-  const { agents, spaces, herdrConnected, loading, loadFailed } = useExternalAgentsStore();
-  const plan = useCoordinatorPlan(agent);
+  const { agents, spaces } = useExternalAgentsStore();
+  const inHand = useCoordinatorOverview(agent);
   const listOf = agent.space ?? "";
   const answers = useCoordinatorAnswers(listOf);
   const { formers = [] } = agent, replaced = formers[0]?.id;
@@ -316,17 +245,11 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   const pointerUse = usePointerUse();
   usePopoverDismiss(open, stripRef, () => setOpen(false));
   const home = space ?? resolveSpaceForAgent(agent, spaces) ?? null;
-  const peers = useMemo(() => agents
-    .filter((peer) => peer.source === "herdr" && peer.id !== agent.id && peer.attention !== "finished"
-      && Boolean(home) && resolveSpaceForAgent(peer, spaces)?.id === home!.id)
-    .sort(compareExternalAgents), [agents, spaces, agent.id, home]);
   const spaceName = home?.name ?? "";
-  const isGone = (terminal: string) => herdrConnected && !loading && !loadFailed && !agents.some((each) => each.attention !== "finished"
-    && address(each.terminalId) === address(terminal) && (each.machine === agent.machine || terminal.includes("/")));
-  const rows = overviewRows(plan, answers, peers, peers.filter((peer) => coordinatorOf(peer, agents)?.id === agent.id), spaceName, isGone);
+  const rows = pageRows(inHand, answers);
   const busy = agent.attention === "error" ? t("externalAgents.coordinator.worker.error")
     : agent.attention === "working" ? t(agent.helping ? "externalAgents.coordinator.busy.workers" : "externalAgents.coordinator.busy.self") : undefined;
-  const started = plan.goal !== "" || rows.open.length + rows.done.length + rows.others.length + formers.length > 0;
+  const started = inHand.goal !== "" || rows.length + formers.length > 0 || Boolean(inHand.unread);
   /** Says something to the coordinator as the person, shown in the conversation at once and taken back when it does not go. */
   const tell = async (text: string): Promise<Pick<CoordinatorAnswer, "failed" | "reason"> | undefined> => {
     // Its terminal would take the words as the answer to the prompt that is open there.
@@ -340,13 +263,13 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
       return { failed: "send", ...(cause instanceof ApiError && cause.status === 409 ? { reason: cause.message } : {}) };
     }
   };
-  const reply = async (question: CoordinatorTask, answer: string) => {
+  const reply = async (question: OverviewRow, answer: string) => {
     const draft = answers[question.name]?.draft ?? "";
-    updateCoordinatorAnswer(listOf, question, { sent: answer, to: agent.id, draft: "", failed: undefined, reason: undefined });
+    updateCoordinatorAnswer(listOf, question, { sent: answer, to: agent.id, listAt: inHand.writtenAt, draft: "", failed: undefined, reason: undefined });
     const failed = await tell(t("externalAgents.coordinator.answer", { question: question.name, answer }));
-    if (failed) updateCoordinatorAnswer(listOf, question, { sent: undefined, draft, ...failed });
+    if (failed) updateCoordinatorAnswer(listOf, question, { sent: undefined, listAt: undefined, draft, ...failed });
   };
-  const overview = <Overview plan={plan} formers={formers} rows={rows} space={listOf} onReply={(question, answer) => void reply(question, answer)} onOpen={(peer) => { setOpen(false); if (home) revealWorkspaceAgent(home.id, peer.id); }} />;
+  const overview = <Overview overview={inHand} formers={formers} rows={rows} agents={agents} space={listOf} spaceName={spaceName} onReply={(question, answer) => void reply(question, answer)} onOpen={(peer) => { setOpen(false); if (home) revealWorkspaceAgent(home.id, peer.id); }} />;
 
   return (
     <div data-coordinator-page="" className="flex min-h-0 flex-1">
@@ -381,7 +304,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
         {started && <div ref={stripRef} {...pointerUse} className="relative shrink-0 border-b border-hairline @[860px]:hidden">
           <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)}
             className="flex h-9 w-full items-center gap-2 px-4 text-start text-[13px] leading-[18px] text-ink-secondary transition-colors hover:bg-ink/[0.06] focus-visible:-outline-offset-2! motion-reduce:transition-none touch:h-11">
-            <span dir="auto" className="min-w-0 flex-1 truncate tabular-nums">{(!open && (countsOf(rows.open) || plan.goal)) || t("externalAgents.coordinator.overview")}</span>
+            <span dir="auto" className="min-w-0 flex-1 truncate tabular-nums">{(!open && (countsOf(rows) || inHand.goal)) || t("externalAgents.coordinator.overview")}</span>
             <ChevronDown size={12} aria-hidden="true" className={cn("shrink-0 text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none", open && "rotate-180")} />
           </button>
           <div id={panelId} hidden={!open} className="popover-surface absolute inset-x-2 top-full z-20 mt-1 max-h-[60vh] overflow-y-auto rounded-xl border border-hairline/50 bg-menu">{overview}</div>

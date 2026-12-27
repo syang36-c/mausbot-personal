@@ -531,6 +531,17 @@ export function extractExternalAgentFolder(
   }
   return null;
 }
+/** The AI programs a terminal's command is recognised as, by the names they are started by; `ExternalAgentRecord.program` is the value. */
+export const AI_PROGRAM_ALIASES: Readonly<Record<string, string>> = {
+  claude: "claude", "claude-code": "claude", codex: "codex", agy: "antigravity", antigravity: "antigravity",
+  pi: "pi", pig: "pig", opencode: "opencode", cursor: "cursor", "cursor-agent": "cursor", agent: "cursor",
+  copilot: "copilot", "github-copilot": "copilot", amp: "amp", grok: "grok", "grok-build": "grok",
+  goose: "goose", gemini: "gemini", kimi: "kimi", "kimi-code": "kimi", kimicodecli: "kimi",
+  kiro: "kiro", "kiro-cli": "kiro", hermes: "hermes", crush: "crush", omp: "omp", "oh-my-pi": "omp", qoder: "qoder", qodercli: "qoder",
+};
+const AI_PROGRAMS = new Set(Object.values(AI_PROGRAM_ALIASES));
+export const isAiProgram = (program: string): boolean => AI_PROGRAMS.has(program);
+
 export function humanizeExternalProgram(program: string | undefined | null): string {
   const lower = String(program ?? "").trim().toLowerCase();
   if (lower === "claude" || lower === "claude-code") return "Claude Code";

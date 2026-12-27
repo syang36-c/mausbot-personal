@@ -1,7 +1,7 @@
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { compactSidebarRowTitle, coordinatorOf, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { intlLocale, t } from "@/lib/i18n";
-import { useCoordinatorPlan } from "@/lib/use-coordinator-plan";
+import { useCoordinatorOverview } from "@/lib/use-coordinator-overview";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
 
 const NAMES_SHOWN = 5;
@@ -27,7 +27,7 @@ export function workersLeft(lead: ExternalAgentRecord, agents: readonly External
 /** What closing a coordinator does to the terminals it started, and what its list still holds. */
 function CoordinatorLoss({ lead, closing }: { lead: ExternalAgentRecord; closing: readonly ExternalAgentRecord[] }) {
   const { agents } = useExternalAgentsStore();
-  const left = useCoordinatorPlan(lead).tasks.filter((task) => task.state !== "done").map((task) => task.name);
+  const left = [...new Set(useCoordinatorOverview(lead).rows.filter(({ state, name, worker }) => state !== "done" && state !== "other" && name && !worker).map(({ name }) => name))];
   const { stops, keeps } = workersLeft(lead, agents, closing);
   return (
     <>

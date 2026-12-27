@@ -113,7 +113,9 @@ it("counts what a worker started under that worker, and takes the coordinator's 
     agent("far", { parent: "lead", space: "wsl/sp2", title: "别的空间里开的", named: true, attention: "working" }),
   ];
   expect(shown(overview(null, terminals))).toEqual(["doing 加 AIMD 模块 @t1 +2", "doing 别的空间里开的 @far", "other  @alarm"]);
-  expect(coordinatorWorkers(lead, terminals).map(({ worker: { id }, helpers, task }) => [id, helpers, task])).toEqual([["t1", 2, true], ["alarm", 0, false], ["far", 0, true]]);
+  expect(coordinatorWorkers(lead, terminals).map(({ worker: { id }, helpers, task }) => [id, helpers.length, task])).toEqual([["t1", 2, true], ["alarm", 0, false], ["far", 0, true]]);
+  const asks = terminals.map((each) => (each.id === "t1b" ? { ...each, attention: "blocked" as const } : each));
+  expect(shown(overview(["- [待安装] 加 AIMD 模块"], asks)), "one of its own waits for the person: that is the terminal to open").toEqual(["decide 加 AIMD 模块 @t1b +2", "doing 别的空间里开的 @far", "other  @alarm"]);
 });
 
 it("knows a worker whose coordinator is gone by the space it was started for", () => {
@@ -136,7 +138,7 @@ it("no longer asks what the person has spoken after, until the list is written a
   expect(asks({})).toEqual(["decide 两个 agy 用什么模型？", "decide todo 删之前要不要先给你看？"]);
   expect(asks({ steps: [says(21, "agy 用 Neon medium，其余用 Fable；直接删")] })).toEqual(["answered 两个 agy 用什么模型？", "answered todo 删之前要不要先给你看？"]);
   expect(overview(list, [], { steps: [says(21, "都行")] }).rows[0]).toMatchObject({ asks: true, note: "agy 里可能没有 Fable", options: ["agy 用 Neon medium"] });
-  expect(asks({ steps: [says(10, "先这样")] }), "said before the list asked").toHaveLength(2);
+  expect(asks({ steps: [says(10, "先这样")] }), "said before the list asked").toEqual(["decide 两个 agy 用什么模型？", "decide todo 删之前要不要先给你看？"]);
   expect(asks({ steps: [says(21, "<hc from=\"t43c\">清理做完了</hc>"), says(22, "定时检查", { origin: "program" }), says(23, "没有时间的话", { timestamp: undefined })] }), "not the person's words")
     .toEqual(["decide 两个 agy 用什么模型？", "decide todo 删之前要不要先给你看？"]);
   expect(asks({ steps: [says(21, "直接删")], list: { text: list.join("\n"), writtenAt: at(22) } }), "asked again by writing the list").toEqual(["decide 两个 agy 用什么模型？", "decide todo 删之前要不要先给你看？"]);
@@ -148,6 +150,19 @@ it("takes an answer given on a question's own row for that question alone, in an
     .toEqual(["decide 金属声子“未定”要放宽吗？"]);
   expect(shown(overview(list, [], { steps: [says(21, "<pasted_content id=\"a1\">\n答「金属声子“未定”要放宽吗？」：保持现在的规则\n</pasted_content id=\"a1\">")] })))
     .toEqual(["decide 两个 agy 用什么模型？", "decide todo 删之前要不要先给你看？"]);
+});
+
+it("takes an answer only for the question it names in full, and other words that hold a question's name for no answer", () => {
+  const list = ["- [等你定] 现在装？", "- [等你定] 手机现在装？", "- [等你定] 叫什么？"];
+  expect(shown(overview(list, [], { steps: [says(21, "答“手机现在装？”：今晚")] }))).toEqual(["decide 现在装？", "decide 叫什么？"]);
+  expect(shown(overview(list, [], { steps: [says(21, "你问现在装？我没看懂")] }))).toEqual(["answered 现在装？", "answered 手机现在装？", "answered 叫什么？"]);
+});
+
+it("takes a plain command the coordinator runs without a name for no task of its own, whatever its program is called", () => {
+  const server = agent("srv", { parent: "lead", program: "python3", attention: "working", startedAt: new Date(at(22)).toISOString() });
+  expect(shown(overview(["- [排队] 换图标"], [server]))).toEqual(["queued 换图标", "other  @srv"]);
+  expect(shown(overview(["- [排队] 换图标"], [{ ...server, title: "本地预览", named: true }])), "one it gave a name is a thing in hand").toEqual(["doing 本地预览 @srv", "before 换图标"]);
+  expect(shown(overview(null, [agent("t7", { parent: "lead", program: "codex", attention: "working" })])), "an AI is on something, named or not").toEqual(["doing  @t7"]);
 });
 
 it("gives each worker's row the first sentence of what it last said, without folders and commands", () => {
