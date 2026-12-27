@@ -14064,7 +14064,7 @@
   "externalAgents.coordinator.others": "Idle terminals",
   "externalAgents.coordinator.unlisted": "Not on the list",
   "externalAgents.coordinator.openTerminal": "Open the terminal for {name}",
-  "externalAgents.coordinator.said": "What the workers last said",
+  "externalAgents.coordinator.said": "What its worker last said",
   "externalAgents.coordinator.state.decide": "Needs you",
   "externalAgents.coordinator.state.install": "To install",
   "externalAgents.coordinator.state.doing": "Working",

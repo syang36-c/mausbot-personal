@@ -1,5 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleAlert, CircleDashed, CircleDot, CircleHelp, Cpu, ScrollText, Terminal } from "lucide-react";
+import { useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleAlert, CircleDashed, CircleDot, CircleHelp, Cpu, MessageSquareText, ScrollText, Terminal } from "lucide-react";
 import { AskChoices, AskError, AskReply } from "@/components/AskCard";
 import { AgentBrandIcon, agentBrandLabel, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { CoordinatorRules } from "@/components/herdr/CoordinatorRules";
@@ -10,6 +11,7 @@ import { usePointerUse } from "@/hooks/use-pointer-use";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { cn } from "@/lib/cn";
 import { updateCoordinatorAnswer, useCoordinatorAnswers, type CoordinatorAnswer } from "@/lib/coordinator-answers";
+import { foldCoordinatorGroup, showCoordinatorSaid, useCoordinatorFolds } from "@/lib/coordinator-folds";
 import { type CoordinatorPlan, type CoordinatorTask, type CoordinatorTaskState } from "@/lib/coordinator-plan";
 import {
   agentMark, compactSidebarRowTitle, compareExternalAgents, coordinatorOf, resolveSpaceForAgent, revealWorkspaceAgent,
@@ -21,8 +23,6 @@ import { useCoordinatorPlan } from "@/lib/use-coordinator-plan";
 import { ApiError } from "@/state/api";
 import { externalAgentMachineName, isCoordinatorDown, type ExternalAgentRecord, type ExternalAgentStep } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
-
-const SAID_SHOWN_KEY = "omb-coordinator-said";
 
 interface OverviewRow {
   key: string;
@@ -155,9 +155,10 @@ function QuestionAnswer({ question, answer, space, onReply }: { question: Coordi
 }
 
 /** One task, or a terminal no task names: a block that opens its worker's terminal, or plain words when it has none. */
-function Row({ row, saidShown, onOpen, space, onReply }: { row: OverviewRow } & RowActions) {
+function Row({ row, said, onSaid, onOpen, space, onReply }: { row: OverviewRow } & RowActions) {
   const { name, state, worker, live } = row;
   const word = workerWord(row);
+  const lastSaid = live ? worker!.said : undefined, saidShown = said.includes(row.key), saidId = useId();
   const layout = "flex w-full items-start gap-2 rounded-xl px-2.5 text-start text-[12px] leading-4 text-ink-tertiary";
   const words = (
     <>
@@ -177,14 +178,22 @@ function Row({ row, saidShown, onOpen, space, onReply }: { row: OverviewRow } & 
           <span data-task-note="" className="mt-0.5 block">{word && <span className={cn(row.trouble === "error" ? "text-danger" : row.trouble && "text-ink")}>{word}</span>}{word && row.note && " · "}{row.note && <bdi>{row.note}</bdi>}</span>
         )}
         {row.details && <span data-task-details="" dir="auto" className="mt-1.5 block whitespace-pre-line text-[13px] leading-[18px] text-ink">{row.details}</span>}
-        {saidShown && live && worker!.said && <span data-worker-said="" dir="auto" title={worker!.said} className="mt-1 line-clamp-2">{plainSaid(worker!.said)}</span>}
+        {saidShown && lastSaid && <span id={saidId} data-worker-said="" dir="auto" className="mt-1 block whitespace-pre-line">{plainSaid(lastSaid)}</span>}
       </span>
     </>
   );
   return (
     <li>
       {worker ? (
-        <button type="button" title={t("externalAgents.coordinator.openTerminal", { name })} onClick={() => onOpen(worker)} className={cn(layout, "bg-ink/[0.03] py-1.5 touch:min-h-11", PRESSABLE)}>{words}</button>
+        <div className="flex rounded-xl bg-ink/[0.03]">
+          <button type="button" title={t("externalAgents.coordinator.openTerminal", { name })} onClick={() => onOpen(worker)} className={cn(layout, "min-w-0 flex-1 py-1.5 touch:min-h-11", lastSaid && "rounded-e-none", PRESSABLE)}>{words}</button>
+          {lastSaid && (
+            <button type="button" aria-expanded={saidShown} aria-controls={saidShown ? saidId : undefined} title={t("externalAgents.coordinator.said")} onClick={() => onSaid(row.key)}
+              className={cn("flex w-8 shrink-0 justify-center rounded-e-xl border-s border-ink/[0.06] pt-2 touch:w-11", saidShown ? "text-ink" : "text-ink-tertiary", PRESSABLE)}>
+              <MessageSquareText size={14} aria-hidden="true" />
+            </button>
+          )}
+        </div>
       ) : <div className={cn(layout, "py-1")}>{words}</div>}
       {row.question && <div className="pb-1 pe-2.5 ps-[34px] pt-1"><QuestionAnswer question={row.question} answer={row.answer} space={space} onReply={onReply} /></div>}
     </li>
@@ -197,41 +206,41 @@ const TERMINAL_COMMAND = /`hc [^`]*`|\bhc send \S+(?: "[^"]*")?/g;
 /** A worker's words to its coordinator, without the folders and commands that say nothing to the person. */
 const plainSaid = (said: string) => said.replace(TERMINAL_COMMAND, "").replace(FOLDERS, "").trim();
 
-interface RowActions { space: string; saidShown: boolean; onOpen: (agent: ExternalAgentRecord) => void; onReply: Reply }
+interface RowActions { space: string; /** The rows whose worker's last words are shown. */ said: readonly string[]; onSaid: (row: string) => void; onOpen: (agent: ExternalAgentRecord) => void; onReply: Reply }
 
-function Rows({ rows, ...actions }: { rows: OverviewRow[] } & RowActions) {
-  return <ul className="flex flex-col gap-1.5">{rows.map((row) => <Row key={row.key} row={row} {...actions} />)}</ul>;
+interface Group {
+  name: string;
+  label: string;
+  count: number;
+  /** Never folded away. */
+  needsPerson?: boolean;
+  foldedAtFirst?: boolean;
+  /** Those nobody is on, counted on its heading while it is folded. */
+  idle?: readonly OverviewRow[];
+  content: ReactNode;
 }
 
-type FoldName = "done" | "others" | "decisions";
-
-function Folds({ rows, decisions, ...actions }: { rows: ReturnType<typeof overviewRows>; decisions: string[] } & RowActions) {
-  const [open, setOpen] = useState<FoldName | null>(null);
+function GroupSection({ group: { label, count, needsPerson, idle = [], content }, folded, onFold }: { group: Group; folded: boolean; onFold: (folded: boolean) => void }) {
   const id = useId();
-  const folds: { name: FoldName; label: string; count: number; content: ReactNode }[] = [
-    { name: "done", label: t("externalAgents.coordinator.done"), count: rows.done.length, content: <Rows rows={rows.done} {...actions} /> },
-    { name: "others", label: t("externalAgents.coordinator.others"), count: rows.others.length, content: <Rows rows={rows.others} {...actions} /> },
-    { name: "decisions", label: t("externalAgents.coordinator.decisions"), count: decisions.length, content: (
-      <ul className="flex list-disc flex-col gap-1.5 py-1.5 pe-2.5 ps-7 marker:text-ink-tertiary">
-        {decisions.map((decision, index) => <li key={`${index}-${decision}`} dir="auto" className="break-words text-[13px] leading-[18px] text-ink-secondary">{decision}</li>)}
-      </ul>
-    ) },
-  ];
-  const shown = folds.filter((fold) => fold.count > 0);
-  useEffect(() => { if (open) document.getElementById(`${id}-${open}`)?.scrollIntoView({ block: "nearest" }); }, [id, open]);
+  const failed = idle.some((row) => row.trouble === "error");
+  const title = <>{label} <span className="tabular-nums">{count}</span></>;
   return (
-    <>
-      <div className="mt-2 flex flex-wrap gap-x-1">
-        {shown.map(({ name, label, count }) => (
-          <button key={name} type="button" aria-expanded={open === name} aria-controls={`${id}-${name}`} onClick={() => setOpen(open === name ? null : name)}
-            className={cn("flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] leading-4 text-ink-tertiary touch:h-11", PRESSABLE)}>
-            {label}<span className="tabular-nums">{count}</span>
-            <ChevronRight size={12} aria-hidden="true" className={cn("transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", open === name && "rotate-90 rtl:-rotate-90")} />
+    <section className={cn("mt-4", needsPerson ? "rounded-xl bg-success/10 py-2 ring-1 ring-inset ring-success/30" : "touch:mt-1")}>
+      <h3 className={cn("mb-1", needsPerson ? "px-2.5 text-[14px] font-semibold leading-5 text-ink" : "text-[12px] font-medium leading-4 text-ink-tertiary")}>
+        {needsPerson ? title : (
+          <button type="button" aria-expanded={!folded} aria-controls={id}
+            onClick={({ currentTarget }) => { flushSync(() => onFold(!folded)); if (folded) currentTarget.closest("section")!.scrollIntoView({ block: "nearest" }); }}
+            className={cn("-my-1 flex w-full items-center gap-1 rounded-lg px-2.5 py-1 text-start touch:my-0 touch:h-11", PRESSABLE)}>
+            <span>{title}</span>
+            <ChevronRight size={12} aria-hidden="true" className={cn("shrink-0 transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", !folded && "rotate-90 rtl:-rotate-90")} />
+            {folded && idle.length > 0 && <><span className="sr-only"> · </span><span className={cn("ms-auto flex items-center gap-1 font-normal", failed ? "text-danger" : "text-ink")}>
+              <CircleAlert size={12} aria-hidden="true" className={cn("shrink-0", !failed && "text-warning")} />{t("externalAgents.coordinator.count.idle", { count: idle.length })}
+            </span></>}
           </button>
-        ))}
-      </div>
-      {shown.map(({ name, content }) => <div key={name} id={`${id}-${name}`} hidden={open !== name}>{content}</div>)}
-    </>
+        )}
+      </h3>
+      <div id={id} hidden={!needsPerson && folded}>{content}</div>
+    </section>
   );
 }
 
@@ -249,30 +258,34 @@ function countsOf(rows: readonly OverviewRow[]): string {
   ].filter(Boolean).join(" · ");
 }
 
-function Overview({ plan, rows, onToggleSaid, ...actions }: { plan: CoordinatorPlan; rows: ReturnType<typeof overviewRows>; onToggleSaid: () => void } & RowActions) {
+function Overview({ plan, rows, space, onOpen, onReply }: { plan: CoordinatorPlan; rows: ReturnType<typeof overviewRows> } & Pick<RowActions, "space" | "onOpen" | "onReply">) {
+  const { folded, said } = useCoordinatorFolds(space);
+  const listed = [...rows.open, ...rows.done, ...rows.others];
+  const onSaid = (row: string) => {
+    const others = said.filter((each) => each !== row && listed.some(({ key }) => key === each));
+    showCoordinatorSaid(space, said.includes(row) ? others : [...others, row]);
+  };
+  const of = (name: string, label: string, group: OverviewRow[], more?: Partial<Group>): Group => ({
+    name, label, count: group.length, idle: group.filter((row) => row.trouble), ...more,
+    content: <ul className="flex flex-col gap-1.5">{group.map((row) => <Row key={row.key} row={row} space={space} said={said} onSaid={onSaid} onOpen={onOpen} onReply={onReply} />)}</ul>,
+  });
+  const groups: Group[] = [
+    ...OPEN_STATES.map((state) => of(state, stateWord(state), rows.open.filter((row) => row.state === state), { needsPerson: state === "decide" })),
+    of("done", t("externalAgents.coordinator.done"), rows.done, { foldedAtFirst: true }),
+    of("others", t("externalAgents.coordinator.others"), rows.others, { foldedAtFirst: true }),
+    { name: "decisions", label: t("externalAgents.coordinator.decisions"), count: plan.decisions.length, foldedAtFirst: true, content: (
+      <ul className="flex list-disc flex-col gap-1.5 py-1.5 pe-2.5 ps-7 marker:text-ink-tertiary">
+        {plan.decisions.map((decision, index) => <li key={`${index}-${decision}`} dir="auto" className="break-words text-[13px] leading-[18px] text-ink-secondary">{decision}</li>)}
+      </ul>
+    ) },
+  ];
   return (
     <div className="px-3 py-4">
       {plan.goal && <h2 dir="auto" className="break-words px-2.5 text-[17px] font-semibold leading-6 tracking-[-0.01em] text-ink">{plan.goal}</h2>}
       {plan.tasks.length + rows.open.length === 0 && <p className="px-2.5 pt-0.5 text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.coordinator.noTasks")}</p>}
-      {OPEN_STATES.map((state) => {
-        const group = rows.open.filter((row) => row.state === state);
-        const title = <>{stateWord(state)} <span className="tabular-nums">{group.length}</span></>;
-        return group.length > 0 && (
-          <section key={state} className={cn("mt-4", state === "decide" && "rounded-xl bg-success/10 py-2 ring-1 ring-inset ring-success/30")}>
-            <h3 className={cn("mb-1", state === "decide" ? "text-[14px] font-semibold leading-5 text-ink" : "text-[12px] font-medium leading-4 text-ink-tertiary")}>
-              {state === "doing" && group.some((row) => row.live && row.worker!.said) ? (
-                <button type="button" aria-expanded={actions.saidShown} title={t("externalAgents.coordinator.said")} onClick={onToggleSaid}
-                  className={cn("-my-1 flex items-center gap-1 rounded-lg px-2.5 py-1 touch:my-0 touch:h-11", PRESSABLE)}>
-                  <span>{title}</span>
-                  <ChevronRight size={12} aria-hidden="true" className={cn("transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", actions.saidShown && "rotate-90 rtl:-rotate-90")} />
-                </button>
-              ) : <span className="px-2.5">{title}</span>}
-            </h3>
-            <Rows rows={group} {...actions} />
-          </section>
-        );
-      })}
-      <Folds rows={rows} decisions={plan.decisions} {...actions} />
+      {groups.filter((group) => group.count > 0).map((group) => (
+        <GroupSection key={group.name} group={group} folded={folded[group.name] ?? Boolean(group.foldedAtFirst)} onFold={(next) => foldCoordinatorGroup(space, group.name, next)} />
+      ))}
     </div>
   );
 }
@@ -293,11 +306,6 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   const modelName = model.now.name ?? t("externalAgents.model.default");
   const modelButton = useRef<HTMLButtonElement>(null), header = useRef<HTMLElement>(null);
   const anchors = { button: modelButton, header };
-  const [saidShown, setSaidShown] = useState(() => { try { return localStorage.getItem(SAID_SHOWN_KEY) === "1"; } catch { return false; } });
-  const toggleSaid = () => {
-    setSaidShown(!saidShown);
-    try { localStorage.setItem(SAID_SHOWN_KEY, saidShown ? "0" : "1"); } catch { /* kept until the page closes */ }
-  };
   const panelId = useId();
   const stripRef = useRef<HTMLDivElement>(null);
   const pointerUse = usePointerUse();
@@ -333,7 +341,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
     const failed = await tell(t("externalAgents.coordinator.answer", { question: question.name, answer }));
     if (failed) updateCoordinatorAnswer(listOf, question, { sent: undefined, draft, ...failed });
   };
-  const overview = <Overview plan={plan} rows={rows} space={listOf} saidShown={saidShown} onToggleSaid={toggleSaid} onReply={(question, answer) => void reply(question, answer)} onOpen={(peer) => { setOpen(false); if (home) revealWorkspaceAgent(home.id, peer.id); }} />;
+  const overview = <Overview plan={plan} rows={rows} space={listOf} onReply={(question, answer) => void reply(question, answer)} onOpen={(peer) => { setOpen(false); if (home) revealWorkspaceAgent(home.id, peer.id); }} />;
 
   return (
     <div data-coordinator-page="" className="flex min-h-0 flex-1">

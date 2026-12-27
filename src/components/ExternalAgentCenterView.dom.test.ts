@@ -411,7 +411,8 @@ async function openOverview(list: string, started: Partial<ExternalAgentRecord>[
   return { panel, strip, controlled, fold, row, rewrite };
 }
 const words = (row: Element) => ['[dir="auto"]', "[data-task-note]"].map((part) => row.querySelector(part)?.textContent).filter(Boolean).join(" | ");
-const groups = (panel: Element) => Object.fromEntries([...panel.querySelectorAll("section")].map((group) => [group.querySelector("h3")!.textContent, [...group.querySelectorAll("li")].map(words)]));
+/** The groups that are unfolded, each with its rows. */
+const groups = (panel: Element) => Object.fromEntries([...panel.querySelectorAll("section")].filter((group) => ![...group.children].some((part) => (part as HTMLElement).hidden)).map((group) => [group.querySelector("h3")!.textContent, [...group.querySelectorAll("li")].map(words)]));
 
 it("opens a coordinator's worker on its conversation, under a way back to the coordinator", async () => {
   await openOverview("- [正在做] Build · t1", [{ id: "t1", title: "Build" }]);
@@ -530,19 +531,19 @@ it("lists the coordinator's tasks by what they need, in its own words, and count
   expect(panel.textContent).not.toContain("Running cd");
   expect(panel.querySelector('[role="progressbar"]')).toBeNull();
   expect([...panel.querySelectorAll('[data-status-mark="working"]')].map((mark) => mark.closest("li")!.textContent!.includes("Build") || mark.getAttribute("aria-label"))).toEqual([true, "Working"]);
-  expect(fold("Done")!.textContent).toBe("Done1");
+  expect(fold("Done")!.textContent).toBe("Done 1");
   expect([...controlled(fold("Done")!).querySelectorAll("li")].map(words)).toEqual(["Check | on your desktop"]);
   expect(controlled(fold("Done")!).hidden).toBe(true);
   act(() => fold("Done")!.click());
   expect(controlled(fold("Done")!).hidden).toBe(false);
   act(() => fold("Decided")!.click());
-  expect(controlled(fold("Done")!).hidden).toBe(true);
+  expect(controlled(fold("Done")!).hidden).toBe(false);
   expect(controlled(fold("Decided")!).textContent).toBe("Keep it");
 });
 
 it("goes to a worker's terminal from anywhere on its row, and shows every word without a click", async () => {
   const { panel, row } = await openOverview("# A goal in full\n- [正在做] Build · finding the cause · t1\n- [正在做] Gone · t9\n- [排队] Later · after Build", [{ id: "t1", attention: "working" }]);
-  expect(panel.querySelectorAll("button[aria-expanded], .truncate")).toHaveLength(0);
+  expect(panel.querySelectorAll("li button[aria-expanded], .truncate")).toHaveLength(0);
   expect(words(row("Build"))).toBe("Build | finding the cause");
   expect(row("Build").querySelectorAll("button")).toHaveLength(1);
   for (const name of ["Gone", "Later"]) expect(row(name).querySelector("button, svg.lucide-arrow-up-right")).toBeNull();
@@ -551,26 +552,65 @@ it("goes to a worker's terminal from anywhere on its row, and shows every word w
   act(() => { agentRevealed(); clearWorkspaceSelection(); });
 });
 
-it("names each worker's AI on its row, and quotes what each last said only once asked to, from then on", async () => {
-  const { panel, row } = await openOverview("- [正在做] Build · t1\n- [正在做] Review · t2\n- [正在做] Look · t3\n- [正在做] Deploy · t4\n- [排队] Later", [
+it("names each worker's AI on its row, and quotes what one last said only once its own row is asked to, from then on", async () => {
+  const { panel, rewrite } = await openOverview("- [正在做] Build · t1\n- [正在做] Review · t2\n- [正在做] Look · t3\n- [正在做] Deploy · t4\n- [排队] Later", [
     { id: "t1", program: "claude", attention: "working", said: "Found the cause, fixing it" }, { id: "t2", program: "codex", attention: "done", turn: 1, said: "Two defects left" },
     { id: "t3", program: "antigravity", attention: "blocked", said: "Which one do you want?" }, { id: "t4", program: "claude", attention: "working", statusMessage: "Running make" },
   ]);
+  const names = ["Build", "Review", "Look", "Deploy", "Later"];
+  const row = (name: string) => [...host.querySelectorAll("[data-coordinator-page] aside li")].find((li) => li.textContent!.includes(name))!;
   const ai = (name: string) => row(name).querySelector('svg[role="img"]')?.getAttribute("aria-label") ?? null;
-  expect(["Build", "Review", "Look", "Deploy", "Later"].map(ai)).toEqual(["Claude Code", "Codex", "Antigravity", "Claude Code", null]);
-  const said = () => ["Build", "Review", "Look", "Deploy", "Later"].map((name) => row(name).querySelector("[data-worker-said]")?.textContent ?? null);
-  const toggle = () => host.querySelector<HTMLButtonElement>("[data-coordinator-page] aside h3 button")!;
+  expect(names.map(ai)).toEqual(["Claude Code", "Codex", "Antigravity", "Claude Code", null]);
+  const said = () => names.map((name) => row(name).querySelector("[data-worker-said]")?.textContent ?? null);
+  const toggle = (name: string) => row(name).querySelector<HTMLButtonElement>("button[aria-expanded]");
   expect(said()).toEqual([null, null, null, null, null]);
   expect(row("Review").textContent).toContain("Stopped");
   expect(row("Look").textContent).toContain("A worker is waiting for you");
   expect(panel.textContent).not.toMatch(/A worker is on it|Running make/);
-  expect([toggle().textContent, toggle().getAttribute("aria-expanded")]).toEqual(["Working 3", "false"]);
-  act(() => toggle().click());
-  expect(said()).toEqual(["Found the cause, fixing it", "Two defects left", "Which one do you want?", null, null]);
+  expect(names.map((name) => toggle(name)?.getAttribute("aria-expanded") ?? null)).toEqual(["false", "false", "false", null, null]);
+  expect(toggle("Review")!.title).toBe("What its worker last said");
+  act(() => toggle("Review")!.click());
+  expect(said()).toEqual([null, "Two defects left", null, null, null]);
+  expect(getAgentToReveal()).toBeNull();
   await reopen("left");
-  expect(toggle().getAttribute("aria-expanded")).toBe("true");
-  act(() => toggle().click());
+  expect(names.map((name) => toggle(name)?.getAttribute("aria-expanded") ?? null)).toEqual(["false", "true", "false", null, null]);
+  expect(said()).toEqual([null, "Two defects left", null, null, null]);
+  const kept = () => JSON.parse(localStorage.getItem("omb-coordinator-folds")!)[space.id].said;
+  expect(kept()).toEqual(["Review"]);
+  await rewrite("- [正在做] Build · t1\n- [正在做] Look · t3");
+  act(() => toggle("Build")!.click());
+  expect(kept()).toEqual(["Build"]);
+  act(() => toggle("Build")!.click());
   expect(host.querySelector("[data-coordinator-page] aside [data-worker-said]")).toBeNull();
+});
+
+it("folds a group to its name and count from its heading, keeps it so as the list grows and when the page is opened again, and never folds what needs the person", async () => {
+  const list = "- [等你定] Restart now?\n- [待安装] Ship · t1\n- [待安装] Pack\n- [正在做] Build · t1\n- [排队] Later";
+  const { panel, strip, fold, controlled, rewrite } = await openOverview(list, [{ id: "t1", attention: "working" }]);
+  expect([...panel.querySelectorAll("h3")].find((heading) => heading.textContent === "Needs you 1")!.querySelector("button")).toBeNull();
+  for (const name of ["To install", "Working", "Queued"]) expect([name, fold(name)!.getAttribute("aria-expanded"), controlled(fold(name)!).hidden]).toEqual([name, "true", false]);
+  act(() => fold("To install")!.click());
+  expect([fold("To install")!.textContent, fold("To install")!.getAttribute("aria-expanded"), controlled(fold("To install")!).hidden]).toEqual(["To install 2", "false", true]);
+  expect(Object.keys(groups(panel))).toEqual(["Needs you 1", "Working 1", "Queued 1"]);
+  expect([...controlled(strip).querySelectorAll("h3 button")].map((heading) => heading.getAttribute("aria-expanded"))).toEqual(["true", "false", "true"]);
+  await rewrite(`${list}\n- [待安装] Sign`);
+  expect([fold("To install")!.textContent, controlled(fold("To install")!).hidden]).toEqual(["To install 3", true]);
+  await reopen("left");
+  const again = () => [...host.querySelectorAll<HTMLButtonElement>("[data-coordinator-page] aside h3 button")].find((heading) => heading.textContent!.startsWith("To install"))!;
+  expect([again().getAttribute("aria-expanded"), controlled(again()).hidden]).toEqual(["false", true]);
+  act(() => again().click());
+  expect([again().getAttribute("aria-expanded"), controlled(again()).querySelectorAll("li").length]).toEqual(["true", 3]);
+});
+
+it("says on a folded group's heading how many of its tasks have nobody on them", async () => {
+  const { strip, fold } = await openOverview("- [正在做] Fine · t1\n- [正在做] Failed · t2\n- [正在做] Closed · t9\n- [排队] Later", [{ id: "t1", attention: "working" }, { id: "t2", attention: "error", turn: 1 }]);
+  expect(fold("Working")!.textContent).toBe("Working 3");
+  act(() => fold("Working")!.click());
+  expect(fold("Working")!.textContent).toBe("Working 3 · 2 with nobody on it");
+  expect(strip.textContent).toBe("2 with nobody on it · 3 in progress");
+  expect(fold("Working")!.querySelector(".text-danger")).not.toBeNull();
+  act(() => fold("Queued")!.click());
+  expect(fold("Queued")!.textContent).toBe("Queued 1");
 });
 
 it("draws no focus ring in the overview after a click, until a key moves the focus", async () => {
@@ -1011,17 +1051,16 @@ it("tells the coordinator at work from its workers at work, and stops only what 
 
 it("quotes a worker without its folders and commands", async () => {
   const { row } = await openOverview("- [正在做] Build · t1", [{ id: "t1", attention: "working", said: "Done, see /tmp/claude-1000/s/7/about.html and https://a.example/x/y; run `hc send t2 \"ok\"`" }]);
-  act(() => host.querySelector<HTMLButtonElement>("[data-coordinator-page] aside h3 button")!.click());
+  act(() => row("Build").querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
   expect(row("Build").querySelector("[data-worker-said]")!.textContent).toBe("Done, see about.html and https://a.example/x/y; run");
-  act(() => host.querySelector<HTMLButtonElement>("[data-coordinator-page] aside h3 button")!.click());
 });
 
-it("brings what a fold holds into view when it is opened", async () => {
+it("brings a group into view, heading and all, when it is unfolded", async () => {
   const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
   const { fold, controlled } = await openOverview("- [已完成] Look");
   scroll.mockClear();
   act(() => fold("Done")!.click());
-  expect(scroll.mock.contexts).toEqual([controlled(fold("Done")!)]);
+  expect(scroll.mock.contexts).toEqual([controlled(fold("Done")!).closest("section")]);
   act(() => fold("Done")!.click());
   expect(scroll).toHaveBeenCalledTimes(1);
 });
