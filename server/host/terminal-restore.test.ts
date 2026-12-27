@@ -21,6 +21,8 @@ class Machine {
   boot = "boot1"; bootedAt = Date.now() - 3_600_000; pids = 1000; reachable = true; connected = true;
   processes = new Map<number, Process>(); terminals = new Map<string, Terminal>();
   typed: Array<[string, string]> = []; closed: string[] = [];
+  /** The terminals the person put side by side. */
+  split: string[] = [];
   /** What a line typed at a prompt does; by default the program it names takes the conversation up. */
   runs: (id: string, line: string) => void = (id, line) => {
     const program = line.includes("command codex") ? "codex" : line.includes("command agy") ? "antigravity" : "claude";
@@ -115,7 +117,7 @@ class Machine {
 
 let dataDir = "", machine: Machine, running: Array<ReturnType<typeof createTerminalRestore>> = [];
 const start = () => {
-  const restore = createTerminalRestore({ dataDir, herdr: machine.herdr as never, changed: () => {} });
+  const restore = createTerminalRestore({ dataDir, herdr: machine.herdr as never, isInSplit: async (id) => machine.split.includes(id), changed: () => {} });
   running.push(restore);
   machine.connected = true;
   machine.listener = restore.changed;
@@ -396,6 +398,19 @@ it("has nothing to restore of a Claude nobody said anything to", async () => {
   machine.restarts();
   await settle();
   expect([machine.typed, machine.closed]).toEqual([[], ["t"]]);
+});
+
+it("leaves an empty shell in the split the person put it in, through every restart", async () => {
+  machine.open("beside");
+  machine.open("alone");
+  machine.split = ["beside"];
+  start();
+  await settle();
+  machine.restarts();
+  await settle();
+  machine.restarts({ boot: true });
+  await settle();
+  expect([machine.typed, machine.closed]).toEqual([[], ["alone"]]);
 });
 
 it("closes an empty shell left by a restart it did not see, and never one the person just opened", async () => {

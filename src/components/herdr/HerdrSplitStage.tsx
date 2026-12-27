@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   Columns2,
   Maximize2,
@@ -36,7 +36,7 @@ const INSET = 6;
 export type PaneSize = { width: number; height: number };
 const CONVERSATION_MINIMUM: PaneSize = { width: 240, height: 240 };
 
-/** A pane's measured minimum is its terminal's: a pane's id changes when it is saved or moved. */
+/** A pane's measured minimum is its terminal's: a pane's id changes when it is moved. */
 export const paneGridKey = (pane: HerdrPaneNode) => (pane.kind === "leaf" && pane.terminalId) || pane.id;
 
 export function herdrStageLayout(root: HerdrPaneNode | undefined, room: PaneSize, grids: Readonly<Record<string, PaneSize>>, beside: boolean, zoomed?: string) {
@@ -105,9 +105,9 @@ export interface HerdrSplitStageProps {
   onClosePane: (paneId: string, agentId: string | null) => void;
   /** Absent outside a space: there is no layout to take a pane out of. */
   onMinimizePane?: (paneId: string) => void;
-  /** Whether the dragged agent's pane has room on that side of a pane. Absent, like `onPlacePane`, outside a space's tab. */
-  canPlacePane?: (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide) => boolean;
-  onPlacePane?: (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide) => void;
+  /** Whether the dragged agent's pane has room on that side of a pane, or can trade places with it. Absent, like `onPlacePane`, outside a space's tab. */
+  canPlacePane?: (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide | "swap") => boolean;
+  onPlacePane?: (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide | "swap") => void;
   /** Absent outside a space, where a pane's view mode is not kept. */
   onToggleViewMode?: (paneId: string, mode: "terminal" | "chat") => void;
   onCommitSplitRatio: (splitId: string, ratio: number) => void;
@@ -134,18 +134,21 @@ function resolveLeafAgent(
   return undefined;
 }
 
-const DROP_HALF: Record<HerdrPaneSide, string> = {
+const DROP_AREA: Record<HerdrPaneSide | "swap", string> = {
+  swap: "inset-0",
   left: "inset-y-0 left-0 w-1/2", right: "inset-y-0 right-0 w-1/2", top: "inset-x-0 top-0 h-1/2", bottom: "inset-x-0 bottom-0 h-1/2",
 };
 
-/** Marks the half of the pane, on the edge nearest the pointer that has room, where a dragged terminal would go. */
+/** Marks where a dragged terminal would go: the half of the pane on the edge nearest the pointer that has room, or from
+ * the middle the whole pane, whose place it trades for its own. */
 function PaneDropTarget({ paneId, canPlace, onPlace, children }: {
   paneId: string; canPlace: HerdrSplitStageProps["canPlacePane"]; onPlace: HerdrSplitStageProps["onPlacePane"]; children: ReactNode;
 }) {
-  const [side, setSide] = useState<HerdrPaneSide | null>(null);
+  const [side, setSide] = useState<HerdrPaneSide | "swap" | null>(null);
   const sideAt = (e: DragEvent, agent: ExternalAgentRecord) => {
     const box = e.currentTarget.getBoundingClientRect();
     const x = (e.clientX - box.left) / box.width, y = (e.clientY - box.top) / box.height;
+    if (Math.abs(x - 0.5) < 0.2 && Math.abs(y - 0.5) < 0.2 && canPlace?.(agent, paneId, "swap")) return "swap";
     const edges: [HerdrPaneSide, number][] = [["left", x], ["right", 1 - x], ["top", y], ["bottom", 1 - y]];
     return edges.sort((a, b) => a[1] - b[1]).find(([edge]) => canPlace?.(agent, paneId, edge))?.[0] ?? null;
   };
@@ -177,7 +180,7 @@ function PaneDropTarget({ paneId, canPlace, onPlace, children }: {
       {children}
       {side && (
         <div data-pane-drop={side} aria-hidden="true"
-          className={cn("pointer-events-none absolute z-20 rounded-xl bg-accent/10 outline outline-2 -outline-offset-2 outline-accent/70", DROP_HALF[side])} />
+          className={cn("pointer-events-none absolute z-20 rounded-xl bg-accent/10 outline outline-2 -outline-offset-2 outline-accent/70", DROP_AREA[side])} />
       )}
     </div>
   );
@@ -300,6 +303,7 @@ function LeafPaneView({
     draggable: agent?.source === "herdr" && Boolean(agent.terminalId),
     onDragStart: (e: DragEvent) => { if (agent) startHerdrPaneDrag(e, agent); },
     onDragEnd: endHerdrPaneDrag,
+    onDoubleClick: (e: MouseEvent) => { if (!(e.target as Element).closest("button, input")) onToggleZoom?.(); },
   };
   const controls = (
     <>

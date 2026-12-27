@@ -355,6 +355,16 @@ it("stops input immediately on exit and when the agent is finished", async () =>
   expect(apiMock).not.toHaveBeenCalled();
 });
 
+it("maximizes and restores on a double click on its bar, not on the buttons there", async () => {
+  const onToggleZoom = vi.fn();
+  await act(async () => render({ agent, onToggleZoom, onClosePane: vi.fn() }));
+  const twice = (target: Element) => act(() => { target.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+  twice(host.querySelector('button[aria-label="Close terminal"]')!);
+  expect(onToggleZoom).not.toHaveBeenCalled();
+  twice(host.querySelector("[data-herdr-pane]")!.firstElementChild!);
+  expect(onToggleZoom).toHaveBeenCalledOnce();
+});
+
 it("collapses terminal controls by pane width and keeps restore close minimize and steps in the menu", async () => {
   const onMinimize = vi.fn();
   const onToggleViewMode = vi.fn();

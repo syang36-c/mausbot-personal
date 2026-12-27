@@ -16,7 +16,7 @@ import { agentsMark, compactSidebarRowTitle, openAgentAtelier } from "@/lib/exte
 import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
-import { collectHerdrLeafPanes, type CoordinatorEngine, type HerdrSpace, type HerdrTab } from "../../../shared/herdr-workspace-types";
+import { collectHerdrLeafPanes, shownHerdrTabs, type CoordinatorEngine, type HerdrSpace, type HerdrTab } from "../../../shared/herdr-workspace-types";
 
 export function WorkspaceDocTabPills({
   docs, activeDocId, onSelectDoc, onCloseDoc,
@@ -116,7 +116,7 @@ export function HerdrWorkspaceHeader({
   }, [spaceMenu]);
 
   const tabList = useRef<HTMLDivElement>(null);
-  const tabs = activeSpace?.tabs ?? [];
+  const tabs = shownHerdrTabs(activeSpace?.tabs ?? []);
   const showTemporary = syntheticTab && (activeSpace || visibleDocs.length) && !tabs.some(tab => tab.id === syntheticTab.id);
   const terminalTabs = terminalsListed ? [] : showTemporary ? [...tabs, syntheticTab] : tabs;
   useLayoutEffect(() => {
@@ -132,7 +132,7 @@ export function HerdrWorkspaceHeader({
     return () => observer.disconnect();
   }, [syntheticTab?.id, activeDocId, terminalTabs.length, visibleDocs.length]);
 
-  const menuTab = activeSpace?.tabs.find(tab => tab.id === spaceMenu?.tabId);
+  const menuTab = tabs.find(tab => tab.id === spaceMenu?.tabId);
   const openMenuAt = (clientX: number, clientY: number, tabId?: string) => {
     const maxW = typeof window !== "undefined" ? window.innerWidth - 220 : 1000;
     const maxH = typeof window !== "undefined" ? window.innerHeight - 160 : 700;

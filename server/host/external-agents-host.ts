@@ -168,7 +168,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return Buffer.from(stdout ?? "", "base64").toString("utf8");
   });
   const waits = createTerminalWaits({ dataDir, connected: () => herdr.isConnected(), send: (frame) => deps.onWait?.(frame) });
-  const restore = createTerminalRestore({ dataDir, herdr, changed: (id) => {
+  const restore = createTerminalRestore({ dataDir, herdr, isInSplit: (id) => workspace.isInSplit(herdr.resolveTerminalAddress(id)), changed: (id) => {
     const agent = herdr.getAgent(id);
     if (agent) emit({ type: "external_agent.updated", agent: withAdoptionAndSeen(agent), at: new Date().toISOString() });
   } });

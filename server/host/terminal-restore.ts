@@ -1,5 +1,5 @@
 // After WSL or herdr restarts, herdr puts an empty shell where each kept terminal's program was. This takes the
-// conversation that ran there up again, and closes the shells that had none. A shell in use is left as it is.
+// conversation that ran there up again, and closes the shells that had none. A shell in use, or in a split, is left as it is.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -48,9 +48,11 @@ export function guessPrompt(screen: string): "none" | "empty" | "used" {
   return lines.some((line) => line.startsWith(last) || `${line} `.includes(`${mark} `)) ? "used" : "empty";
 }
 
-export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
+export function createTerminalRestore({ dataDir, herdr, isInSplit, changed: tell }: {
   dataDir: string;
   herdr: Pick<HerdrClient, "isConnected" | "getAgents" | "getTerminal" | "resolveTerminalAddress" | "readScreen" | "send" | "closeAgent" | "rpcCall">;
+  /** Whether the person put the terminal in a split, which only they take apart. */
+  isInSplit(agentId: string): Promise<boolean>;
   /** A terminal's failure came or went. */
   changed(agentId: string): void;
 }) {
@@ -145,7 +147,7 @@ export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
 
   /** Settles one replaced shell, on what is read of it alone just before. */
   const settle = async ({ agent: { id }, pid }: Shown) => {
-    const facts = await read(id, [pid]);
+    const [facts, inSplit] = await Promise.all([read(id, [pid]), isInSplit(id)]);
     const screen = guessPrompt((await herdr.readScreen(id, { lines: HISTORY_LINES })).text);
     // Nothing is waited for from here until it is typed into or closed.
     const agent = shown().find((terminal) => terminal.agent.id === id && terminal.pid === pid)?.agent;
@@ -168,7 +170,7 @@ export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
       console.log(`terminal restore: ${id} takes up ${talk.program} ${talk.id}`);
       // The look that follows tells whether it was taken up, whatever this said.
       await herdr.send(id, { text: line }).catch((error) => console.warn(`terminal restore: ${id}: ${String(error)}`));
-    } else if (agent.coordinator) {
+    } else if (agent.coordinator || inSplit) {
       watch(record);
     } else {
       console.log(`terminal restore: ${id} is an empty shell after a restart; closing it`);

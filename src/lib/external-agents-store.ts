@@ -1,6 +1,6 @@
 import { markOf, topMark, type Mark } from "./sidebar-attention";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { saveHerdrLayout } from "./herdr-layout";
+import { newTerminalTab, saveHerdrLayout } from "./herdr-layout";
 import { t } from "@/lib/i18n";
 import { listenExternalAgentEvents, livePhase } from "@/lib/live-events";
 import { api } from "@/state/api";
@@ -12,7 +12,7 @@ import {
   type ExternalAgentProject, type ExternalAgentSource, type ExternalAgentsListResponse, type ExternalAgentStep,
   type ExternalDesktopProvidersConfig,
 } from "../../shared/external-agents";
-import { collectHerdrLeafPanes, detachHerdrAgentPane, herdrAgentsOutsideTabs, type HerdrLeafPane, type HerdrSpace, type HerdrTab, type HerdrWorkspaceSnapshot } from "../../shared/herdr-workspace-types";
+import { collectHerdrLeafPanes, detachHerdrAgentPane, findHerdrAgentPane, herdrAgentsOutsideTabs, type HerdrLeafPane, type HerdrSpace, type HerdrTab, type HerdrWorkspaceSnapshot } from "../../shared/herdr-workspace-types";
 
 export const EXTERNAL_SOURCE_PRIORITY: Record<ExternalAgentSource, number> = {
   herdr: 0,
@@ -145,15 +145,7 @@ export function resolveSpaceForAgent(
   spaces: readonly HerdrSpace[],
 ): HerdrSpace | undefined {
   // Pass 1: Exact mounted pane match (agentId or terminalId)
-  const byPane = spaces.find((s) =>
-    s.tabs.some((tab) =>
-      collectHerdrLeafPanes(tab.root).some(
-        (leaf) =>
-          leaf.agentId === agent.id ||
-          (Boolean(agent.terminalId) && leaf.terminalId === agent.terminalId),
-      ),
-    ),
-  );
+  const byPane = spaces.find((s) => findHerdrAgentPane(s.tabs, agent));
   if (byPane) return byPane;
 
   // Pass 2: Exact Space ID match (e.g. wsl/sp62a26465...)
@@ -289,7 +281,7 @@ export interface SpaceTerminal {
 }
 
 /** The space's terminals in its own order: its coordinator first with the split it is in, then tab by tab and pane by
- * pane, then the minimized ones. A pane whose terminal has ended keeps its row, which is what closes it; one whose
+ * pane, then those no tab holds. A pane whose terminal has ended keeps its row, which is what closes it; one whose
  * terminal `everyAgent` still has is in another space, and its row is there. */
 export function spaceTerminals(space: HerdrSpace, agents: readonly ExternalAgentRecord[], everyAgent: readonly ExternalAgentRecord[]): SpaceTerminal[] {
   const listed = new Set<string>();
@@ -305,7 +297,7 @@ export function spaceTerminals(space: HerdrSpace, agents: readonly ExternalAgent
         ?? (leaf.agentId && !isExternalAgentTombstoned(leaf.agentId) && !everyAgent.some(inLeaf(leaf)) ? endedTerminal(leaf.agentId, leaf, tab, space) : null);
       if (!agent || listed.has(agent.id)) return [];
       listed.add(agent.id);
-      return [{ agent, ...led(agent), ...(leaves.length > 1 ? { split: tab } : {}), minimized: false }];
+      return [{ agent, ...led(agent), ...(leaves.length > 1 ? { split: tab } : {}), minimized: Boolean(leaf.minimized) }];
     });
   });
   const minimized = herdrAgentsOutsideTabs(space.tabs, agents).filter(isLiveExternalAgent)
@@ -603,13 +595,17 @@ function listedAgents(agents: ExternalAgentRecord[]) {
 
 export async function refreshWorkspaceSpaces(): Promise<void> {
   if (spacesInflight) return spacesInflight;
+  const before = layoutsSaved;
   spacesInflight = Promise.all([
     api<HerdrWorkspaceSnapshot>("/api/external-agents/spaces", { background: true }).catch(() => null),
     api<{ machines?: ExternalAgentMachineInfo[] }>("/api/external-agents/machines", { background: true }).catch(() => null),
   ])
     .then(([spacesRes, machinesRes]) => {
       if (spacesRes?.spaces || machinesRes?.machines) {
-        const spaces = spacesRes?.spaces ? shareRows(snapshot.spaces, spacesRes.spaces, "id") : snapshot.spaces;
+        // A list read before a layout change was saved would take that change off the screen again.
+        const current = !layoutsSaving && before === layoutsSaved;
+        if (!current) scheduleWorkspaceSpacesRefresh();
+        const spaces = spacesRes?.spaces && current ? shareRows(snapshot.spaces, spacesRes.spaces, "id") : snapshot.spaces;
         const machines = machinesRes?.machines ? shareRows(snapshot.machines, machinesRes.machines, "name") : snapshot.machines;
         publish({ spaces, machines, available: snapshot.available || spaces.length > 0 });
       }
@@ -638,10 +634,13 @@ export function upsertWorkspaceSpace(space: HerdrSpace): HerdrSpace {
   return space;
 }
 
+let layoutsSaving = 0, layoutsSaved = 0;
+
 export async function saveWorkspaceSpaceTabs(space: HerdrSpace, tabs: HerdrTab[], activeTabId?: string) {
+  layoutsSaving++;
   const optimistic = upsertWorkspaceSpace({ ...space, tabs, activeTabId: activeTabId ?? space.activeTabId });
   try {
-    const saved = await saveHerdrLayout(space, tabs, activeTabId);
+    const saved = await saveHerdrLayout(space, tabs, activeTabId).finally(() => { layoutsSaving--; layoutsSaved++; });
     if (saved && snapshot.spaces.includes(optimistic)) upsertWorkspaceSpace(saved);
     return saved;
   } catch (error) {
@@ -663,9 +662,8 @@ export async function moveAgentToSpace(agent: ExternalAgentRecord, target: Herdr
   if (!canMoveAgentToSpace(agent, target, spaces)) return;
   const source = resolveSpaceForAgent(agent, spaces);
   const detached = source ? detachHerdrAgentPane(source.tabs, agent.id, agent.terminalId) : null;
-  const leaf: HerdrLeafPane = detached?.leaf
-    ?? { kind: "leaf", id: `pane-${Date.now().toString(36)}`, terminalId: agent.terminalId, agentId: agent.id, viewMode: "terminal" };
-  const tab: HerdrTab = { id: `tab-${Date.now().toString(36)}`, title: agent.title || agent.program, named: false, root: leaf };
+  const fresh = newTerminalTab(target, agent);
+  const tab: HerdrTab = { ...fresh, root: detached?.leaf ?? fresh.root };
   await saveWorkspaceSpaceTabs(target, [...target.tabs, tab], tab.id);
   await api(`/api/external-agents/${encodeURIComponent(agent.id)}/label`, {
     method: "POST", body: JSON.stringify({ space: target.id, tab: tab.id }),

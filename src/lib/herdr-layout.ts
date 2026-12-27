@@ -1,8 +1,34 @@
 import { api } from "@/state/api";
+import type { ExternalAgentRecord } from "../../shared/external-agents";
 import {
-  collectHerdrLeafPanes, findHerdrPane, removeHerdrPane, splitHerdrPane, updateHerdrSplitRatio,
-  type HerdrPaneNode, type HerdrSpace, type HerdrTab, type HerdrWorkspaceSnapshot,
+  collectHerdrLeafPanes, findHerdrPane, minimizeHerdrPane, removeHerdrPane, splitHerdrPane, updateHerdrSplitRatio,
+  type HerdrLeafPane, type HerdrPaneNode, type HerdrSpace, type HerdrTab, type HerdrWorkspaceSnapshot,
 } from "../../shared/herdr-workspace-types";
+
+/** An id in the form the server gives it back, so that a change made while the last one is being saved finds what that one added. */
+export const newLayoutId = (space: Pick<HerdrSpace, "id"> | null, kind: "tab" | "pane" | "split"): string =>
+  `${space?.id.slice(0, space.id.lastIndexOf("/") + 1) ?? ""}${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+export const newTerminalPane = (space: HerdrSpace | null, agent: ExternalAgentRecord): HerdrLeafPane =>
+  ({ kind: "leaf", id: newLayoutId(space, "pane"), terminalId: agent.terminalId, agentId: agent.id, viewMode: "terminal" });
+
+export const newTerminalTab = (space: HerdrSpace | null, agent: ExternalAgentRecord): HerdrTab =>
+  ({ id: newLayoutId(space, "tab"), title: agent.title || agent.program, named: false, root: newTerminalPane(space, agent) });
+
+const ZOOM_KEY = "openmausbot.paneZoom.v1";
+
+/** Which pane each tab shows alone, in this window and the next time it opens. */
+export function readZoomedPanes(): Readonly<Record<string, string>> {
+  try { return JSON.parse(localStorage.getItem(ZOOM_KEY) ?? "{}") ?? {}; } catch { return {}; }
+}
+
+export function keepZoomedPanes(zoomed: Readonly<Record<string, string>>): void {
+  try { localStorage.setItem(ZOOM_KEY, JSON.stringify(zoomed)); } catch { /* shown so until the window closes */ }
+}
+
+/** The tabs' structure alone: what else a saved layout is read back with, such as titles, no layout change touches. */
+const structure = (tabs: readonly HerdrTab[]): string => JSON.stringify(tabs.map(({ id, root }) => [id, root]),
+  (key, value) => key === "viewMode" || key === "agentId" ? undefined : key === "ratio" ? value.toFixed(6) : value);
 
 function replayTabs(before: HerdrTab[], after: HerdrTab[], current: HerdrTab[]): HerdrTab[] {
   const tabs = current.flatMap(tab => {
@@ -14,6 +40,10 @@ function replayTabs(before: HerdrTab[], after: HerdrTab[], current: HerdrTab[]):
       if (root && (!next || !findHerdrPane(next.root, leaf.id))) root = removeHerdrPane(root, leaf.id);
     }
     if (!root) return [];
+    for (const { id, minimized } of next ? collectHerdrLeafPanes(next.root) : []) {
+      const old = findHerdrPane(base.root, id);
+      if (old?.kind === "leaf" && old.minimized !== minimized) [{ root }] = minimizeHerdrPane([{ ...tab, root }], id, Boolean(minimized)) as [HerdrTab];
+    }
     function replay(node: HerdrPaneNode) {
       if (!root || node.kind === "leaf") return;
       const old = findHerdrPane(base!.root, node.id);
@@ -44,7 +74,7 @@ export async function saveHerdrLayout(space: HerdrSpace, tabs: HerdrTab[], activ
       const latest = await api<HerdrWorkspaceSnapshot>("/api/external-agents/spaces", { background: true });
       const current = latest.spaces.find(s => s.id === space.id);
       if (!current) throw err;
-      tabs = replayTabs(space.tabs, tabs, current.tabs);
+      if (structure(current.tabs) !== structure(space.tabs)) tabs = replayTabs(space.tabs, tabs, current.tabs);
       space = current;
     }
   }

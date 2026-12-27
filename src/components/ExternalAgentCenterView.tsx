@@ -16,6 +16,7 @@ import { conversationReading, UnifiedTranscriptView } from "@/components/herdr/U
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
 import { coordinatorChoices, openedTerminal, startCoordinator } from "@/lib/coordinator-start";
+import { keepZoomedPanes, newLayoutId, newTerminalPane, newTerminalTab, readZoomedPanes } from "@/lib/herdr-layout";
 import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, keepOpenedConversation, normalizeWorkspaceMachineBucket, openedConversation, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { usePageVisible } from "@/lib/page-visible";
@@ -25,7 +26,7 @@ import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { externalAgentMachineName, isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest, type ExternalAgentSpawnResult, type TerminalModelChoice } from "../../shared/external-agents";
-import { collectHerdrLeafPanes, findHerdrPane, herdrSpaceTerminals, herdrAgentsOutsideTabs, placeHerdrAgentPane, removeHerdrPane, splitHerdrPane, updateHerdrSplitRatio, type CoordinatorEngine, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrPaneSide, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
+import { collectHerdrLeafPanes, findHerdrAgentPane, findHerdrPane, herdrSpaceTerminals, mapHerdrLeaves, minimizeHerdrPane, placeHerdrAgentPane, shownHerdrTabs, splitHerdrPane, swapHerdrPanes, updateHerdrSplitRatio, withoutHerdrPanes, type CoordinatorEngine, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneSide, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
 /** The tab a space shows: the one holding the chosen agent, none for a chosen terminal kept out of every tab (minimized,
  * so it shows on its own), else the space's active tab. */
@@ -55,27 +56,11 @@ export function resolveDetailScreenPollMs(targets: ReadonlyArray<Pick<ExternalAg
   return targets.every((a) => a.source === "agy-desktop") ? 25_000 : 15_000;
 }
 
-function mapPaneNodeLeaves(
-  node: HerdrPaneNode,
-  fn: (leaf: HerdrLeafPane) => HerdrLeafPane,
-): HerdrPaneNode {
-  if (node.kind === "leaf") return fn(node);
-  return {
-    ...node,
-    first: mapPaneNodeLeaves(node.first, fn),
-    second: mapPaneNodeLeaves(node.second, fn),
-  };
-}
-
 const QUICK_LAUNCH = [
   ["shell", "Shell"], ["claude", "Claude Code"], ["codex", "Codex"], ["agy", "Antigravity"], ["gemini", "Gemini"],
 ] as const;
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
-function makeLocalId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-}
 
 export function ExternalAgentCenterView({
   spaceId,
@@ -107,8 +92,11 @@ export function ExternalAgentCenterView({
   const [terminalBesideFocused, setTerminalBesideFocused] = useState(false);
   const [inspectorMode, setInspectorModeState] = useState<HerdrInspectorMode | null>(null);
   const [swarmOpen, setSwarmOpen] = useState(false);
+  /** The space as it is on screen. What is saved starts from `activeSpace`, whose minimized panes keep their places. */
+  const shownSpace = useMemo(() => activeSpace && { ...activeSpace, tabs: shownHerdrTabs(activeSpace.tabs) }, [activeSpace]);
   // Which pane each tab shows alone: a view state of this window, not part of the layout herdr keeps.
-  const [zoomedPaneByTab, setZoomedPaneByTab] = useState<Readonly<Record<string, string>>>({});
+  const [zoomedPaneByTab, setZoomedPaneByTab] = useState(readZoomedPanes);
+  useEffect(() => keepZoomedPanes(zoomedPaneByTab), [zoomedPaneByTab]);
   const setTabZoom = useCallback((tabId: string, paneId: string | undefined) => {
     setZoomedPaneByTab((prev) => {
       const { [tabId]: _old, ...rest } = prev;
@@ -151,9 +139,9 @@ export function ExternalAgentCenterView({
   }, []);
   useLayoutEffect(() => () => { selection.current++; }, [spaceId, agentId]);
   const activeTab = useMemo(
-    () => activeHerdrTab(activeSpace, agentId, agentsById, agentsByTerminal)
-      ?? (restoring ? activeHerdrTab(activeSpace, null, agentsById, agentsByTerminal) : null),
-    [activeSpace, agentId, agentsById, agentsByTerminal, restoring],
+    () => activeHerdrTab(shownSpace, agentId, agentsById, agentsByTerminal)
+      ?? (restoring ? activeHerdrTab(shownSpace, null, agentsById, agentsByTerminal) : null),
+    [shownSpace, agentId, agentsById, agentsByTerminal, restoring],
   );
   const selectedTab = useRef(activeTab?.id);
   useLayoutEffect(() => { selectedTab.current = activeTab?.id; }, [activeTab?.id]);
@@ -196,7 +184,7 @@ export function ExternalAgentCenterView({
   const [flippedTerminals, setFlippedTerminals] = useState(() => new Set<string>());
   const loneAgent = !activeTab && activeAgent?.source === "herdr" ? activeAgent : null;
   const [loneIds, setLoneIds] = useState({ agentId: "", tab: "", pane: "" });
-  if (loneAgent && loneIds.agentId !== loneAgent.id) setLoneIds({ agentId: loneAgent.id, tab: makeLocalId("tab"), pane: makeLocalId("pane") });
+  if (loneAgent && loneIds.agentId !== loneAgent.id) setLoneIds({ agentId: loneAgent.id, tab: newLayoutId(activeSpace, "tab"), pane: newLayoutId(activeSpace, "pane") });
   /** The tab on screen as it is saved: the space's own, or for a terminal in none (minimized, then opened from the sidebar) the tab a layout action saves it in. */
   const openTab = useMemo<HerdrTab | null>(() => activeTab ?? (loneAgent && {
     id: loneIds.tab,
@@ -209,7 +197,7 @@ export function ExternalAgentCenterView({
     return activeTab || !openTab ? tabs : [...tabs, openTab];
   }, [activeSpace, activeTab, openTab]);
   const syntheticTab = useMemo<HerdrTab | null>(() => openTab && !restoring ? {
-    ...openTab, root: mapPaneNodeLeaves(openTab.root, leaf =>
+    ...openTab, root: mapHerdrLeaves(openTab.root, leaf =>
       leaf.terminalId && flippedTerminals.has(leaf.terminalId) !== Boolean(agentsByTerminal.get(leaf.terminalId)?.coordinator)
         ? { ...leaf, viewMode: "chat" } : leaf),
   } : openTab, [openTab, flippedTerminals, agentsByTerminal, restoring]);
@@ -238,10 +226,29 @@ export function ExternalAgentCenterView({
   const canSplitDoc = !phone && (!isWorkspaceMode || layout.canPlaceBeside);
   const splitDocBeside = canSplitDoc && split;
   const toggleSplit = canSplitDoc ? () => setSplitDocBeside(v => !v) : undefined;
+  /** In the bar: a pane the person minimized, or a terminal no tab ever held, unless the space's coordinator started it. */
+  const isMinimized = useCallback((agent: ExternalAgentRecord) => {
+    if (!activeSpace || !shownSpace || agent.source !== "herdr" || !isLiveExternalAgent(agent) || findHerdrAgentPane(shownSpace.tabs, agent)) return false;
+    const lead = coordinatorOf(agent, agents);
+    return Boolean(findHerdrAgentPane(activeSpace.tabs, agent)) || !lead || resolveSpaceForAgent(lead, spaces)?.id !== activeSpace.id;
+  }, [activeSpace, shownSpace, agents, spaces]);
+  const restoreAgent = useCallback((agent: ExternalAgentRecord) => {
+    selection.current++;
+    if (phone) setInspectorMode(null);
+    setActiveDocId(null);
+    const pane = activeSpace && findHerdrAgentPane(activeSpace.tabs, agent);
+    if (!pane) { setRestoring(agent); return; }
+    setRestoring(null);
+    setTabZoom(pane.tab.id, undefined);
+    void saveWorkspaceSpaceTabs(activeSpace, minimizeHerdrPane(activeSpace.tabs, pane.leaf.id, false), pane.tab.id).catch(reportError);
+    selectWorkspaceSpace(activeSpace.id, agent.id);
+  }, [activeSpace, phone, setInspectorMode, setActiveDocId, setTabZoom, reportError]);
   const agentToReveal = useAgentToReveal();
   useEffect(() => {
     if (!agentToReveal || agentToReveal !== agentId) return;
     agentRevealed();
+    const revealed = agentsById.get(agentId);
+    if (revealed && isMinimized(revealed)) { restoreAgent(revealed); return; }
     noteSelection();
     setFocusRequest(n => n + 1);
     if (phone) setInspectorMode(null);
@@ -251,13 +258,7 @@ export function ExternalAgentCenterView({
     const zoomedLeaf = collectHerdrLeafPanes(activeTab.root).find((leaf) => leaf.id === zoomedPaneId);
     const terminalId = agentsById.get(agentId)?.terminalId;
     if (zoomedLeaf?.agentId !== agentId && !(terminalId && zoomedLeaf?.terminalId === terminalId)) setTabZoom(activeTab.id, undefined);
-  }, [agentToReveal, agentId, activeTab, zoomedPaneId, agentsById, splitDocBeside, phone, setInspectorMode, setActiveDocId, setTabZoom, noteSelection]);
-  const restoreAgent = useCallback((agent: ExternalAgentRecord) => {
-    selection.current++;
-    if (phone) setInspectorMode(null);
-    setActiveDocId(null);
-    setRestoring(agent);
-  }, [phone, setInspectorMode, setActiveDocId]);
+  }, [agentToReveal, agentId, activeTab, zoomedPaneId, agentsById, splitDocBeside, phone, setInspectorMode, setActiveDocId, setTabZoom, noteSelection, isMinimized, restoreAgent]);
   const agentToRestore = useAgentToRestore();
   useEffect(() => {
     if (!agentToRestore) return;
@@ -477,8 +478,7 @@ export function ExternalAgentCenterView({
       const request = ++selection.current;
       const spawned = await spawnInWorkspace(program);
       if (!spawned) return;
-      const newLeaf: HerdrLeafPane = { kind: "leaf", id: makeLocalId("pane"), terminalId: spawned.terminalId, agentId: spawned.id, viewMode: "terminal" };
-      const newTab: HerdrTab = { id: makeLocalId("tab"), title: spawned.title || program, named: false, root: newLeaf };
+      const newTab = newTerminalTab(activeSpace, spawned);
       await persistSpaceTabs(activeSpace, [...activeSpace.tabs, newTab], request === selection.current ? newTab.id : selectedTab.current);
       if (request === selection.current) selectWorkspaceSpace(activeSpace.id, spawned.id);
     },
@@ -527,7 +527,7 @@ export function ExternalAgentCenterView({
           .map((leaf, i) => tabAgents[i]?.id ?? leaf.agentId ?? (leaf.terminalId ? `herdr:${leaf.terminalId.replace(/\//g, ":")}` : null))
           .filter((id): id is string => Boolean(id));
         if (!(await closeAgents(ids))) return;
-        const remaining = space.tabs.filter((item) => item.id !== tab.id);
+        const remaining = withoutHerdrPanes(space.tabs, leaves.map((leaf) => leaf.id));
         const nextActiveId = space.activeTabId === tab.id ? remaining[0]?.id : space.activeTabId;
         await persistSpaceTabs(space, remaining, nextActiveId);
         await refresh();
@@ -544,12 +544,11 @@ export function ExternalAgentCenterView({
       const request = ++selection.current;
       const spawned = await spawnInWorkspace("shell", source ?? null);
       if (!spawned) return;
-      const newLeaf: HerdrLeafPane = { kind: "leaf", id: makeLocalId("pane"), terminalId: spawned.terminalId, agentId: spawned.id, viewMode: "terminal" };
       const nextTabs = openTabs.map((tab) =>
         tab.id === openTab.id
           ? {
               ...tab,
-              root: splitHerdrPane(tab.root, paneId, direction, newLeaf, makeLocalId("split")),
+              root: splitHerdrPane(tab.root, paneId, direction, newTerminalPane(activeSpace, spawned), newLayoutId(activeSpace, "split")),
             }
           : tab,
       );
@@ -593,13 +592,9 @@ export function ExternalAgentCenterView({
           await refresh();
           return;
         }
-        const nextRoot = removeHerdrPane(tab.root, paneId);
-        const nextTabs = nextRoot
-          ? space.tabs.map((item) => (item.id === tab.id ? { ...item, root: nextRoot } : item))
-          : space.tabs.filter((item) => item.id !== tab.id);
-        const nextActiveTabId = nextRoot ? tab.id : nextTabs[0]?.id;
+        const nextTabs = withoutHerdrPanes(space.tabs, [paneId]);
         if (zoomedPaneByTab[tab.id] === paneId) setTabZoom(tab.id, undefined);
-        await persistSpaceTabs(space, nextTabs, nextActiveTabId);
+        await persistSpaceTabs(space, nextTabs, (nextTabs.find((item) => item.id === tab.id) ?? nextTabs[0])?.id);
         await refresh();
       })());
     },
@@ -611,27 +606,26 @@ export function ExternalAgentCenterView({
       const tab = activeTab;
       if (!space) return;
       if (!tab) { selectWorkspaceSpace(space.id, null); return; }
-      const nextRoot = removeHerdrPane(tab.root, paneId);
-      const nextTabs = nextRoot
-        ? space.tabs.map((item) => (item.id === tab.id ? { ...item, root: nextRoot } : item))
-        : space.tabs.filter((item) => item.id !== tab.id);
+      const left = collectHerdrLeafPanes(tab.root).filter((leaf) => leaf.id !== paneId);
+      const next = left.find((leaf) => leaf.id === focusedLeaf?.id) ?? left[0];
       if (zoomedPaneByTab[tab.id] === paneId) setTabZoom(tab.id, undefined);
-      selectWorkspaceSpace(space.id, null);
-      void persistSpaceTabs(space, nextTabs, nextRoot ? tab.id : nextTabs[0]?.id);
+      selectWorkspaceSpace(space.id, next?.agentId ?? null);
+      void persistSpaceTabs(space, minimizeHerdrPane(space.tabs, paneId, true), tab.id);
     },
-    [activeSpace, activeTab, persistSpaceTabs, zoomedPaneByTab, setTabZoom],
+    [activeSpace, activeTab, focusedLeaf, persistSpaceTabs, zoomedPaneByTab, setTabZoom],
   );
-  const placePane = (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide) => {
+  const placePane = (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide | "swap") => {
     const target = openTab && findHerdrPane(openTab.root, paneId);
     if (!target || !activeSpace || resolveSpaceForAgent(agent, spaces)?.id !== activeSpace.id) return null;
-    const next = placeHerdrAgentPane(openTabs, agent, paneId, side, { paneId: makeLocalId("pane"), splitId: makeLocalId("split") });
+    const next = side === "swap" ? swapHerdrPanes(openTabs, agent, paneId)
+      : placeHerdrAgentPane(openTabs, agent, paneId, side, { paneId: newLayoutId(activeSpace, "pane"), splitId: newLayoutId(activeSpace, "split") });
     if (!next) return null;
     const unmeasured = grids[paneGridKey(target)] ?? { width: 0, height: 0 };
-    const placed = herdrStageLayout(next.tabs.find(tab => tab.id === next.activeTabId)!.root, room,
+    const placed = herdrStageLayout(shownHerdrTabs(next.tabs).find(tab => tab.id === next.activeTabId)!.root, room,
       { [agent.terminalId ?? agent.id]: unmeasured, ...grids }, splitDocBeside);
     return placed.fits && (!splitDocBeside || placed.canPlaceBeside) ? next : null;
   };
-  const handlePlacePane = (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide) => {
+  const handlePlacePane = (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide | "swap") => {
     const next = placePane(agent, paneId, side);
     if (!activeSpace || !next) return;
     noteSelection();
@@ -645,11 +639,10 @@ export function ExternalAgentCenterView({
     if (leaves.some(leaf => (leaf.terminalId || agentsById.get(leaf.agentId ?? "")?.terminalId) && !grids[paneGridKey(leaf)])) return;
     const near = leaves.find(leaf => leaf.id === focusedLeaf?.id) ?? leaves.at(-1);
     const roomy = (near ? [near, ...leaves] : []).find(leaf => layout.splits.get(leaf.id)?.row || layout.splits.get(leaf.id)?.col);
-    const paneId = makeLocalId("pane"), tabId = makeLocalId("tab");
-    const leaf: HerdrLeafPane = { kind: "leaf", id: paneId, terminalId: restoring.terminalId, agentId: restoring.id, viewMode: "terminal" };
+    const own = newTerminalTab(activeSpace, restoring);
     const next = (roomy && placeHerdrAgentPane(activeSpace.tabs, restoring, roomy.id, layout.splits.get(roomy.id)?.row ? "right" : "bottom",
-      { paneId, splitId: makeLocalId("split") }))
-      ?? { tabs: [...activeSpace.tabs, { id: tabId, title: restoring.title, named: false, root: leaf }], activeTabId: tabId };
+      { paneId: own.root.id, splitId: newLayoutId(activeSpace, "split") }))
+      ?? { tabs: [...activeSpace.tabs, own], activeTabId: own.id };
     setRestoring(null);
     setTabZoom(next.activeTabId, undefined);
     void persistSpaceTabs(activeSpace, next.tabs, next.activeTabId);
@@ -820,7 +813,7 @@ export function ExternalAgentCenterView({
     const focusedPaneId = !restoring && agentVisible && terminalHasFocus
       ? focusedLeaf?.id ?? syntheticTab?.root.id ?? null : null;
     const led = spaceLiveAgents.filter((a) => spaceLiveAgents.includes(coordinatorOf(a, agents)!));
-    const minimizedAgents = activeSpace && !terminalsListed ? herdrAgentsOutsideTabs(openTabs, spaceLiveAgents.filter((a) => a.source === "herdr" && !led.includes(a))) : [];
+    const minimizedAgents = spaceLiveAgents.filter((a) => a.id !== loneAgent?.id && isMinimized(a));
     const shortenedCwd = effectiveCwd ? (shortenAgentHomePath(effectiveCwd) ?? effectiveCwd) : null;
     const emptySpaceSubtitle =
       effectiveCwd && effectiveCwd !== "~"

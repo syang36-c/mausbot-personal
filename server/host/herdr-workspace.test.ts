@@ -215,6 +215,18 @@ describe("createHerdrWorkspaceHost", () => {
       expect(doc.value.spaces.map(s => s.id)).toEqual(["a", "b", "e"]);
     });
 
+    it("saves a split with its minimized panes, giving every part back under the id it was saved with", async () => {
+      const { host } = twoTerminals([{ id: "a", folder: "/work/a", tabs: [] }]);
+      const pane = (id: string, minimized?: true) => ({ kind: "leaf" as const, id: `wsl/p-${id}`, terminalId: `wsl/${id}`, agentId: `herdr:wsl:${id}`, viewMode: "terminal" as const, ...(minimized ? { minimized } : {}) });
+      const root = { kind: "split" as const, id: "wsl/s", direction: "row" as const, ratio: 0.3, first: pane("t1", true), second: pane("t2") };
+      const [space] = (await host.listSpaces()).spaces;
+      await host.updateSpace(space!.id, { version: space!.version, tabs: [{ id: "wsl/tab", title: "", root }, { id: "wsl/lone", title: "", root: pane("t3") }] });
+      expect((await host.listSpaces()).spaces[0]!.tabs.map((tab) => tab.root)).toEqual([root, pane("t3")]);
+      expect([await host.isInSplit("wsl/t1"), await host.isInSplit("wsl/t2"), await host.isInSplit("wsl/t3"), await host.isInSplit("t1"), await host.isInSplit("t3")]).toEqual([true, true, false, true, false]);
+      await host.removeTerminal("wsl/t2");
+      expect((await host.listSpaces()).spaces[0]!.tabs[0]!.root).toEqual(pane("t1", true));
+    });
+
     it("keeps its folder and the terminals moved into it when its own terminal is closed", async () => {
       const { host, agents, shown } = twoTerminals([{ id: "a", folder: "/work/a", tabs: [] }, { id: "b", folder: "/work/b", tabs: [tab("t2"), tab("t1")] }]);
       agents.splice(1, 1);

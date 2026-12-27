@@ -566,6 +566,7 @@ describe("the space's one list of terminals", () => {
     expect(row(1).closest('[role="group"]')).toBe(row(2).closest('[role="group"]'));
     expect(row(6).closest('[role="group"]')).toBeNull();
     expect(row(6).title).toContain("已最小化");
+    expect([row(6), row(1)].map((el) => Boolean(el.querySelector('[aria-label="已最小化"]')))).toEqual([true, false]);
     act(() => { external.selectWorkspaceSpace(full.id, null); external.setStagePanes({ shown: ["herdr:wsl:t3", "herdr:wsl:t4"], focused: "herdr:wsl:t4" }); });
     expect([...host.querySelectorAll("[data-pane-shown]")]).toEqual([row(3), row(4)]);
     expect([...host.querySelectorAll('[data-sidebar-external-agent][aria-current="page"]')]).toEqual([row(4)]);

@@ -63,6 +63,8 @@ export interface HerdrWorkspaceHost {
   createSpace(request: HerdrCreateSpaceRequest): Promise<HerdrSpace>;
   updateSpace(spaceId: string, patch: HerdrUpdateSpaceRequest): Promise<HerdrSpace>;
   removeTerminal(address: string): Promise<void>;
+  /** Whether the terminal shares a tab with others, on screen or minimized. */
+  isInSplit(address: string): Promise<boolean>;
   deleteSpace(spaceId: string, options?: { closeTerminals?: boolean }): Promise<{ ok: boolean; removed: string }>;
   createWorktreeSpace(request: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult>;
   listDirectory(options: { machine?: string; cwd: string; path?: string; includeHidden?: boolean }): Promise<HerdrDirectoryResponse>;
@@ -139,7 +141,7 @@ function parsePaneTree(raw: RawDocNode | undefined, machine: string, fallbackId:
     return {
       kind: "leaf", id: qualifyId(raw.id || fallbackId, machine),
       ...(localTerm ? { terminalId: qualifyId(localTerm, machine), agentId: agentIdForTerminal(machine, localTerm, wslName) } : {}),
-      viewMode: "terminal",
+      viewMode: "terminal", ...(raw.minimized === true ? { minimized: true } : {}),
     };
   }
   const children = Array.isArray(raw.children) ? raw.children : [];
@@ -167,7 +169,7 @@ function serializePaneTree(node: HerdrPaneNode, machine: string, tabLocalId: str
     if (cur.kind === "leaf") {
       let term = cur.terminalId ? localId(cur.terminalId, machine) : undefined;
       if (!term && cur.agentId?.startsWith("herdr:")) term = localId(herdrAddressOfAgentId(cur.agentId), machine);
-      return { id: localId(cur.id, machine) || randomHexId("p"), type: "block", ...sizeField, content: term ? { terminal: term } : {} };
+      return { id: localId(cur.id, machine) || randomHexId("p"), type: "block", ...sizeField, content: term ? { terminal: term } : {}, ...(cur.minimized ? { minimized: true } : {}) };
     }
     return {
       id: localId(cur.id, machine) || tabLocalId, type: cur.direction === "col" ? "column" : "row", ...sizeField,
@@ -175,9 +177,7 @@ function serializePaneTree(node: HerdrPaneNode, machine: string, tabLocalId: str
     };
   };
   if (node.kind === "leaf") return { id: tabLocalId, type: "row", children: [serializeInner(node)] };
-  const built = serializeInner(node);
-  built.id = tabLocalId;
-  return built;
+  return serializeInner(node);
 }
 
 function deriveSpaceDisplayName(rawName: string, cwd: string): string {
@@ -510,6 +510,12 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const removed = new Set([localId(address, machine)]);
       await mutateMachineDoc(machine, doc => removeTerminals(doc, removed) ? doc : null);
       lastSpaces.set(machine, (lastSpaces.get(machine) ?? []).map(space => ({ ...space, tabs: detachHerdrAgentPane(space.tabs, "", address)?.tabs ?? space.tabs })));
+    },
+    async isInSplit(address) {
+      const machine = parseSpaceMachine(address), terminalId = qualifyId(address, machine);
+      const { doc } = await readMachineDoc(machine);
+      return (doc.spaces ?? []).some(space => parseLayout(space, machine, new Map()).tabs.some(({ root }) =>
+        root.kind === "split" && collectHerdrLeafPanes(root).some(leaf => leaf.terminalId === terminalId)));
     },
     async deleteSpace(spaceId, options) {
       const machine = parseSpaceMachine(spaceId), target = localId(spaceId, machine);

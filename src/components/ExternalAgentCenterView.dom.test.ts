@@ -916,7 +916,7 @@ it("clamps a nested vertical drag to both subtree minima without persisting a re
   expect(node.kind === "split" && node.ratio).toBeCloseTo(1 - (175 * 2 + 6) / (600 - 6));
 });
 
-it("draws no status line, and lists no terminal itself while the sidebar does", async () => {
+it("draws no status line, and only the minimized terminals while the sidebar lists them all", async () => {
   space.tabs = [space.tabs[0]!];
   agents[2]!.space = space.id;
   await render();
@@ -926,7 +926,7 @@ it("draws no status line, and lists no terminal itself while the sidebar does", 
   expect(button("Restore terminal: other")).toBeDefined();
   act(() => setTerminalsListed(true));
   expect(tabs()).toBe(0);
-  expect(button("Restore terminal: other")).toBeUndefined();
+  expect(button("Restore terminal: other")).toBeDefined();
   expect(button("New terminal")).toBeDefined();
   act(() => setTerminalsListed(false));
   expect(tabs()).toBe(1);

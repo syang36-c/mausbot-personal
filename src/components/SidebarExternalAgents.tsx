@@ -3,6 +3,7 @@ import {
   ChevronRight,
   FolderOpen,
   Minimize2,
+  PanelBottomClose,
   Monitor,
   MoreHorizontal,
   Pencil,
@@ -58,6 +59,7 @@ import {
   type SidebarWorkspaceMode,
   type SpaceTerminal,
 } from "@/lib/external-agents-store";
+import { newTerminalTab } from "@/lib/herdr-layout";
 import { draggedHerdrPane, endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import { useActiveLocale } from "@/lib/use-active-locale";
@@ -77,9 +79,7 @@ import {
   herdrSpaceTerminals,
   detachHerdrAgentPane,
   type CoordinatorEngine,
-  type HerdrLeafPane,
   type HerdrSpace,
-  type HerdrTab,
 } from "../../shared/herdr-workspace-types";
 import { AgentAge, AgentRenameRow } from "./herdr/SidebarExternalSessions";
 import { rowSelectedSurface } from "./SidebarRowMarkers";
@@ -417,19 +417,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
         }),
       })) as ExternalAgentSpawnResult;
       if (created?.agent) {
-        const newLeaf: HerdrLeafPane = {
-          kind: "leaf",
-          id: `pane-${Date.now().toString(36)}`,
-          terminalId: created.agent.terminalId,
-          agentId: created.agent.id,
-          viewMode: "terminal",
-        };
-        const newTab: HerdrTab = {
-          id: `tab-${Date.now().toString(36)}`,
-          title: created.agent.title || "Shell",
-          named: false,
-          root: newLeaf,
-        };
+        const newTab = newTerminalTab(space, created.agent);
         await saveWorkspaceSpaceTabs(space, [...space.tabs, newTab], newTab.id);
         await refresh();
         ensureChatView();
@@ -1006,7 +994,8 @@ const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, m
           active ? "font-semibold text-ink" : minimized ? "text-ink-tertiary" : agent.coordinator || shown ? "font-medium text-ink" : "text-ink/90")}>
           {title}
         </span>
-        <span className={cn("flex shrink-0", canClose && "group-hover:opacity-0 group-focus-within:opacity-0 touch:opacity-100")}>
+        <span className={cn("flex shrink-0 items-center gap-1.5", canClose && "group-hover:opacity-0 group-focus-within:opacity-0 touch:opacity-100")}>
+          {minimized && <PanelBottomClose size={13} role="img" aria-label={t("externalAgents.herdr.minimized")} className="text-ink-tertiary" />}
           {mark ? <StatusMark mark={mark} size={13} label={waitedOn ? undefined : t(`externalAgents.status.${agent.attention}`)} />
             : <span className="text-[12px] text-ink-tertiary tabular-nums"><AgentAge updatedAt={agent.updatedAt} /></span>}
         </span>

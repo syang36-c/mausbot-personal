@@ -17,7 +17,8 @@ import type {
   ExternalAgentSpawnResult,
   TerminalModelChoice,
 } from "../../../shared/external-agents";
-import { COORDINATOR_ENGINES, type HerdrLeafPane, type HerdrSpace, type HerdrTab } from "../../../shared/herdr-workspace-types";
+import { newTerminalTab } from "@/lib/herdr-layout";
+import { COORDINATOR_ENGINES, type HerdrSpace } from "../../../shared/herdr-workspace-types";
 
 interface TemplateSummary {
   name: string;
@@ -207,19 +208,7 @@ export function SpawnExternalAgentDialog({
       })) as ExternalAgentSpawnResult;
 
       if (existingSpace && created?.agent?.source === "herdr") {
-        const newLeaf: HerdrLeafPane = {
-          kind: "leaf",
-          id: `pane-${Date.now().toString(36)}`,
-          terminalId: created.agent.terminalId,
-          agentId: created.agent.id,
-          viewMode: "terminal",
-        };
-        const newTab: HerdrTab = {
-          id: `tab-${Date.now().toString(36)}`,
-          title: created.agent.title || program,
-          named: false,
-          root: newLeaf,
-        };
+        const newTab = newTerminalTab(existingSpace, created.agent);
         const space = await saveWorkspaceSpaceTabs(existingSpace, [...existingSpace.tabs, newTab], newTab.id);
         await onCompleted({ agent: created.agent, space });
         return;

@@ -285,6 +285,12 @@ describe("spaceTerminals", () => {
     expect(listed(agents)).toEqual([[5, "A", false], [2, "A", false], [7, null, false], [1, "C", false], [3, "C", false], [9, null, true], [12, null, true]]);
   });
 
+  it("keeps a minimized pane among those it shares the split with", () => {
+    const tab = pair("A", 5, 2);
+    const parked = { ...space, tabs: [{ ...tab, root: { ...tab.root, first: { ...leaf(5), minimized: true } } as HerdrTab["root"] }, space.tabs[1]!] };
+    expect(listed([of(2), of(5), of(7)], parked)).toEqual([[5, "A", true], [2, "A", false], [7, null, false]]);
+  });
+
   it("puts the coordinator first with the split it is in, and first of all when minimized", () => {
     const agents = [1, 2, 3, 5, 7].map((n) => of(n, n === 3 ? { coordinator: true } : {}));
     expect(listed(agents).map(([n]) => n)).toEqual([3, 1, 5, 2, 7]);

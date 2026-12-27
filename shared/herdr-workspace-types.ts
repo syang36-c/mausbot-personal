@@ -28,6 +28,8 @@ export interface HerdrLeafPane {
   terminalId?: string;
   agentId?: string;
   viewMode?: "terminal" | "chat";
+  /** Off the screen, in the bar of minimized terminals; it keeps its place and size here for when it comes back. */
+  minimized?: boolean;
 }
 
 export interface HerdrSplitPane {
@@ -300,19 +302,63 @@ export function removeHerdrPane(root: HerdrPaneNode, targetPaneId: string): Herd
   return { ...root, first: nextFirst, second: nextSecond };
 }
 
+export function mapHerdrLeaves(node: HerdrPaneNode, change: (leaf: HerdrLeafPane) => HerdrLeafPane): HerdrPaneNode {
+  if (node.kind === "leaf") return change(node);
+  const first = mapHerdrLeaves(node.first, change), second = mapHerdrLeaves(node.second, change);
+  return first === node.first && second === node.second ? node : { ...node, first, second };
+}
+
+/** `tabs` as they are on screen: without their minimized panes, and without a tab that has no other. */
+export function shownHerdrTabs(tabs: readonly HerdrTab[]): HerdrTab[] {
+  return withoutHerdrPanes(tabs, tabs.flatMap((tab) => collectHerdrLeafPanes(tab.root)).filter((leaf) => leaf.minimized).map((leaf) => leaf.id));
+}
+
+/** `tabs` with the pane minimized or back on screen, in the place and size it has either way. */
+export function minimizeHerdrPane(tabs: readonly HerdrTab[], paneId: string, minimized: boolean): HerdrTab[] {
+  return tabs.map((tab) => ({ ...tab, root: mapHerdrLeaves(tab.root, ({ minimized: _was, ...leaf }) =>
+    (leaf.id === paneId ? minimized : _was) ? { ...leaf, minimized: true } : leaf) }));
+}
+
+const holdsAgent = (agent: { id: string; terminalId?: string }) => (leaf: HerdrLeafPane) =>
+  leaf.agentId === agent.id || (Boolean(agent.terminalId) && leaf.terminalId === agent.terminalId);
+
+export function findHerdrAgentPane(tabs: readonly HerdrTab[], agent: { id: string; terminalId?: string }): { tab: HerdrTab; leaf: HerdrLeafPane } | null {
+  for (const tab of tabs) {
+    const leaf = collectHerdrLeafPanes(tab.root).find(holdsAgent(agent));
+    if (leaf) return { tab, leaf };
+  }
+  return null;
+}
+
+/** `tabs` with the agent's pane and the target in each other's place and size; null when either is not on screen or both are one. */
+export function swapHerdrPanes(tabs: readonly HerdrTab[], agent: { id: string; terminalId?: string }, targetPaneId: string): { tabs: HerdrTab[]; activeTabId: string } | null {
+  const shown = shownHerdrTabs(tabs);
+  const moved = findHerdrAgentPane(shown, agent)?.leaf;
+  const targetTab = shown.find((tab) => findHerdrPane(tab.root, targetPaneId));
+  const target = targetTab && findHerdrPane(targetTab.root, targetPaneId);
+  if (!moved || target?.kind !== "leaf" || target.id === moved.id) return null;
+  const swap = (leaf: HerdrLeafPane) => (leaf.id === moved.id ? target : leaf.id === target.id ? moved : leaf);
+  return { tabs: tabs.map((tab) => ({ ...tab, root: mapHerdrLeaves(tab.root, swap) })), activeTabId: targetTab!.id };
+}
+
 /** `tabs` without the pane holding the agent (by id, or by its terminal), dropping a tab it leaves empty; null when no pane holds it. */
 export function detachHerdrAgentPane(
   tabs: readonly HerdrTab[],
   agentId: string,
   terminalId?: string,
 ): { tabs: HerdrTab[]; leaf: HerdrLeafPane } | null {
-  for (const [index, tab] of tabs.entries()) {
-    const leaf = collectHerdrLeafPanes(tab.root).find((l) => l.agentId === agentId || (Boolean(terminalId) && l.terminalId === terminalId));
-    if (!leaf) continue;
-    const root = removeHerdrPane(tab.root, leaf.id);
-    return { tabs: [...tabs.slice(0, index), ...(root ? [{ ...tab, root }] : []), ...tabs.slice(index + 1)], leaf };
-  }
-  return null;
+  const held = findHerdrAgentPane(tabs, { id: agentId, terminalId });
+  if (!held) return null;
+  const { minimized: _was, ...leaf } = held.leaf;
+  return { tabs: withoutHerdrPanes(tabs, [leaf.id]), leaf };
+}
+
+/** `tabs` without these panes, and without a tab they leave empty. */
+export function withoutHerdrPanes(tabs: readonly HerdrTab[], paneIds: readonly string[]): HerdrTab[] {
+  return tabs.flatMap((tab) => {
+    const root = paneIds.reduce<HerdrPaneNode | null>((node, id) => node && removeHerdrPane(node, id), tab.root);
+    return root === tab.root ? [tab] : root ? [{ ...tab, root }] : [];
+  });
 }
 
 export function herdrSpaceTerminals(
@@ -336,10 +382,9 @@ export function herdrSpaceTerminals(
   return owned;
 }
 
-/** The agents no tab's pane holds, by id or by terminal: minimized ones, or ones started outside the layout. */
+/** The agents no tab's pane holds, by id or by terminal. */
 export function herdrAgentsOutsideTabs<T extends { id: string; terminalId?: string }>(tabs: readonly HerdrTab[], agents: readonly T[]): T[] {
-  const leaves = tabs.flatMap((tab) => collectHerdrLeafPanes(tab.root));
-  return agents.filter((a) => !leaves.some((l) => l.agentId === a.id || (Boolean(a.terminalId) && l.terminalId === a.terminalId)));
+  return agents.filter((agent) => !findHerdrAgentPane(tabs, agent));
 }
 
 export type HerdrPaneSide = "left" | "right" | "top" | "bottom";
