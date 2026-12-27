@@ -163,6 +163,18 @@ describe("a message to a terminal with a panel open over its message box", () =>
   });
 });
 
+it("shows Codex's screen alone while its welcome moves after /clear, and with its history once that rests", async () => {
+  const { host, herdr, terminals } = terminalShowing("", "idle", "codex");
+  let frame = 0, moving = true;
+  herdr.getDetail = async (_id, options) => {
+    if (options?.lines === 0) return { agent: terminals[0]!, screenText: moving ? `* ${frame++}` : "at rest" };
+    return moving ? new Promise(() => {}) : { agent: terminals[0]!, screenText: "history\nat rest" };
+  };
+  expect((await host.readDetail("herdr:win32:t1"))?.screenText).toMatch(/^\* /);
+  moving = false;
+  expect((await host.readDetail("herdr:win32:t1"))?.screenText).toBe("history\nat rest");
+});
+
 describe("a message an AI's own box would hold back", () => {
   const sent = async (program: string, text: string, screen = "", attention: ExternalAgentRecord["attention"] = "idle") => {
     const { host, inputs } = terminalShowing(screen, attention, program);

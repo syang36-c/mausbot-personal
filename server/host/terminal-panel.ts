@@ -7,11 +7,20 @@ import type { HerdrClient } from "./herdr-client.ts";
 const isPanelOpen = (detail: ExternalAgentDetail | null): boolean =>
   Boolean(detail?.screenText && PANEL_PROGRAMS.has(detail.agent.program) && bestEffortOpenPanel(detail.screenText));
 
-/** A terminal with some of its history, or with its screen alone while a panel is open: herdr-core 0.1 reads history once the
- * screen rests, and Claude Code's `/usage` moves for as long as it is open. */
+/** Codex 0.180 redraws its moving welcome, shown for 16 s after it starts and after `/clear`, at least this often. */
+const WELCOME_FRAME_MS = 250;
+
+/** A terminal with some of its history, or with its screen alone while that moves: herdr-core 0.1 reads the history of one
+ * at rest only once its screen stands still, and Claude Code's `/usage` moves for as long as it is open. */
 export async function readTerminal(herdr: HerdrClient, id: string): Promise<ExternalAgentDetail | null> {
   const now = await herdr.getDetail(id, { lines: 0 });
-  return isPanelOpen(now) ? now : herdr.getDetail(id, { lines: 160 });
+  if (isPanelOpen(now)) return now;
+  if (now?.agent.program === "codex" && now.agent.attention !== "working") {
+    await delay(WELCOME_FRAME_MS);
+    const next = await herdr.getDetail(id, { lines: 0 });
+    if (next?.screenText !== now.screenText) return next;
+  }
+  return herdr.getDetail(id, { lines: 160 });
 }
 
 export function conflict(message: string): Error {
