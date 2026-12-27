@@ -11400,8 +11400,6 @@
   "externalAgents.coordinator.progress": "任務進度",
   "externalAgents.coordinator.done": "已完成",
   "externalAgents.coordinator.decisions": "已定的事",
-  "externalAgents.coordinator.terminals": "終端",
-  "externalAgents.coordinator.otherTerminals": "其他終端",
   "externalAgents.coordinator.overview": "任務和終端",
   "externalAgents.herdr.spaces": "空間",
   "externalAgents.herdr.thisComputer": "這台電腦",

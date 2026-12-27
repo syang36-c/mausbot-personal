@@ -3,7 +3,7 @@ import { Bot, Building2, ChevronDown, Folder, PanelLeftClose, PanelLeftOpen, Pan
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
 import {
-  agentMark, agentsMark, clearWorkspaceSelection, closeAgentAtelier,
+  agentMark, agentsMark, clearWorkspaceSelection, closeAgentAtelier, coordinatorOf,
   filterWorkspaceSidebarAgents, hasWorkspaceSelection, isProjectTabAgent, openAgentAtelier,
   resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace,
   setSidebarWorkspaceMode, useAgentAtelierOpen, useExternalAgentsStore,
@@ -16,6 +16,7 @@ import { CornerMark, StatusMark } from "@/components/StatusMark";
 import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { groupSessionsIntoProjects, useSavedSessionProjects } from "@/lib/session-projects";
+import type { ExternalAgentRecord } from "../../../shared/external-agents";
 
 /**
  * Top-left Primary Optical Anchor Pill (`智能体工坊`) reclaiming the unused left titlebar dead space
@@ -142,12 +143,17 @@ export function SidebarWorkspaceModeBar({
     closeAgentAtelier();
     ensureChat();
     if (!hasWorkspaceSelection()) {
-      const firstWorking = openWorkspaceAgents.find((a) => agentMark(a) === "needs") ?? openWorkspaceAgents.find((a) => agentMark(a) === "working");
+      const spaceOf = (a: ExternalAgentRecord) => resolveSpaceForAgent(a, spaces)?.id;
+      const listed = openWorkspaceAgents.filter((a) => {
+        const lead = coordinatorOf(a, agents);
+        return !lead || spaceOf(lead) !== spaceOf(a);
+      });
+      const firstWorking = openWorkspaceAgents.find((a) => agentMark(a) === "needs") ?? listed.find((a) => agentMark(a) === "working");
       const sp = firstWorking && resolveSpaceForAgent(firstWorking, spaces);
       if (firstWorking && sp) {
         selectWorkspaceSpace(sp.id, firstWorking.id);
       } else if (spaces[0]) {
-        const match = openWorkspaceAgents.find((a) => resolveSpaceForAgent(a, spaces)?.id === spaces[0]!.id);
+        const match = listed.find((a) => spaceOf(a) === spaces[0]!.id);
         selectWorkspaceSpace(spaces[0]!.id, match?.id ?? null);
       } else if (openWorkspaceAgents[0]) {
         selectExternalAgent(openWorkspaceAgents[0].id);

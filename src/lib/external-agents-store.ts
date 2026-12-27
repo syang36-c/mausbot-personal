@@ -247,8 +247,25 @@ export function isInWorkspaceSpace(agent: ExternalAgentRecord, spaces: readonly 
 export const agentMark = ({ attention }: Pick<ExternalAgentRecord, "attention">): Mark =>
   markOf({ needs: attention === "blocked" || attention === "error", working: attention === "working" });
 
+/** The coordinator that started this terminal, itself or through ones it started. One whose program has left a bare shell
+ * coordinates nothing. */
+export function coordinatorOf(agent: ExternalAgentRecord, agents: readonly ExternalAgentRecord[]): ExternalAgentRecord | undefined {
+  if (agent.coordinator) return undefined;
+  const seen = new Set<string>();
+  let up: ExternalAgentRecord | undefined = agent;
+  while (up?.parent && !seen.has(up.id)) {
+    seen.add(up.id);
+    const { parent }: ExternalAgentRecord = up;
+    up = agents.find((a) => a.id === parent);
+    if (up?.coordinator && up.program !== "shell" && up.attention !== "finished") return up;
+  }
+  return undefined;
+}
+
 export interface SpaceTerminal {
   agent: ExternalAgentRecord;
+  /** The space's coordinator, when this is its work: the sidebar lists it only in a search. */
+  lead?: ExternalAgentRecord;
   /** The tab whose split it shares with others. */
   split?: HerdrTab;
   minimized: boolean;
@@ -259,6 +276,10 @@ export interface SpaceTerminal {
  * terminal `everyAgent` still has is in another space, and its row is there. */
 export function spaceTerminals(space: HerdrSpace, agents: readonly ExternalAgentRecord[], everyAgent: readonly ExternalAgentRecord[]): SpaceTerminal[] {
   const listed = new Set<string>();
+  const led = (agent: ExternalAgentRecord): Pick<SpaceTerminal, "lead"> => {
+    const lead = coordinatorOf(agent, everyAgent);
+    return lead && agents.includes(lead) ? { lead } : {};
+  };
   const inLeaf = (leaf: HerdrLeafPane) => (a: ExternalAgentRecord) => a.id === leaf.agentId || (Boolean(leaf.terminalId) && a.terminalId === leaf.terminalId);
   const byTab = space.tabs.map((tab) => {
     const leaves = collectHerdrLeafPanes(tab.root);
@@ -267,12 +288,12 @@ export function spaceTerminals(space: HerdrSpace, agents: readonly ExternalAgent
         ?? (leaf.agentId && !isExternalAgentTombstoned(leaf.agentId) && !everyAgent.some(inLeaf(leaf)) ? endedTerminal(leaf.agentId, leaf, tab, space) : null);
       if (!agent || listed.has(agent.id)) return [];
       listed.add(agent.id);
-      return [{ agent, ...(leaves.length > 1 ? { split: tab } : {}), minimized: false }];
+      return [{ agent, ...led(agent), ...(leaves.length > 1 ? { split: tab } : {}), minimized: false }];
     });
   });
   const minimized = herdrAgentsOutsideTabs(space.tabs, agents).filter(isLiveExternalAgent)
     .sort((a, b) => (a.terminalId ?? a.id).localeCompare(b.terminalId ?? b.id, "en", { numeric: true }))
-    .map((agent): SpaceTerminal[] => [{ agent, minimized: true }]);
+    .map((agent): SpaceTerminal[] => [{ agent, ...led(agent), minimized: true }]);
   const lead = (row: SpaceTerminal) => Number(!row.agent.coordinator);
   return [...byTab, ...minimized].filter((rows) => rows.length > 0)
     .map((rows) => rows.sort((a, b) => lead(a) - lead(b)))

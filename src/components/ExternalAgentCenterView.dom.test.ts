@@ -7,7 +7,7 @@ import type { HerdrTerminalPaneProps } from "./herdr/HerdrTerminalPane";
 import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import { ExternalAgentCenterView } from "./ExternalAgentCenterView";
-import { clearWorkspaceSelection, getSelectedWorkspaceSpaceId, restoreWorkspaceAgent, revealWorkspaceAgent, setTerminalsListed, useStagePanes, type StagePanes } from "@/lib/external-agents-store";
+import { agentRevealed, clearWorkspaceSelection, getAgentToReveal, getSelectedWorkspaceSpaceId, restoreWorkspaceAgent, revealWorkspaceAgent, setTerminalsListed, useStagePanes, type StagePanes } from "@/lib/external-agents-store";
 import { publishExternalAgentEvent } from "@/lib/live-events";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -308,7 +308,7 @@ it("offers a conversation no split without room for two panes", async () => {
 
 it("folds the coordinator's overview when one of its terminals is opened from it", async () => {
   agents[0]!.coordinator = true;
-  for (const agent of agents) agent.space = space.id;
+  agents[1]!.parent = "left";
   await render("left");
   const strip = host.querySelector<HTMLButtonElement>('[data-coordinator-page] button[aria-expanded][aria-controls]')!;
   const panel = document.getElementById(strip.getAttribute("aria-controls")!)!;
@@ -317,6 +317,45 @@ it("folds the coordinator's overview when one of its terminals is opened from it
   await act(async () => [...panel.querySelectorAll("button")].find(b => b.textContent!.startsWith("right"))!.click());
   expect(panel.hidden).toBe(true);
   act(() => clearWorkspaceSelection());
+});
+
+it("puts the coordinator's tasks and the terminals it started in one list, each of which opens", async () => {
+  const [lead, asked, own] = agents;
+  Object.assign(lead!, { coordinator: true, space: space.id });
+  const started = (id: string, extra: Partial<ExternalAgentRecord>) => ({ ...asked!, id, title: id, terminalId: "wsl/" + id, space: space.id, parent: "left", ...extra });
+  agents = [lead!, { ...asked!, terminalId: "wsl/t1", parent: "left" }, own!,
+    started("t2", { title: "server", program: "pnpm" }), started("t3", { title: "review", turn: 1 }), started("t4", { title: "stuck", parent: "t3", attention: "blocked" }),
+    started("t5", { title: "checked", turn: 2 }), started("t6", { title: "again", turn: 2, attention: "working" })];
+  space.tabs[0]!.root = { ...space.tabs[0]!.root, second: { ...leaf("right"), terminalId: "wsl/t1" } } as typeof space.tabs[0]["root"];
+  api.mockImplementation(async (path: string) => path.includes("fs/file")
+    ? { content: "# Goal\n- [ ] Build · t1\n- [ ] Later · after Build\n- [x] Check · t5 · fine\n- [x] Look · t6" } : null);
+  await render("left");
+  const panel = host.querySelector("[data-coordinator-page] aside")!;
+  const names = (rows: Iterable<Element>) => [...rows].map((row) => row.querySelector("[title]")!.textContent);
+  const fold = panel.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+  const folded = document.getElementById(fold.getAttribute("aria-controls")!)!;
+  const rows = [...panel.querySelectorAll("button:not([aria-expanded])")];
+  expect(panel.querySelector("h3")).toBeNull();
+  expect(names(rows.filter((row) => !folded.contains(row)))).toEqual(["stuck", "Build", "again", "server"]);
+  expect(panel.textContent).toContain("Later");
+  expect(fold.textContent).toBe("Done3");
+  expect(names(rows.filter((row) => folded.contains(row)))).toEqual(["Check", "Look", "review"]);
+  expect(panel.textContent).not.toContain("other");
+  await act(async () => (rows.find((row) => row.textContent!.startsWith("review")) as HTMLButtonElement).click());
+  expect(getAgentToReveal()).toBe("t3");
+  act(() => { agentRevealed(); clearWorkspaceSelection(); });
+});
+
+it("keeps what the coordinator started out of the minimized bar, and marks the coordinator's tab when it waits", async () => {
+  agents[0]!.coordinator = true;
+  space.tabs = [{ id: "lead", title: "", root: leaf("left") }, { id: "single", title: "single", root: leaf("other") }];
+  agents[1] = { ...agents[1]!, space: space.id, parent: "left", attention: "blocked" };
+  agents.push({ ...agents[2]!, id: "mine", title: "mine", terminalId: "wsl/mine", space: space.id });
+  await render("other");
+  const bar = host.querySelector('[role="toolbar"][aria-label="Minimized"]')!;
+  expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["mine"]);
+  const marks = [...host.querySelectorAll('[role="tab"][draggable="true"]')].map((tab) => tab.querySelector("[data-status-mark]")?.getAttribute("data-status-mark") ?? null);
+  expect(marks).toEqual(["needs", null]);
 });
 
 it("returns to the last leaf of a named tab after a file and another tab", async () => {

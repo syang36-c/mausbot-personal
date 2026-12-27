@@ -26,7 +26,7 @@ const space: HerdrSpace = {
   ],
 };
 const render = (props: Partial<HerdrWorkspaceHeaderProps>) => act(() => root.render(createElement(HerdrWorkspaceHeader, {
-  activeSpace: space, terminalsListed: false, syntheticTab: space.tabs[0]!, agentsById: new Map(), agentsByTerminal: new Map(),
+  activeSpace: space, led: [], terminalsListed: false, syntheticTab: space.tabs[0]!, agentsById: new Map(), agentsByTerminal: new Map(),
   visibleDocs: [], activeDocId: null, splitDocBeside: false, spawningPane: false, effectiveCwd: space.cwd,
   inspectorMode: null, hasActiveAgent: true, adopting: false, adoptedFlash: false,
   onSelectTerminalTab: vi.fn(), onCloseTerminalTab: vi.fn(), onSelectDoc: vi.fn(), onCloseDoc: vi.fn(),

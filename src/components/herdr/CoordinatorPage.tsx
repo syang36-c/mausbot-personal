@@ -6,7 +6,7 @@ import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { cn } from "@/lib/cn";
 import { parseCoordinatorPlan, type CoordinatorPlan, type CoordinatorTask } from "@/lib/coordinator-plan";
 import {
-  agentMark, compactSidebarRowTitle, compareExternalAgents, resolveSpaceForAgent, revealWorkspaceAgent, statusLabelForAgent,
+  agentMark, compactSidebarRowTitle, compareExternalAgents, coordinatorOf, resolveSpaceForAgent, revealWorkspaceAgent, statusLabelForAgent,
   useExternalAgentsStore,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
@@ -75,77 +75,73 @@ function Fold({ label, count, children }: { label: string; count: number; childr
   );
 }
 
-function SectionLabel({ children }: { children: ReactNode }) {
-  return <h3 className="px-2 pb-1 text-[12px] font-medium leading-4 text-ink-tertiary">{children}</h3>;
-}
-
 const detailOf = (agent: ExternalAgentRecord) => [statusLabelForAgent(agent.attention), agent.statusMessage].filter(Boolean).join(" · ");
 
-function Overview({ plan, peers, spaceName, onOpen }: {
-  plan: CoordinatorPlan; peers: readonly ExternalAgentRecord[]; spaceName: string; onOpen: (agent: ExternalAgentRecord) => void;
-}) {
-  const workerOf = (task: CoordinatorTask) => {
-    const address = task.terminal?.split("/").at(-1);
-    return address ? peers.find((peer) => peer.terminalId?.split("/").at(-1) === address) : undefined;
+interface OverviewRow { name: string; note?: string; worker?: ExternalAgentRecord }
+
+/** Its turn is over. A plain command never takes one, so it stays with the open ones while it runs. */
+const isThrough = ({ attention, turn = 0 }: ExternalAgentRecord) => attention === "done" || (attention === "idle" && turn > 0);
+
+/** The tasks with the terminal each names, and among them the terminals the coordinator started that no task speaks for. */
+function overviewRows(plan: CoordinatorPlan, peers: readonly ExternalAgentRecord[], started: readonly ExternalAgentRecord[], spaceName: string) {
+  const rowOf = ({ name, note, terminal }: CoordinatorTask): OverviewRow => {
+    const address = terminal?.split("/").at(-1);
+    return { name, note, worker: address ? peers.find((peer) => peer.terminalId?.split("/").at(-1) === address) : undefined };
   };
-  const open = plan.tasks.filter((task) => !task.done).map((task) => ({ task, worker: workerOf(task) }))
-    .sort((a, b) => Number(b.worker?.attention === "blocked") - Number(a.worker?.attention === "blocked"));
-  const done = plan.tasks.filter((task) => task.done);
-  const assigned = new Set(open.map(({ worker }) => worker?.id));
-  const others = peers.filter((peer) => !assigned.has(peer.id));
+  const open = plan.tasks.filter((task) => !task.done).map(rowOf);
+  const done = plan.tasks.filter((task) => task.done).map(rowOf);
+  for (const worker of started) {
+    const through = isThrough(worker);
+    if (open.some((row) => row.worker === worker) || (through && done.some((row) => row.worker === worker))) continue;
+    (through ? done : open).push({ name: compactSidebarRowTitle(worker, spaceName), note: worker.statusMessage, worker });
+  }
+  const waits = ({ worker }: OverviewRow) => Number(Boolean(worker) && agentMark(worker!) === "needs");
+  return { open: open.sort((a, b) => waits(b) - waits(a)), done };
+}
 
+function Overview({ plan, rows, onOpen }: {
+  plan: CoordinatorPlan; rows: ReturnType<typeof overviewRows>; onOpen: (agent: ExternalAgentRecord) => void;
+}) {
+  const tasksDone = plan.tasks.filter((task) => task.done).length;
   return (
-    <div className="flex flex-col gap-5 px-3 py-4">
-      <section>
-        <h2 dir="auto" className={cn("line-clamp-3 px-2 text-[17px] leading-6 tracking-[-0.01em]", plan.goal ? "font-semibold text-ink" : "text-ink-tertiary")}>
-          {plan.goal || t("externalAgents.coordinator.noTasks")}
-        </h2>
-        {plan.tasks.length > 0 && (
-          <div className="mt-3 flex items-center gap-2.5 px-2">
-            <span role="progressbar" aria-label={t("externalAgents.coordinator.progress")} aria-valuemin={0} aria-valuemax={plan.tasks.length} aria-valuenow={done.length}
-              className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-ink/10">
-              <span className="block h-full rounded-full bg-success" style={{ width: `${(done.length / plan.tasks.length) * 100}%` }} />
-            </span>
-            <span className="text-[12px] font-medium leading-4 tabular-nums text-ink-tertiary">{done.length}/{plan.tasks.length}</span>
-          </div>
-        )}
-        <div className="mt-2 flex flex-col">
-          {open.map(({ task, worker }, index) => (
-            <Row key={`${index}-${task.name}`} title={task.name}
-              icon={worker ? <AgentBrandIcon program={worker.program} source={worker.source} size={14} /> : <Circle size={12} className="text-ink-tertiary" aria-hidden="true" />}
-              detail={worker ? detailOf(worker) : task.note}
-              end={worker && <StatusMark mark={agentMark(worker)} size={13} label="" />}
-              onOpen={worker && (() => onOpen(worker))} />
-          ))}
-          <Fold label={t("externalAgents.coordinator.done")} count={done.length}>
-            {done.map((task, index) => (
-              <Row key={`${index}-${task.name}`} title={task.name} detail={task.note} muted
-                icon={<Check size={14} className="text-success" aria-hidden="true" />} />
-            ))}
-          </Fold>
-          <Fold label={t("externalAgents.coordinator.decisions")} count={plan.decisions.length}>
-            <ul className="flex list-disc flex-col gap-1.5 py-1 pe-2 ps-12 marker:text-ink-tertiary">
-              {plan.decisions.map((decision, index) => <li key={`${index}-${decision}`} dir="auto" className="text-[13px] leading-[18px] text-ink-secondary">{decision}</li>)}
-            </ul>
-          </Fold>
+    <div className="px-3 py-4">
+      <h2 dir="auto" className={cn("line-clamp-3 px-2 text-[17px] leading-6 tracking-[-0.01em]", plan.goal ? "font-semibold text-ink" : "text-ink-tertiary")}>
+        {plan.goal || t("externalAgents.coordinator.noTasks")}
+      </h2>
+      {plan.tasks.length > 0 && (
+        <div className="mt-3 flex items-center gap-2.5 px-2">
+          <span role="progressbar" aria-label={t("externalAgents.coordinator.progress")} aria-valuemin={0} aria-valuemax={plan.tasks.length} aria-valuenow={tasksDone}
+            className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-ink/10">
+            <span className="block h-full rounded-full bg-success" style={{ width: `${(tasksDone / plan.tasks.length) * 100}%` }} />
+          </span>
+          <span className="text-[12px] font-medium leading-4 tabular-nums text-ink-tertiary">{tasksDone}/{plan.tasks.length}</span>
         </div>
-      </section>
-
-      {others.length > 0 && (
-        <section>
-          <SectionLabel>{t(assigned.size > 0 ? "externalAgents.coordinator.otherTerminals" : "externalAgents.coordinator.terminals")}</SectionLabel>
-          {others.map((peer) => (
-            <Row key={peer.id} title={compactSidebarRowTitle(peer, spaceName)} detail={detailOf(peer)}
-              icon={<AgentBrandIcon program={peer.program} source={peer.source} size={14} />}
-              end={<StatusMark mark={agentMark(peer)} size={13} label="" />} onOpen={() => onOpen(peer)} />
-          ))}
-        </section>
       )}
+      <div className="mt-2 flex flex-col">
+        {rows.open.map(({ name, note, worker }, index) => (
+          <Row key={`${index}-${name}`} title={name}
+            icon={worker ? <AgentBrandIcon program={worker.program} source={worker.source} size={14} /> : <Circle size={12} className="text-ink-tertiary" aria-hidden="true" />}
+            detail={worker ? detailOf(worker) : note}
+            end={worker && <StatusMark mark={agentMark(worker)} size={13} label="" />}
+            onOpen={worker && (() => onOpen(worker))} />
+        ))}
+        <Fold label={t("externalAgents.coordinator.done")} count={rows.done.length}>
+          {rows.done.map(({ name, note, worker }, index) => (
+            <Row key={`${index}-${name}`} title={name} detail={note} muted
+              icon={<Check size={14} className="text-success" aria-hidden="true" />} onOpen={worker && (() => onOpen(worker))} />
+          ))}
+        </Fold>
+        <Fold label={t("externalAgents.coordinator.decisions")} count={plan.decisions.length}>
+          <ul className="flex list-disc flex-col gap-1.5 py-1 pe-2 ps-12 marker:text-ink-tertiary">
+            {plan.decisions.map((decision, index) => <li key={`${index}-${decision}`} dir="auto" className="text-[13px] leading-[18px] text-ink-secondary">{decision}</li>)}
+          </ul>
+        </Fold>
+      </div>
     </div>
   );
 }
 
-/** A space's coordinator: the conversation with it, beside its task list and every other terminal of the space. */
+/** A space's coordinator: the conversation with it, beside its task list and the terminals it started. */
 export function CoordinatorPage({ agent, space, drag, controls, children }: {
   agent: ExternalAgentRecord; space: HerdrSpace | null; drag: HTMLAttributes<HTMLElement>; controls: ReactNode; children: ReactNode;
 }) {
@@ -161,10 +157,12 @@ export function CoordinatorPage({ agent, space, drag, controls, children }: {
       && Boolean(home) && resolveSpaceForAgent(peer, spaces)?.id === home!.id)
     .sort(compareExternalAgents), [agents, spaces, agent.id, home]);
   const spaceName = home?.name ?? "";
-  const started = plan.goal !== "" || plan.tasks.length > 0 || peers.length > 0;
-  const working = peers.filter((peer) => agentMark(peer) === "working").length;
-  const waiting = peers.filter((peer) => agentMark(peer) === "needs").length;
-  const overview = <Overview plan={plan} peers={peers} spaceName={spaceName} onOpen={(peer) => { setOpen(false); if (home) revealWorkspaceAgent(home.id, peer.id); }} />;
+  const rows = overviewRows(plan, peers, peers.filter((peer) => coordinatorOf(peer, agents)?.id === agent.id), spaceName);
+  const started = plan.goal !== "" || rows.done.length + rows.open.length > 0;
+  const marks = [...new Set(rows.open.map(({ worker }) => worker))].map((worker) => worker && agentMark(worker));
+  const working = marks.filter((mark) => mark === "working").length;
+  const waiting = marks.filter((mark) => mark === "needs").length;
+  const overview = <Overview plan={plan} rows={rows} onOpen={(peer) => { setOpen(false); if (home) revealWorkspaceAgent(home.id, peer.id); }} />;
 
   return (
     <div data-coordinator-page="" className="flex min-h-0 flex-1">

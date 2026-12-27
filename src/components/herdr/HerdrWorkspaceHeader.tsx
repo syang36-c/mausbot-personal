@@ -56,6 +56,8 @@ export function WorkspaceDocTabPills({
 
 export interface HerdrWorkspaceHeaderProps {
   activeSpace: HerdrSpace | null;
+  /** What the space's coordinator started: its tab is marked when one of them waits. */
+  led: readonly ExternalAgentRecord[];
   /** The sidebar already lists the space's terminals, so the strip draws no tabs for them. */
   terminalsListed: boolean;
   syntheticTab: HerdrTab | null;
@@ -87,7 +89,7 @@ export interface HerdrWorkspaceHeaderProps {
 }
 
 export function HerdrWorkspaceHeader({
-  activeSpace, terminalsListed, syntheticTab, focusedPaneByTab, zoomedPaneByTab, agentsById, agentsByTerminal, visibleDocs, activeDocId, splitDocBeside,
+  activeSpace, led, terminalsListed, syntheticTab, focusedPaneByTab, zoomedPaneByTab, agentsById, agentsByTerminal, visibleDocs, activeDocId, splitDocBeside,
   spawningPane, effectiveCwd, inspectorMode, hasActiveAgent, adopting, adoptedFlash, onOpenDrawer,
   onSelectTerminalTab, onCloseTerminalTab, onSelectDoc, onCloseDoc, onAddTab, onToggleInspector,
   onAdopt, onRenameSpace, onDeleteSpace, onRevealSpace,
@@ -208,7 +210,7 @@ export function HerdrWorkspaceHeader({
                   <AgentBrandIcon program={leadAgent?.program} source={leadAgent?.source ?? "herdr"} size={13} className="shrink-0" />
                   <span dir="auto" className="max-w-[150px] truncate">{tabTitle}</span>
                   {leaves.length > 1 && <span className="rounded bg-raised px-1 text-[10px] text-ink-tertiary tabular-nums">{leaves.length}</span>}
-                  <StatusMark mark={agentsMark(tabAgents)} />
+                  <StatusMark mark={agentsMark(tabAgents.some((a) => a.coordinator) ? [...tabAgents, ...led] : tabAgents)} />
                 </button>
                 {leaves.length > 1 && (
                   <button

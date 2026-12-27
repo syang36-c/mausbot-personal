@@ -7,6 +7,7 @@ import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import { setLocale } from "@/lib/i18n";
 import * as external from "@/lib/external-agents-store";
 import { publishExternalAgentEvent } from "@/lib/live-events";
+import { rowSelectedSurface } from "./SidebarRowMarkers";
 import * as threadRow from "./SidebarThreadRow";
 import { clearWorkspaceSelection, getSelectedWorkspaceSpaceId, getSidebarWorkspaceMode, setSidebarWorkspaceMode, upsertExternalAgentSnapshot } from "@/lib/external-agents-store";
 
@@ -542,6 +543,72 @@ describe("the space's one list of terminals", () => {
     expect(document.activeElement).toBe(items[0]);
     expect((await menuOf(1))[0]!.textContent).toBe("设为总协调者");
     expect((await menuOf(3))[0]!.textContent).toBe("不再当总协调者");
+  });
+
+  describe("with a coordinator", () => {
+    const lead = of(1, { coordinator: true, attention: "working" });
+    const worker = of(3, { parent: lead.id, attention: "working", title: "独立审查" });
+    const helper = of(6, { parent: worker.id, title: "帮手" });
+    const ids = () => [...host.querySelectorAll<HTMLElement>("[data-sidebar-external-agent]")].map((el) => Number(el.dataset.sidebarExternalAgent!.split(":t")[1]));
+    const mark = (el: Element | null) => el?.querySelector("[data-status-mark]")?.getAttribute("data-status-mark") ?? null;
+    const spaceRow = () => host.querySelector<HTMLButtonElement>("[data-sidebar-space-id]")!;
+    beforeEach(() => { agents = [helper, of(4), worker, of(2), lead]; });
+
+    it("lists it and the terminals the person opened, and what it started again once it no longer coordinates", async () => {
+      await draw();
+      expect(ids()).toEqual([1, 2, 4]);
+      expect(host.querySelectorAll("[data-sidebar-split]")).toHaveLength(1);
+      for (const gone of [[], [{ ...lead, coordinator: undefined }], [{ ...lead, program: "shell" }]]) {
+        agents = [helper, of(4), worker, of(2), ...gone];
+        await draw();
+        expect(ids()).toEqual(expect.arrayContaining([3, 6]));
+      }
+    });
+
+    it("wears the mark of a hidden terminal that waits for the person, on its row and on the folded space", async () => {
+      await draw();
+      expect(mark(row(1))).toBe("working");
+      agents = [{ ...helper, attention: "blocked" }, of(4), worker, of(2), lead];
+      await draw();
+      expect(mark(row(1))).toBe("needs");
+      expect(mark(row(2))).toBeNull();
+      act(() => spaceRow().click());
+      expect(mark(spaceRow())).toBe("needs");
+      await draw({ density: "icons" });
+      expect(mark(spaceRow())).toBe("needs");
+    });
+
+    it("selects the space while a hidden terminal is on the stage, and goes back to the coordinator from its row", async () => {
+      await draw();
+      act(() => { external.revealWorkspaceAgent(full.id, helper.id); external.setStagePanes({ shown: [helper.id], focused: helper.id }); });
+      const current = () => [...host.querySelectorAll('[aria-current="page"]')];
+      expect(current()).toEqual([spaceRow()]);
+      expect(spaceRow().className).toContain(rowSelectedSurface);
+      act(() => row(1).click());
+      expect([external.getSelectedWorkspaceSpaceId(), external.getSelectedExternalAgentId()]).toEqual([full.id, lead.id]);
+    });
+
+    it("finds a hidden terminal by its own title, not by the space's name or folder", async () => {
+      await draw({ query: "独立审查" });
+      expect(ids()).toEqual([3]);
+      await draw({ query: "storagent" });
+      expect(ids()).toEqual([1, 2, 4]);
+    });
+
+    it("opens the spaces tab on the hidden terminal that waits, else on one the sidebar lists", async () => {
+      const open = async () => {
+        await draw();
+        act(() => { clearWorkspaceSelection(); setSidebarWorkspaceMode("bots"); });
+        await act(async () => root.render(createElement(SidebarWorkspaceModeBar, { density: "comfortable", query: "" })));
+        await act(async () => host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[2]!.click());
+        return external.getSelectedExternalAgentId();
+      };
+      expect(await open()).toBe(lead.id);
+      agents = [{ ...helper, attention: "blocked" }, of(4), worker, of(2), lead];
+      expect(await open()).toBe(helper.id);
+      agents = [worker, of(2), { ...lead, attention: "idle" }];
+      expect(await open()).not.toBe(worker.id);
+    });
   });
 
   it("saves a terminal opened from the space menu in an unnamed tab, so its title can follow it", async () => {

@@ -219,8 +219,8 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
     for (const space of spaces) {
       const terminals = terminalsBySpace.get(space.id) ?? [];
       const spaceMatches = `${space.name} ${space.cwd} ${space.machine} ${space.branch ?? ""}`.toLowerCase().includes(q);
-      const hits = spaceMatches ? terminals : terminals.filter(({ agent: a }) =>
-        `${a.title} ${a.cwd ?? ""} ${a.workspace ?? ""} ${a.program} ${a.statusMessage ?? ""}`.toLowerCase().includes(q));
+      const hits = terminals.filter(({ agent: a, lead }) => (spaceMatches && !lead)
+        || `${a.title} ${lead ? "" : `${a.cwd ?? ""} ${a.workspace ?? ""}`} ${a.program} ${a.statusMessage ?? ""}`.toLowerCase().includes(q));
       if (spaceMatches || hits.length > 0) matches.set(space.id, hits);
     }
     return matches;
@@ -496,10 +496,11 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
 
   const renderSpaceRow = (space: HerdrSpace) => {
     const active = isChatView && selectedSpaceId === space.id;
-    const terminals = (isSearchMode ? searchTerminalsBySpace : terminalsBySpace).get(space.id) ?? [];
+    const everyTerminal = terminalsBySpace.get(space.id) ?? [];
+    const terminals = isSearchMode ? searchTerminalsBySpace.get(space.id) ?? [] : everyTerminal.filter(({ lead }) => !lead);
     const foldable = terminals.length > 0 && !isSearchMode;
     const expanded = !foldable || !collapsedSpaceIds.has(space.id);
-    const spaceMark = agentsMark(terminals.map(({ agent }) => agent));
+    const spaceMark = agentsMark(everyTerminal.map(({ agent }) => agent));
     const focusedBelow = active && expanded && terminals.some(({ agent }) => agent.id === focusedAgentId);
     const blocks: SpaceTerminal[][] = [];
     for (const terminal of terminals) {
@@ -632,6 +633,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
             <AgentRenameRow key={agent.id} agent={agent} draft={renamingAgent.draft} setRenaming={setRenamingAgent} commitRename={commitAgentRename} className="ps-10" />
           ) : (
             <SpaceAgentRow key={agent.id} agent={agent} spaceId={space.id} spaceName={space.name} minimized={minimized}
+              waitedOn={everyTerminal.some((terminal) => terminal.lead?.id === agent.id && agentMark(terminal.agent) === "needs")}
               active={isChatView && focusedAgentId === agent.id} shown={isChatView && Boolean(stagePanes?.shown.includes(agent.id))} advanced={advanced} locale={locale}
               menuOpen={menu?.kind === "agent" && menu.agentId === agent.id}
               openAgent={openAgent} setMenu={setMenu} setPaneDropSpaceId={setPaneDropSpaceId} />
@@ -969,11 +971,13 @@ function CoordinatorChoices({ autoFocus = false, onPick }: { autoFocus?: boolean
   );
 }
 
-const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, minimized, active, shown, advanced, menuOpen, openAgent, setMenu, setPaneDropSpaceId }: {
+const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, minimized, waitedOn, active, shown, advanced, menuOpen, openAgent, setMenu, setPaneDropSpaceId }: {
   agent: ExternalAgentRecord;
   spaceId: string;
   spaceName: string;
   minimized: boolean;
+  /** A terminal it started, which has no row, waits for the person. */
+  waitedOn: boolean;
   /** Its pane has the focus. */
   active: boolean;
   /** Its pane is on screen. */
@@ -987,7 +991,7 @@ const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, m
 }) {
   const title = compactSidebarRowTitle(agent, spaceName);
   const info = formatAgentDisplay(agent, advanced);
-  const mark = agentMark(agent);
+  const mark = waitedOn ? "needs" : agentMark(agent);
   const canClose = agent.source === "herdr" && Boolean(agent.terminalId);
 
   return (
@@ -1016,7 +1020,7 @@ const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, spaceName, m
           {title}
         </span>
         <span className={cn("flex shrink-0", canClose && "group-hover:opacity-0 group-focus-within:opacity-0 touch:opacity-100")}>
-          {mark ? <StatusMark mark={mark} size={13} label={t(`externalAgents.status.${agent.attention}`)} />
+          {mark ? <StatusMark mark={mark} size={13} label={waitedOn ? undefined : t(`externalAgents.status.${agent.attention}`)} />
             : <span className="text-[12px] text-ink-tertiary tabular-nums"><AgentAge updatedAt={agent.updatedAt} /></span>}
         </span>
       </button>

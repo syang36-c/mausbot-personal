@@ -304,6 +304,23 @@ describe("spaceTerminals", () => {
     const moving = { ...space, tabs: [{ id: "B", title: "", root: leaf(7) }] };
     expect(spaceTerminals(moving, [], [of(7, { attention: "working" })])).toEqual([]);
   });
+
+  it("names the coordinator over what it started, at any depth and through another space, and over nothing the person opened", () => {
+    const lead = of(1, { coordinator: true });
+    const agents = [lead, of(2, { parent: lead.id }), of(3, { parent: "herdr:wsl:t20" }), of(5), of(7, { parent: "herdr:wsl:t5" }), of(9, { parent: "herdr:wsl:t8" })];
+    const elsewhere = of(20, { parent: "herdr:wsl:t2", space: "wsl/sp2" });
+    const led = (list: ExternalAgentRecord[]) => spaceTerminals(space, list, [...list, elsewhere]).filter((row) => row.lead).map((row) => [row.agent.id, row.lead!.id]);
+    expect(led(agents).sort()).toEqual([["herdr:wsl:t2", lead.id], ["herdr:wsl:t3", lead.id]]);
+    expect(led(agents.slice(1))).toEqual([]);
+    for (const gone of [{ coordinator: undefined }, { program: "shell" }, { attention: "finished" as const }]) {
+      expect(led([{ ...lead, ...gone }, ...agents.slice(1)])).toEqual([]);
+    }
+  });
+
+  it("leaves a terminal alone whose coordinator is in another space, and one started in a ring", () => {
+    const agents = [of(2, { parent: "herdr:wsl:t20" }), of(5, { parent: "herdr:wsl:t7" }), of(7, { parent: "herdr:wsl:t5" })];
+    expect(spaceTerminals(space, agents, [...agents, of(20, { coordinator: true, space: "wsl/sp2" })]).filter((row) => row.lead)).toEqual([]);
+  });
 });
 
 describe("agentsMark", () => {

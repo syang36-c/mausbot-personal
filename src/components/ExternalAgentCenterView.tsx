@@ -13,7 +13,7 @@ import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/H
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
-import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, formatAgentDisplay, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
+import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { usePageVisible } from "@/lib/page-visible";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
@@ -794,7 +794,8 @@ export function ExternalAgentCenterView({
     );
     const focusedPaneId = !restoring && agentVisible && terminalHasFocus
       ? focusedLeaf?.id ?? syntheticTab?.root.id ?? null : null;
-    const minimizedAgents = activeSpace && !terminalsListed ? herdrAgentsOutsideTabs(openTabs, spaceLiveAgents.filter((a) => a.source === "herdr")) : [];
+    const led = spaceLiveAgents.filter((a) => spaceLiveAgents.includes(coordinatorOf(a, agents)!));
+    const minimizedAgents = activeSpace && !terminalsListed ? herdrAgentsOutsideTabs(openTabs, spaceLiveAgents.filter((a) => a.source === "herdr" && !led.includes(a))) : [];
     const shortenedCwd = effectiveCwd ? (shortenAgentHomePath(effectiveCwd) ?? effectiveCwd) : null;
     const emptySpaceSubtitle =
       effectiveCwd && effectiveCwd !== "~"
@@ -807,6 +808,7 @@ export function ExternalAgentCenterView({
       <main data-herdr-workspace="" className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-app text-ink">
         <HerdrWorkspaceHeader
           activeSpace={activeSpace}
+          led={led}
           terminalsListed={terminalsListed}
           syntheticTab={syntheticTab}
           focusedPaneByTab={focusedPaneByTab}

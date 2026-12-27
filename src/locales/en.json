@@ -13957,8 +13957,6 @@
   "externalAgents.coordinator.progress": "Tasks done",
   "externalAgents.coordinator.done": "Done",
   "externalAgents.coordinator.decisions": "Decided",
-  "externalAgents.coordinator.terminals": "Terminals",
-  "externalAgents.coordinator.otherTerminals": "Other terminals",
   "externalAgents.coordinator.overview": "Tasks and terminals",
   "externalAgents.herdr.spaces": "Spaces",
   "externalAgents.herdr.thisComputer": "This computer",

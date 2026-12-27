@@ -12895,8 +12895,6 @@
   "externalAgents.coordinator.progress": "任务进度",
   "externalAgents.coordinator.done": "已完成",
   "externalAgents.coordinator.decisions": "已定的事",
-  "externalAgents.coordinator.terminals": "终端",
-  "externalAgents.coordinator.otherTerminals": "其他终端",
   "externalAgents.coordinator.overview": "任务和终端",
   "externalAgents.herdr.spaces": "空间",
   "externalAgents.herdr.thisComputer": "这台电脑",
