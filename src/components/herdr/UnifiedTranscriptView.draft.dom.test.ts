@@ -242,3 +242,58 @@ it("removes a picture, says when an upload fails, and gives pictures back when t
   expect(thumbs()).toBe(1);
   expect(store.dispatch).toHaveBeenCalledWith({ type: "error", message: expect.stringContaining("image-fail") });
 });
+
+const heard = (index: number, content: string): ExternalAgentStep => ({ index, role: "assistant", summary: content, content });
+const ASKED = [said(0, "到哪了？"), heard(1, "两个在做。")];
+const WORKED = [said(2, `<hc from="t2 fix">改好了</hc>`), heard(3, "**收下**，已合并。"), said(4, `<hc from="t3 look">看完了</hc>`), heard(5, "两件都做完了，等你说装不装。")];
+const run = () => host.querySelector<HTMLButtonElement>("[data-auto-run] > button")!;
+
+it("keeps automatic turns on one line that carries the last reply, and opens them in full", () => {
+  show("auto-run", undefined, [...ASKED, ...WORKED]);
+  expect(run().getAttribute("aria-expanded")).toBe("false");
+  expect(run().textContent).toContain("Messages handled: 2");
+  expect(run().textContent).toContain("两件都做完了，等你说装不装。");
+  expect(host.textContent).toContain("两个在做。");
+  expect(host.textContent).not.toContain("改好了");
+  act(() => run().click());
+  for (const text of ["改好了", "收下", "看完了", "两件都做完了"]) expect(host.textContent).toContain(text);
+  show("auto-run", undefined, [...ASKED, ...WORKED, said(6, "<hc>t4 build exited (exit 1).</hc>"), heard(7, "构建失败了。")]);
+  expect(run().getAttribute("aria-expanded")).toBe("true");
+  expect(host.textContent).toContain("t4 build exited (exit 1).");
+});
+
+it("says an automatic turn is still going, and stands out when it waits for the person", () => {
+  show("auto-live", undefined, [...ASKED, ...WORKED], "working");
+  expect(run().textContent).toContain("Handling message 2");
+  expect(run().parentElement!.dataset.autoRun).toBe("live");
+  show("auto-live", undefined, [...ASKED, ...WORKED], "blocked");
+  expect(run().parentElement!.dataset.autoRun).toBe("waiting");
+  show("auto-live", undefined, [...ASKED, ...WORKED, said(6, "装吧")], "working");
+  expect(run().parentElement!.dataset.autoRun).toBe("done");
+});
+
+it("shows a conversation the person never spoke in, until they do", () => {
+  show("auto-only", undefined, WORKED);
+  expect(run().getAttribute("aria-expanded")).toBe("true");
+  show("auto-only", undefined, [...WORKED, said(6, "停一下")]);
+  expect(run().getAttribute("aria-expanded")).toBe("false");
+});
+
+it("leaves the view where the person is reading when something new arrives", async () => {
+  const long = `<hc from="t2 fix">改好了</hc>`;
+  show("auto-read", undefined, ASKED);
+  const scroller = host.querySelector<HTMLElement>(".overflow-y-auto")!;
+  const size = { scrollHeight: 1000, clientHeight: 500 };
+  for (const key of ["scrollHeight", "clientHeight"] as const) Object.defineProperty(scroller, key, { get: () => size[key] });
+  const readAt = (top: number) => act(() => { scroller.scrollTop = top; scroller.dispatchEvent(new Event("scroll")); });
+  readAt(500);
+  show("auto-read", undefined, [...ASKED, said(2, long)]);
+  expect(scroller.scrollTop).toBe(1000);
+  readAt(440);
+  show("auto-read", undefined, [...ASKED, said(2, long), heard(3, "收下。"), said(4, "好")]);
+  expect(scroller.scrollTop).toBe(440);
+  readAt(500);
+  await act(async () => { run().click(); size.scrollHeight = 1600; await new Promise((resolve) => requestAnimationFrame(resolve)); });
+  show("auto-read", undefined, [...ASKED, said(2, long), heard(3, "收下。"), said(4, "好"), heard(5, "嗯。")]);
+  expect(scroller.scrollTop).toBe(500);
+});

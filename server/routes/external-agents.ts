@@ -39,6 +39,7 @@ import {
   type ExternalAgentTemplateInfo,
   type ExternalAgentUpdatedEvent,
   type ExternalDesktopProvidersConfig,
+  stepSpeaker,
 } from "../../shared/external-agents.ts";
 import { COORDINATOR_ENGINES } from "../../shared/herdr-workspace-types.ts";
 import type {
@@ -116,13 +117,17 @@ function isConversationStep(step: ExternalAgentStep): boolean {
   return false;
 }
 
-/** Keeps the recent 200 steps while retaining up to 12 prior user/assistant conversation turns when trailing tool calls exceed 200. */
+/**
+ * The newest `asked` steps, topped up to 12 of the conversation's own. Without `asked`, the newest 200, and of the older
+ * ones all that was said since the person last spoke, and since the message that opened the turn the 200 start in.
+ */
 export function selectScreenSteps(
   steps: readonly ExternalAgentStep[],
   after: string | null,
-  limit: number = SCREEN_STEPS,
+  asked?: number,
   before: string | null = null,
 ): ExternalAgentStep[] {
+  const limit = asked ?? SCREEN_STEPS;
   if (before !== null) {
     const end = steps.findIndex((step) => step.index >= Number(before));
     return steps.slice(0, end < 0 ? undefined : end).slice(-limit);
@@ -136,11 +141,12 @@ export function selectScreenSteps(
   if (steps.length <= limit) return [...steps];
   const splitAt = steps.length - limit;
   const tail = steps.slice(splitAt);
-  const tailConv = tail.filter(isConversationStep).length;
-  if (tailConv >= MIN_CONVERSATION_STEPS) return tail;
-  const needed = MIN_CONVERSATION_STEPS - tailConv;
+  const needed = MIN_CONVERSATION_STEPS - tail.filter(isConversationStep).length;
+  const opened = steps.findLastIndex((step, i) => i <= splitAt && step.role === "user");
+  const spoke = steps.findLastIndex((step) => step.role === "user" && stepSpeaker(step).by === "person");
+  const whole = asked ? splitAt : Math.min(...[opened, spoke].filter((i) => i >= 0), splitAt);
   const preserved: ExternalAgentStep[] = [];
-  for (let i = splitAt - 1; i >= 0 && preserved.length < needed; i--) {
+  for (let i = splitAt - 1; i >= 0 && (i >= whole || preserved.length < needed); i--) {
     const step = steps[i]!;
     if (isConversationStep(step)) preserved.push(step);
   }
@@ -541,7 +547,7 @@ export function createExternalAgentsRoutes(
           if (!detail.steps) return json(res, 200, detail);
           const after = url.searchParams.get("after");
           const asked = Number.parseInt(url.searchParams.get("limit") ?? "", 10);
-          const limit = asked > 0 ? Math.min(asked, SCREEN_STEPS) : SCREEN_STEPS;
+          const limit = asked > 0 ? Math.min(asked, SCREEN_STEPS) : undefined;
           return json(res, 200, { ...detail, steps: selectScreenSteps(detail.steps, after, limit, url.searchParams.get("before")) });
         }
         if (action === "image" && method === "GET") {

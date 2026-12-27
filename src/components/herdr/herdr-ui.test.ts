@@ -157,8 +157,54 @@ describe("UnifiedTranscriptView", () => {
       "继续",
     ].map((text, index) => ({ index, role: text === "已就绪。" ? "assistant" as const : "user" as const, summary: text, text }));
     const blocks = buildUnifiedTranscriptBlocks(steps);
-    expect(blocks.map((block) => block.kind)).toEqual(["letter", "user"]);
-    expect(blocks[0]).toMatchObject({ from: "t3ab count-docs", text: "66 files\nchecked" });
+    expect(blocks.map((block) => block.kind)).toEqual(["auto_run", "user"]);
+    expect(blocks[0]).toMatchObject({ count: 2, blocks: [
+      { kind: "letter", from: "t3ab count-docs", text: "66 files\nchecked" }, { kind: "letter", text: "t3s3 wait-docs exited (exit 0)." },
+    ] });
+  });
+
+  const talk = (...lines: Array<string | Partial<ExternalAgentStep>>): ExternalAgentStep[] => lines.map((line, index) => {
+    const step = typeof line === "string" ? { content: line.slice(2), role: line.startsWith("< ") ? "assistant" as const : "user" as const } : line;
+    return { index, role: "user", summary: step.content ?? "", ...step };
+  });
+  const CALL: Partial<ExternalAgentStep> = { role: "assistant", toolName: "Bash", toolCalls: [{ name: "Bash", detail: "git log" }] };
+  const RESULT: Partial<ExternalAgentStep> = { role: "tool", content: "done" };
+  const shape = (blocks: ReturnType<typeof buildUnifiedTranscriptBlocks>): unknown[] =>
+    blocks.map((block) => (block.kind === "auto_run" ? [block.count, ...shape(block.blocks)] : "text" in block ? `${block.kind}:${block.text}` : block.kind));
+
+  it("puts the turns that workers, subagents and programs start into one run, and leaves the question and its answer outside", () => {
+    expect(shape(buildUnifiedTranscriptBlocks(talk(
+      "> 现在到哪了？", CALL, RESULT, "< 两个在做。",
+      `> <pasted_content id="1f"><hc from="t2 fix">改好了</hc>\n</pasted_content id="1f">`, CALL, RESULT, "< 收下 t2。",
+      "> <task-notification><summary>Review finished</summary></task-notification>", "< 审查过了。",
+      "> <hc>t3 build exited (exit 0).</hc>", "< 构建好了。",
+      { content: "继续跟进", origin: "program" }, "< 都做完了。",
+      "> 装吧", "< 在装。",
+    )))).toEqual([
+      "user:现在到哪了？", "activity_group", "assistant:两个在做。",
+      [4, "letter:改好了", "activity_group", "assistant:收下 t2。", "letter:Review finished", "assistant:审查过了。",
+        "letter:t3 build exited (exit 0).", "assistant:构建好了。", "letter:继续跟进", "assistant:都做完了。"],
+      "user:装吧", "assistant:在装。",
+    ]);
+  });
+
+  it("shows the whole answer when a worker writes before it is given, and when the person speaks during an automatic turn", () => {
+    expect(shape(buildUnifiedTranscriptBlocks(talk(
+      "> 为什么慢？", CALL, RESULT, `> <hc from="t2 fix">改好了</hc>`, "< 因为要重读。",
+      `> <hc from="t3 look">看完了</hc>`, CALL, RESULT, "> 先别装", "< 好，不装。",
+      "> 还有吗？", `> <hc from="t4 log">日志在这</hc>`, "< 没有了。",
+      "> 查一下", { role: "assistant", content: "我先看看。", interim: true }, "> <hc>t5 exited (exit 0).</hc>", "< 查到了。",
+    )))).toEqual([
+      "user:为什么慢？", "activity_group", "letter:改好了", "assistant:因为要重读。",
+      [1, "letter:看完了", "activity_group"], "user:先别装", "assistant:好，不装。",
+      "user:还有吗？", "letter:日志在这", "assistant:没有了。",
+      "user:查一下", "assistant:我先看看。", "assistant:查到了。",
+    ]);
+  });
+
+  it("takes words that follow a letter in the same message for the person's", () => {
+    expect(shape(buildUnifiedTranscriptBlocks(talk(`> <hc from="t2 fix">改好了</hc> 这条是什么意思？`, "< 是汇报。"))))
+      .toEqual([`user:<hc from="t2 fix">改好了</hc> 这条是什么意思？`, "assistant:是汇报。"]);
   });
 
   it("groups user, activity_group, and assistant blocks while preserving timestamps and stripping XML", () => {
@@ -1007,7 +1053,7 @@ describe("a project conversation's own actions", () => {
     expect(html).toContain('aria-label="桌面对话 · 更多"');
   });
 
-  it("preserves recent user/assistant conversation messages in UnifiedTranscriptView when >200 trailing tool steps follow", () => {
+  it("shows every step it is given in UnifiedTranscriptView, the question and answer before >200 trailing tool steps included", () => {
     const steps: ExternalAgentStep[] = [
       { index: 0, role: "user", summary: "检查问题", content: "检查问题" },
       { index: 1, role: "assistant", summary: "收到，开始排查", content: "收到，开始排查" },
@@ -1038,7 +1084,7 @@ describe("a project conversation's own actions", () => {
     );
     expect(html).toContain("检查问题");
     expect(html).toContain("收到，开始排查");
-    expect(html).toContain("Earlier steps are not shown here.");
+    expect(html).toContain("Ran 120 tool steps");
   });
 });
 

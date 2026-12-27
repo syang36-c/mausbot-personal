@@ -367,6 +367,17 @@ describe("external-agents routes", () => {
     expect(topped.slice(-40).map((step) => step.index)).toEqual(mixed.slice(-40).map((step) => step.index));
   });
 
+  it("keeps the person's last question, its answer and every message since, however many steps the automatic turns took", () => {
+    const say = (role: "user" | "assistant", content: string) => ({ role, summary: content, content });
+    const turn = (n: number) => [say("user", `<hc from="t${n} job">report ${n}</hc>`), ...Array.from({ length: 60 }, () => ({ role: "tool" as const, summary: "t" })), say("assistant", `took ${n}`)];
+    const steps = [say("user", "an old question"), say("assistant", "an old answer"), say("user", "how far?"), say("assistant", "two left"), ...Array.from({ length: 12 }, (_, n) => turn(n)).flat()]
+      .map((step, index) => ({ index, ...step }));
+    const talk = selectScreenSteps(steps, null).slice(0, -200).map((step) => step.summary);
+    expect(talk.slice(0, 4)).toEqual(["how far?", "two left", `<hc from="t0 job">report 0</hc>`, "took 0"]);
+    expect(selectScreenSteps(steps, null).filter((step) => step.role === "user")).toHaveLength(13);
+    expect(selectScreenSteps(steps, null, 40)).toHaveLength(51);
+  });
+
   it("reads limit on /screen: a positive whole number up to 200, anything else means 200", async () => {
     const { base, host } = await startFixture();
     const steps = Array.from({ length: 300 }, (_, index) => ({ index, role: "user" as const, summary: `s${index}`, content: `s${index}` }));

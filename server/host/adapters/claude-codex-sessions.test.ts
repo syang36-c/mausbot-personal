@@ -143,6 +143,21 @@ describe("Claude and Codex JSONL parsers", () => {
     expect(steps[0]).toMatchObject({ summary: "stop after this", timestamp: "2026-12-26T01:00:00Z" });
   });
 
+  it("marks what the program itself says to Claude, and leaves out its notes about pictures", () => {
+    const { steps } = parseClaudeTranscriptJsonl([
+      { type: "user", isMeta: true, message: { content: "[Image: original 2560x1720, displayed at 2000x1344.]" } },
+      { type: "user", isMeta: true, promptSource: "system", message: { content: "keep an eye on the build" } },
+      { type: "user", promptSource: "typed", message: { content: "thanks" } },
+    ].map(row => JSON.stringify(row)).join("\n"));
+    expect(steps.map(step => [step.content, step.origin])).toEqual([["keep an eye on the build", "program"], ["thanks", undefined]]);
+  });
+
+  it("marks what Codex says before its turn is over", () => {
+    const say = (text: string, phase?: string) => JSON.stringify({ type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text }], ...(phase ? { phase } : {}) } });
+    expect(parseCodexRolloutJsonl([say("looking", "commentary"), say("found it", "final_answer"), say("older")].join("\n")).steps.map(step => [step.content, step.interim]))
+      .toEqual([["looking", true], ["found it", undefined], ["older", undefined]]);
+  });
+
   it("says what each Claude tool call does, and keeps a result's place when it is empty", () => {
     const use = (name: string, input: object) => ({ type: "tool_use", name, input });
     const { steps } = parseClaudeTranscriptJsonl([

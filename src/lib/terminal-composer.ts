@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { ImageAttachment } from "@/lib/composer-attachments";
 import { cleanHarnessStepText } from "@/lib/external-agents-store";
 import { api } from "@/state/store";
-import type { ExternalAgentPasteImageResult, ExternalAgentStep } from "../../shared/external-agents";
+import { PASTE_WRAPPER, type ExternalAgentPasteImageResult, type ExternalAgentStep } from "../../shared/external-agents";
 
 export function encodeBytesToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -35,8 +35,7 @@ export async function stageTerminalImage(agentId: string, image: Blob, signal?: 
   });
 }
 
-/** Claude Code's wrappers around a long message typed into its prompt, and around a skill called by name. */
-const PASTE_WRAPPER = /<pasted_content id="[^"]*">\n?|\n?<\/pasted_content id="[^"]*">/g;
+/** Claude Code's wrapper around a skill called by name. */
 const SKILL_CALL = /^<command-message>[^<]*<\/command-message>\s*<command-name>(\/[^\s<]+)<\/command-name>(?:\s*<command-args>([\s\S]*)<\/command-args>)?$/;
 const STAGED_IMAGE = /(["']?)((?:\/tmp|[A-Za-z]:\\[^\n"']*?)[\\/]openmausbot-clipboard[\\/]paste-\d+-[0-9a-f]{8}\.(?:png|jpg|webp|gif))\1/g;
 const IMAGE_MARKER = String.raw`\[Image #\d+\]`;

@@ -1,6 +1,6 @@
 import {
   Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
-  type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent,
+  type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode,
 } from "react";
 import { AlertCircle, ArrowUp, ChevronDown, ChevronRight, Square } from "lucide-react";
 import { AttachmentThumbnail, imageGalleryLayout, LazyAttachmentPreviewDialog } from "@/components/AttachmentPreview";
@@ -8,6 +8,7 @@ import { ImageChip } from "@/components/ComposerAttachments";
 import { ChatMarkdown } from "@/components/ChatMarkdown";
 import { JumpToLatestButton } from "@/components/JumpToLatestButton";
 import { CopyButton, MESSAGE_ROW, messageActionClass } from "@/components/MessageActions";
+import { StatusMark } from "@/components/StatusMark";
 import { WorkingDots } from "@/components/WorkingIndicator";
 import {
   bubbleJoins, joinedCorners, SIMPLE_BUBBLE_MAX, SIMPLE_BUBBLE_TEXT,
@@ -34,7 +35,8 @@ import { useColorUserBubbles } from "@/lib/user-bubble-preference";
 import { userBubbleStyle } from "@/lib/user-bubble-tone";
 import { formatTime } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
-import { COORDINATOR_BRIEF, type ExternalAgentRecord, type ExternalAgentStep, type ExternalAgentToolCall } from "../../../shared/external-agents";
+import { stepSpeaker, type ExternalAgentRecord, type ExternalAgentStep, type ExternalAgentToolCall } from "../../../shared/external-agents";
+import { plainPreviewText } from "../../../shared/plain-preview";
 import { extractBlockedPrompt, type ExternalAgentPromptOption } from "../../../shared/prompt-options";
 import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
 import { buildRawFileUrl } from "./HerdrRichPreview";
@@ -42,39 +44,6 @@ import { openFileReferenceMenu, openFileReferenceOnClick, useWorkspaceFileContex
 
 const USER_COLLAPSE_CHARS = 600;
 const USER_COLLAPSE_LINES = 8;
-const TRANSCRIPT_TAIL_STEPS = 200;
-const MIN_CONVERSATION_STEPS = 12;
-
-function isConversationStep(step: ExternalAgentStep): boolean {
-  if (step.role === "user") {
-    return Boolean((step.content ?? step.summary ?? "").trim() || step.images?.length);
-  }
-  if (step.role === "assistant") {
-    const text = cleanHarnessStepText(step.content ?? "").trim();
-    return text.length > 0 && !/^Tool(?:\s+call)?:\s*[A-Za-z0-9_.,\s:-]+$/i.test(text);
-  }
-  return false;
-}
-
-export function windowTranscriptSteps(
-  steps: readonly ExternalAgentStep[],
-  maxTail = TRANSCRIPT_TAIL_STEPS,
-  minConversationSteps = MIN_CONVERSATION_STEPS,
-): ExternalAgentStep[] {
-  if (steps.length <= maxTail) return [...steps];
-  const splitAt = steps.length - maxTail;
-  const tail = steps.slice(splitAt);
-  const tailConv = tail.filter(isConversationStep).length;
-  if (tailConv >= minConversationSteps) return tail;
-  const needed = minConversationSteps - tailConv;
-  const preserved: ExternalAgentStep[] = [];
-  for (let i = splitAt - 1; i >= 0 && preserved.length < needed; i--) {
-    const step = steps[i]!;
-    if (isConversationStep(step)) preserved.push(step);
-  }
-  preserved.reverse();
-  return [...preserved, ...tail];
-}
 
 const HOUSEKEEPING_TOOLS = new Set(["update_focus", "update_steps"]);
 
@@ -186,7 +155,10 @@ export function mergeToolCallAndResultDetail(
 export type UnifiedTranscriptBlock =
   | { kind: "user"; index: number; text: string; timestamp?: string; images?: string[]; imagePaths?: string[]; unread?: boolean }
   | { kind: "assistant"; index: number; text: string; timestamp?: string }
+  /** `from` is the sending terminal's `hc` address and name, or what sent it when that was no terminal. */
   | { kind: "letter"; index: number; from: string; text: string; timestamp?: string }
+  /** Turns in a row that something other than the person started, by `count` messages. */
+  | { kind: "auto_run"; index: number; count: number; blocks: UnifiedTranscriptBlock[] }
   | { kind: "activity_group"; startIndex: number; totalCount: number; toolsLabel: string; steps: ActivityItem[] };
 
 interface ActivityItem { index: number; label: string; detail: string; filePath?: string; images?: string[] }
@@ -205,8 +177,19 @@ function fileDetail({ filePath, startLine, endLine }: ExternalAgentToolCall): st
 }
 
 export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]): UnifiedTranscriptBlock[] {
-  const blocks: UnifiedTranscriptBlock[] = [];
+  const top: UnifiedTranscriptBlock[] = [];
+  const groups: Extract<UnifiedTranscriptBlock, { kind: "activity_group" }>[] = [];
+  /** Where the current turn's blocks go: `top`, or the run it belongs to. */
+  let blocks = top;
+  let turnOpen = false;
   let pendingToolQueue: PendingToolEntry[] = [];
+
+  const startAutoTurn = (index: number) => {
+    const prev = top.at(-1);
+    const run = prev?.kind === "auto_run" ? prev : { kind: "auto_run" as const, index, count: 0, blocks: [] };
+    if (run !== prev) top.push(run);
+    blocks = run.blocks;
+  };
 
   const ensureActivityGroup = (index: number) => {
     const prev = blocks.at(-1);
@@ -219,6 +202,7 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
       steps: [],
     };
     blocks.push(created);
+    groups.push(created);
     return created;
   };
 
@@ -260,43 +244,48 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
   for (const step of steps) {
     if (gettingReady && step.role !== "user") continue;
     const sourceRaw = String(step.content || step.summary || "").trim();
-    if (/^<task-notification>/i.test(sourceRaw)) {
-      const group = ensureActivityGroup(step.index);
-      group.totalCount += 1;
-      group.steps.push({
-        index: step.index,
-        label: humanizeToolName("subagent"),
-        detail: summarizeToolDetail(sourceRaw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")),
-      });
-      continue;
-    }
-
     const rawText = cleanHarnessStepText(sourceRaw);
     const toolPrefixMatch = /^Tool(?:\s+call)?:\s*([A-Za-z0-9_.,\s:-]+)$/i.exec(rawText);
     const hasToolCalls = Boolean(step.toolCalls?.length) || Boolean(step.toolName) || Boolean(toolPrefixMatch);
     const isPureToolCall = step.role === "assistant" && ((!step.content?.trim() && hasToolCalls) || Boolean(toolPrefixMatch));
 
     if (step.role === "user") {
-      const { text, imagePaths } = readOwnMessage(rawText, Boolean(step.images));
-      const letter = /^<hc(?: from="([^"]*)")?[^>]*>([\s\S]*?)(?:<\/hc>)?$/.exec(text);
-      const said = (letter ? letter[2]! : text).trim();
-      if (said === COORDINATOR_BRIEF) {
-        gettingReady = blocks.length === 0;
+      const speaker = stepSpeaker(step, rawText);
+      if (speaker.by === "brief") {
+        gettingReady = top.length === 0;
         continue;
       }
       gettingReady = false;
-      if (letter && !letter[1]) continue;
-      pendingToolQueue = [];
-      if (letter) {
-        blocks.push({ kind: "letter", index: step.index, from: letter[1]!, text: said, timestamp: step.timestamp });
+      if (speaker.by === "person") {
+        const { text, imagePaths } = readOwnMessage(rawText, Boolean(step.images));
+        if (!text && !imagePaths.length && !step.images) continue;
+        pendingToolQueue = [];
+        blocks = top;
+        turnOpen = true;
+        blocks.push({
+          kind: "user", index: step.index, text, timestamp: step.timestamp,
+          ...(step.images ? { images: step.images } : {}), ...(imagePaths.length ? { imagePaths } : {}),
+        });
         continue;
       }
-      if (text || imagePaths.length || step.images) blocks.push({
-        kind: "user", index: step.index, text, timestamp: step.timestamp,
-        ...(step.images ? { images: step.images } : {}), ...(imagePaths.length ? { imagePaths } : {}),
-      });
+      if (!turnOpen) startAutoTurn(step.index);
+      turnOpen = true;
+      const run = top.at(-1);
+      if (run?.kind === "auto_run") run.count += 1;
+      else if (speaker.by === "hc") continue;
+      else if (speaker.by === "subagent") {
+        const group = ensureActivityGroup(step.index);
+        group.totalCount += 1;
+        group.steps.push({ index: step.index, label: humanizeToolName("subagent"), detail: summarizeToolDetail(speaker.text) });
+        continue;
+      }
+      pendingToolQueue = [];
+      const from = speaker.by === "terminal" ? speaker.from
+        : speaker.by === "subagent" ? humanizeToolName("subagent") : t("externalAgents.transcript.program");
+      blocks.push({ kind: "letter", index: step.index, from, text: speaker.text, timestamp: step.timestamp });
       continue;
     }
+    if (step.role !== "system") turnOpen = step.role === "tool" || hasToolCalls || !step.content || Boolean(step.interim);
     if (step.role === "assistant" && !isPureToolCall) {
       pendingToolQueue = [];
       if (rawText) blocks.push({ kind: "assistant", index: step.index, text: rawText, timestamp: step.timestamp });
@@ -337,8 +326,7 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
     });
   }
 
-  for (const block of blocks) {
-    if (block.kind !== "activity_group") continue;
+  for (const block of groups) {
     const images = block.steps.reduce((sum, item) => sum + (item.images?.length ?? 0), 0);
     const counts = new Map<string, number>();
     for (const item of block.steps) {
@@ -352,7 +340,9 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
       .join(" · ");
     if (block.totalCount === 0) block.totalCount = block.steps.length;
   }
-  return blocks.filter((b) => b.kind !== "activity_group" || b.steps.length > 0);
+  const shown = (list: UnifiedTranscriptBlock[]) => list.filter((b) => b.kind !== "activity_group" || b.steps.length > 0);
+  for (const block of top) if (block.kind === "auto_run") block.blocks = shown(block.blocks);
+  return shown(top);
 }
 
 function formatStepClock(timestamp: string | undefined): string | null {
@@ -572,6 +562,43 @@ function AssistantMessageRow({ block }: { block: Extract<UnifiedTranscriptBlock,
   );
 }
 
+/** The turns the person did not start, on one line with the start of the last reply. */
+function AutoRunRow({ block, state, defaultOpen, children }: {
+  block: Extract<UnifiedTranscriptBlock, { kind: "auto_run" }>; state: "done" | "newest" | "live" | "waiting"; defaultOpen: boolean; children: ReactNode;
+}) {
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const open = toggled ?? defaultOpen;
+  const waiting = state === "waiting";
+  const reply = block.blocks.findLast((each) => each.kind === "assistant");
+  const clock = formatStepClock(reply?.timestamp);
+  return (
+    <div data-auto-run={state} className="flex w-full max-w-(--chat-prose-max) flex-col">
+      <button type="button" aria-expanded={open} onClick={() => setToggled(!open)}
+        className={cn(
+          "group flex min-h-9 w-full items-start gap-2 rounded-xl px-3 py-2 text-start text-[13px] leading-[18px] transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus touch:min-h-10 motion-reduce:transition-none",
+          waiting ? "border border-success/40 bg-success/[0.08] hover:bg-success/[0.12]" : "hover:bg-ink/[0.06]",
+        )}>
+        <span className="flex h-[18px] shrink-0 items-center">
+          <ChevronRight size={12} aria-hidden="true" className={cn("text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", open && "rotate-90 rtl:-rotate-90")} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-wrap gap-x-2">
+          <span className="flex h-[18px] items-center gap-1.5 font-medium tabular-nums text-ink-secondary">
+            {(waiting || state === "live") && <StatusMark mark={waiting ? "needs" : "working"} label={waiting ? undefined : ""} />}
+            {t(state === "live" ? "externalAgents.transcript.autoLive" : "externalAgents.transcript.autoDone", { count: block.count })}
+          </span>
+          {reply && !open && (
+            <span dir="auto" className={cn("min-w-0 grow basis-64 [overflow-wrap:anywhere]", waiting ? "line-clamp-4 text-ink" : state === "newest" ? "line-clamp-2 text-ink-secondary" : "line-clamp-1 text-ink-tertiary")}>
+              {plainPreviewText(reply.text.slice(0, 600))}
+            </span>
+          )}
+        </span>
+        {clock && <span className="shrink-0 text-[12px] tabular-nums text-ink-tertiary">{clock}</span>}
+      </button>
+      {open && <div className="ms-4.5 mt-2 flex flex-col gap-4 border-s border-hairline ps-4">{children}</div>}
+    </div>
+  );
+}
+
 export interface UnifiedTranscriptViewProps {
   agent: ExternalAgentRecord;
   steps: readonly ExternalAgentStep[];
@@ -616,8 +643,7 @@ function ConversationTranscript({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottomRef = useRef(true);
 
-  const windowed = useMemo(() => windowTranscriptSteps(steps), [steps]);
-  const recorded = useMemo(() => buildUnifiedTranscriptBlocks(windowed), [windowed]);
+  const recorded = useMemo(() => buildUnifiedTranscriptBlocks(steps), [steps]);
   const unread = useMemo(() => unreadMessages(sent, steps), [sent, steps]);
   useEffect(() => {
     if (unread !== sent) updateTerminalComposer(agent.id, (now) => ({ sent: unreadMessages(now.sent, steps) }));
@@ -626,7 +652,7 @@ function ConversationTranscript({
     ...recorded,
     ...unread.map((message): UnifiedTranscriptBlock => ({ kind: "user", index: -message.id, ...readOwnMessage(message.text), timestamp: message.at, unread: true })),
   ], [recorded, unread]);
-  const clipped = windowed.length < steps.length;
+  const personSpoke = blocks.some((block) => block.kind === "user");
   const joins = useMemo(() => {
     const slots: TranscriptSlot[] = blocks.map((b, idx) => ({
       group: b.kind === "user" ? "user" : b.kind === "assistant" ? "bot" : null,
@@ -661,9 +687,8 @@ function ConversationTranscript({
     const el = scrollerRef.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const nearBottom = distance < 120;
-    stickToBottomRef.current = nearBottom;
-    setShowJumpToLatest(!nearBottom && distance > 220);
+    stickToBottomRef.current = distance < 24;
+    setShowJumpToLatest(distance > 220);
   };
 
   useLayoutEffect(() => {
@@ -789,10 +814,25 @@ function ConversationTranscript({
     </>
   );
 
+  const blockRow = (block: UnifiedTranscriptBlock, last: boolean, idx?: number): ReactNode => {
+    if (block.kind === "user") return <UserMessageRow agentId={agent.id} key={`u-${block.index}`} block={block} join={joins[idx ?? -1] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
+    if (block.kind === "letter") return <LetterRow key={`l-${block.index}`} block={block} senderTitle={senderTitle} />;
+    if (block.kind === "assistant") return <AssistantMessageRow key={`a-${block.index}`} block={block} />;
+    if (block.kind === "auto_run") {
+      const state = !last ? "done" : agent.attention === "working" ? "live" : agent.attention === "blocked" ? "waiting" : "newest";
+      return (
+        <AutoRunRow key={`r-${block.index}`} block={block} state={state} defaultOpen={!personSpoke}>
+          {block.blocks.map((each, at) => blockRow(each, last && at === block.blocks.length - 1))}
+        </AutoRunRow>
+      );
+    }
+    return <ActivityDisclosure agentId={agent.id} key={`g-${block.startIndex}`} block={block} defaultOpen={false} live={last && agent.attention === "working"} onOpenSwarm={onOpenSwarm} />;
+  };
+
   return (
     <div onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} className={cn("relative flex min-h-0 flex-1 flex-col bg-app", className)}>
       <div ref={scrollerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto px-6 max-md:px-4">
-        <div className={cn("flex w-full flex-col gap-4 py-6", advanced && !phone ? "chat-column" : "mx-auto max-w-(--chat-column-max)")}>
+        <div onClick={() => requestAnimationFrame(handleScroll)} className={cn("flex w-full flex-col gap-4 py-6", advanced && !phone ? "chat-column" : "mx-auto max-w-(--chat-column-max)")}>
           {error && (
             <div role="alert" className="flex w-full items-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] leading-[18px] text-danger">
               <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
@@ -800,14 +840,8 @@ function ConversationTranscript({
             </div>
           )}
 
-          {clipped && <div role="status" className="text-center text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.transcript.clipped")}</div>}
           {blocks.length > 0 ? (
-            blocks.map((block, idx) => {
-              if (block.kind === "user") return <UserMessageRow agentId={agent.id} key={`u-${block.index}`} block={block} join={joins[idx] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
-              if (block.kind === "letter") return <LetterRow key={`l-${block.index}`} block={block} senderTitle={senderTitle} />;
-              if (block.kind === "assistant") return <AssistantMessageRow key={`a-${block.index}`} block={block} />;
-              return <ActivityDisclosure agentId={agent.id} key={`g-${block.startIndex}`} block={block} defaultOpen={false} live={idx === recorded.length - 1 && agent.attention === "working"} onOpenSwarm={onOpenSwarm} />;
-            })
+            blocks.map((block, idx) => blockRow(block, idx === recorded.length - 1, idx))
           ) : (
             <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t(agent.coordinator ? "externalAgents.coordinator.empty" : "externalAgents.noSteps")}</div>
           )}

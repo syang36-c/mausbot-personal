@@ -278,12 +278,14 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
     const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : undefined;
     const rawContent = sentWhileWorking ? queued.prompt : (entry.message as { content?: unknown } | undefined)?.content ?? entry.content;
     if (typeof rawContent === "string") {
-      if (entry.isMeta === true && rawContent.startsWith("<local-command-caveat>")) continue;
+      // Claude Code's own rows; of these, only a prompt it had scheduled opens a turn.
+      const scheduled = entry.isMeta === true && entry.promptSource === "system";
+      if (entry.isMeta === true && !scheduled) continue;
       const switched = entry.rowSource === "local" ? /^<local-command-stdout>Set model to `([^`]+?)(?: \(default\))?`/.exec(rawContent)?.[1] : undefined;
       if (switched) model = shortModelName(switched);
       const text = type === "user" && entry.rowSource === "local" ? claudeLocalCommand(rawContent) : type === "user" ? withoutNoticeIds(rawContent) : rawContent;
       const cleaned = cleanHarnessStepText(text, type);
-      if (cleaned) steps.push({ index: stepIndex++, role: type, summary: summarizeLine(cleaned, `${type} message`), content: cleaned, timestamp });
+      if (cleaned) steps.push({ index: stepIndex++, role: type, summary: summarizeLine(cleaned, `${type} message`), content: cleaned, timestamp, ...(scheduled ? { origin: "program" } : {}) });
       continue;
     }
     if (!Array.isArray(rawContent) || entry.isMeta === true) continue;
@@ -414,7 +416,7 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
       const blocks = Array.isArray(payload.content) ? (payload.content as Array<Record<string, unknown>>) : [];
       const text = cleanHarnessStepText(blocks.map((b) => (typeof b?.text === "string" ? b.text : "")).filter((t) => t && !/^<\/?image\b[^>]*>$/.test(t)).join("\n"), role);
       const images = imageRefs(offset)(blocks);
-      if (text || images.images) steps.push({ index: stepIndex++, role, summary: summarizeLine(text, ""), ...(text ? { content: text } : {}), ...images, timestamp });
+      if (text || images.images) steps.push({ index: stepIndex++, role, summary: summarizeLine(text, ""), ...(text ? { content: text } : {}), ...images, timestamp, ...(payload.phase === "commentary" ? { interim: true } : {}) });
     } else if (pType === "reasoning") {
       const summaries = Array.isArray(payload.summary) ? (payload.summary as Array<Record<string, unknown>>) : [];
       const thinking = summaries.map((s) => (typeof s?.text === "string" ? s.text : "")).filter(Boolean).join("\n").trim();

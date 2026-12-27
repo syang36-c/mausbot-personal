@@ -45,6 +45,10 @@ export interface ExternalAgentStep {
   /** Opaque refs of the step's images, in order; `GET /api/external-agents/:id/image?ref=` returns one. Never image data. */
   images?: string[];
   timestamp?: string;
+  /** Set on a `user` step the program wrote itself, such as a prompt it had scheduled. */
+  origin?: "program";
+  /** Set on an `assistant` step its program marks as said before the turn is over. */
+  interim?: true;
 }
 
 export interface ExternalAgentRecord {
@@ -382,6 +386,31 @@ export interface ExternalAgentUpdatedEvent {
 
 /** What makes an open terminal its space's coordinator, worded as the `coordinator-*` herdr templates open with it. */
 export const COORDINATOR_BRIEF = "Read ~/.config/herdr-core/coordinator.md in full and work by it. Reply in one line that you are ready.";
+
+/** Claude Code's wrapper around a long message typed into its prompt. */
+export const PASTE_WRAPPER = /<pasted_content id="[^"]*">\n?|\n?<\/pasted_content id="[^"]*">/g;
+
+const HC_MESSAGE = /^<hc(?: from="([^"]*)")?[^>]*>([\s\S]*)$/;
+const HC_END = "</hc>";
+
+/** Whose words a `user` step holds. `terminal`: another terminal's, by `hc send`; `hc`: a notice from `hc` itself. */
+export type StepSpeaker =
+  | { by: "person" }
+  | { by: "brief" }
+  | { by: "terminal"; from: string; text: string }
+  | { by: "hc" | "subagent" | "program"; text: string };
+
+/** Anything not known to come from elsewhere is the person's. */
+export function stepSpeaker(step: Pick<ExternalAgentStep, "summary" | "content" | "origin">, recorded = step.content || step.summary): StepSpeaker {
+  const text = recorded.replace(PASTE_WRAPPER, "").trim();
+  if (/^<task-notification>/i.test(text)) return { by: "subagent", text: text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() };
+  const [, from, body = ""] = HC_MESSAGE.exec(text) ?? [];
+  const end = body.lastIndexOf(HC_END);
+  const said = (end < 0 ? body : body.slice(0, end)).trim();
+  if (text === COORDINATOR_BRIEF || said === COORDINATOR_BRIEF) return { by: "brief" };
+  if (said && (end < 0 || !body.slice(end + HC_END.length).trim())) return from ? { by: "terminal", from, text: said } : { by: "hc", text: said };
+  return step.origin === "program" ? { by: "program", text } : { by: "person" };
+}
 
 const RAW_HASH_LABEL_RE =
   /^(?:(?:wsl|win32)[/:])?(?:sp[0-9a-f]{10,}|t[0-9][0-9a-z]{0,5}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
