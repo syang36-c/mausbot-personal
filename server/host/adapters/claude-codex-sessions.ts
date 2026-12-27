@@ -17,7 +17,7 @@ import { newestMessage, oneLine, shortModelName } from "./agy-transcript.ts";
 import { appendedJsonl, jsonlRows, type JsonlParse } from "./appended-jsonl.ts";
 import { claudeAnswers } from "./question-answers.ts";
 import { imageRefs, readTranscriptImage, type TranscriptImageFile } from "./transcript-images.ts";
-import { claudeLocalCommand, claudeLocalContent, claudeLocalStep, claudeSwitchedModel, codexAdded } from "./program-rows.ts";
+import { claudeLocalCommand, claudeLocalContent, claudeLocalStep, claudeStopped, claudeSwitchedModel, codexAdded, STOPPED } from "./program-rows.ts";
 import { detectWindowsHomeOnWsl, wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
 
 const execFileAsync = promisify(execFileCb);
@@ -287,6 +287,7 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
 
     const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : undefined;
     const rawContent = sentWhileWorking ? queued.prompt : (entry.message as { content?: unknown } | undefined)?.content ?? entry.content;
+    if (type === "user" && claudeStopped(rawContent)) { steps.push({ index: stepIndex++, ...STOPPED, timestamp }); continue; }
     if (typeof rawContent === "string") {
       // Claude Code's own rows; of these, only a prompt it had scheduled opens a turn.
       const scheduled = entry.isMeta === true && entry.promptSource === "system";
@@ -402,10 +403,7 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
     const payload = entry.payload as Record<string, unknown> | undefined;
     if (!payload || typeof payload !== "object") continue;
 
-    if (entry.type === "session_meta") {
-      if (typeof payload.cwd === "string" && payload.cwd) cwd = payload.cwd;
-      continue;
-    }
+    if (entry.type === "session_meta" && typeof payload.cwd === "string" && payload.cwd) cwd = payload.cwd;
     if (entry.type === "event_msg" && payload.type === "token_count") {
       const total = (payload.info as { total_token_usage?: { total_tokens?: unknown } } | undefined)?.total_token_usage?.total_tokens;
       if (typeof total === "number") tokensUsed = total;
@@ -415,6 +413,7 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
     const named = entry.type === "turn_context" ? payload.model
       : payload.type === "thread_settings_applied" ? (payload.thread_settings as { model?: unknown } | undefined)?.model : undefined;
     if (typeof named === "string" && named) model = shortModelName(named);
+    if (payload.type === "turn_aborted" && payload.reason === "interrupted") steps.push({ index: stepIndex++, ...STOPPED, timestamp });
     if (entry.type !== "response_item") continue;
     const pType = typeof payload.type === "string" ? payload.type : "";
     if (pType === "message") {

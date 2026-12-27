@@ -35,3 +35,13 @@ export function codexAdded(payload: Record<string, unknown>): boolean {
   const kinds = (payload.internal_chat_message_metadata_passthrough as { content_item_kinds?: unknown } | undefined)?.content_item_kinds;
   return Array.isArray(kinds) && kinds.length > 0 && !kinds.some((kind) => kind === "unknown" || String(kind).startsWith("user."));
 }
+
+const CLAUDE_STOPPED = /^\[Request interrupted by user(?: for tool use)?\]$/;
+
+/** Whether a Claude Code `user` row is its own note that the person stopped the turn. */
+export function claudeStopped(content: unknown): boolean {
+  const text = Array.isArray(content) && content.length === 1 ? (content[0] as { text?: unknown } | null)?.text : content;
+  return typeof text === "string" && CLAUDE_STOPPED.test(text);
+}
+
+export const STOPPED = { role: "system", summary: "", stopped: true } as const;

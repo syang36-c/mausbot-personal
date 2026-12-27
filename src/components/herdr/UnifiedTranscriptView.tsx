@@ -124,6 +124,7 @@ export type UnifiedTranscriptBlock =
   | { kind: "assistant"; index: number; text: string; timestamp?: string; closing?: boolean }
   /** `from` is the sending terminal's `hc` address and name, or what sent it when that was no terminal. */
   | { kind: "letter"; index: number; from: string; text: string; timestamp?: string }
+  | { kind: "stopped"; index: number }
   /** Turns in a row that something other than the person started, by `count` messages; `earlier` of them had words for the person, since followed by newer ones. */
   | { kind: "auto_run"; index: number; count: number; earlier: number; blocks: UnifiedTranscriptBlock[] }
   | { kind: "activity_group"; startIndex: number; totalCount: number; toolsLabel: string; steps: ActivityItem[] };
@@ -142,6 +143,8 @@ function fileDetail({ filePath, startLine, endLine }: ExternalAgentToolCall): st
   const name = filePath?.split(/[\\/]/).at(-1) ?? "";
   return name && startLine ? `${name} · L${startLine}${endLine ? `-${endLine}` : "+"}` : name;
 }
+
+const STOPPED_STEP = { role: "system", summary: "", stopped: true } as const;
 
 /** `onScreen`: the steps whose replies the person has in view, which stay in full. */
 export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[], onScreen: ReadonlySet<number> = new Set()): UnifiedTranscriptBlock[] {
@@ -207,7 +210,14 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
   };
 
   let gettingReady = false;
-  for (const step of steps) {
+  for (const step of steps.flatMap((each) => (each.stopped && each.role !== "system" ? [each, { ...STOPPED_STEP, index: each.index }] : [each]))) {
+    if (step.stopped && step.role === "system") {
+      pendingToolQueue = [];
+      turnOpen = false;
+      blocks = top;
+      top.push({ kind: "stopped", index: step.index });
+      continue;
+    }
     if (gettingReady && step.role !== "user") continue;
     const sourceRaw = String(step.content || step.summary || "").trim();
     const rawText = cleanHarnessStepText(sourceRaw);
@@ -810,6 +820,7 @@ function ConversationTranscript({
   const blockRow = (block: UnifiedTranscriptBlock, last: boolean, idx?: number): ReactNode => {
     if (block.kind === "user") return <UserMessageRow agentId={agent.id} key={`u-${block.index}`} block={block} readNow={readNow} onReadNow={hurry} join={joins[idx ?? -1] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
     if (block.kind === "letter") return <LetterRow key={`l-${block.index}`} block={block} senderTitle={senderTitle} />;
+    if (block.kind === "stopped") return <div key={`s-${block.index}`} data-turn-stopped="" className="text-[13px] leading-[18px] text-ink-tertiary">{t("chat.turnStopped")}</div>;
     if (block.kind === "assistant") return <AssistantMessageRow key={`a-${block.index}`} block={block} />;
     if (block.kind === "auto_run") {
       const state = !last ? "done" : agent.attention === "working" ? "live" : agent.attention === "blocked" ? "waiting" : "done";

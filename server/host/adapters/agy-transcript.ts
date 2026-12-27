@@ -1,6 +1,7 @@
 /** Transcript parsing, tool-call metadata extraction, and tail/annotation state signals for Desktop Antigravity. */
 import type { ExternalAgentStep, ExternalAgentToolCall } from "../../../shared/external-agents.ts";
 import { jsonlRows, type JsonlParse } from "./appended-jsonl.ts";
+import { STOPPED } from "./program-rows.ts";
 import { agyAnswers } from "./question-answers.ts";
 import { imageRefs } from "./transcript-images.ts";
 
@@ -8,6 +9,7 @@ interface RawTranscriptLine {
   step_index?: number;
   source?: string;
   type?: string;
+  status?: string;
   created_at?: string;
   content?: string;
   thinking?: string;
@@ -299,7 +301,17 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
     const content = cleanedContent.length > 0 ? cleanedContent : undefined;
     const thinking = typeof entry.thinking === "string" && entry.thinking.trim().length > 0 ? entry.thinking : undefined;
     const media = imageRefs(row.offset)(entry.media);
+    // Antigravity cancels its last step when the person stops it; after a single cancelled call it goes on.
+    const stopped = entry.status === "CANCELED";
+    const last = steps.at(-1);
+    if (last?.stopped && src === "MODEL" && stepIndex === last.index + 1) {
+      const { stopped: _, ...kept } = last;
+      steps.splice(-1, 1, ...(kept.role === "system" ? [] : [kept]));
+    }
+    // It joins what waits into one message, so a second one with nothing in between cut the first one's turn short.
+    if (role === "user" && last?.role === "user" && content && !content.startsWith("<hc")) steps.splice(-1, 1, { ...last, stopped: true });
     if (!media.images) {
+      if (stopped && !content && !thinking && !toolName) steps.push({ index: stepIndex, ...STOPPED, timestamp: entry.created_at });
       if (!content && !thinking && !toolName) continue;
       if (role === "system" && !content) continue;
       if (role === "tool" && content === "OK" && !toolName) continue;
@@ -319,11 +331,19 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
       toolName,
       ...(toolCalls.length > 0 ? { toolCalls } : {}),
       ...media,
+      ...(stopped ? { stopped } : {}),
       timestamp: typeof entry.created_at === "string" ? entry.created_at : undefined,
     });
   }
 
   return { steps, ...(hasTokens ? { tokensUsed: totalTokens } : {}), ...(model ? { model } : {}) };
+}
+
+/** Antigravity 1.6 records nothing of a turn stopped before its first step; only its screen says so, under the message. */
+export function stoppedOnScreen(steps: ExternalAgentStep[], screen: string): ExternalAgentStep[] {
+  const last = steps.at(-1);
+  const turn = screen.split("\n").findLast((line) => /^> \S|^\s*⎿\s+Interrupted ·/.test(line));
+  return last?.role === "user" && turn && !turn.startsWith(">") ? [...steps.slice(0, -1), { ...last, stopped: true }] : steps;
 }
 
 export function parseAgyPbtxtLastViewMs(rawPbtxt: string): number | undefined {

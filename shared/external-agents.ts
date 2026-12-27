@@ -51,6 +51,8 @@ export interface ExternalAgentStep {
   origin?: "program";
   /** Set on an `assistant` step its program marks as said before the turn is over. */
   interim?: true;
+  /** The turn was stopped at this step. A `system` step with nothing in it only says so. */
+  stopped?: true;
 }
 
 export interface ExternalAgentRecord {

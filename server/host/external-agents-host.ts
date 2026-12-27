@@ -20,7 +20,7 @@ import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
 import { createAgentCommands } from "./agent-commands.ts";
 import { RESUMABLE } from "./agent-resume.ts";
-import { formatAgyConversationTitle, newestMessage } from "./adapters/agy-transcript.ts";
+import { formatAgyConversationTitle, newestMessage, stoppedOnScreen } from "./adapters/agy-transcript.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import type { TerminalTalk } from "./machine-facts.ts";
 import { switchModel } from "./terminal-model.ts";
@@ -646,7 +646,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       ...(choices.length ? { choices } : {}),
       ...context,
       ...read,
-      ...(steps ? { steps: titles.signed(id, steps) } : {}),
+      ...(steps ? { steps: titles.signed(id, agent.program === "antigravity" && agent.attention !== "working" ? stoppedOnScreen(steps, herdrDetail.screenText ?? "") : steps) } : {}),
       ...(subagents ? { subagents } : {}),
     };
   };
