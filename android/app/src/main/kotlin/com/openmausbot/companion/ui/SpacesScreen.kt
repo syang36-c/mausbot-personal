@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -268,6 +269,9 @@ fun ExternalSessionScreen(
     }
     var busy by remember(agentId) { mutableStateOf(false) }
     val attachments = drafts.attachments(agentId)
+    DisposableEffect(drafts, agentId) {
+        onDispose { drafts.clearAttachments(agentId) }
+    }
     val pickers = rememberAttachmentPickers(attachments)
     var plusOpen by remember(agentId) { mutableStateOf(false) }
     var openFolder by remember(agentId) { mutableStateOf<LinkedFolder?>(null) }
@@ -380,6 +384,9 @@ fun ExternalSessionScreen(
     BackHandler(enabled = commandRows.isNotEmpty()) { commandsOn = null }
     BackHandler(enabled = plusOpen) { plusOpen = false }
 
+    fun isCommandName(text: String) =
+        (text.startsWith("/") || (agent?.program == "codex" && text.startsWith("$"))) && Spaces.commandQuery("", text) != null
+
     fun send(text: String, draft: String? = null, files: List<PendingMessageAttachment> = emptyList()) {
         val command = commands.firstOrNull { it.text == text.split(' ', '\n').first() }
         if (command != null) environment.chatPreferences.rememberCommand(agent?.program.orEmpty(), command.text)
@@ -414,6 +421,7 @@ fun ExternalSessionScreen(
     fun openToolCallFile(toolCall: ExternalAgentToolCall) {
         val path = toolCall.filePath?.takeIf { it.isNotBlank() } ?: return
         if (loadingPreview) return
+        linkError = null
         loadingPreview = true
         scope.launch {
             try {
@@ -426,7 +434,7 @@ fun ExternalSessionScreen(
                 ).onSuccess { item ->
                     previewItem = item
                 }.onFailure { err ->
-                    failure = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件")
+                    linkError = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件")
                 }
             } finally {
                 loadingPreview = false
@@ -495,8 +503,9 @@ fun ExternalSessionScreen(
                     )
                 }
             }
+            ConnectionStatusBanner()
             if (current == null || agent == null) {
-                CenteredStatus(failure)
+                if (isLive) CenteredStatus(failure)
                 return@Column
             }
             failure?.let { InlineError(it) { failure = null } }
@@ -615,7 +624,7 @@ fun ExternalSessionScreen(
                             keysOpen = false
                             commandsOn = when {
                                 commandRows.isNotEmpty() -> null
-                                composer.text.startsWith("/") && Spaces.commandQuery("", composer.text) != null -> ""
+                                isCommandName(composer.text) -> ""
                                 else -> composer.text
                             }
                         }) {
@@ -700,13 +709,15 @@ fun ExternalSessionScreen(
                         composer.onValueChange(next)
                         val now = next.text
                         val kept = commandsOn
+                        val entering = isCommandName(now)
+                        val previous = isCommandName(was)
                         when {
                             now == was -> Unit
-                            was.isEmpty() && now.startsWith("/") -> {
+                            entering && !previous -> {
                                 commandsOn = ""
                                 keysOpen = false
                             }
-                            was.startsWith("/") && now.isEmpty() -> commandsOn = null
+                            previous && !entering -> commandsOn = null
                             kept != null && Spaces.commandQuery(kept, now) == null -> commandsOn = null
                         }
                     },
@@ -876,29 +887,8 @@ fun ExternalSessionScreen(
             },
             filePreviews = filePreviews,
             onLoadFullBytes = session::loadFullFile,
-            onOpenComputerLink = { target ->
-                val resolvedPath = if (target.startsWith("/") || target.startsWith("\\") || (target.length > 2 && target[1] == ':')) {
-                    target
-                } else {
-                    val baseDir = item.subtitlePath?.replace('\\', '/')?.substringBeforeLast('/', "")
-                    if (baseDir.isNullOrEmpty()) target else "$baseDir/$target"
-                }
-                if (!loadingPreview) {
-                    loadingPreview = true
-                    scope.launch {
-                        try {
-                            loadWorkspaceFilePreview(
-                                session = session,
-                                path = resolvedPath,
-                                cwd = agent?.cwd,
-                                machine = agent?.machine,
-                            ).onSuccess { previewItem = it }
-                                .onFailure { err -> failure = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件") }
-                        } finally {
-                            loadingPreview = false
-                        }
-                    }
-                }
+            onOpenComputerLink = { path ->
+                previewItem = loadWorkspaceFilePreview(session, path, agent?.cwd, agent?.machine).getOrThrow()
             },
         )
     }

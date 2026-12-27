@@ -86,9 +86,13 @@ class ChatDraftHolder {
         )
     }
 
+    fun clearAttachments(chatId: String) {
+        attachments.remove(chatId)
+    }
+
     fun clear(chatId: String) {
         entries.remove(chatId)
-        attachments.remove(chatId)
+        clearAttachments(chatId)
         composers.remove(chatId)
     }
 }

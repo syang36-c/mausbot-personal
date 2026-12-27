@@ -167,6 +167,7 @@ import com.openmausbot.companion.ui.spaces.LinkedFolder
 import com.openmausbot.companion.ui.spaces.cannotOpen
 import com.openmausbot.companion.ui.spaces.folder
 import com.openmausbot.companion.ui.spaces.loadFullFile
+import com.openmausbot.companion.ui.spaces.loadWorkspaceFilePreview
 import com.openmausbot.companion.ui.spaces.pathNotFound
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -472,7 +473,7 @@ private fun LoadedChat(
                 // The tag's display name labels the card only. Materialising
                 // and sharing must use the canonical Content-Disposition name
                 // returned by the scoped download route.
-                withContext(Dispatchers.IO) { filePreviews.store(fetched, requestGeneration) }
+                withContext(Dispatchers.IO) { filePreviews.store(fetched, requestGeneration, path) }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (_: Throwable) {
@@ -1752,6 +1753,15 @@ private fun LoadedChat(
             },
             filePreviews = filePreviews,
             onLoadFullBytes = session::loadFullFile,
+            onOpenComputerLink = { path ->
+                val folder = openFolder
+                val named = session.withExternalAgents {
+                    fsResolve(path, folder?.path, folder?.machine, threadId)
+                }.getOrThrow()
+                if (!named.found && named.hostPath != null) error(pathNotFound(path, lang))
+                filePreview = loadWorkspaceFilePreview(session, named.absolutePath, machine = named.machine, highlightLine = named.line).getOrThrow()
+                filePreviews.invalidateCurrent()
+            },
         )
     }
 }

@@ -86,7 +86,7 @@ internal fun homeInbox(
 
     val rest = updates.filter { it.kind != UpdateKind.NEEDS_YOU && it.chat.conversationId !in waitingIds }
     val shown = (waitingIds + rest.map { it.chat.conversationId }).toMutableSet()
-    val byStatus = agents.sortedByDescending(Spaces::updatedMs).groupBy(::visualStatus)
+    val byStatus = agents.sortedWith(Spaces.coordinatorFirst.thenByDescending(Spaces::updatedMs)).groupBy(::visualStatus)
     return HomeInbox(
         waitingAgents = byStatus[BotVisualStatus.NEEDS_ATTENTION].orEmpty(),
         questions = questions,

@@ -21,9 +21,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -293,6 +295,28 @@ class SessionPageTest {
     }
 
     @Test
+    fun missingToolFileReportsInsideTheSubagentDialog() {
+        open(files = { _, _ -> MockResponse().setResponseCode(404).setBody("""{"error":"missing tool file"}""") }) { url ->
+            if (url.queryParameter("subagent") != null) {
+                session("""{"index":1,"role":"assistant","toolCalls":[{"name":"read_file","filePath":"src/Old.kt"}]}""")
+            } else session(
+                """{"index":1,"role":"assistant","content":"派了一个。"}""",
+                extra = ""","subagents":[{"id":"only1","title":"看一遍","state":"done","startedAt":"2026-12-26T01:00:00Z"}]""",
+            )
+        }
+        waitForText("子代理：1 个完成")
+        compose.onNodeWithText("子代理：1 个完成").performClick()
+        compose.waitForIdle()
+        pageDrawn.countDown()
+        waitForText("做了 1 步")
+        compose.onNodeWithText("做了 1 步").performClick()
+        compose.onNodeWithText("Old.kt").performClick()
+        val inDialog = hasText("missing tool file") and hasAnyAncestor(isDialog())
+        compose.waitUntil(5_000) { compose.onAllNodes(inDialog).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(inDialog).assertIsDisplayed()
+    }
+
+    @Test
     fun aSingleSubagentOpensDirectly() {
         open { url ->
             if (url.queryParameter("subagent") == "only1") session("""{"index":1,"role":"assistant","content":"全部看完了。"}""")
@@ -409,6 +433,31 @@ class SessionPageTest {
         command("/writing-plans", "TDD 实施规划", "fill"),
         command("/ponytail:tail-review", "Review a change of the model.", "fill"),
     )
+
+    @Test
+    fun typingADollarOpensCodexSkillsAndTheButtonReusesThePrefix() {
+        open(commands = commandList(command("\$writing-plans", "TDD 实施规划", "fill"))) {
+            session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", attention = "idle", program = "codex")
+        }
+        waitForText("/ 命令")
+        composer.performTextInput("$")
+        compose.onNodeWithText("\$writing-plans").assertIsDisplayed()
+        systemBack()
+        compose.onNodeWithText("/ 命令").performClick()
+        compose.onNodeWithText("\$writing-plans").performClick()
+        assertEquals("\$writing-plans ", draft())
+    }
+
+    @Test
+    fun deletingTheArgumentSpaceReopensCommands() {
+        open(commands = claudeCommands) { session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", attention = "idle") }
+        waitForText("/ 命令")
+        composer.performTextInput("/compact")
+        composer.performTextInput(" ")
+        compose.onNodeWithText("压缩对话，腾出空间").assertDoesNotExist()
+        composer.performTextReplacement("/compact")
+        compose.onNodeWithText("压缩对话，腾出空间").assertIsDisplayed()
+    }
 
     @Test
     fun typingASlashListsTheCommandsAndNarrowsThem() {

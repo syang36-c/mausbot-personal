@@ -130,8 +130,8 @@ internal fun SpacesTabScreen(
         }
     }
 
-    val filteredSections = remember(snapshot.sections, query) {
-        Spaces.filterSections(snapshot.sections, query)
+    val filteredSections = remember(snapshot.sections, query, lang) {
+        Spaces.filterSections(snapshot.sections, query, lang)
     }
 
     PullToRefreshBox(

@@ -60,9 +60,10 @@ class LinkedImagesTest {
         server.shutdown()
     }
 
-    private fun open(messages: List<Message>) {
+    private fun open(messages: List<Message>, respond: (RecordedRequest) -> MockResponse? = { null }) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                respond(request)?.let { return it }
                 if (request.path.orEmpty().endsWith("/fs/resolve")) {
                     resolved += request.body.readUtf8()
                     val gone = "gone" in resolved.last()
@@ -166,6 +167,55 @@ class LinkedImagesTest {
     private fun tap(text: String) {
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithText(text, substring = true).onFirst().performTouchInput { down(topLeft + androidx.compose.ui.geometry.Offset(30f, height / 2f)); up() }
+    }
+
+    @Test
+    fun markdownInChatFollowsRelativeAndAbsoluteLinks() = followMarkdown(false)
+
+    @Test
+    fun markdownInFolderFollowsRelativeAndAbsoluteLinks() = followMarkdown(true)
+
+    private fun followMarkdown(folder: Boolean) {
+        val link = if (folder) "shots/" else "shots/start.md"
+        val reply = Message("reply", Message.Role.BOT, Message.Kind.TEXT, 3_000.0, text = "`$link`")
+        open(listOf(reply)) { request ->
+            val url = requireNotNull(request.requestUrl)
+            when {
+                url.encodedPath.endsWith("/fs/resolve") -> {
+                    val body = CompanionJson.parseToJsonElement(request.body.readUtf8()).jsonObject
+                    val path = body.getValue("rawRef").jsonPrimitive.content
+                    val cwd = body["cwd"]?.jsonPrimitive?.content ?: "/repo"
+                    val full = if (path.startsWith('/')) path else "$cwd/$path"
+                    resolved += full
+                    MockResponse().setBody("""{"found":true,"isDir":${path == "shots/"},"machine":"wsl","absolutePath":"${full.trimEnd('/')}"}""")
+                }
+                url.encodedPath.endsWith("/fs/tree") -> MockResponse().setBody("""{"entries":[{"name":"start.md","path":"start.md"}]}""")
+                url.encodedPath.endsWith("/fs/file") -> {
+                    val path = url.queryParameter("path")
+                    val content = when (path) {
+                        "start.md" -> "[Next page](next.md)"
+                        "/repo/shots/next.md" -> "[Last page](/end.md)"
+                        "/end.md" -> "[Sibling](sibling.md)"
+                        "/sibling.md" -> "Reached the end"
+                        else -> "Wrong target"
+                    }
+                    MockResponse().setBody("""{"path":"$path","content":"$content"}""")
+                }
+                !folder && url.encodedPath.endsWith("/file") -> MockResponse().setHeader("Content-Type", "text/markdown")
+                    .setHeader("Content-Disposition", "attachment; filename=start.md").setBody("[Next page](next.md)")
+                else -> null
+            }
+        }
+        tap(link)
+        if (folder) {
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("start.md").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("start.md").performClick()
+        }
+        tap("Next page")
+        tap("Last page")
+        tap("Sibling")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Reached the end").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(listOf("/repo/shots/next.md", "/end.md", "/sibling.md"), resolved.takeLast(3))
     }
 
     @Test

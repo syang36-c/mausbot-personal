@@ -13,6 +13,7 @@ import androidx.test.core.app.ActivityScenario
 import com.openmausbot.companion.core.Frame
 import com.openmausbot.companion.core.NotificationFrame
 import com.openmausbot.companion.core.NotificationTarget
+import com.openmausbot.companion.notifications.LocalNotificationPoster
 import com.openmausbot.companion.notifications.NotificationIntents
 import com.openmausbot.companion.notifications.notificationTarget
 import com.openmausbot.companion.lifecycle.CallForegroundService
@@ -113,6 +114,23 @@ class BedtimeTest {
                 assertEquals(false, saved.getBoolean("openmaus.pendingChiefCall"))
             }
         }
+    }
+
+    @Test
+    fun replayDoesNotPostTheSameReminderAttemptAgain() {
+        setTime("09:00")
+        val first = NotificationFrame("reminder", "b", "Maus", "t", "Call", "Call", id = "n1", todoId = "todo", ringId = "r1", attempt = 1)
+        app.notifications.deliver(first, 1)
+        assertEquals(1, shown().size)
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        val poster = LocalNotificationPoster(app)
+        poster.deliver(first.copy(id = "n2"), 2)
+        assertTrue(shown().isEmpty())
+        poster.deliver(first.copy(attempt = 2), 3)
+        assertEquals(1, shown().size)
+        poster.dismiss(listOf("r1"))
+        poster.deliver(first.copy(ringId = "r2"), 4)
+        assertEquals(1, shown().size)
     }
 
     @Test

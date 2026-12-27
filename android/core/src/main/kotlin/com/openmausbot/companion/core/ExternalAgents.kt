@@ -24,6 +24,7 @@ data class ExternalAgent(
     val sessionId: String? = null,
     val space: String? = null,
     val projectId: String? = null,
+    val coordinator: Boolean = false,
     val hasSwarm: Boolean = false,
     val tab: String? = null,
     val turn: Int? = null,
@@ -316,7 +317,10 @@ object Spaces {
 
     private fun rank(order: List<String>, value: String): Int = order.indexOf(value).let { if (it < 0) order.size else it }
 
-    val order: Comparator<ExternalAgent> = compareByDescending<ExternalAgent> { isLive(it) }
+    val coordinatorFirst = compareByDescending(ExternalAgent::coordinator)
+
+    val order = coordinatorFirst
+        .thenByDescending(::isLive)
         .thenBy { rank(ATTENTION_ORDER, it.attention) }
         .thenBy { rank(SOURCE_ORDER, it.source) }
         .thenByDescending { it.updatedAt }
@@ -359,7 +363,7 @@ object Spaces {
         raw?.trim()?.replace('\\', '/')?.let { if (it.length > 1) it.trimEnd('/') else it }.orEmpty()
 
     fun needsLook(agent: ExternalAgent): Boolean =
-        agent.unreadDone || agent.attention in setOf("blocked", "error", "working", "done")
+        agent.coordinator || agent.unreadDone || agent.attention in setOf("blocked", "error", "working", "done")
 
     /** Everything that needs a look, then the rest up to [limit]. */
     fun visible(sessions: List<ExternalAgent>, limit: Int = SESSIONS_PER_SPACE): List<ExternalAgent> {
@@ -440,11 +444,11 @@ object Spaces {
         }
     }
 
-    fun filterSections(sections: List<MachineSection>, query: String): List<MachineSection> {
+    fun filterSections(sections: List<MachineSection>, query: String, lang: UiLanguage): List<MachineSection> {
         val q = query.trim().lowercase()
         if (q.isEmpty()) return sections
         fun matchesAgent(agent: ExternalAgent): Boolean =
-            title(agent).lowercase().contains(q) ||
+            title(agent, lang).lowercase().contains(q) ||
                 agent.program.lowercase().contains(q) ||
                 agent.space.orEmpty().lowercase().contains(q) ||
                 sourceLabel(agent.source).lowercase().contains(q) ||
@@ -1013,6 +1017,7 @@ object Spaces {
 
     /** The title with separators deduplicated and a bare program name replaced by program · space. */
     fun title(agent: ExternalAgent, lang: UiLanguage = UiLanguage.EN): String {
+        if (agent.coordinator) return lang.pick(en = "Coordinator", zh = "总协调者")
         val label = programLabel(agent.program, lang)
         val generic = setOf(label.lowercase(), agent.program.trim().lowercase(), "antigravity cli", "claude code")
         val cleaned = stripMarkdown(agent.title).replace(TERMINAL_ADDRESS_RE, "")

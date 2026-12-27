@@ -11,6 +11,7 @@ import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.Frame
 import com.openmausbot.companion.core.NotificationFrame
@@ -29,6 +30,7 @@ class LocalNotificationPoster(
 ) : NotificationSink {
     private val appContext = context.applicationContext
     private val manager = NotificationManagerCompat.from(appContext)
+    private val attempts = appContext.getSharedPreferences("reminder-attempts", Context.MODE_PRIVATE)
 
     init {
         ensureChannels()
@@ -37,6 +39,8 @@ class LocalNotificationPoster(
     override fun deliver(notification: NotificationFrame, sequence: Int?) {
         if (!canPost()) return
         if (SleepHours.phase() == SleepHours.Phase.ASLEEP && !NotificationMapping.wakes(notification)) return
+        val reminder = notification.reminder
+        if (reminder != null && attempts.getInt(reminder.ringId, -1) >= reminder.attempt) return
         val channelId = NotificationMapping.channelId(notification)
         // Identity lives in Intent data (botId + threadId), not a hashed
         // requestCode — extras alone cannot distinguish PendingIntents.
@@ -90,7 +94,7 @@ class LocalNotificationPoster(
                 },
             )
         NotificationMapping.readableId(notification)?.let { builder.addExtras(Bundle().apply { putString(EXTRA_NOTIFICATION_ID, it) }) }
-        notification.reminder?.let { reminder ->
+        if (reminder != null) {
             fun button(label: String, snoozeMinutes: Int?) = builder.addAction(
                 0,
                 label,
@@ -106,6 +110,7 @@ class LocalNotificationPoster(
         }
         try {
             manager.notify(NotificationMapping.dedupeId(notification, sequence), 0, builder.build())
+            if (reminder != null) attempts.edit { putInt(reminder.ringId, reminder.attempt) }
         } catch (_: SecurityException) {
             // Permission can be revoked between canPost() and notify(). A missed
             // local banner is safer than crashing the live companion session.
@@ -168,6 +173,7 @@ class LocalNotificationPoster(
     }
 
     override fun dismiss(ids: List<String>) {
+        attempts.edit { ids.forEach(::remove) }
         for (shown in manager.activeNotifications) {
             if (shown.notification.extras.getString(EXTRA_NOTIFICATION_ID) in ids) manager.cancel(shown.tag, shown.id)
         }

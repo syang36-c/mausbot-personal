@@ -130,6 +130,50 @@ class Phase3SpacesUiTest {
     }
 
     @Test
+    fun changesReloadOnReconnect() = reconnectTab(1)
+
+    @Test
+    fun filesReloadOnReconnect() = reconnectTab(2)
+
+    private fun reconnectTab(tab: Int) {
+        val online = AtomicBoolean()
+        val server = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (!online.get()) return MockResponse().setResponseCode(503)
+                    return MockResponse().setBody(when (request.requestUrl?.encodedPath) {
+                        "/api/external-agents/git/changes" -> """{"isRepo":true,"changes":[{"path":"New.kt","group":"workingTree","status":"M"}]}"""
+                        "/api/external-agents/fs/tree" -> """{"entries":[{"name":"New.kt","path":"New.kt","isDir":false}]}"""
+                        else -> "{}"
+                    })
+                }
+            }
+            start()
+        }
+        val scene = WiringScene(
+            connection = Connection(id = "retry", name = "Dev", host = "127.0.0.1", port = server.port),
+            language = AppLanguage.EN,
+            events = { flow { emit(StreamFrame(Frame.Hello("retry:1", false), 1)); awaitCancellation() } },
+        )
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalCompanion provides scene.environment) {
+                    CompanionTheme(darkTheme = false) {
+                        Surface { SpaceDetailScreen("sp", "Project", "wsl", "/repo", tab, onBack = {}, onOpenSession = {}) }
+                    }
+                }
+            }
+            compose.waitForIdle()
+            online.set(true)
+            compose.runOnIdle { scene.session.connect() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("New.kt").fetchSemanticsNodes().isNotEmpty() }
+        } finally {
+            scene.session.disconnect()
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun `SpaceDetailScreen loads Changes and Files tabs from backend`() {
         val server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {

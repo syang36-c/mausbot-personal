@@ -72,10 +72,12 @@ import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.FsEntry
 import com.openmausbot.companion.core.GitChange
 import com.openmausbot.companion.core.GitChangesResponse
+import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.ui.AppColors
 import com.openmausbot.companion.ui.AttachmentImportRules
+import com.openmausbot.companion.ui.ConnectionStatusBanner
 import com.openmausbot.companion.ui.EmptyState
 import com.openmausbot.companion.ui.FilePreviewItem
 import com.openmausbot.companion.ui.FilePreviewSheet
@@ -109,6 +111,9 @@ internal fun SpaceDetailScreen(
 ) {
     val environment = LocalCompanion.current
     val session = environment.session
+    val status by session.status.collectAsStateWithLifecycle()
+    val connection by session.connection.collectAsStateWithLifecycle()
+    val liveId = if (status is Session.Status.Live) connection?.id else null
     val strings = LocalAppStrings.current
     val lang = strings.lang
     val context = LocalContext.current
@@ -139,8 +144,8 @@ internal fun SpaceDetailScreen(
     }
 
     // Changes tab state
-    var gitChanges by remember(spaceId, cwd) { mutableStateOf<GitChangesResponse?>(null) }
-    var gitLoading by remember(spaceId, cwd) { mutableStateOf(false) }
+    var gitChanges by remember(connection?.id, spaceId, cwd) { mutableStateOf<GitChangesResponse?>(null) }
+    var gitLoading by remember(liveId, spaceId, cwd) { mutableStateOf(false) }
     var gitError by remember(spaceId, cwd) { mutableStateOf<String?>(null) }
     var gitRefreshNonce by remember { mutableIntStateOf(0) }
     var gitFilter by remember(spaceId, cwd) { mutableStateOf("") }
@@ -148,9 +153,9 @@ internal fun SpaceDetailScreen(
     // Files tab state
     var relPath by rememberSaveable(spaceId) { mutableStateOf("") }
     var showHidden by rememberSaveable(spaceId) { mutableStateOf(false) }
-    var entries by remember(spaceId, cwd, relPath) { mutableStateOf<List<FsEntry>>(emptyList()) }
+    var entries by remember(connection?.id, spaceId, cwd, relPath) { mutableStateOf<List<FsEntry>>(emptyList()) }
     var treeTruncated by remember { mutableStateOf(false) }
-    var treeLoading by remember { mutableStateOf(false) }
+    var treeLoading by remember(liveId, spaceId, cwd) { mutableStateOf(false) }
     var treeError by remember { mutableStateOf<String?>(null) }
     var treeRefreshNonce by remember { mutableIntStateOf(0) }
     var fileFilter by remember(spaceId, cwd, relPath) { mutableStateOf("") }
@@ -181,8 +186,8 @@ internal fun SpaceDetailScreen(
 
     val effectiveMachine = machine.ifBlank { "" }.takeIf { it.isNotEmpty() }
 
-    LaunchedEffect(selectedTab, cwd, effectiveMachine, gitRefreshNonce) {
-        if (selectedTab != 1 || cwd.isBlank()) return@LaunchedEffect
+    LaunchedEffect(selectedTab, cwd, effectiveMachine, liveId, gitRefreshNonce) {
+        if (liveId == null || selectedTab != 1 || cwd.isBlank()) return@LaunchedEffect
         gitLoading = true
         gitError = null
         session.withExternalAgents { gitChanges(cwd = cwd, machine = effectiveMachine) }
@@ -191,8 +196,8 @@ internal fun SpaceDetailScreen(
         gitLoading = false
     }
 
-    LaunchedEffect(selectedTab, cwd, relPath, showHidden, effectiveMachine, treeRefreshNonce) {
-        if (selectedTab != 2 || cwd.isBlank()) return@LaunchedEffect
+    LaunchedEffect(selectedTab, cwd, relPath, showHidden, effectiveMachine, liveId, treeRefreshNonce) {
+        if (liveId == null || selectedTab != 2 || cwd.isBlank()) return@LaunchedEffect
         treeLoading = true
         treeError = null
         session.withExternalAgents {
@@ -321,6 +326,7 @@ internal fun SpaceDetailScreen(
             }
         }
 
+        ConnectionStatusBanner()
         PrimaryTabRow(selectedTabIndex = selectedTab) {
             Tab(
                 selected = selectedTab == 0,
@@ -666,7 +672,7 @@ internal fun SpaceDetailScreen(
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
                                 }
-                            } else if (!treeLoading && visibleEntries.isEmpty()) {
+                            } else if (liveId != null && !treeLoading && visibleEntries.isEmpty()) {
                                 EmptyState(
                                     title = lang.pick(en = "Empty directory", zh = "空目录"),
                                     description = relPath.ifBlank { cwd },
@@ -810,14 +816,8 @@ internal fun SpaceDetailScreen(
             },
             filePreviews = filePreviews,
             onLoadFullBytes = session::loadFullFile,
-            onOpenComputerLink = { target ->
-                val resolvedPath = if (target.startsWith("/") || target.startsWith("\\") || (target.length > 2 && target[1] == ':')) {
-                    target
-                } else {
-                    val baseDir = item.subtitlePath?.replace('\\', '/')?.substringBeforeLast('/', "")
-                    if (baseDir.isNullOrEmpty()) target else "$baseDir/$target"
-                }
-                openWorkspaceFile(resolvedPath)
+            onOpenComputerLink = { path ->
+                previewItem = loadWorkspaceFilePreview(session, path, cwd, effectiveMachine).getOrThrow()
             },
         )
     }

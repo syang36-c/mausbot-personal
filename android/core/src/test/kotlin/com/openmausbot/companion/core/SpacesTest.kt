@@ -90,6 +90,21 @@ class SpacesTest {
     }
 
     @Test
+    fun idleCoordinatorStaysFirstEvenWithFiveBusyTerminals() {
+        val lead = CompanionJson.decodeFromString<ExternalAgent>(
+            """{"id":"lead","source":"herdr","machine":"wsl","space":"wsl/sp1","title":"Claude Code · libTV","coordinator":true}""",
+        )
+        val workers = (1..5).map { agent("busy$it", "working", space = libtv.id) }
+        val sections = Spaces.sections(workers + lead + agent("idle", space = libtv.id), listOf(libtv), emptyList(), true)
+        val sessions = sections.single { it.key == "wsl" }.spaces.single().sessions
+        assertEquals(lead, sessions.first())
+        assertEquals(listOf(lead) + workers, Spaces.visible(sessions))
+        assertEquals("总协调者", Spaces.title(lead, UiLanguage.ZH))
+        assertEquals("Coordinator", Spaces.title(lead, UiLanguage.EN))
+        assertEquals(listOf(lead), Spaces.filterSections(sections, "总协调者", UiLanguage.ZH).single().spaces.single().sessions)
+    }
+
+    @Test
     fun ordersBlockedThenWorkingThenNewest() {
         val sorted = listOf(
             agent("old", updatedAt = "2026-12-17T09:00:00Z"),
@@ -221,7 +236,7 @@ class SpacesTest {
             machines = emptyList(),
             herdrConnected = true,
         )
-        val hit = Spaces.filterSections(sections, "waiting on test")
+        val hit = Spaces.filterSections(sections, "waiting on test", UiLanguage.EN)
         assertEquals(listOf("s1"), hit.first { it.key == "win32" }.spaces.single().sessions.map { it.id })
     }
 

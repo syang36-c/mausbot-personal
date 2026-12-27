@@ -63,6 +63,15 @@ class Phase2HomeUiTest {
     ) = homeInbox(state, InboxView(rows = rows), agents, cards, UiLanguage.ZH)
 
     @Test
+    fun coordinatorLeadsItsInboxGroup() {
+        val lead = ExternalAgent(id = "lead", coordinator = true, attention = "working")
+        val worker = ExternalAgent(id = "busy", attention = "working", updatedAt = "2026-12-24T01:00:00Z")
+        val inbox = inboxOf(agents = listOf(worker, lead))
+        assertEquals(listOf(lead, worker), inbox.runningAgents)
+        assertEquals(listOf(lead), inbox.matching("总协调者", UiLanguage.ZH).runningAgents)
+    }
+
+    @Test
     fun `terminals fall into waiting, finished and running, and only what waits is counted`() {
         val inbox = inboxOf(
             agents = listOf(

@@ -6,6 +6,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.Frame
+import com.openmausbot.companion.core.PendingMessageAttachment
 import com.openmausbot.companion.core.StreamFrame
 import com.openmausbot.companion.storage.AppLanguage
 import com.openmausbot.companion.ui.CompanionTheme
@@ -84,12 +87,51 @@ class ExternalSessionComposerTest {
             compose.waitUntil(5_000) { compose.onAllNodesWithText("Previous reply").fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(hasSetTextAction()).performTextInput("check the workspace")
 
+            val drafts = scene.environment.chatDrafts
+            compose.runOnIdle {
+                drafts.attachments("ext-1").items += PendingMessageAttachment(
+                    data = byteArrayOf(4), name = "a.pdf", mime = "application/pdf", kind = PendingMessageAttachment.Kind.FILE,
+                )
+            }
+            compose.onNodeWithText("a.pdf").assertIsDisplayed()
             compose.runOnIdle { open = false }
             compose.waitForIdle()
-            compose.runOnIdle { open = true }
+            compose.runOnIdle {
+                assertTrue(drafts.attachments("ext-1").items.isEmpty())
+                open = true
+            }
             compose.waitUntil(5_000) { compose.onAllNodesWithText("Previous reply").fetchSemanticsNodes().isNotEmpty() }
 
             compose.onNodeWithText("check the workspace").assertIsDisplayed()
+        } finally {
+            scene.session.disconnect()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun disconnectShowsReconnectWithoutDroppingTheTranscript() {
+        var agent by mutableStateOf("ext-1")
+        val server = server("idle")
+        val scene = scene(server)
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalCompanion provides scene.environment) {
+                    CompanionTheme(darkTheme = false) {
+                        Surface { ExternalSessionScreen(agentId = agent, onBack = {}) }
+                    }
+                }
+            }
+            compose.runOnIdle { scene.session.connect() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Previous reply").fetchSemanticsNodes().isNotEmpty() }
+            compose.runOnIdle { scene.session.disconnect() }
+            compose.onNodeWithContentDescription("Reconnect").assertIsDisplayed()
+            compose.onNodeWithText("Previous reply").assertIsDisplayed()
+
+            compose.runOnIdle { agent = "uncached" }
+            compose.onNodeWithContentDescription("Reconnect").assertIsDisplayed()
+            compose.onNodeWithText("Previous reply").assertDoesNotExist()
+            compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertDoesNotExist()
         } finally {
             scene.session.disconnect()
             server.shutdown()

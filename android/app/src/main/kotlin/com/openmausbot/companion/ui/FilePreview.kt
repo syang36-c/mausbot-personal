@@ -392,6 +392,7 @@ class FilePreviewItem(
     val contentType: String,
     data: ByteArray,
     val subtitlePath: String? = null,
+    val computerPath: String? = subtitlePath,
     val highlightLine: Int? = null,
     val diffStats: Pair<Int, Int>? = null,
     val forceKind: FilePreviewKind? = null,
@@ -475,7 +476,7 @@ class FilePreviews(private val context: Context) {
     /** Register synchronously before cancelling the previous coroutine. */
     fun beginRequest(): Long = synchronized(lock) { ++generation }
 
-    suspend fun store(download: DownloadedFile, requestGeneration: Long): FilePreviewItem? {
+    suspend fun store(download: DownloadedFile, requestGeneration: Long, path: String): FilePreviewItem? {
         staleCleanupComplete.await()
         if (!isCurrent(requestGeneration)) return null
         val directory = File(root, UUID.randomUUID().toString()).apply { mkdirs() }
@@ -498,7 +499,7 @@ class FilePreviews(private val context: Context) {
             return null
         }
         replaced?.deleteRecursively()
-        return FilePreviewItem(file, download.filename, download.contentType, download.data)
+        return FilePreviewItem(file, download.filename, download.contentType, download.data, computerPath = path)
     }
 
     /** Materialize an in-memory workspace preview onto cache disk before sharing or opening externally. */
@@ -615,7 +616,7 @@ class FilePreviews(private val context: Context) {
     }
 }
 
-private enum class PreviewAction { PREPARE, SAVE }
+private enum class PreviewAction { PREPARE, SAVE, OPEN_LINK }
 
 /** One native, full-window home for an image, code/diff file, markdown document, or downloaded file. */
 @Composable
@@ -624,7 +625,7 @@ internal fun FilePreviewSheet(
     onDismiss: () -> Unit,
     filePreviews: FilePreviews,
     onLoadFullBytes: FullFileLoader? = null,
-    onOpenComputerLink: ((String) -> Unit)? = null,
+    onOpenComputerLink: suspend (String) -> Unit,
 ) = key(item) {
     var actionError by remember { mutableStateOf<String?>(null) }
     var savedNotice by remember { mutableStateOf<String?>(null) }
@@ -663,22 +664,19 @@ internal fun FilePreviewSheet(
     val canLoad = item.source is WorkspaceFile && onLoadFullBytes != null
     val canExport = inProgress == null && (item.source == PreviewSource.Complete || canLoad)
 
-    fun withCompleteFile(
-        operation: PreviewAction = PreviewAction.PREPARE,
-        action: suspend (FilePreviewItem) -> Unit = {},
-    ) {
+    fun runAction(operation: PreviewAction, action: suspend () -> Unit) {
         if (inProgress != null) return
         inProgress = operation
         savedNotice = null
         actionError = null
         scope.launch {
             try {
-                action(item.complete(onLoadFullBytes))
+                action()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 val reason = if (error is APIError) error.message(lang) else error.message.orEmpty()
-                actionError = if (item.source is WorkspaceFile) {
+                actionError = if (operation != PreviewAction.OPEN_LINK && item.source is WorkspaceFile) {
                     lang.pick(
                         en = "Couldn't download the full file. $reason",
                         zh = "完整文件下载失败。$reason",
@@ -690,6 +688,28 @@ internal fun FilePreviewSheet(
                 inProgress = null
             }
         }
+    }
+
+    fun withCompleteFile(
+        operation: PreviewAction = PreviewAction.PREPARE,
+        action: suspend (FilePreviewItem) -> Unit = {},
+    ) = runAction(operation) { action(item.complete(onLoadFullBytes)) }
+
+    fun openComputerLink(target: String) = runAction(PreviewAction.OPEN_LINK) {
+        val source = item.computerPath
+        if (source == null) {
+            actionError = lang.pick(
+                en = "Open links to other computer files from the original message.",
+                zh = "请在原消息中打开指向其他电脑文件的链接。",
+            )
+            return@runAction
+        }
+        val path = if (target.startsWith("/") || target.startsWith("\\") || target.startsWith("~/") || target.getOrNull(1) == ':') {
+            target
+        } else {
+            source.take(source.lastIndexOfAny(charArrayOf('/', '\\')) + 1) + target
+        }
+        onOpenComputerLink(path)
     }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
@@ -868,16 +888,7 @@ internal fun FilePreviewSheet(
                                         openLink = { raw ->
                                             val resolved = LocalMessageLink.resolve(raw)
                                             when {
-                                                resolved is LocalMessageLink.DesktopFile -> {
-                                                    if (onOpenComputerLink != null) {
-                                                        onOpenComputerLink(resolved.path)
-                                                    } else {
-                                                        actionError = lang.pick(
-                                                            en = "Open links to other computer files from the original message.",
-                                                            zh = "请在原消息中打开指向其他电脑文件的链接。",
-                                                        )
-                                                    }
-                                                }
+                                                resolved is LocalMessageLink.DesktopFile -> openComputerLink(resolved.path)
                                                 resolved is LocalMessageLink.Web -> {
                                                     runCatching { uriHandler.openUri(resolved.url) }
                                                         .onFailure {
@@ -886,9 +897,6 @@ internal fun FilePreviewSheet(
                                                                 zh = "无法在此手机上打开该链接。",
                                                             )
                                                         }
-                                                }
-                                                onOpenComputerLink != null && ':' !in raw && !raw.startsWith("//") -> {
-                                                    onOpenComputerLink(raw)
                                                 }
                                                 else -> Unit
                                             }
