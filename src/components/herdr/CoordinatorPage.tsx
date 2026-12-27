@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleAlert, CircleDashed, CircleDot, CircleHelp, ScrollText, Terminal } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleAlert, CircleDashed, CircleDot, CircleHelp, Cpu, ScrollText, Terminal } from "lucide-react";
 import { AskChoices, AskError, AskReply } from "@/components/AskCard";
 import { AgentBrandIcon, agentBrandLabel, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { CoordinatorRules } from "@/components/herdr/CoordinatorRules";
 import { ModelDialog } from "@/components/herdr/ModelDialog";
+import type { SidebarMenuItem } from "@/components/SidebarPopoverMenu";
 import { StatusMark } from "@/components/StatusMark";
 import { usePointerUse } from "@/hooks/use-pointer-use";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
@@ -278,7 +279,7 @@ function Overview({ plan, rows, onToggleSaid, ...actions }: { plan: CoordinatorP
 
 /** A space's coordinator: the conversation with it, beside its task list and the terminals it started. */
 export function CoordinatorPage({ agent, model, space, steps, drag, controls, nameField, onSendMessage, children }: {
-  agent: ExternalAgentRecord; /** What its session file last names. */ model?: string; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: ReactNode; /** Stands in for its name while that is changed. */ nameField?: ReactNode;
+  agent: ExternalAgentRecord; /** What its session file last names. */ model?: string; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: (lead: SidebarMenuItem[]) => ReactNode; /** Stands in for its name while that is changed. */ nameField?: ReactNode;
   onSendMessage: (text: string) => Promise<void> | void; children: ReactNode;
 }) {
   const { agents, spaces, herdrConnected, loading, loadFailed } = useExternalAgentsStore();
@@ -335,27 +336,30 @@ export function CoordinatorPage({ agent, model, space, steps, drag, controls, na
   return (
     <div data-coordinator-page="" className="flex min-h-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header {...drag} className="flex h-12 shrink-0 select-none items-center justify-between gap-3 border-b border-hairline px-4 @[860px]:h-14">
+        <header {...drag} className="flex h-12 shrink-0 select-none items-center justify-between gap-3 border-b border-hairline px-4 @container @[860px]:h-14">
           <div className="flex min-w-0 items-center gap-3">
             {home && <SpaceBadge name={home.name} color={home.color} size="md" className="size-7 text-[14px]" />}
-            <div className="min-w-0 @max-[440px]:sr-only">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 {nameField || <h1 dir="auto" className="truncate text-[15px] font-semibold leading-5 text-ink">{compactSidebarRowTitle(agent, null)}</h1>}
                 {!agent.helping && <StatusMark mark={agentMark(agent)} size={13} label={busy && ""} />}
-                {busy && <span data-coordinator-busy="" className={cn("hidden shrink-0 text-[12px] leading-4 @[520px]:inline", agent.attention === "error" ? "text-danger" : "text-ink-secondary")}>{busy}</span>}
+                {busy && <span data-coordinator-busy="" className={cn("shrink-0 text-[12px] leading-4 @min-[448px]:@max-[608px]:hidden", agent.attention === "error" ? "text-danger" : "text-ink-secondary")}>{busy}</span>}
               </div>
               <p dir="auto" className="truncate text-[12px] leading-4 text-ink-tertiary">{[agent.named && t("externalAgents.coordinator.name"), spaceName, agentBrandLabel(agent.program, agent.source)].filter(Boolean).join(" · ")}</p>
             </div>
-            <button type="button" aria-haspopup="dialog" onClick={() => setRulesOpen(true)} className="ui-button ui-button-sm ms-1 shrink-0 gap-1.5 touch:h-11!">
+            <button type="button" aria-haspopup="dialog" onClick={() => setRulesOpen(true)} className="ui-button ui-button-sm ms-1 shrink-0 gap-1.5 touch:h-11! @max-[448px]:hidden!">
               <ScrollText size={14} aria-hidden="true" />
               {t("externalAgents.coordinator.rules")}
             </button>
-            {!isCoordinatorDown(agent) && <button type="button" aria-haspopup="dialog" aria-label={`${t("model.simple.model")} · ${modelName}`} onClick={() => setModelOpen(true)} className="ui-button ui-button-sm max-w-40 shrink-0 gap-1 touch:h-11!">
+            {!isCoordinatorDown(agent) && <button type="button" aria-haspopup="dialog" aria-label={`${t("model.simple.model")} · ${modelName}`} onClick={() => setModelOpen(true)} className="ui-button ui-button-sm max-w-24 shrink-0 gap-1 touch:h-11! @max-[448px]:hidden! @[608px]:max-w-40">
               <span dir="auto" className="truncate">{modelName}</span>
               <ChevronDown size={12} aria-hidden="true" className="shrink-0 text-ink-tertiary" />
             </button>}
           </div>
-          {controls}
+          {controls([
+            { key: "rules", label: t("externalAgents.coordinator.rules"), icon: <ScrollText aria-hidden="true" />, onSelect: () => setRulesOpen(true) },
+            ...(isCoordinatorDown(agent) ? [] : [{ key: "model", label: t("model.simple.model"), subtitle: modelName, icon: <Cpu aria-hidden="true" />, onSelect: () => setModelOpen(true) }]),
+          ])}
         </header>
 
         {modelOpen && <ModelDialog changing machine={externalAgentMachineName(agent)} program={agent.program} title={t("externalAgents.model.title")} onClose={() => setModelOpen(false)}

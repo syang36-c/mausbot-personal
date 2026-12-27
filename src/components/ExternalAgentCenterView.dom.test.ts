@@ -848,6 +848,22 @@ it("opens a new coordinator on its page, getting ready and then asking what to d
   expect(host.querySelector("[data-coordinator-page]")).not.toBeNull();
 });
 
+it("keeps the coordinator's name in a narrow header, with its rules and model in the menu beside the pane's own actions", async () => {
+  await openOverview("- [正在做] Build");
+  const header = host.querySelector("[data-coordinator-page] header")!;
+  expect(header.querySelector("h1")!.closest('[class*="sr-only"]')).toBeNull();
+  const [narrow, middle] = [...header.querySelectorAll<HTMLButtonElement>('button[aria-label="Pane actions"]')];
+  const items = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
+  await act(async () => middle!.click());
+  expect(items().map((item) => item.textContent)).not.toContain("Rules");
+  await act(async () => middle!.click());
+  await act(async () => narrow!.click());
+  expect(items().slice(0, 2).map((item) => item.textContent)).toEqual(["Rules", "ModelDefault model"]);
+  expect(items().map((item) => item.textContent)).toContain("Close terminal");
+  await act(async () => items()[1]!.click());
+  expect(dialog().textContent).toContain("Change the model");
+});
+
 it("shows what the coordinator runs on, and changes it there; a change that fails keeps the pick and says why", async () => {
   agents = agents.map((agent) => agent.id === "left" ? { ...agent, program: "claude", attention: "idle", turn: 2, coordinator: true, space: space.id, chosenModel: { model: "claude-opus-5-6", name: "Opus 5.6", turn: 2 } } : agent);
   await render("left");

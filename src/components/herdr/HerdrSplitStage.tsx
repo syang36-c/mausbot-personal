@@ -17,7 +17,7 @@ import { CoordinatorPage } from "@/components/herdr/CoordinatorPage";
 import { HerdrTerminalPane } from "@/components/herdr/HerdrTerminalPane";
 import { PaneNameField } from "@/components/herdr/PaneTitle";
 import { conversationReading, UnifiedTranscriptView, type ConversationReading } from "@/components/herdr/UnifiedTranscriptView";
-import { SidebarPopoverMenu } from "@/components/SidebarPopoverMenu";
+import { SidebarPopoverMenu, type SidebarMenuItem } from "@/components/SidebarPopoverMenu";
 import { cn } from "@/lib/cn";
 import { agentMark, compactSidebarRowTitle, nameToEdit, shortenAgentHomePath } from "@/lib/external-agents-store";
 import { draggedHerdrPane, endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
@@ -312,9 +312,10 @@ function LeafPaneView({
     onDragEnd: endHerdrPaneDrag,
     onDoubleClick: (e: MouseEvent) => { if (!(e.target as Element).closest("button, input")) onToggleZoom?.(); },
   };
-  const controls = (
+  /** `lead`: what a coordinator's header has of its own, which joins the menu once it no longer fits beside the name. */
+  const controls = (lead?: SidebarMenuItem[]) => (
     <>
-      <div className="hidden shrink-0 items-center gap-0.5 @[360px]:flex">
+      <div className={cn("hidden shrink-0 items-center gap-0.5", lead ? "@[528px]:flex touch:@max-[688px]:hidden" : "@[360px]:flex touch:@max-[480px]:hidden")}>
         {actions.map(({ label, icon: Icon, run, danger, pressed }) => run && (
           <button key={label} type="button" onClick={run} title={label} aria-label={label} aria-pressed={pressed}
             className={cn("flex size-6 items-center justify-center rounded text-ink-tertiary transition-colors",
@@ -323,13 +324,14 @@ function LeafPaneView({
           </button>
         ))}
       </div>
-      <div className="shrink-0 @[360px]:hidden">
+      {(lead ? [["@[448px]:hidden", lead], ["hidden @[448px]:block @[528px]:hidden touch:@min-[448px]:@max-[688px]:block", []]] as const
+        : [["@[360px]:hidden touch:@max-[480px]:block", []]] as const).map(([shown, more]) => <div key={shown} className={cn("shrink-0", shown)}>
         <SidebarPopoverMenu ariaLabel={t("externalAgents.pane.actions")} triggerTitle={t("externalAgents.pane.actions")}
-          placement="below" align="end" triggerClassName="ui-icon-button size-6"
+          align="end" triggerClassName="ui-icon-button size-6"
           renderTrigger={() => <MoreHorizontal size={14} aria-hidden="true" />}
-          items={actions.flatMap(({ label, icon: Icon, run, danger }) => run
-            ? [{ key: label, label, separatorBefore: danger, icon: <Icon size={13} aria-hidden="true" />, onSelect: run }] : [])} />
-      </div>
+          items={[...more, ...actions.flatMap(({ label, icon: Icon, run, danger }) => run
+            ? [{ key: label, label, separatorBefore: danger, icon: <Icon size={13} aria-hidden="true" />, onSelect: run }] : [])]} />
+      </div>)}
     </>
   );
   const conversation = (
@@ -373,7 +375,7 @@ function LeafPaneView({
                 </span>
               )}
             </div>
-            {controls}
+            {controls()}
           </div>
           {transcript}
         </>
