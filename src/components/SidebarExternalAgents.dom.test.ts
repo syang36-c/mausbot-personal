@@ -171,7 +171,8 @@ it("ticks only visible ages including search results and stops with folded rows 
   };
   expect(tick()).toBe(1);
   expect(host.querySelector("[data-sidebar-external-agent]")?.textContent).toContain("2 分钟");
-  act(() => host.querySelector<HTMLButtonElement>("[data-sidebar-space-id]")!.click());
+  act(() => host.querySelector<HTMLButtonElement>("[data-sidebar-space-fold]")!.click());
+  expect(host.querySelector("[data-sidebar-external-agent]")).toBeNull();
   expect(tick()).toBe(0);
   await lists("workspace", "", "icons");
   expect(tick()).toBe(0);
