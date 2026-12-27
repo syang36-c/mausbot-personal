@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExternalAgentRecord } from "../../shared/external-agents.ts";
 import { createExternalAgentsHost, type ExternalAgentsHost } from "./external-agents-host.ts";
+import type { AgyDesktopAdapter } from "./adapters/agy-desktop.ts";
 import type { ClaudeCodexSessionsAdapter } from "./adapters/claude-codex-sessions.ts";
 import type { HerdrClient } from "./herdr-client.ts";
 
@@ -125,6 +126,41 @@ it("leaves the model out when two Codex terminals share a folder, as a session i
   terminals.push({ ...terminals[0]!, id: "herdr:win32:t2" });
   const detail = await host.readDetail("herdr:win32:t1");
   expect([detail?.model, detail?.contextLeft]).toEqual([undefined, undefined]);
+});
+
+describe("what a worker last said, in the list", () => {
+  const startedAt = "2026-12-27T08:00:00.000Z";
+  const step = (role: "user" | "assistant", content: string, minute = 5) => ({ index: minute, role, summary: content, content, timestamp: `2026-12-27T08:0${minute}:00.000Z` });
+  const listed = async (program: string, newest: ReturnType<typeof step> | undefined, others = 0) => {
+    const agents = Array.from({ length: 1 + others }, (_, i): ExternalAgentRecord => ({
+      id: `herdr:wsl:t${i}`, source: "herdr", machine: "wsl", program, title: "T", attention: "working", cwd: "/work", startedAt,
+      terminalId: `wsl/t${i}`, updatedAt: startedAt, canSend: true, canKeys: true, canInterrupt: true,
+    }));
+    const herdr = {
+      start: async () => {}, close: async () => {}, subscribe: () => () => {}, isConnected: () => true, endpoint: () => null,
+      getAgent: () => agents[0], getAgents: () => agents, listAgents: async () => agents,
+    } as unknown as HerdrClient;
+    const sessions = { listAgents: async () => [], correlateTerminal: async () => ({ program, sessionId: "s1", steps: [], newest }) } as unknown as ClaudeCodexSessionsAdapter;
+    const agy = { listAgents: async () => ({ connected: false, agents: [], projects: [] }), close: async () => {}, correlateWslCliSession: async () => ({ sessionId: "s1", steps: newest ? [newest] : [] }) } as unknown as AgyDesktopAdapter;
+    const host = createExternalAgentsHost({ herdr, agy, sessions, pollMs: 0 });
+    hosts.push(host);
+    return (await host.list()).agents[0]!.said;
+  };
+
+  it.each(["claude", "codex", "antigravity"])("is one plain line of %s's newest message", async (program) => {
+    expect(await listed(program, step("assistant", "**找到原因了**，在 [`a.ts`](/work/a.ts)，正在改。\n\n- more"))).toBe("找到原因了，在 a.ts，正在改。");
+  });
+
+  it("is left out once it was written to since, when it was said before this terminal, and when it said nothing", async () => {
+    expect(await listed("claude", step("user", "next job"))).toBeUndefined();
+    expect(await listed("claude", { ...step("assistant", "an older job"), timestamp: "2026-12-27T07:59:00.000Z" })).toBeUndefined();
+    expect(await listed("claude", undefined)).toBeUndefined();
+  });
+
+  it("is left out of Codex terminals that share a folder, as either may have said it", async () => {
+    expect(await listed("codex", step("assistant", "Reviewing"), 1)).toBeUndefined();
+    expect(await listed("claude", step("assistant", "Reviewing"), 1)).toBe("Reviewing");
+  });
 });
 
 it("opens a conversation without waiting for a terminal's screen, and says when it was not read whole or at all", async () => {

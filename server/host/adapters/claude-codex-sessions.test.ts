@@ -822,6 +822,32 @@ describe("createClaudeCodexSessionsAdapter", () => {
     expect((await adapter.correlateTerminal({ machine: "wsl", cwd, program: "codex", steps: true }))?.steps).toHaveLength(400);
   });
 
+  it("finds the newest message at the end of a long log, and keeps it while only tool output follows", async () => {
+    const root = makeTempDir("omb-cc-newest-");
+    const wslClaudeDir = join(root, "claude"), wslCodexDir = join(root, "codex"), cwd = "/work", sessionId = "5f1c2d3e-0000-4000-8000-000000000003";
+    const project = join(wslClaudeDir, "projects", claudeProjectSlug(cwd)), day = join(wslCodexDir, "sessions", "2026", "12", "07");
+    for (const dir of [join(wslClaudeDir, "sessions"), project, day]) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(wslClaudeDir, "sessions", "7.json"), JSON.stringify({ pid: 7, sessionId, cwd }));
+    writeFileSync(join(wslCodexDir, "session_index.jsonl"), JSON.stringify({ id: "s0", updated_at: "2026-12-07T00:00:00Z" }) + "\n");
+    const bulk = "x".repeat(100_000);
+    const claude = (role: string, block: object) => JSON.stringify({ type: role, timestamp: "2026-12-07T00:00:01Z", message: { content: [block] } }) + "\n";
+    const codex = (payload: object) => JSON.stringify({ type: "response_item", timestamp: "2026-12-07T00:00:01Z", payload }) + "\n";
+    const claudeOutput = claude("user", { type: "tool_result", content: bulk }), codexOutput = codex({ type: "function_call_output", output: bulk });
+    const claudeLog = join(project, `${sessionId}.jsonl`), codexLog = join(day, "rollout-s0.jsonl");
+    writeFileSync(claudeLog, claudeOutput.repeat(5) + claude("user", { type: "text", text: "go" }) + claude("assistant", { type: "text", text: "Looking into it" }) + claudeOutput);
+    writeFileSync(codexLog, JSON.stringify({ type: "session_meta", payload: { cwd } }) + "\n" + codexOutput.repeat(5) + codex({ type: "message", role: "assistant", content: [{ type: "output_text", text: "Looking into it" }] }) + codexOutput);
+
+    const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir, wslCodexDir });
+    const newest = async (program: string) => (await adapter.correlateTerminal({ machine: "wsl", cwd, program, ...(program === "claude" ? { pid: 7 } : {}) }))?.newest;
+    for (const program of ["claude", "codex"]) expect(await newest(program)).toMatchObject({ role: "assistant", content: "Looking into it" });
+    appendFileSync(claudeLog, claudeOutput.repeat(5));
+    appendFileSync(codexLog, codexOutput.repeat(5));
+    for (const program of ["claude", "codex"]) expect(await newest(program)).toMatchObject({ content: "Looking into it" });
+    appendFileSync(claudeLog, claude("user", { type: "text", text: "next job" }));
+    expect(await newest("claude")).toMatchObject({ role: "user", content: "next job" });
+    expect(await adapter.correlateTerminal({ machine: "wsl", cwd, program: "claude" })).not.toHaveProperty("newest");
+  });
+
   it("extracts cwd from >30KB/70KB Codex session_meta, filters Guardian review subagents, and scans full 31-day month", async () => {
     const tmpCodex = mkdtempSync(join(tmpdir(), "codex-guardian-test-"));
     try {

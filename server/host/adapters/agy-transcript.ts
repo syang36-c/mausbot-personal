@@ -63,6 +63,10 @@ export function cleanHarnessStepText(text: string | undefined, _role?: ExternalA
   return out.trim();
 }
 
+/** The last thing said by either side, tool output and a program's own prompts left out. */
+export const newestMessage = (steps: readonly ExternalAgentStep[]): ExternalAgentStep | undefined =>
+  steps.findLast((step) => Boolean(step.content) && (step.role === "assistant" || (step.role === "user" && step.origin !== "program")));
+
 /** Strips inline Markdown links/images (`[label](url)` -> `label`), headings/emphasis, and caps conversation titles. */
 export function formatAgyConversationTitle(raw: string | undefined, maxLen = 96): string {
   const cleaned = cleanHarnessStepText(raw, "user");

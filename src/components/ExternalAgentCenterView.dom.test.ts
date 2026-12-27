@@ -391,14 +391,15 @@ async function openOverview(list: string, started: Partial<ExternalAgentRecord>[
   const row = (name: string) => [...panel.querySelectorAll("li")].find((li) => li.textContent!.includes(name))!;
   return { panel, strip, controlled, fold, row };
 }
-const words = (row: Element) => [...row.querySelector("button")!.children].map((part) => part.textContent).filter(Boolean).join(" | ");
+const words = (row: Element) => ['[dir="auto"]', "[data-task-note]"].map((part) => row.querySelector(part)?.textContent).filter(Boolean).join(" | ");
+const groups = (panel: Element) => Object.fromEntries([...panel.querySelectorAll("section")].map((group) => [group.querySelector("h3")!.textContent, [...group.querySelectorAll("li")].map(words)]));
 
 it("folds the coordinator's overview when one of its terminals is opened from it", async () => {
   const { strip, controlled } = await openOverview("- [正在做] Build · t1", [{ id: "t1", attention: "working" }]);
   const panel = controlled(strip);
   act(() => strip.click());
   expect(panel.hidden).toBe(false);
-  await act(async () => panel.querySelector<HTMLButtonElement>('button[aria-label="Open the terminal for Build"]')!.click());
+  await act(async () => panel.querySelector<HTMLButtonElement>('button[title="Open the terminal for Build"]')!.click());
   expect(panel.hidden).toBe(true);
   expect(getAgentToReveal()).toBe("t1");
   act(() => { agentRevealed(); clearWorkspaceSelection(); });
@@ -411,17 +412,16 @@ it("lists the coordinator's tasks by what they need, in its own words, and count
   ].join("\n"), [
     { id: "t1", attention: "working", statusMessage: "Running cd /home/me" }, { id: "t2", attention: "done", turn: 1 }, { id: "t3", attention: "working" }, { id: "t5", turn: 2 },
   ]);
-  expect([...panel.querySelector("ul")!.children].map(words)).toEqual([
-    "Needs you | Restart now? · installs two", "To install | Fold rows · desktop", "Working | Build · finding the cause", "Stopped | Review", "No state | No state", "Queued | Later · after Build",
+  expect(Object.entries(groups(panel))).toEqual([
+    ["Needs you 1", ["Restart now? | installs two"]], ["To install 1", ["Fold rows | desktop"]], ["Working 2", ["Build | finding the cause", "Review | Stopped"]],
+    ["No state 1", ["No state"]], ["Queued 1", ["Later | after Build"]],
   ]);
-  const counts = "1 needs you · 1 to install · 2 in progress · 1 without a state";
-  expect(panel.textContent).toContain(counts);
-  expect(strip.textContent).toBe(counts);
+  expect(strip.textContent).toBe("1 needs you · 1 to install · 2 in progress · 1 without a state");
   expect(panel.textContent).not.toContain("Running cd");
   expect(panel.querySelector('[role="progressbar"]')).toBeNull();
-  expect([...panel.querySelectorAll('[data-status-mark="working"]')].map((mark) => mark.closest("li")!.textContent!.includes("Build") || mark.getAttribute("aria-label"))).toEqual(["A worker is on it", true]);
+  expect([...panel.querySelectorAll('[data-status-mark="working"]')].map((mark) => mark.closest("li")!.textContent!.includes("Build") || mark.getAttribute("aria-label"))).toEqual(["Working", true]);
   expect(fold("Installed")!.textContent).toBe("Installed1");
-  expect([...controlled(fold("Installed")!).querySelectorAll("li")].map(words)).toEqual(["Check · on your desktop"]);
+  expect([...controlled(fold("Installed")!).querySelectorAll("li")].map(words)).toEqual(["Check | on your desktop"]);
   expect(controlled(fold("Installed")!).hidden).toBe(true);
   act(() => fold("Installed")!.click());
   expect(controlled(fold("Installed")!).hidden).toBe(false);
@@ -430,18 +430,39 @@ it("lists the coordinator's tasks by what they need, in its own words, and count
   expect(controlled(fold("Decided")!).textContent).toBe("Keep it");
 });
 
-it("opens a row in place to all of its words, and leaves its terminal to the button at its end", async () => {
-  const { row } = await openOverview("- [正在做] Build · finding the cause · t1\n- [排队] Later", [{ id: "t1", attention: "working" }]);
-  const toggle = row("Build").querySelector<HTMLButtonElement>("button[aria-expanded]")!;
-  const more = document.getElementById(toggle.getAttribute("aria-controls")!)!;
-  expect(more.hidden).toBe(true);
-  act(() => toggle.click());
-  expect(toggle.getAttribute("aria-expanded")).toBe("true");
-  expect(more.hidden).toBe(false);
-  expect(words(row("Build"))).toBe("Working | Build");
-  expect([...more.children].map((line) => line.textContent)).toEqual(["finding the cause", "A worker is on it"]);
-  expect(getAgentToReveal()).toBeNull();
-  expect(row("Later").querySelectorAll("button")).toHaveLength(1);
+it("goes to a worker's terminal from anywhere on its row, and shows every word without a click", async () => {
+  const { panel, row } = await openOverview("# A goal in full\n- [正在做] Build · finding the cause · t1\n- [正在做] Gone · t9\n- [排队] Later · after Build", [{ id: "t1", attention: "working" }]);
+  expect(panel.querySelectorAll("button[aria-expanded], .truncate")).toHaveLength(0);
+  expect(words(row("Build"))).toBe("Build | finding the cause");
+  expect(row("Build").querySelectorAll("button")).toHaveLength(1);
+  for (const name of ["Gone", "Later"]) expect(row(name).querySelector("button, svg.lucide-arrow-up-right")).toBeNull();
+  act(() => row("Build").querySelector<HTMLElement>("[data-task-note] bdi")!.click());
+  expect(getAgentToReveal()).toBe("t1");
+  act(() => { agentRevealed(); clearWorkspaceSelection(); });
+});
+
+it("names each worker's AI on its row, and quotes what it last said, or nothing", async () => {
+  const { panel, row } = await openOverview("- [正在做] Build · t1\n- [正在做] Review · t2\n- [正在做] Look · t3\n- [正在做] Deploy · t4\n- [排队] Later", [
+    { id: "t1", program: "claude", attention: "working", said: "Found the cause, fixing it" }, { id: "t2", program: "codex", attention: "done", turn: 1, said: "Two defects left" },
+    { id: "t3", program: "antigravity", attention: "blocked", said: "Which one do you want?" }, { id: "t4", program: "claude", attention: "working", statusMessage: "Running make" },
+  ]);
+  const ai = (name: string) => row(name).querySelector('svg[role="img"]')?.getAttribute("aria-label") ?? null;
+  expect(["Build", "Review", "Look", "Deploy", "Later"].map(ai)).toEqual(["Claude Code", "Codex", "Antigravity", "Claude Code", null]);
+  const said = (name: string) => row(name).querySelector("[data-worker-said]")?.textContent ?? null;
+  expect(["Build", "Review", "Look", "Deploy", "Later"].map(said)).toEqual(["Found the cause, fixing it", "Two defects left", "Which one do you want?", null, null]);
+  expect(row("Review").textContent).toContain("Stopped");
+  expect(row("Look").textContent).toContain("A worker is waiting for you");
+  expect(panel.textContent).not.toMatch(/A worker is on it|Running make/);
+});
+
+it("draws no focus ring in the overview after a click, until a key moves the focus", async () => {
+  const { panel, fold } = await openOverview("# Goal\n- [已装好] Check");
+  const press = (key: string) => act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
+  act(() => { fold("Installed")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
+  press("Shift");
+  expect(panel.hasAttribute("data-pointer-used")).toBe(true);
+  press("Tab");
+  expect(panel.hasAttribute("data-pointer-used")).toBe(false);
 });
 
 it("never ticks off a terminal the list does not name, and keeps one that waits for the person in sight", async () => {
@@ -449,9 +470,9 @@ it("never ticks off a terminal the list does not name, and keeps one that waits 
     { id: "t1", attention: "blocked" }, { id: "t2", title: "server", program: "pnpm" }, { id: "t3", title: "review", attention: "done", turn: 1 },
     { id: "t4", title: "stuck", parent: "t3", attention: "blocked" }, { id: "t6", title: "again", turn: 2, attention: "working" }, { id: "t7", title: "crashed", attention: "error" },
   ]);
-  expect([...panel.querySelector("ul")!.children].map(words)).toEqual([
-    "Needs you | Build · A worker is waiting for you", "Needs you | stuck · A worker is waiting for you · Not on the list", "To install | Ship", "Working | again · Not on the list",
-  ]);
+  expect(groups(panel)).toEqual({
+    "Needs you 2": ["Build | A worker is waiting for you", "stuck | A worker is waiting for you · Not on the list"], "To install 1": ["Ship"], "Working 1": ["again | Not on the list"],
+  });
   expect([...controlled(fold("Installed")!).querySelectorAll("li")].map(words)).toEqual(["Look"]);
   expect([...controlled(fold("Idle terminals")!).querySelectorAll("li")].map(words).sort()).toEqual(["crashed", "review", "server"]);
   expect(panel.textContent).not.toContain("other");

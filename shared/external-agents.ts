@@ -61,9 +61,13 @@ export interface ExternalAgentRecord {
   attention: ExternalAgentAttention;
   blockedKind?: string;
   statusMessage?: string;
+  /** What the agent last said in words of its own, one plain line; absent once it was written to since. */
+  said?: string;
   cwd?: string;
   workspace?: string;
   pid?: number;
+  /** When the terminal was opened. */
+  startedAt?: string;
   terminalId?: string;
   /** The `id` of the terminal that started this one. */
   parent?: string;

@@ -12,13 +12,14 @@ import {
   type ExternalAgentRecord, type ExternalAgentResizeRequest, type ExternalAgentResizeResult,
   type ExternalAgentSeenRequest, type ExternalAgentSendRequest, type ExternalAgentSendResult,
   type ExternalAgentsListResponse, type ExternalAgentSpawnRequest, type ExternalAgentSpawnResult,
-  type ExternalAgentTemplateInfo, type ExternalAgentTargetBinding, type ExternalAgentUpdatedEvent,
+  type ExternalAgentStep, type ExternalAgentTemplateInfo, type ExternalAgentTargetBinding, type ExternalAgentUpdatedEvent,
   type ExternalDesktopProvidersConfig, type AgySwarmSnapshot,
 } from "../../shared/external-agents.ts";
 import { extractBlockedPrompt, extractOpenMenu, type ExternalAgentPromptOption } from "../../shared/prompt-options.ts";
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
 import { createAgentCommands } from "./agent-commands.ts";
+import { formatAgyConversationTitle, newestMessage } from "./adapters/agy-transcript.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import { createTerminalRestore } from "./terminal-restore.ts";
 import { createTerminalWaits, type TerminalWaitFrame } from "./terminal-waits.ts";
@@ -99,6 +100,7 @@ interface CorrelationCacheEntry {
   sessionId?: string | null;
   costUsd?: number;
   tokensUsed?: number;
+  said?: string;
 }
 interface PersistedSeenEntry { turn?: number; updatedAt?: string; }
 
@@ -344,6 +346,17 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     };
   };
 
+  /** A Codex session is found by its folder, so with two terminals in one it may be the other's. */
+  const mayBeAnothers = (agent: ExternalAgentRecord) => agent.program === "codex"
+    && herdr.getAgents().filter((other) => other.program === "codex" && other.machine === agent.machine && other.cwd === agent.cwd).length > 1;
+
+  const saidOf = (agent: ExternalAgentRecord, newest: ExternalAgentStep | undefined): { said?: string } => {
+    if (newest?.role !== "assistant" || mayBeAnothers(agent)) return {};
+    if (agent.startedAt && newest.timestamp && Date.parse(newest.timestamp) < Date.parse(agent.startedAt)) return {};
+    const said = formatAgyConversationTitle(newest.content, 200);
+    return said ? { said } : {};
+  };
+
   const enrichHerdrSummary = async (agent: ExternalAgentRecord): Promise<ExternalAgentRecord> => {
     const now = Date.now();
     const cached = correlationCache.get(agent.id);
@@ -361,6 +374,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         ...(cached.sessionId ? { sessionId: cached.sessionId } : {}),
         ...(cached.costUsd !== undefined ? { costUsd: cached.costUsd } : {}),
         ...(cached.tokensUsed !== undefined ? { tokensUsed: cached.tokensUsed } : {}),
+        ...(cached.said ? { said: cached.said } : {}),
       });
     }
 
@@ -374,6 +388,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         })
         .catch(() => null);
       if (match) {
+        const said = saidOf(agent, match.newest);
         correlationCache.set(agent.id, {
           at: now,
           turn: agent.turn,
@@ -383,9 +398,11 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
           sessionId: match.sessionId,
           costUsd: match.costUsd,
           tokensUsed: match.tokensUsed,
+          ...said,
         });
         return withAdoptionAndSeen({
           ...agent,
+          ...said,
           ...(match.sessionId ? { sessionId: match.sessionId } : {}),
           ...(match.costUsd !== undefined ? { costUsd: match.costUsd } : {}),
           ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
@@ -401,6 +418,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
           statusMessage: agent.statusMessage,
         })
         .catch(() => null);
+      const said = saidOf(agent, newestMessage(match?.steps ?? []));
       correlationCache.set(agent.id, {
         at: now,
         turn: agent.turn,
@@ -409,10 +427,12 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         statusMessage: agent.statusMessage,
         sessionId: match?.sessionId ?? null,
         ...(match?.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
+        ...said,
       });
       if (match) {
         return withAdoptionAndSeen({
           ...agent,
+          ...said,
           ...(match.sessionId ? { sessionId: match.sessionId } : {}),
           ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
         });
@@ -694,6 +714,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       if (match) {
         agent = withAdoptionAndSeen({
           ...agent,
+          ...saidOf(agent, match.newest),
           ...(match.sessionId ? { sessionId: match.sessionId } : {}),
           ...(match.costUsd !== undefined ? { costUsd: match.costUsd } : {}),
           ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
@@ -702,9 +723,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         if (match.recentOnly) read = { recentOnly: true };
         if (match.stepsUnread) read = { stepsUnread: true };
         subagents = match.subagents;
-        // A Codex session is found by its folder, so with two terminals in one it may be the other's.
-        const mayBeAnothers = agent.program === "codex" && herdr.getAgents().filter((other) => other.program === "codex" && other.machine === agent.machine && other.cwd === agent.cwd).length > 1;
-        if (!mayBeAnothers) context = { model: match.model, contextLeft: match.contextLeft };
+        if (!mayBeAnothers(agent)) context = { model: match.model, contextLeft: match.contextLeft };
       }
     } else if (agent.program === "antigravity" && agent.machine === "wsl") {
       const now = Date.now();
@@ -726,6 +745,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
             statusMessage: agent.statusMessage,
           })
           .catch(() => null);
+        const said = saidOf(agent, newestMessage(match?.steps ?? []));
         correlationCache.set(agent.id, {
           at: now,
           turn: agent.turn,
@@ -734,10 +754,12 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
           statusMessage: agent.statusMessage,
           sessionId: match?.sessionId ?? null,
           ...(match?.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
+          ...said,
         });
         if (match) {
           agent = withAdoptionAndSeen({
             ...agent,
+            ...said,
             ...(match.sessionId ? { sessionId: match.sessionId } : {}),
             ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
           });

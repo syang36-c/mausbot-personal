@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleDashed, CircleDot, CircleHelp, Terminal } from "lucide-react";
-import { agentBrandLabel, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
+import { AgentBrandIcon, agentBrandLabel, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { StatusMark } from "@/components/StatusMark";
+import { usePointerUse } from "@/hooks/use-pointer-use";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { cn } from "@/lib/cn";
 import { parseCoordinatorPlan, type CoordinatorPlan, type CoordinatorTask, type CoordinatorTaskState } from "@/lib/coordinator-plan";
@@ -47,9 +48,10 @@ interface OverviewRow {
   live?: boolean;
 }
 
+/** In the order the overview shows them: first what needs the person. */
 const OPEN_STATES: CoordinatorTaskState[] = ["decide", "install", "doing", "unclear", "queued"];
 
-/** The open tasks, first what needs the person; the installed ones; and the quiet terminals no task speaks for. */
+/** The open tasks; the installed ones; and the quiet terminals no task speaks for. */
 function overviewRows(plan: CoordinatorPlan, peers: readonly ExternalAgentRecord[], started: readonly ExternalAgentRecord[], spaceName: string) {
   const address = (terminal?: string) => terminal?.split("/").at(-1);
   const workerOf = (task: CoordinatorTask) => task.terminal ? peers.find((peer) => address(peer.terminalId) === address(task.terminal)) : undefined;
@@ -70,25 +72,25 @@ function overviewRows(plan: CoordinatorPlan, peers: readonly ExternalAgentRecord
     if (!state && installed.some((row) => row.worker === worker)) continue;
     (state ? open : others).push({ key: worker.id, name: compactSidebarRowTitle(worker, spaceName), worker, live: true, state, note: state && t("externalAgents.coordinator.unlisted") });
   }
-  return { open: open.sort((a, b) => OPEN_STATES.indexOf(a.state!) - OPEN_STATES.indexOf(b.state!)), installed, others };
+  return { open, installed, others };
 }
 
 /** Its turn is over. A plain command never takes one. */
 const hasStopped = ({ attention, turn = 0 }: ExternalAgentRecord) => attention === "done" || attention === "error" || (attention === "idle" && turn > 0);
 
-function workerWords(worker: ExternalAgentRecord): string | undefined {
-  if (worker.attention === "blocked") return t("externalAgents.coordinator.worker.waiting");
-  if (worker.attention === "working") return t("externalAgents.coordinator.worker.working");
-  return hasStopped(worker) ? t("externalAgents.coordinator.worker.stopped") : undefined;
-}
-
-function stateWord({ state, worker, live }: OverviewRow): string | undefined {
+function stateWord(state: CoordinatorTaskState): string {
   if (state === "decide") return t("externalAgents.coordinator.state.decide");
   if (state === "install") return t("externalAgents.coordinator.state.install");
-  if (state === "doing") return live && hasStopped(worker!) ? t("externalAgents.coordinator.state.stopped") : t("externalAgents.coordinator.state.doing");
+  if (state === "doing") return t("externalAgents.coordinator.state.doing");
   if (state === "queued") return t("externalAgents.coordinator.state.queued");
   if (state === "unclear") return t("externalAgents.coordinator.state.unclear");
-  return undefined;
+  return t("externalAgents.coordinator.installed");
+}
+
+/** Where its worker's state is not the task's own. */
+function workerWord({ state, worker, live }: OverviewRow): string | undefined {
+  if (live && worker!.attention === "blocked") return t("externalAgents.coordinator.worker.waiting");
+  return live && state === "doing" && hasStopped(worker!) ? t("externalAgents.coordinator.state.stopped") : undefined;
 }
 
 function StateIcon({ row }: { row: OverviewRow }) {
@@ -101,50 +103,45 @@ function StateIcon({ row }: { row: OverviewRow }) {
   return row.state === "installed" ? <Check size={14} className="text-success" aria-hidden="true" /> : <Terminal {...quiet} />;
 }
 
-const PRESSABLE = "transition-colors duration-[120ms] motion-reduce:transition-none hover:bg-ink/[0.06] active:bg-ink/[0.08]";
+const PRESSABLE = "transition-colors duration-[120ms] motion-reduce:transition-none hover:bg-ink/[0.06] active:bg-ink/[0.08] focus-visible:-outline-offset-2!";
 
+/** One task, or a terminal no task names: a block that opens its worker's terminal, or plain words when it has none. */
 function Row({ row, onOpen }: { row: OverviewRow; onOpen: (agent: ExternalAgentRecord) => void }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
   const { name, state, worker, live } = row;
-  const word = state === "installed" ? undefined : stateWord(row);
-  const about = live && !(state && hasStopped(worker!)) ? workerWords(worker!) : undefined;
-  const waiting = live && worker!.attention === "blocked";
-  const note = [waiting && about, row.note].filter(Boolean).join(" · ");
-  const quiet = !word || state === "queued";
-  return (
-    <li className="col-span-full grid grid-cols-subgrid items-start">
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}
-        className={cn(worker ? "col-span-3" : "col-span-full", "grid grid-cols-subgrid items-start rounded-lg py-1.5 pe-1 ps-2 text-start text-[13px] leading-[18px] touch:py-[13px]", PRESSABLE)}>
-        <span className="flex h-[18px] w-4 items-center justify-center"><StateIcon row={row} /></span>
-        {word && <span className={cn("whitespace-nowrap text-[12px]", state === "decide" ? "font-medium text-ink" : "text-ink-tertiary")}>{word}</span>}
-        <span className={cn("-col-end-1 flex min-w-0 items-start gap-2", word ? "col-start-3" : "col-start-2", quiet ? "text-ink-secondary" : "font-medium text-ink")}>
-          <span dir="auto" title={open ? undefined : [name, note].filter(Boolean).join(" · ")} className={cn("min-w-0 flex-1", open ? "break-words" : "truncate")}>
-            {name}{!open && note && <span className="text-[12px] font-normal text-ink-tertiary"> · {note}</span>}
-          </span>
-          {live && state !== "doing" && worker!.attention === "working" && <StatusMark mark="working" size={14} label={about} className="mt-0.5" />}
+  const word = workerWord(row);
+  const layout = "flex w-full items-start gap-2 rounded-xl px-2.5 text-start text-[12px] leading-4 text-ink-tertiary";
+  const words = (
+    <>
+      <span className="flex h-[18px] w-4 shrink-0 items-center justify-center"><StateIcon row={row} /></span>
+      <span className="min-w-0 flex-1 break-words">
+        <span className="flex items-start gap-2">
+          <span dir="auto" className={cn("min-w-0 flex-1 text-[13px] leading-[18px]", !state || state === "queued" || state === "installed" ? "text-ink-secondary" : "font-medium text-ink")}>{name}</span>
+          {worker && (
+            <span className="flex h-[18px] shrink-0 items-center gap-1.5">
+              {live && state !== "doing" && worker.attention === "working" && <StatusMark mark="working" size={14} />}
+              <AgentBrandIcon program={worker.program} source={worker.source} size={16} title={agentBrandLabel(worker.program, worker.source)} />
+              <ArrowUpRight size={14} className="text-ink-secondary rtl:-scale-x-100" aria-hidden="true" />
+            </span>
+          )}
         </span>
-      </button>
-      {worker && (
-        <button type="button" aria-label={t("externalAgents.coordinator.openTerminal", { name })} title={t("externalAgents.coordinator.openTerminal", { name })} onClick={() => onOpen(worker)}
-          className={cn("mt-px flex size-7 items-center justify-center rounded-lg text-ink-tertiary hover:text-ink touch:mt-0 touch:size-11", PRESSABLE)}>
-          <ArrowUpRight size={16} className="rtl:-scale-x-100" aria-hidden="true" />
-        </button>
-      )}
-      <div id={id} hidden={!open} className={cn("-mt-1 min-w-0 space-y-0.5 pb-2 text-[12px] leading-4 touch:-mt-2.5", "-col-end-1", word ? "col-start-3" : "col-start-2")}>
-        {note && <p dir="auto" className="break-words text-ink-secondary">{note}</p>}
-        {about && !waiting && <p className="text-ink-tertiary">{about}</p>}
-      </div>
+        {(word || row.note) && (
+          <span data-task-note="" className="mt-0.5 block">{word}{word && row.note && " · "}{row.note && <bdi>{row.note}</bdi>}</span>
+        )}
+        {live && worker!.said && <span data-worker-said="" dir="auto" title={worker!.said} className="mt-1.5 line-clamp-3 text-ink">{worker!.said}</span>}
+      </span>
+    </>
+  );
+  return (
+    <li>
+      {worker ? (
+        <button type="button" title={t("externalAgents.coordinator.openTerminal", { name })} onClick={() => onOpen(worker)} className={cn(layout, "bg-ink/[0.03] py-2.5 touch:min-h-11", PRESSABLE)}>{words}</button>
+      ) : <div className={cn(layout, "py-1")}>{words}</div>}
     </li>
   );
 }
 
 function Rows({ rows, onOpen }: { rows: OverviewRow[]; onOpen: (agent: ExternalAgentRecord) => void }) {
-  return (
-    <ul className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] gap-x-2">
-      {rows.map((row) => <Row key={row.key} row={row} onOpen={onOpen} />)}
-    </ul>
-  );
+  return <ul className="flex flex-col gap-1.5">{rows.map((row) => <Row key={row.key} row={row} onOpen={onOpen} />)}</ul>;
 }
 
 type FoldName = "installed" | "others" | "decisions";
@@ -156,7 +153,7 @@ function Folds({ rows, decisions, onOpen }: { rows: ReturnType<typeof overviewRo
     { name: "installed", label: t("externalAgents.coordinator.installed"), count: rows.installed.length, content: <Rows rows={rows.installed} onOpen={onOpen} /> },
     { name: "others", label: t("externalAgents.coordinator.others"), count: rows.others.length, content: <Rows rows={rows.others} onOpen={onOpen} /> },
     { name: "decisions", label: t("externalAgents.coordinator.decisions"), count: decisions.length, content: (
-      <ul className="flex list-disc flex-col gap-1.5 py-1.5 pe-2 ps-6 marker:text-ink-tertiary">
+      <ul className="flex list-disc flex-col gap-1.5 py-1.5 pe-2.5 ps-7 marker:text-ink-tertiary">
         {decisions.map((decision, index) => <li key={`${index}-${decision}`} dir="auto" className="break-words text-[13px] leading-[18px] text-ink-secondary">{decision}</li>)}
       </ul>
     ) },
@@ -167,7 +164,7 @@ function Folds({ rows, decisions, onOpen }: { rows: ReturnType<typeof overviewRo
       <div className="mt-2 flex flex-wrap gap-x-1">
         {shown.map(({ name, label, count }) => (
           <button key={name} type="button" aria-expanded={open === name} aria-controls={`${id}-${name}`} onClick={() => setOpen(open === name ? null : name)}
-            className={cn("flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] leading-4 text-ink-tertiary touch:h-11", PRESSABLE)}>
+            className={cn("flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] leading-4 text-ink-tertiary touch:h-11", PRESSABLE)}>
             {label}<span className="tabular-nums">{count}</span>
             <ChevronRight size={12} aria-hidden="true" className={cn("transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", open === name && "rotate-90 rtl:-rotate-90")} />
           </button>
@@ -192,19 +189,16 @@ function countsOf(rows: readonly OverviewRow[]): string {
 function Overview({ plan, rows, onOpen }: {
   plan: CoordinatorPlan; rows: ReturnType<typeof overviewRows>; onOpen: (agent: ExternalAgentRecord) => void;
 }) {
-  const [whole, setWhole] = useState(false);
-  const counts = countsOf(rows.open);
   return (
     <div className="px-3 py-4">
-      {plan.goal && (
-        <h2 className="text-[17px] font-semibold leading-6 tracking-[-0.01em] text-ink">
-          <button type="button" dir="auto" aria-expanded={whole} title={whole ? undefined : plan.goal} onClick={() => setWhole((v) => !v)}
-            className={cn("block w-full rounded-lg px-2 text-start touch:py-2.5", whole ? "break-words" : "truncate", PRESSABLE)}>{plan.goal}</button>
-        </h2>
-      )}
-      {counts && <p className="px-2 pt-0.5 text-[12px] leading-4 tabular-nums text-ink-secondary">{counts}</p>}
-      {plan.tasks.length + rows.open.length === 0 && <p className="px-2 pt-0.5 text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.coordinator.noTasks")}</p>}
-      {rows.open.length > 0 && <div className="mt-2"><Rows rows={rows.open} onOpen={onOpen} /></div>}
+      {plan.goal && <h2 dir="auto" className="break-words px-2.5 text-[17px] font-semibold leading-6 tracking-[-0.01em] text-ink">{plan.goal}</h2>}
+      {plan.tasks.length + rows.open.length === 0 && <p className="px-2.5 pt-0.5 text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.coordinator.noTasks")}</p>}
+      {OPEN_STATES.map((state) => ({ state, group: rows.open.filter((row) => row.state === state) })).map(({ state, group }) => group.length > 0 && (
+        <section key={state} className="mt-4">
+          <h3 className="mb-1 px-2.5 text-[12px] font-medium leading-4 text-ink-tertiary">{stateWord(state)} <span className="tabular-nums">{group.length}</span></h3>
+          <Rows rows={group} onOpen={onOpen} />
+        </section>
+      ))}
       <Folds rows={rows} decisions={plan.decisions} onOpen={onOpen} />
     </div>
   );
@@ -219,6 +213,7 @@ export function CoordinatorPage({ agent, space, drag, controls, children }: {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const stripRef = useRef<HTMLDivElement>(null);
+  const pointerUse = usePointerUse();
   usePopoverDismiss(open, stripRef, () => setOpen(false));
   const home = space ?? resolveSpaceForAgent(agent, spaces) ?? null;
   const peers = useMemo(() => agents
@@ -247,9 +242,9 @@ export function CoordinatorPage({ agent, space, drag, controls, children }: {
           {controls}
         </header>
 
-        {started && <div ref={stripRef} className="relative shrink-0 border-b border-hairline @[860px]:hidden">
+        {started && <div ref={stripRef} {...pointerUse} className="relative shrink-0 border-b border-hairline @[860px]:hidden">
           <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)}
-            className="flex h-9 w-full items-center gap-2 px-4 text-start text-[13px] leading-[18px] text-ink-secondary transition-colors hover:bg-ink/[0.06] motion-reduce:transition-none touch:h-11">
+            className="flex h-9 w-full items-center gap-2 px-4 text-start text-[13px] leading-[18px] text-ink-secondary transition-colors hover:bg-ink/[0.06] focus-visible:-outline-offset-2! motion-reduce:transition-none touch:h-11">
             <span dir="auto" className="min-w-0 flex-1 truncate tabular-nums">{(!open && (countsOf(rows.open) || plan.goal)) || t("externalAgents.coordinator.overview")}</span>
             <ChevronDown size={12} aria-hidden="true" className={cn("shrink-0 text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none", open && "rotate-180")} />
           </button>
@@ -258,7 +253,7 @@ export function CoordinatorPage({ agent, space, drag, controls, children }: {
 
         {children}
       </div>
-      {started && <aside aria-label={t("externalAgents.coordinator.overview")} className="hidden w-[312px] shrink-0 overflow-y-auto border-s border-hairline bg-panel @[860px]:block">
+      {started && <aside {...pointerUse} aria-label={t("externalAgents.coordinator.overview")} className="hidden w-[312px] shrink-0 overflow-y-auto border-s border-hairline bg-panel @[860px]:block">
         {overview}
       </aside>}
     </div>

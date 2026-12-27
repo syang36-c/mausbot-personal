@@ -484,6 +484,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       id: idFromAddress(terminal.address), source: "herdr", machine, program, title, attention,
       ...(blockedKind ? { blockedKind } : {}), ...(statusMessage ? { statusMessage } : {}),
       ...(cwd ? { cwd } : {}), ...(workspace ? { workspace } : {}), ...(typeof pid === "number" ? { pid } : {}),
+      ...(terminal.created_ms ? { startedAt: new Date(terminal.created_ms).toISOString() } : {}),
       terminalId: canonicalTerminalId,
       ...(terminal.parent ? { parent: idFromAddress(terminal.parent) } : {}),
       ...(terminal.labels?.["herdr.space"] ? { space: qualifyWithMachine(terminal.labels["herdr.space"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),

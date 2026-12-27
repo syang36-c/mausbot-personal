@@ -4,6 +4,7 @@ import { localizedTaskTitle } from "@/lib/task-title";
 import { Archive, Check, ChevronDown, ChevronRight, LoaderCircle, Lock, Pencil, Pin, PinOff, SquarePen, UserRound, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
+import { usePointerUse } from "@/hooks/use-pointer-use";
 import { cn } from "@/lib/cn";
 import { isPlaceId } from "@/lib/place-chat";
 import { t } from "@/lib/i18n";
@@ -36,7 +37,6 @@ const UNTITLED = "New thread";
 const COMPOSER_GLANCE = { x: 0, y: 0.36 } as const;
 /** The face's own disc, so it reads as the button it is. */
 const DISC = "flex shrink-0 rounded-full bg-ink/[0.06] p-0.5 shadow-[0_0_0_0.5px_var(--color-edge)] transition-colors duration-(--motion-pill-hover) ease-out motion-reduce:transition-none";
-const NAVIGATION_KEYS = new Set(["Tab", "Enter", " ", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]);
 
 export type ChatHeadPrivacy = { kind: "private" } | { kind: "ownHelper" } | { kind: "shared"; team: string; onlyPeopleAdded?: boolean; department?: string; plusPeople?: boolean; sharedWith?: string } | null;
 
@@ -55,23 +55,6 @@ function ThreadMark({ tab }: { tab: ThreadTab }) {
   if (tab.needs || tab.working) return <StatusMark mark={markOf(tab)} />;
   if (tab.pinned) return <span className="flex"><Pin size={12} role="img" aria-label={t("task.pinned")} className="text-ink-tertiary" /></span>;
   return null;
-}
-
-/**
- * Whether the pill was last used with a pointer, which hides its focus ring until a key moves or presses something.
- * Chrome (158) matches :focus-visible on a scripted focus that follows an element showing its ring, and on any key,
- * Shift or a letter included, pressed while an element has focus: without this, the pill focused again after a pick
- * would show the ring to someone who only clicked.
- */
-function usePointerUse() {
-  const [pointer, setPointer] = useState(false);
-  useEffect(() => {
-    if (!pointer) return;
-    const key = (event: KeyboardEvent) => { if (NAVIGATION_KEYS.has(event.key)) setPointer(false); };
-    document.addEventListener("keydown", key, true);
-    return () => document.removeEventListener("keydown", key, true);
-  }, [pointer]);
-  return { pointer, onPointerDown: () => setPointer(true) };
 }
 
 /** The open thread's row in the pill's open menu. */
@@ -142,7 +125,7 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
   if (renaming && (renaming !== active || pending || readOnly)) setRenaming(null);
   const pill = useRef<HTMLDivElement>(null);
   const now = useSharedClock(30_000, menuOpen);
-  const { pointer, onPointerDown } = usePointerUse();
+  const pointerUse = usePointerUse();
   // Over a network the idle sweep starts 5 s after load, and a chip tap before it reaches the panel froze while the
   // chunk came. The chip is the panel's main way in, so its chunk comes as soon as the chip shows.
   useEffect(() => preloadOverNetwork(BotSettingsDialog), []);
@@ -278,7 +261,7 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
 
   return (
     <>
-      <div ref={pill} data-chathead-pill data-tour="bot-pill" data-pointer-used={pointer ? "" : undefined} onPointerDown={onPointerDown} onKeyDown={intoMenu}
+      <div ref={pill} data-chathead-pill data-tour="bot-pill" {...pointerUse} onKeyDown={intoMenu}
         className={cn("flex h-[39px] min-w-[calc(77px+3ch)] max-w-full items-center rounded-full text-[14px] [&>div]:flex [&>div]:min-w-0", ELEVATED_FLOAT, menuOpen ? ELEVATED_OPEN : ELEVATED_TINT)}>
         {/* Two buttons in one pill: the face opens the bot panel, the rest of the pill opens its conversations. The guided
             tour's "open its panel" step lights the whole pill, face included, rather than the menu button alone. */}
