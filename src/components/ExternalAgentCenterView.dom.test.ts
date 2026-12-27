@@ -453,7 +453,7 @@ it("never ticks off a terminal the list does not name, and keeps one that waits 
     "Needs you | Build · A worker is waiting for you", "Needs you | stuck · A worker is waiting for you · Not on the list", "To install | Ship", "Working | again · Not on the list",
   ]);
   expect([...controlled(fold("Installed")!).querySelectorAll("li")].map(words)).toEqual(["Look"]);
-  expect([...controlled(fold("Other terminals")!).querySelectorAll("li")].map(words).sort()).toEqual(["crashed", "review", "server"]);
+  expect([...controlled(fold("Idle terminals")!).querySelectorAll("li")].map(words).sort()).toEqual(["crashed", "review", "server"]);
   expect(panel.textContent).not.toContain("other");
 });
 

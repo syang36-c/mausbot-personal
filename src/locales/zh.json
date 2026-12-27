@@ -12897,7 +12897,7 @@
   "externalAgents.coordinator.empty": "说说你想做什么，我来安排。",
   "externalAgents.coordinator.noTasks": "还没有任务",
   "externalAgents.coordinator.installed": "已装好",
-  "externalAgents.coordinator.others": "其他终端",
+  "externalAgents.coordinator.others": "停着的终端",
   "externalAgents.coordinator.unlisted": "没写进清单",
   "externalAgents.coordinator.openTerminal": "打开“{name}”的终端",
   "externalAgents.coordinator.state.decide": "等你定",

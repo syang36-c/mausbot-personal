@@ -11398,7 +11398,7 @@
   "externalAgents.coordinator.empty": "說說你想做什麼，我來安排。",
   "externalAgents.coordinator.noTasks": "還沒有任務",
   "externalAgents.coordinator.installed": "已裝好",
-  "externalAgents.coordinator.others": "其他終端",
+  "externalAgents.coordinator.others": "停著的終端",
   "externalAgents.coordinator.unlisted": "沒寫進清單",
   "externalAgents.coordinator.openTerminal": "開啟「{name}」的終端",
   "externalAgents.coordinator.state.decide": "等你決定",
