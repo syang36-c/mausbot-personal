@@ -5,14 +5,13 @@ import androidx.compose.foundation.lazy.LazyListState
 import com.openmausbot.companion.core.APIError
 import com.openmausbot.companion.core.CompanionJson
 import com.openmausbot.companion.core.CoordinatorAnswer
-import com.openmausbot.companion.core.CoordinatorPlan
-import com.openmausbot.companion.core.CoordinatorTask
+import com.openmausbot.companion.core.CoordinatorOverview
+import com.openmausbot.companion.core.CoordinatorQuestion
 import com.openmausbot.companion.core.ExternalAgent
+import com.openmausbot.companion.core.OverviewRow
 import com.openmausbot.companion.core.Session
-import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.openQuestions
-import com.openmausbot.companion.core.parseCoordinatorPlan
 import com.openmausbot.companion.core.settleAnswers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
@@ -32,17 +31,17 @@ import kotlinx.serialization.SerializationException
 /** The answers of one coordinator, by question. */
 typealias Answers = Map<String, CoordinatorAnswer>
 
-/** The task lists the coordinators of a computer keep, and what the person answered and folded away on them, which outlives the app. */
+/** What the coordinators of a computer have in hand, as it reports it, and what the person answered and folded away on that, which outlives the app. */
 class CoordinatorDesk(
     private val scope: CoroutineScope,
     private val session: Session,
     private val snapshot: StateFlow<SpacesSnapshot>,
     private val storage: SharedPreferences?,
 ) {
-    private val _plans = MutableStateFlow(emptyMap<String, CoordinatorPlan>())
+    private val _overviews = MutableStateFlow(emptyMap<String, CoordinatorOverview>())
 
     /** By the coordinator's agent id. */
-    val plans: StateFlow<Map<String, CoordinatorPlan>> = _plans.asStateFlow()
+    val overviews: StateFlow<Map<String, CoordinatorOverview>> = _overviews.asStateFlow()
 
     private val _answers = MutableStateFlow(stored())
 
@@ -51,7 +50,7 @@ class CoordinatorDesk(
 
     private val _folded = MutableStateFlow(storedFolds())
 
-    /** The groups of a list that are folded to their heading, by [spaceKey] and then by the group's name. */
+    /** The groups of a list the person turned from how they first come, folding one or opening one that comes folded, by [spaceKey] and then by the group's name. */
     val folded: StateFlow<Map<String, Set<String>>> = _folded.asStateFlow()
 
     private val sending = Mutex()
@@ -67,17 +66,17 @@ class CoordinatorDesk(
     fun spaceKey(agent: ExternalAgent): String = "${session.connection.value?.id}|${agent.space}"
 
     /** The unanswered questions of each coordinator that has any, by agent id. */
-    fun waitingQuestions(agents: List<ExternalAgent>, plans: Map<String, CoordinatorPlan>, answers: Map<String, Answers>): Map<String, List<CoordinatorTask>> =
-        agents.filter(::isRunning).associate { it.id to plans[it.id]?.openQuestions(answers[spaceKey(it)].orEmpty()).orEmpty() }.filterValues { it.isNotEmpty() }
+    fun waitingQuestions(agents: List<ExternalAgent>, overviews: Map<String, CoordinatorOverview>, answers: Map<String, Answers>): Map<String, List<OverviewRow>> =
+        agents.filter(::isRunning).associate { it.id to overviews[it.id]?.openQuestions(answers[spaceKey(it)].orEmpty()).orEmpty() }.filterValues { it.isNotEmpty() }
 
-    fun forgetPlans() {
-        _plans.value = emptyMap()
+    fun forgetOverviews() {
+        _overviews.value = emptyMap()
     }
 
-    /** A coordinator writes its list itself, so it is read again whenever that terminal reports, and on a timer while it works. */
+    /** An overview is made of its coordinator's notes and of every terminal, so it is read again whenever one of them reports, and on a timer while a coordinator works. */
     suspend fun watch(): Unit = coroutineScope {
         launch {
-            snapshot.map { now -> now.agents.filter(::isRunning).map { listOf(it.id, it.space, it.attention, it.turn, it.updatedAt) } }
+            snapshot.map { now -> now.agents.map { listOf(it.id, it.coordinator, it.space, it.attention, it.turn, it.title, if (it.coordinator) it.updatedAt else "") } }
                 .distinctUntilChanged()
                 .conflate()
                 .collect {
@@ -95,24 +94,22 @@ class CoordinatorDesk(
     private fun isRunning(agent: ExternalAgent) = agent.coordinator && agent.attention != "finished"
 
     private suspend fun read(agent: ExternalAgent) {
-        val file = agent.space?.substringAfterLast('/')?.takeIf(String::isNotEmpty) ?: return
         val key = spaceKey(agent)
-        session.withExternalAgents { fsFile("~/.local/share/herdr-coordinator/$file.md", machine = Spaces.agentMachine(agent)) }.onSuccess { read ->
+        session.withExternalAgents { coordinatorOverview(agent.id) }.onSuccess { overview ->
             if (key != spaceKey(agent)) return
-            val plan = parseCoordinatorPlan(read.content)
-            _plans.update { it + (agent.id to plan) }
-            if (plan.tasks.isNotEmpty()) change(key) { settleAnswers(it, plan.tasks) }
+            _overviews.update { it + (agent.id to overview) }
+            if (!overview.unread) change(key) { settleAnswers(it, overview) }
         }
     }
 
-    fun draft(agent: ExternalAgent, question: CoordinatorTask, text: String) =
+    fun draft(agent: ExternalAgent, question: CoordinatorQuestion, text: String) =
         changeAnswer(spaceKey(agent), question) { it.copy(draft = text) }
 
     /** Answers a question in the conversation, as the person. It never carries `force`: a coordinator that waits on a prompt of its own would take the words as the answer to that. */
-    fun reply(agent: ExternalAgent, question: CoordinatorTask, answer: String, lang: UiLanguage) {
+    fun reply(agent: ExternalAgent, question: CoordinatorQuestion, answer: String, lang: UiLanguage) {
         val key = spaceKey(agent)
         val draft = _answers.value[key]?.get(question.name)?.draft.orEmpty()
-        changeAnswer(key, question) { it.copy(sent = answer, draft = "", failed = null) }
+        changeAnswer(key, question) { it.copy(sent = answer, draft = "", failed = null, listAt = _overviews.value[agent.id]?.writtenAt) }
         scope.launch {
             val failed = sending.withLock {
                 if (snapshot.value.agents.find { it.id == agent.id }?.attention == "blocked") {
@@ -130,9 +127,9 @@ class CoordinatorDesk(
         }
     }
 
-    fun fold(agent: ExternalAgent, group: String, folded: Boolean) {
+    fun fold(agent: ExternalAgent, group: String, turned: Boolean) {
         val key = spaceKey(agent)
-        _folded.update { all -> all[key].orEmpty().let { if (folded) it + group else it - group }.let { if (it.isEmpty()) all - key else all + (key to it) } }
+        _folded.update { all -> all[key].orEmpty().let { if (turned) it + group else it - group }.let { if (it.isEmpty()) all - key else all + (key to it) } }
         storage?.edit()?.putString(FOLDED, CompanionJson.encodeToString(_folded.value))?.apply()
     }
 
@@ -142,7 +139,7 @@ class CoordinatorDesk(
         emptyMap()
     }
 
-    private fun changeAnswer(key: String, question: CoordinatorTask, to: (CoordinatorAnswer) -> CoordinatorAnswer) =
+    private fun changeAnswer(key: String, question: CoordinatorQuestion, to: (CoordinatorAnswer) -> CoordinatorAnswer) =
         change(key) { it + (question.name to to(it[question.name]?.copy(task = question) ?: CoordinatorAnswer(question))) }
 
     private fun change(key: String, to: (Answers) -> Answers) {

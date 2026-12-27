@@ -1,188 +1,140 @@
 package com.openmausbot.companion.core
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** In the order the list shows them, first what needs the person. [UNCLEAR] is a line that names none of the states. */
-enum class CoordinatorTaskState { DECIDE, INSTALL, DOING, UNCLEAR, QUEUED, DONE }
-
-/** [options] are a question's choices. */
+/** `OverviewState` of `shared/coordinator-overview.ts`, in the order rows come. A word a newer computer adds reads as [UNCLEAR]. */
 @Serializable
-data class CoordinatorTask(
-    val name: String,
-    val state: CoordinatorTaskState,
-    val terminal: String? = null,
+enum class OverviewState {
+    @SerialName("decide") DECIDE,
+    @SerialName("doing") DOING,
+    @SerialName("install") INSTALL,
+    @SerialName("unclear") UNCLEAR,
+    @SerialName("queued") QUEUED,
+    @SerialName("answered") ANSWERED,
+    @SerialName("before") BEFORE,
+    @SerialName("done") DONE,
+    @SerialName("other") OTHER,
+}
+
+/** Why nobody is on a row. A word a newer computer adds reads as none. */
+@Serializable
+enum class OverviewTrouble {
+    @SerialName("error") ERROR,
+    @SerialName("lost") LOST,
+    @SerialName("shell") SHELL,
+    @SerialName("nobody") NOBODY,
+}
+
+/** `OverviewRow` of `shared/coordinator-overview.ts`. [name] is empty for a worker nobody named; [worker] is an [ExternalAgent.id]. */
+@Serializable
+data class OverviewRow(
+    val key: String,
+    val name: String = "",
+    val state: OverviewState = OverviewState.UNCLEAR,
+    val trouble: OverviewTrouble? = null,
+    val stopped: Boolean = false,
+    val asks: Boolean = false,
     val note: String? = null,
     val details: String? = null,
     val options: List<String> = emptyList(),
+    val worker: String? = null,
+    val helpers: Int = 0,
+    val progress: String? = null,
 )
 
-data class CoordinatorPlan(val goal: String = "", val tasks: List<CoordinatorTask> = emptyList())
-
-private val STATES = mapOf(
-    "等你定" to CoordinatorTaskState.DECIDE,
-    "待安装" to CoordinatorTaskState.INSTALL,
-    "正在做" to CoordinatorTaskState.DOING,
-    "排队" to CoordinatorTaskState.QUEUED,
-    "已完成" to CoordinatorTaskState.DONE,
-)
-private const val DECISIONS_HEADING = "决定"
-private const val PARTS = " · "
-private val ITEM_RE = Regex("""^[-*]\s+(.+)$""")
-private val TAGGED_RE = Regex("""^\[([^\]]+)]\s*(.+)$""")
-private val TERMINAL_RE = Regex("""^(?:[\w.-]+/)?t[0-9][0-9a-z]*$""")
-
-/** Reads the task list a coordinator keeps; the same reading as `src/lib/coordinator-plan.ts`. */
-fun parseCoordinatorPlan(markdown: String): CoordinatorPlan {
-    var goal = ""
-    val tasks = mutableListOf<CoordinatorTask>()
-    var deciding = false
-    var underTask = false
-    fun describe(line: String) {
-        tasks += tasks.removeAt(tasks.lastIndex).let { it.copy(details = listOfNotNull(it.details, line).joinToString("\n")) }
-    }
-    for (raw in markdown.lineSequence()) {
-        val line = raw.trim()
-        val indented = raw.firstOrNull()?.isWhitespace() == true
-        val item = ITEM_RE.find(line)?.groupValues?.get(1)
-        if (item != null) {
-            val tagged = TAGGED_RE.find(item)
-            val state = STATES[tagged?.groupValues?.get(1)?.trim()]
-            if (underTask && state == null && indented) {
-                val above = tasks.last()
-                if (above.state != CoordinatorTaskState.DECIDE) describe(item)
-                else if (item !in above.options) tasks[tasks.lastIndex] = above.copy(options = above.options + item)
-                continue
-            }
-            if (deciding && state == null) continue
-            val parts = (if (state != null) tagged!!.groupValues[2] else item).split(PARTS).map(String::trim).filter(String::isNotEmpty)
-            val rest = parts.drop(1)
-            tasks += CoordinatorTask(
-                name = parts.firstOrNull().orEmpty(),
-                state = state ?: CoordinatorTaskState.UNCLEAR,
-                terminal = rest.firstOrNull(TERMINAL_RE::matches),
-                note = rest.filterNot(TERMINAL_RE::matches).joinToString(PARTS).ifEmpty { null },
-            )
-            underTask = true
-        } else if (line.startsWith("# ")) {
-            if (goal.isEmpty()) goal = line.drop(2).trim()
-        } else if (line.startsWith("## ")) {
-            deciding = line.drop(3).trim() == DECISIONS_HEADING
-            underTask = false
-        } else if (underTask && line.isNotEmpty() && indented) {
-            describe(line)
-        }
-    }
-    return CoordinatorPlan(goal, tasks)
-}
-
-/** What the person answered, or is writing, to a question. [task] is the question as the list asked it then; [failed] says why it did not go. */
+/** `GET /api/external-agents/:id/overview`: what a space's coordinator has in hand, as the computer worked it out. */
 @Serializable
-data class CoordinatorAnswer(val task: CoordinatorTask, val draft: String = "", val sent: String? = null, val failed: String? = null)
-
-private fun CoordinatorTask.asksTheSameAs(other: CoordinatorTask) =
-    note == other.note && details == other.details && options == other.options
-
-/** Lets go of answers whose question left the list or was asked anew; words still being written stay. */
-fun settleAnswers(answers: Map<String, CoordinatorAnswer>, tasks: List<CoordinatorTask>): Map<String, CoordinatorAnswer> =
-    answers.filter { (name, answer) ->
-        val now = tasks.find { it.state == CoordinatorTaskState.DECIDE && it.name == name }
-        if (answer.sent == null) now != null || answer.draft.isNotEmpty() else now?.asksTheSameAs(answer.task) == true
-    }
-
-/** The questions on the list that still wait for the person. */
-fun CoordinatorPlan.openQuestions(answers: Map<String, CoordinatorAnswer>): List<CoordinatorTask> =
-    tasks.filter { it.state == CoordinatorTaskState.DECIDE && answers[it.name]?.sent == null }
-
-/** One thing that is not finished; no two have the same [key]. [live]: what [worker] is up to belongs to this row, not to another task it was given. */
-data class CoordinatorRow(
-    val key: String,
-    val name: String,
-    val state: CoordinatorTaskState,
-    val note: String? = null,
-    val details: String? = null,
-    val question: CoordinatorTask? = null,
-    val answer: CoordinatorAnswer? = null,
-    val worker: ExternalAgent? = null,
-    val live: Boolean = false,
+data class CoordinatorOverview(
+    val goal: String = "",
+    val rows: List<OverviewRow> = emptyList(),
+    val decisions: List<String> = emptyList(),
+    val writtenAt: String? = null,
+    val unread: Boolean = false,
 )
 
-/** The coordinator a terminal works for, over any workers between them. */
-private fun coordinatorOf(agent: ExternalAgent, agents: List<ExternalAgent>): ExternalAgent? {
-    if (agent.coordinator) return null
-    val seen = HashSet<String>()
-    var up: ExternalAgent? = agent
-    while (up?.parent != null && seen.add(up.id)) {
-        val parent = up.parent
-        up = agents.find { it.id == parent }
-        if (up != null && up.coordinator && up.program != "shell" && up.attention != "finished") return up
+/** A question as the coordinator asked it; [options] are its choices. */
+@Serializable
+data class CoordinatorQuestion(val name: String, val note: String? = null, val details: String? = null, val options: List<String> = emptyList())
+
+fun OverviewRow.question() = CoordinatorQuestion(name, note, details, options)
+
+/** What the person answered, or is writing, to a question. [sent] went a moment ago, while the overview's `writtenAt` was [listAt]; [failed] says why it did not go. */
+@Serializable
+data class CoordinatorAnswer(val task: CoordinatorQuestion, val draft: String = "", val sent: String? = null, val failed: String? = null, val listAt: String? = null)
+
+/** Lets go of what was sent once the computer has seen it or the coordinator wrote again; words still being written stay. */
+fun settleAnswers(answers: Map<String, CoordinatorAnswer>, overview: CoordinatorOverview): Map<String, CoordinatorAnswer> =
+    answers.filter { (name, answer) ->
+        val asked = overview.rows.any { it.asks && it.name == name }
+        if (answer.sent == null) asked || answer.draft.isNotEmpty() else asked && overview.writtenAt == answer.listAt
     }
-    return null
+
+/** The questions that still wait for the person. */
+fun CoordinatorOverview.openQuestions(answers: Map<String, CoordinatorAnswer>): List<OverviewRow> =
+    rows.filter { it.state == OverviewState.DECIDE && it.asks && answers[it.name]?.sent == null }
+
+/** One row as it is drawn: [task] under the name it shows, the answer being written on it, and the open terminal on it. */
+data class CoordinatorRow(val task: OverviewRow, val question: CoordinatorQuestion? = null, val answer: CoordinatorAnswer? = null, val worker: ExternalAgent? = null) {
+    val key: String get() = task.key
 }
 
-/** What a coordinator has open; a question leaves it as soon as it is answered. As `overviewRows` in `CoordinatorPage.tsx` has it: its list, then its busy terminals the list does not name. */
-fun coordinatorRows(
-    coordinator: ExternalAgent,
-    plan: CoordinatorPlan,
-    answers: Map<String, CoordinatorAnswer>,
-    agents: List<ExternalAgent>,
-    spaces: List<HerdrSpace>,
-    lang: UiLanguage,
-): List<CoordinatorRow> {
-    val home = Spaces.spaceFor(coordinator, spaces)?.id
-    val peers = agents.filter {
-        it.source == "herdr" && it.id != coordinator.id && it.attention != "finished" && home != null && Spaces.spaceFor(it, spaces)?.id == home
+/** What a coordinator has open, in the computer's order: a question leaves as soon as it is answered here, and words written to one it no longer asks stay. */
+fun coordinatorRows(overview: CoordinatorOverview, answers: Map<String, CoordinatorAnswer>, agents: List<ExternalAgent>, lang: UiLanguage): List<CoordinatorRow> {
+    val asked = overview.rows.filter { it.asks }.mapTo(HashSet()) { it.name }
+    val gone = answers.filter { (name, answer) -> answer.sent == null && name !in asked }.map { (name, answer) ->
+        val note = lang.pick(en = "The coordinator no longer asks this", zh = "总协调者已经不问这个了")
+        CoordinatorRow(OverviewRow("? $name", name, OverviewState.DECIDE, asks = true, note = note, details = answer.task.details), answer.task, answer)
     }
-    fun address(terminal: String?) = terminal?.substringAfterLast('/')
-    fun workerOf(task: CoordinatorTask) = task.terminal?.let { named -> peers.find { address(it.terminalId) == address(named) } }
-    val pending = plan.tasks.filter { it.state != CoordinatorTaskState.DONE }
-    val open = plan.openQuestions(answers)
-    fun speaker(worker: ExternalAgent): CoordinatorTask? {
-        val given = pending.filter { workerOf(it)?.id == worker.id }
-        return given.find { it.state == CoordinatorTaskState.DOING } ?: given.firstOrNull()
-    }
-    val rows = mutableListOf<CoordinatorRow>()
-    for ((name, answer) in answers) {
-        if (answer.sent != null || plan.tasks.any { it.state == CoordinatorTaskState.DECIDE && it.name == name }) continue
-        rows += CoordinatorRow(
-            key = "? $name", name = name, state = CoordinatorTaskState.DECIDE, details = answer.task.details, question = answer.task, answer = answer,
-            note = lang.pick(en = "This question is no longer on the list", zh = "清单里已经没有这个问题"),
+    return gone + overview.rows.mapNotNull { row ->
+        if (row.state == OverviewState.DONE || row.state == OverviewState.OTHER || (row.asks && answers[row.name]?.sent != null)) return@mapNotNull null
+        val worker = agents.find { it.id == row.worker }
+        CoordinatorRow(
+            task = if (row.name.isEmpty() && worker != null) row.copy(name = Spaces.title(worker, lang)) else row,
+            question = if (row.asks) row.question() else null,
+            answer = if (row.asks) answers[row.name] else null,
+            worker = worker,
         )
     }
-    val named = HashMap<String, Int>()
-    for (task in pending) {
-        val worker = workerOf(task)
-        val live = worker != null && speaker(worker) === task
-        val nth = named.merge(task.name, 1, Int::plus)!!
-        val asks = task.state == CoordinatorTaskState.DECIDE
-        if (asks && task !in open && !(live && worker?.attention == "blocked")) continue
-        rows += CoordinatorRow(
-            key = "$nth ${task.name}",
-            name = task.name,
-            state = if (live && worker?.attention == "blocked") CoordinatorTaskState.DECIDE else task.state,
-            note = task.note, details = task.details,
-            question = task.takeIf { it in open }, answer = if (task in open) answers[task.name] else null,
-            worker = worker, live = live,
-        )
-    }
-    for (worker in peers) {
-        if (speaker(worker) != null || coordinatorOf(worker, agents)?.id != coordinator.id) continue
-        val state = when (worker.attention) {
-            "blocked" -> CoordinatorTaskState.DECIDE
-            "working" -> CoordinatorTaskState.DOING
-            else -> continue
+}
+
+/** The one line under a row's name. It never carries a program's own status word. */
+fun coordinatorLine(row: OverviewRow, lang: UiLanguage): String? = when (row.state) {
+    OverviewState.DOING -> {
+        val word = when (row.trouble) {
+            OverviewTrouble.ERROR -> lang.pick(en = "Stopped on an error", zh = "出错停了")
+            OverviewTrouble.LOST -> lang.pick(en = "Nobody is on it: its worker quit or was closed", zh = "没人在做：工人已退出或被关掉")
+            OverviewTrouble.SHELL -> lang.pick(en = "Nobody is on it: no AI is running in its terminal", zh = "没人在做：终端里没有 AI 在跑")
+            OverviewTrouble.NOBODY -> lang.pick(en = "Nobody is on it yet", zh = "还没有人在做")
+            null -> if (row.stopped) lang.pick(en = "Stopped; waiting for the coordinator to look", zh = "停下了，等总协调者看") else row.progress
         }
-        rows += CoordinatorRow("@ ${worker.id}", Spaces.title(worker, lang), state, note = lang.pick(en = "Not on the list", zh = "没写进清单"), worker = worker, live = true)
+        val helpers = row.helpers.takeIf { it > 0 }?.let { lang.pick(en = if (it == 1) "1 more terminal" else "$it more terminals", zh = "另开了 $it 个终端") }
+        listOfNotNull(word, helpers).joinToString(" · ").ifEmpty { null }
     }
-    return rows.sortedBy { it.state }
+    OverviewState.DECIDE, OverviewState.ANSWERED -> if (row.asks) row.note else lang.pick(en = "Its worker is waiting for you", zh = "工人在等你处理")
+    OverviewState.INSTALL, OverviewState.UNCLEAR -> row.note
+    else -> null
 }
 
-/** The list in one line, such as "2 项等你定 · 1 项在做"; empty when nothing on it is worth a count. */
+/** What is open in one line, such as "2 项等你定 · 1 项在做"; empty when nothing of it is worth a count. */
 fun coordinatorCounts(rows: List<CoordinatorRow>, lang: UiLanguage): String {
-    fun count(state: CoordinatorTaskState) = rows.count { it.state == state }.takeIf { it > 0 }
+    fun count(which: (OverviewRow) -> Boolean) = rows.count { which(it.task) }.takeIf { it > 0 }
     return listOfNotNull(
-        count(CoordinatorTaskState.DECIDE)?.let { lang.pick(en = "$it needs you", zh = "$it 项等你定") },
-        count(CoordinatorTaskState.INSTALL)?.let { lang.pick(en = "$it to install", zh = "$it 项待安装") },
-        count(CoordinatorTaskState.DOING)?.let { lang.pick(en = "$it in progress", zh = "$it 项在做") },
-        count(CoordinatorTaskState.UNCLEAR)?.let { lang.pick(en = "$it without a state", zh = "$it 项没写状态") },
-    ).joinToString(PARTS)
+        count { it.state == OverviewState.DECIDE }?.let { lang.pick(en = "$it needs you", zh = "$it 项等你定") },
+        count { it.trouble != null }?.let { lang.pick(en = "$it with nobody on them", zh = "$it 项没人在做") },
+        count { it.state == OverviewState.DOING && it.trouble == null }?.let { lang.pick(en = "$it in progress", zh = "$it 项在做") },
+        count { it.state == OverviewState.INSTALL }?.let { lang.pick(en = "$it to install", zh = "$it 项待安装") },
+        count { it.state == OverviewState.UNCLEAR }?.let { lang.pick(en = "$it unclear", zh = "$it 项状态不明") },
+    ).joinToString(" · ")
+}
+
+/** The quiet line under the groups: how fresh the rows are, in the phone's own time. */
+fun coordinatorFootnote(overview: CoordinatorOverview, lang: UiLanguage, zone: ZoneId = ZoneId.systemDefault()): String? {
+    if (overview.unread) return lang.pick(en = "The coordinator's notes could not be read; only what is in progress is shown", zh = "读不到总协调者记的任务，这里只有正在做的")
+    val at = overview.writtenAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
+    val time = DateTimeFormatter.ofPattern("HH:mm").withZone(zone).format(at)
+    return lang.pick(en = "In progress is live; the rest is what the coordinator noted, last at $time", zh = "正在做是实时的；其余由总协调者记，上次更新 $time")
 }

@@ -5,10 +5,10 @@ import com.openmausbot.companion.core.Cards
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.CompanionState
-import com.openmausbot.companion.core.CoordinatorTask
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.InboxRow
 import com.openmausbot.companion.core.InboxView
+import com.openmausbot.companion.core.OverviewRow
 import com.openmausbot.companion.core.PendingCard
 import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.UiLanguage
@@ -32,8 +32,8 @@ internal data class HomeInbox(
     val runningChats: List<ChatUpdate> = emptyList(),
     /** Something to learn, then news. */
     val reading: List<PendingCard> = emptyList(),
-    /** What coordinators ask on their task lists, by agent id. */
-    val asked: Map<String, List<CoordinatorTask>> = emptyMap(),
+    /** What coordinators ask the person, by agent id. */
+    val asked: Map<String, List<OverviewRow>> = emptyMap(),
 ) {
     /** What the badge counts. */
     val waiting: Int get() = waitingAgents.size + questions.size + toDo.size
@@ -66,7 +66,7 @@ internal fun homeInbox(
     agents: List<ExternalAgent>,
     cards: List<PendingCard>,
     lang: UiLanguage,
-    askedByCoordinators: Map<String, List<CoordinatorTask>> = emptyMap(),
+    askedByCoordinators: Map<String, List<OverviewRow>> = emptyMap(),
 ): HomeInbox {
     val updates = state.updates(state.pendingApprovals, lang)
     val (toDo, reading) = cards.partition { it.kind == "act" }

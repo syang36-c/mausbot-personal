@@ -138,10 +138,10 @@ internal fun HomeShell(
     val inboxView by session.inbox.collectAsStateWithLifecycle()
     val cards by session.cards.collectAsStateWithLifecycle()
     val desk = environment.spacesRepository?.coordinators
-    val plans = desk?.plans?.collectAsStateWithLifecycle()?.value
+    val overviews = desk?.overviews?.collectAsStateWithLifecycle()?.value
     val answers = desk?.answers?.collectAsStateWithLifecycle()?.value
-    val asked = remember(desk, spacesSnapshot.agents, plans, answers) {
-        desk?.waitingQuestions(spacesSnapshot.agents, plans.orEmpty(), answers.orEmpty()).orEmpty()
+    val asked = remember(desk, spacesSnapshot.agents, overviews, answers) {
+        desk?.waitingQuestions(spacesSnapshot.agents, overviews.orEmpty(), answers.orEmpty()).orEmpty()
     }
     val inbox = remember(state, inboxView, spacesSnapshot.agents, cards, lang, asked) {
         homeInbox(state, inboxView, spacesSnapshot.agents, cards, lang, asked)

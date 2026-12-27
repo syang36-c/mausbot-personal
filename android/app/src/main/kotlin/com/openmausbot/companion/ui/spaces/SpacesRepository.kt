@@ -108,7 +108,7 @@ class SpacesRepository(
                     if (connectionId != snapshotOwner) {
                         snapshotOwner = connectionId
                         _snapshot.value = SpacesSnapshot()
-                        coordinators.forgetPlans()
+                        coordinators.forgetOverviews()
                     }
                     if (connectionId == null) {
                         details.clear()

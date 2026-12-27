@@ -470,6 +470,10 @@ class CompanionClient(
             ),
         )
 
+    /** 404 when the terminal is not a coordinator. */
+    suspend fun coordinatorOverview(agentId: String): CoordinatorOverview =
+        send(makeRequest("GET", "/api/external-agents/${segment(agentId)}/overview"))
+
     suspend fun externalCommands(agentId: String): List<ExternalAgentCommand> =
         send<ExternalAgentCommands>(makeRequest("GET", "/api/external-agents/${segment(agentId)}/commands")).commands
 

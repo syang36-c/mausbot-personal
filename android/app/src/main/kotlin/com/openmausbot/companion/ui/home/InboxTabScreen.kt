@@ -52,10 +52,10 @@ import com.openmausbot.companion.core.CardChoice
 import com.openmausbot.companion.core.Cards
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.CompanionState
-import com.openmausbot.companion.core.CoordinatorTask
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.InboxView
 import com.openmausbot.companion.core.NotificationTarget
+import com.openmausbot.companion.core.OverviewRow
 import com.openmausbot.companion.core.PendingCard
 import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.UiLanguage
@@ -345,7 +345,7 @@ private fun InboxRowFrame(
 }
 
 @Composable
-private fun AgentRow(agent: ExternalAgent, lang: UiLanguage, now: Long, asked: List<CoordinatorTask> = emptyList(), onClick: () -> Unit) {
+private fun AgentRow(agent: ExternalAgent, lang: UiLanguage, now: Long, asked: List<OverviewRow> = emptyList(), onClick: () -> Unit) {
     val status = if (asked.isEmpty()) visualStatus(agent) else BotVisualStatus.NEEDS_ATTENTION
     InboxRowFrame(
         status = status,

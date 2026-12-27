@@ -63,7 +63,7 @@ sealed interface Destination {
     /** One herdr session, addressed by its external agent id. */
     data class ExternalSession(val agentId: String) : Destination
 
-    /** The task list of the coordinator with this external agent id. */
+    /** What the coordinator with this external agent id has in hand. */
     data class CoordinatorPlan(val agentId: String) : Destination
 
     /**

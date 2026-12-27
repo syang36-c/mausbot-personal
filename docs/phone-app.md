@@ -51,6 +51,16 @@ Query parameters only the phone sends: `GET /api/bots?soul=0` drops each bot's `
 - 404 for anything but a live terminal (`canKeys`). A plain shell, or a program without a list, gives an empty `commands`.
 - The first answer takes about a second, 5 at most, longer while another terminal's program is being asked; the computer keeps it for five minutes. When the program does not answer only the `builtin` ones come, and it is asked again after half a minute; a program running on Windows itself, not in WSL, always gives only those.
 
+### What a coordinator has in hand
+
+`GET /api/external-agents/:id/overview`, for a terminal whose `coordinator` is true (404 otherwise), returns `{ goal, rows, decisions, writtenAt?, unread? }` (`CoordinatorOverview` in `shared/coordinator-overview.ts`). The computer works it out from the open terminals first and the coordinator's own notes second; the phone draws the rows in the order they come and does not read `~/.local/share/herdr-coordinator/<space>.md` itself. A paired phone reaches it through the companion, which lets it through beside `screen`, `image` and `commands`.
+
+- A row is `{ key, name, state, trouble?, stopped?, asks?, note?, details?, options?, worker?, helpers?, progress? }`. `state` is `decide`, `doing`, `install`, `unclear`, `queued`, `answered`, `before`, `done` or `other`; a client shows a `state` it does not know as `unclear` and drops a `trouble` it does not know.
+- `doing` rows come from terminals: `worker` is the agent id to open, `progress` the first sentence of what it last said, `helpers` how many terminals it started itself (they have no rows), `stopped` that its turn is over. `trouble` says nobody is on it: `error`, `lost` (its terminal is gone), `shell` (no AI runs there) or `nobody` (the notes say it is being done and no terminal is).
+- `asks` rows are questions with `options` to pick from. `decide` waits for the person; `answered` is one the person has spoken after in the coordinator's conversation since `writtenAt`, kept until the coordinator writes its notes again. `before` is a queued row from before a worker was started that no row names.
+- `writtenAt` (ISO) is when the notes were last written. A client that hides a question it has just answered keeps it hidden only while `writtenAt` is the one it answered under. `unread: true` means the notes could not be read and only terminals are in `rows`.
+- Read it again whenever a terminal of `/api/external-agents` changes.
+
 ### What waits for the person
 
 A terminal. Frame on `/api/events`: `{"kind":"terminal.waits","id":"<uuid>","agentId":"herdr:wsl:t3f5","title":"<terminal title>"}`, sent once when a terminal has waited 60 s without a break for an answer (`attention` is `blocked` in `/api/external-agents`). `agentId` is that list's `id`; `title` is the terminal's name, and the phone words the rest. A terminal that another one started (`parent` in the list, an agent id) sends none. A new wait of the same terminal has a new `id`, and the earlier one is withdrawn first. A restart of the computer's app does not send a wait again.

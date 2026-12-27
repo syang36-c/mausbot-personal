@@ -48,13 +48,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.openmausbot.companion.core.CoordinatorPlan
+import com.openmausbot.companion.core.CoordinatorOverview
 import com.openmausbot.companion.core.CoordinatorRow
-import com.openmausbot.companion.core.CoordinatorTaskState
 import com.openmausbot.companion.core.ExternalAgent
+import com.openmausbot.companion.core.OverviewState
 import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.coordinatorCounts
+import com.openmausbot.companion.core.coordinatorFootnote
+import com.openmausbot.companion.core.coordinatorLine
 import com.openmausbot.companion.core.coordinatorRows
 import com.openmausbot.companion.ui.AppColors
 import com.openmausbot.companion.ui.LocalCompanion
@@ -69,24 +71,22 @@ import kotlinx.coroutines.launch
 private const val RECOMMENDED = "（推荐）"
 
 @Composable
-private fun openRows(repository: SpacesRepository, agent: ExternalAgent, lang: UiLanguage): Pair<CoordinatorPlan, List<CoordinatorRow>> {
+private fun openRows(repository: SpacesRepository, agent: ExternalAgent, lang: UiLanguage): Pair<CoordinatorOverview, List<CoordinatorRow>> {
     val snapshot by repository.snapshot.collectAsStateWithLifecycle()
-    val plans by repository.coordinators.plans.collectAsStateWithLifecycle()
+    val overviews by repository.coordinators.overviews.collectAsStateWithLifecycle()
     val answers by repository.coordinators.answers.collectAsStateWithLifecycle()
-    val plan = plans[agent.id] ?: CoordinatorPlan()
+    val overview = overviews[agent.id] ?: CoordinatorOverview()
     val mine = answers[repository.coordinators.spaceKey(agent)].orEmpty()
-    return plan to remember(agent, plan, mine, snapshot.agents, snapshot.spaces, lang) {
-        coordinatorRows(agent, plan, mine, snapshot.agents, snapshot.spaces, lang)
-    }
+    return overview to remember(overview, mine, snapshot.agents, lang) { coordinatorRows(overview, mine, snapshot.agents, lang) }
 }
 
-/** What waits for the person and what is being done, in one line over a coordinator's conversation; nothing while it has nothing open. */
+/** What waits for the person and what is being done, in one line over a coordinator's conversation; nothing while it has nothing open and its notes were read. */
 @Composable
 internal fun CoordinatorStrip(agent: ExternalAgent, lang: UiLanguage, onOpen: () -> Unit) {
     val repository = LocalCompanion.current.spacesRepository ?: return
-    val rows = openRows(repository, agent, lang).second
-    if (rows.isEmpty()) return
-    val waits = rows.any { it.state == CoordinatorTaskState.DECIDE }
+    val (overview, rows) = openRows(repository, agent, lang)
+    if (rows.isEmpty() && !overview.unread) return
+    val waits = rows.any { it.task.state == OverviewState.DECIDE }
     Surface(
         color = if (waits) AppColors.status.warningContainer else MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = if (waits) AppColors.status.onWarningContainer else MaterialTheme.colorScheme.onSurface,
@@ -104,7 +104,7 @@ internal fun CoordinatorStrip(agent: ExternalAgent, lang: UiLanguage, onOpen: ()
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                coordinatorCounts(rows, lang).ifEmpty { lang.pick(en = "Task list", zh = "任务清单") },
+                coordinatorCounts(rows, lang).ifEmpty { if (overview.unread) lang.pick(en = "The coordinator's notes could not be read", zh = "读不到总协调者记的任务") else lang.pick(en = "Tasks", zh = "任务") },
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -124,17 +124,19 @@ internal fun CoordinatorPlanScreen(agentId: String, onBack: () -> Unit, onOpenSe
     val snapshot by repository.snapshot.collectAsStateWithLifecycle()
     val agent = snapshot.agents.find { it.id == agentId }
     Column(Modifier.fillMaxSize().imePadding()) {
-        val list = lang.pick(en = "Task list", zh = "任务清单")
-        ScreenHeader(title = agent?.let { "${Spaces.title(it, lang)} · $list" } ?: list, onBack = onBack, showBackButton = showBackButton)
+        val tasks = lang.pick(en = "Tasks", zh = "任务")
+        ScreenHeader(title = agent?.let { "${Spaces.title(it, lang)} · $tasks" } ?: tasks, onBack = onBack, showBackButton = showBackButton)
         if (agent == null) return@Column
-        val (plan, rows) = openRows(repository, agent, lang)
+        val (overview, rows) = openRows(repository, agent, lang)
         val place = repository.coordinators.placeIn(agentId)
-        val sections = rows.groupBy { it.state }
+        val sections = rows.groupBy { it.task.state }
         val scope = rememberCoroutineScope()
         val folds by repository.coordinators.folded.collectAsStateWithLifecycle()
-        val folded = folds[repository.coordinators.spaceKey(agent)].orEmpty()
-        val order = listOfNotNull("goal".takeIf { plan.goal.isNotEmpty() }) +
-            sections.flatMap { (state, group) -> listOf(state.name) + if (state.name in folded) emptyList() else group.map { it.key } }
+        val turned = folds[repository.coordinators.spaceKey(agent)].orEmpty()
+        // An answer that did not go is the person's to see, whatever group its question is in now.
+        val folded = sections.filter { (state, group) -> (state in FOLDED_AT_FIRST) != (state.name in turned) && group.none { it.answer?.failed != null } }.keys
+        val order = listOfNotNull("goal".takeIf { overview.goal.isNotEmpty() }) +
+            sections.flatMap { (state, group) -> listOf(state.name) + if (state in folded) emptyList() else group.map { it.key } }
         // The list keeps the item on screen in place, which would put what comes in above it out of sight.
         DisposableEffect(order) {
             if (!place.canScrollBackward) place.requestScrollToItem(0)
@@ -152,28 +154,28 @@ internal fun CoordinatorPlanScreen(agentId: String, onBack: () -> Unit, onOpenSe
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (plan.goal.isNotEmpty()) {
-                item(key = "goal") { Text(plan.goal, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }) }
+            if (overview.goal.isNotEmpty()) {
+                item(key = "goal") { Text(overview.goal, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }) }
             }
-            if (rows.isEmpty()) {
+            if (rows.isEmpty() && !overview.unread) {
                 item(key = "nothing") {
                     Text(lang.pick(en = "Nothing is open", zh = "没有还没做完的事"), style = MaterialTheme.typography.bodyLarge, color = secondaryTint)
                 }
             }
             for ((state, group) in sections) {
                 item(key = state.name) {
-                    GroupHeading(state, group.size, state.name in folded, lang) {
-                        val unfolds = state.name in folded
-                        repository.coordinators.fold(agent, state.name, !unfolds)
+                    GroupHeading(state, group.size, state in folded, lang) {
+                        val unfolds = state in folded
+                        repository.coordinators.fold(agent, state.name, state.name !in turned)
                         // What it held would come in under the edge of the screen.
                         if (unfolds) scope.launch {
                             withFrameNanos {}
-                            val first = place.layoutInfo.visibleItemsInfo.find { it.key == group.first().key }
-                            if (first == null || first.offset + first.size > place.layoutInfo.viewportEndOffset) place.animateScrollToItem(order.indexOf(state.name))
+                            val last = place.layoutInfo.visibleItemsInfo.find { it.key == group.last().key }
+                            if (last == null || last.offset + last.size > place.layoutInfo.viewportEndOffset) place.animateScrollToItem(order.indexOf(state.name))
                         }
                     }
                 }
-                if (state.name !in folded) items(group, key = { it.key }) { row ->
+                if (state !in folded) items(group, key = { it.key }) { row ->
                     TaskCard(
                         row = row,
                         lang = lang,
@@ -183,15 +185,21 @@ internal fun CoordinatorPlanScreen(agentId: String, onBack: () -> Unit, onOpenSe
                     )
                 }
             }
+            coordinatorFootnote(overview, lang)?.let { footnote ->
+                item(key = "footnote") { Text(footnote, style = MaterialTheme.typography.bodySmall, color = secondaryTint, modifier = Modifier.padding(top = 12.dp)) }
+            }
         }
     }
 }
 
+/** What the person has answered in the conversation and a queue from before a later worker come folded, so that they do not ask for the person again. */
+private val FOLDED_AT_FIRST = setOf(OverviewState.ANSWERED, OverviewState.BEFORE)
+
 /** A group's name and count; all of it folds the group to this line, unless the group is what needs the person. */
 @Composable
-private fun GroupHeading(state: CoordinatorTaskState, count: Int, folded: Boolean, lang: UiLanguage, onFold: () -> Unit) {
+private fun GroupHeading(state: OverviewState, count: Int, folded: Boolean, lang: UiLanguage, onFold: () -> Unit) {
     val title = "${stateWord(state, lang)} $count"
-    if (state == CoordinatorTaskState.DECIDE) {
+    if (state == OverviewState.DECIDE) {
         Text(title, style = MaterialTheme.typography.titleSmall, color = AppColors.status.warning, modifier = Modifier.padding(top = 12.dp).semantics { heading() })
         return
     }
@@ -218,24 +226,16 @@ private fun GroupHeading(state: CoordinatorTaskState, count: Int, folded: Boolea
     }
 }
 
-private fun stateWord(state: CoordinatorTaskState, lang: UiLanguage): String = when (state) {
-    CoordinatorTaskState.DECIDE -> lang.pick(en = "Needs you", zh = "等你定")
-    CoordinatorTaskState.INSTALL -> lang.pick(en = "To install", zh = "待安装")
-    CoordinatorTaskState.DOING -> lang.pick(en = "Working", zh = "正在做")
-    CoordinatorTaskState.UNCLEAR -> lang.pick(en = "No state", zh = "没写状态")
-    CoordinatorTaskState.QUEUED -> lang.pick(en = "Queued", zh = "排队")
-    CoordinatorTaskState.DONE -> lang.pick(en = "Done", zh = "已完成")
-}
-
-/** Where its worker's state is not the task's own. */
-private fun workerWord(row: CoordinatorRow, lang: UiLanguage): String? {
-    val worker = row.worker?.takeIf { row.live } ?: return null
-    val stopped = worker.attention == "done" || worker.attention == "error" || (worker.attention == "idle" && (worker.turn ?: 0) > 0)
-    return when {
-        worker.attention == "blocked" -> lang.pick(en = "A worker is waiting for you", zh = "工人在等你处理")
-        row.state == CoordinatorTaskState.DOING && stopped -> lang.pick(en = "Stopped", zh = "停下了")
-        else -> null
-    }
+private fun stateWord(state: OverviewState, lang: UiLanguage): String = when (state) {
+    OverviewState.DECIDE -> lang.pick(en = "Needs you", zh = "等你定")
+    OverviewState.DOING -> lang.pick(en = "In progress", zh = "正在做")
+    OverviewState.INSTALL -> lang.pick(en = "To install", zh = "待安装")
+    OverviewState.UNCLEAR -> lang.pick(en = "Unclear", zh = "状态不明")
+    OverviewState.QUEUED -> lang.pick(en = "Queued", zh = "排队")
+    OverviewState.ANSWERED -> lang.pick(en = "Answered, to be confirmed", zh = "已回话，待确认")
+    OverviewState.BEFORE -> lang.pick(en = "Queued, maybe already under way", zh = "排队，可能已在做")
+    OverviewState.DONE -> lang.pick(en = "Done", zh = "已完成")
+    OverviewState.OTHER -> lang.pick(en = "Other", zh = "其他")
 }
 
 @Composable
@@ -255,10 +255,12 @@ private fun TaskCard(row: CoordinatorRow, lang: UiLanguage, onOpen: (() -> Unit)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(row.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                val note = listOfNotNull(workerWord(row, lang), row.note).joinToString(" · ")
-                if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
-                row.details?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp)) }
+                Text(row.task.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                coordinatorLine(row.task, lang)?.let {
+                    val oneLine = row.task.state == OverviewState.DOING
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = secondaryTint, maxLines = if (oneLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                }
+                row.task.details?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp)) }
                 row.worker?.let { worker ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -267,7 +269,7 @@ private fun TaskCard(row: CoordinatorRow, lang: UiLanguage, onOpen: (() -> Unit)
                     ) {
                         ProviderBadge(worker.program, size = 20.dp)
                         Text(
-                            Spaces.title(worker, lang).takeIf { it != row.name }.orEmpty(),
+                            Spaces.title(worker, lang).takeIf { it != row.task.name }.orEmpty(),
                             style = MaterialTheme.typography.labelLarge,
                             color = secondaryTint,
                             maxLines = 1,

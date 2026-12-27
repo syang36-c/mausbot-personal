@@ -1,95 +1,152 @@
 package com.openmausbot.companion.core
 
-import com.openmausbot.companion.core.CoordinatorTaskState.DECIDE
-import com.openmausbot.companion.core.CoordinatorTaskState.DOING
-import com.openmausbot.companion.core.CoordinatorTaskState.DONE
-import com.openmausbot.companion.core.CoordinatorTaskState.INSTALL
-import com.openmausbot.companion.core.CoordinatorTaskState.QUEUED
-import com.openmausbot.companion.core.CoordinatorTaskState.UNCLEAR
+import com.openmausbot.companion.core.OverviewState.ANSWERED
+import com.openmausbot.companion.core.OverviewState.BEFORE
+import com.openmausbot.companion.core.OverviewState.DECIDE
+import com.openmausbot.companion.core.OverviewState.DOING
+import com.openmausbot.companion.core.OverviewState.DONE
+import com.openmausbot.companion.core.OverviewState.INSTALL
+import com.openmausbot.companion.core.OverviewState.OTHER
+import com.openmausbot.companion.core.OverviewState.QUEUED
+import com.openmausbot.companion.core.OverviewState.UNCLEAR
+import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
-/** The first four read the same lists as `src/lib/coordinator-plan.test.ts`. */
 class CoordinatorPlanTest {
+    private fun asks(name: String, state: OverviewState = DECIDE, options: List<String> = emptyList()) =
+        OverviewRow("list:$name", name, state, asks = true, options = options)
+
+    private fun worker(id: String, title: String) = ExternalAgent(id, source = "herdr", machine = "wsl", program = "claude", title = title)
+
     @Test
-    fun readsTheGoalAndEachTasksStateWordsAndTerminal() {
-        val list = listOf(
-            "# 把镜像搬到新空间", "- [等你定] 重启装新版 · 现在重启还是今晚？", "- [待安装] 工人消息收成一行 · 桌面 · t3ab", "- [正在做] 迁移镜像 · 正在拷贝 · 剩 2 TB · wsl/t3cd",
-            "- [排队] 更新连接器 · 等迁移做完", "- [已完成] 清点空间 · 结论已给你", "", "## 决定", "- 旧镜像先留着", "- [待安装] 写错地方的任务",
-        ).joinToString("\r\n")
+    fun readsAnOverviewAsTheComputerSendsIt() {
+        val json = """
+            {"goal":"搬镜像","decisions":["旧镜像先留着"],"writtenAt":"2026-12-27T08:05:00.000Z","later":1,"rows":[
+              {"key":"list:重启？","name":"重启？","state":"decide","asks":true,"note":"现在还是今晚","details":"要断一分钟","options":["现在","今晚"]},
+              {"key":"lost:拷贝","name":"拷贝","state":"doing","trouble":"lost"},
+              {"key":"worker:w1","name":"","state":"doing","stopped":true,"worker":"w1","helpers":2,"progress":"拷完了。"},
+              {"key":"list:新","name":"新","state":"paused","trouble":"asleep","later":true}
+            ]}
+        """.trimIndent()
         assertEquals(
-            CoordinatorPlan(
-                "把镜像搬到新空间",
-                listOf(
-                    CoordinatorTask("重启装新版", DECIDE, note = "现在重启还是今晚？"),
-                    CoordinatorTask("工人消息收成一行", INSTALL, terminal = "t3ab", note = "桌面"),
-                    CoordinatorTask("迁移镜像", DOING, terminal = "wsl/t3cd", note = "正在拷贝 · 剩 2 TB"),
-                    CoordinatorTask("更新连接器", QUEUED, note = "等迁移做完"),
-                    CoordinatorTask("清点空间", DONE, note = "结论已给你"),
-                    CoordinatorTask("写错地方的任务", INSTALL),
+            CoordinatorOverview(
+                goal = "搬镜像",
+                rows = listOf(
+                    OverviewRow("list:重启？", "重启？", DECIDE, asks = true, note = "现在还是今晚", details = "要断一分钟", options = listOf("现在", "今晚")),
+                    OverviewRow("lost:拷贝", "拷贝", DOING, trouble = OverviewTrouble.LOST),
+                    OverviewRow("worker:w1", "", DOING, stopped = true, worker = "w1", helpers = 2, progress = "拷完了。"),
+                    OverviewRow("list:新", "新", UNCLEAR),
                 ),
+                decisions = listOf("旧镜像先留着"),
+                writtenAt = "2026-12-27T08:05:00.000Z",
             ),
-            parseCoordinatorPlan(list),
+            CompanionJson.decodeFromString<CoordinatorOverview>(json),
         )
+        assertEquals(CoordinatorOverview(unread = true), CompanionJson.decodeFromString<CoordinatorOverview>("""{"goal":"","rows":[],"decisions":[],"unread":true}"""))
     }
 
     @Test
-    fun neverTakesATaskWithoutOneOfTheStatesForInstalled() {
-        assertEquals(
-            listOf(
-                CoordinatorTask("没写状态", UNCLEAR, terminal = "t3ab"), CoordinatorTask("[x] 旧写法", UNCLEAR, note = "已安装"), CoordinatorTask("[ ] 旧写法", UNCLEAR),
-                CoordinatorTask("[快好了] 自创状态", UNCLEAR), CoordinatorTask("[已装好] 旧状态", UNCLEAR),
+    fun anAnswerJustSentHidesItsQuestionUntilTheComputerHasSeenIt() {
+        val which = asks("Which?", options = listOf("A", "B"))
+        val name = asks("Name?")
+        val later = asks("Later?", ANSWERED)
+        val overview = CoordinatorOverview(rows = listOf(which, name, later), writtenAt = "t1")
+        val answers = mapOf(
+            "Which?" to CoordinatorAnswer(which.question(), sent = "A", listAt = "t1"),
+            "Name?" to CoordinatorAnswer(name.question(), draft = "Atl"),
+            "Later?" to CoordinatorAnswer(later.question(), sent = "ok", listAt = "t1"),
+            "Gone?" to CoordinatorAnswer(CoordinatorQuestion("Gone?", note = "as asked", details = "why", options = listOf("X")), draft = "hm"),
+        )
+        val rows = coordinatorRows(overview, answers, emptyList(), UiLanguage.ZH)
+        assertEquals(listOf("Gone?" to DECIDE, "Name?" to DECIDE), rows.map { it.task.name to it.task.state })
+        assertEquals(listOf("总协调者已经不问这个了" to "why", null to null), rows.map { it.task.note to it.task.details })
+        assertEquals(listOf(answers.getValue("Gone?").task, name.question()), rows.map { it.question })
+        assertEquals(listOf("hm", "Atl"), rows.map { it.answer?.draft })
+        assertEquals("The coordinator no longer asks this", coordinatorRows(overview, answers, emptyList(), UiLanguage.EN).first().task.note)
+        assertEquals(listOf(name), overview.openQuestions(answers))
+        assertEquals(listOf(which, name), overview.openQuestions(emptyMap()), "a question the person spoke after no longer waits")
+
+        assertEquals(answers, settleAnswers(answers, overview))
+        assertEquals(setOf("Name?", "Gone?"), settleAnswers(answers, overview.copy(writtenAt = "t2")).keys, "what was sent is let go once the coordinator wrote again")
+        assertEquals(setOf("Which?", "Name?", "Gone?"), settleAnswers(answers, overview.copy(rows = listOf(which))).keys, "words still being written stay")
+        assertEquals(emptyMap(), settleAnswers(mapOf("Name?" to CoordinatorAnswer(name.question())), overview.copy(rows = listOf(which))))
+        assertEquals(setOf("Name?"), settleAnswers(mapOf("Name?" to CoordinatorAnswer(name.question())), overview).keys)
+    }
+
+    @Test
+    fun rowsCarryTheOpenTerminalOnThemAndLeaveOutWhatIsFinished() {
+        val overview = CoordinatorOverview(
+            rows = listOf(
+                OverviewRow("worker:w2", "", DECIDE, worker = "w2"),
+                OverviewRow("lost:一", "一", DOING, trouble = OverviewTrouble.LOST),
+                OverviewRow("list:二", "二", DOING, trouble = OverviewTrouble.NOBODY),
+                OverviewRow("worker:w1", "三", DOING, worker = "w1"),
+                OverviewRow("worker:w9", "四", DOING, worker = "w9"),
+                OverviewRow("list:五", "五", INSTALL),
+                OverviewRow("list:六", "六", UNCLEAR),
+                OverviewRow("list:七", "七", QUEUED),
+                asks("八？", ANSWERED),
+                OverviewRow("list:九", "九", BEFORE),
+                OverviewRow("list:十", "十", DONE),
+                OverviewRow("worker:w3", "", OTHER, worker = "w3"),
             ),
-            parseCoordinatorPlan("- 没写状态 · t3ab\n- [x] 旧写法 · 已安装\n- [ ] 旧写法\n- [快好了] 自创状态\n- [已装好] 旧状态").tasks,
         )
-    }
-
-    @Test
-    fun findsNothingInAnEmptyOrForeignFile() {
-        assertEquals(CoordinatorPlan(), parseCoordinatorPlan("just text\n"))
-        assertEquals(CoordinatorPlan(), parseCoordinatorPlan(""))
-    }
-
-    @Test
-    fun readsWhatAQuestionSaysBelowItsLineAndItsChoices() {
-        val list = listOf(
-            "- [等你定] 三处要不要改？ · 推荐都改", "  评审提了三处：按钮太小、", "  颜色太浅、缺一张图。", "", "  - 都改（推荐）", "  - 只改按钮", "  - 只改按钮",
-            "- [正在做] 迁移镜像 · t3cd", "  - 已拷 2 TB", "  - [排队] 更新连接器", "\t等迁移做完", "## 决定", "- 旧镜像先留着", "  没有别的理由",
-        ).joinToString("\n")
+        val rows = coordinatorRows(overview, emptyMap(), listOf(worker("w1", "job 1"), worker("w2", "job 2"), worker("w3", "job 3")), UiLanguage.ZH)
         assertEquals(
-            listOf(
-                CoordinatorTask("三处要不要改？", DECIDE, note = "推荐都改", details = "评审提了三处：按钮太小、\n颜色太浅、缺一张图。", options = listOf("都改（推荐）", "只改按钮")),
-                CoordinatorTask("迁移镜像", DOING, terminal = "t3cd", details = "已拷 2 TB"),
-                CoordinatorTask("更新连接器", QUEUED, details = "等迁移做完"),
-            ),
-            parseCoordinatorPlan(list).tasks,
+            listOf("job 2" to "w2", "一" to null, "二" to null, "三" to "w1", "四" to null, "五" to null, "六" to null, "七" to null, "八？" to null, "九" to null),
+            rows.map { it.task.name to it.worker?.id },
         )
+        assertEquals(overview.rows.dropLast(2).map { it.key }, rows.map { it.key })
+        assertEquals("1 项等你定 · 2 项没人在做 · 2 项在做 · 1 项待安装 · 1 项状态不明", coordinatorCounts(rows, UiLanguage.ZH))
+        assertEquals("1 needs you · 2 with nobody on them · 2 in progress · 1 to install · 1 unclear", coordinatorCounts(rows, UiLanguage.EN))
+        assertEquals("", coordinatorCounts(rows.filter { it.task.state in setOf(QUEUED, ANSWERED, BEFORE) }, UiLanguage.ZH))
     }
 
     @Test
-    fun anAnswerStaysUntilItsQuestionLeavesTheListOrIsAskedAnew() {
-        val which = CoordinatorTask("Which?", DECIDE, options = listOf("A", "B"))
-        val name = CoordinatorTask("Name?", DECIDE)
-        val answers = mapOf("Which?" to CoordinatorAnswer(which, sent = "A"), "Name?" to CoordinatorAnswer(name, draft = "Atl"))
-        assertEquals(answers, settleAnswers(answers, listOf(which)))
-        assertEquals(setOf("Name?"), settleAnswers(answers, listOf(which.copy(options = listOf("B", "C")), name)).keys)
-        assertEquals(emptyMap(), settleAnswers(mapOf("Name?" to CoordinatorAnswer(name)), listOf(which)))
-        assertEquals(listOf(name), CoordinatorPlan(tasks = listOf(which, name)).openQuestions(answers))
-    }
-
-    @Test
-    fun rowsNameTheirWorkerAndPutWhatNeedsThePersonFirst() {
-        fun terminal(name: String, attention: String, parent: String? = "lead") =
-            ExternalAgent("w-$name", source = "herdr", machine = "wsl", program = "claude", title = "job $name", attention = attention, terminalId = "wsl/$name", space = "wsl/a", parent = parent)
-        val lead = terminal("t0", "idle", parent = null).copy(id = "lead", coordinator = true)
-        val agents = listOf(lead, terminal("t1", "working"), terminal("t2", "blocked"), terminal("t3", "working"), terminal("t4", "blocked"), terminal("t5", "idle"), terminal("t6", "working", parent = null))
-        val plan = parseCoordinatorPlan("- [正在做] 一 · t1\n- [正在做] 二 · t2\n- [待安装] 三 · t1\n- [等你定] 四？\n- [等你定] 五？\n- [已完成] 六")
-        val rows = coordinatorRows(lead, plan, mapOf("五？" to CoordinatorAnswer(plan.tasks[4], sent = "好")), agents, listOf(HerdrSpace(id = "wsl/a", machine = "wsl", name = "a")), UiLanguage.ZH)
+    fun aRowSaysInOneLineWhatStandsInItsWay() {
+        fun line(row: OverviewRow, lang: UiLanguage = UiLanguage.ZH) = coordinatorLine(row, lang)
+        val doing = OverviewRow("k", "n", DOING, progress = "正在拷第二块盘。")
+        assertEquals("正在拷第二块盘。", line(doing))
+        assertEquals("停下了，等总协调者看", line(doing.copy(stopped = true)))
+        assertEquals("出错停了", line(doing.copy(trouble = OverviewTrouble.ERROR, stopped = true)))
+        assertEquals("没人在做：工人已退出或被关掉", line(doing.copy(trouble = OverviewTrouble.LOST)))
+        assertEquals("没人在做：终端里没有 AI 在跑", line(doing.copy(trouble = OverviewTrouble.SHELL)))
+        assertEquals("还没有人在做", line(doing.copy(trouble = OverviewTrouble.NOBODY)))
+        assertEquals("正在拷第二块盘。 · 另开了 2 个终端", line(doing.copy(helpers = 2)))
+        assertEquals("另开了 1 个终端", line(doing.copy(progress = null, helpers = 1)))
+        assertNull(line(doing.copy(progress = null)))
         assertEquals(
-            listOf("二" to "w-t2", "四？" to null, "job t4" to "w-t4", "三" to "w-t1", "一" to "w-t1", "job t3" to "w-t3"),
-            rows.map { it.name to it.worker?.id },
+            listOf("Stopped on an error", "Nobody is on it: its worker quit or was closed", "Nobody is on it: no AI is running in its terminal", "Nobody is on it yet"),
+            OverviewTrouble.entries.map { line(doing.copy(trouble = it), UiLanguage.EN) },
         )
-        assertEquals("3 项等你定 · 1 项待安装 · 2 项在做", coordinatorCounts(rows, UiLanguage.ZH))
-        assertEquals(listOf(true, false), rows.filter { it.worker?.id == "w-t1" }.sortedBy { it.name }.map { it.live })
+        assertEquals("Stopped; waiting for the coordinator to look · 3 more terminals", line(doing.copy(stopped = true, helpers = 3), UiLanguage.EN))
+
+        assertEquals("工人在等你处理", line(OverviewRow("k", "n", DECIDE, worker = "w", progress = "要不要删？")))
+        assertEquals("Its worker is waiting for you", line(OverviewRow("k", "n", DECIDE, worker = "w"), UiLanguage.EN))
+        assertEquals("今晚还是现在", line(asks("n").copy(note = "今晚还是现在")))
+        assertEquals("桌面", line(OverviewRow("k", "n", INSTALL, note = "桌面")))
+        assertEquals("写得看不懂", line(OverviewRow("k", "n", UNCLEAR, note = "写得看不懂")))
+        assertNull(line(OverviewRow("k", "n", QUEUED, note = "等上面")))
+        assertNull(line(OverviewRow("k", "n", BEFORE, note = "等上面")))
+    }
+
+    @Test
+    fun theLineUnderTheGroupsSaysWhenTheCoordinatorLastNoted() {
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val overview = CoordinatorOverview(writtenAt = "2026-12-27T08:05:00.000Z")
+        assertEquals("正在做是实时的；其余由总协调者记，上次更新 16:05", coordinatorFootnote(overview, UiLanguage.ZH, shanghai))
+        assertEquals("In progress is live; the rest is what the coordinator noted, last at 08:05", coordinatorFootnote(overview, UiLanguage.EN, ZoneId.of("UTC")))
+        assertEquals("读不到总协调者记的任务，这里只有正在做的", coordinatorFootnote(overview.copy(unread = true), UiLanguage.ZH, shanghai))
+        assertEquals("The coordinator's notes could not be read; only what is in progress is shown", coordinatorFootnote(CoordinatorOverview(unread = true), UiLanguage.EN, shanghai))
+        assertNull(coordinatorFootnote(CoordinatorOverview(), UiLanguage.ZH, shanghai))
+    }
+
+    @Test
+    fun answersKeptByAnOlderAppAreLetGoWithoutAFuss() {
+        val old = """{"task":{"name":"Which?","state":"DECIDE","terminal":"t3","options":["A"]},"sent":"A"}"""
+        assertEquals(CoordinatorAnswer(CoordinatorQuestion("Which?", options = listOf("A")), sent = "A"), CompanionJson.decodeFromString<CoordinatorAnswer>(old))
+        assertEquals(emptyMap(), settleAnswers(mapOf("Which?" to CompanionJson.decodeFromString<CoordinatorAnswer>(old)), CoordinatorOverview(rows = listOf(asks("Which?")), writtenAt = "t1")))
     }
 }
