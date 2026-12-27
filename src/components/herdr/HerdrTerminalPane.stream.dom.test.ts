@@ -517,3 +517,10 @@ it("says over the terminal why its conversation did not come back, until the she
   FakeSocket.all[0]!.drop();
   expect(notice()).toContain("Reconnecting");
 });
+
+it("gives the buttons in its bar room for a finger", async () => {
+  await act(async () => render({ onClosePane: vi.fn(), onMinimize: vi.fn() }));
+  const buttons = [...document.querySelectorAll("[data-herdr-pane] button")];
+  expect(buttons.length).toBeGreaterThan(2);
+  expect(buttons.filter((button) => !button.closest(".touch-room"))).toEqual([]);
+});

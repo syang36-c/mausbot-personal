@@ -52,7 +52,7 @@ export const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, space
         title={[info.title, minimized && t("externalAgents.herdr.minimized"), info.subtitle].filter(Boolean).join(" — ")}
         className={cn(
           "flex min-h-8 w-full scroll-mt-12 items-center gap-2 rounded-lg py-1 pe-2.5 text-start transition-colors", led ? "ps-[62px]" : "ps-10",
-          canClose && "touch:pe-8",
+          canClose && "touch:pe-11",
           SIMPLE_ROW_FOCUS,
           active ? rowSelectedSurface : shown ? "bg-ink/[0.04] hover:bg-raised" : "hover:bg-raised",
         )}

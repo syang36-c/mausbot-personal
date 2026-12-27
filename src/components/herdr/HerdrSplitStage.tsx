@@ -318,7 +318,7 @@ function LeafPaneView({
       <div className={cn("hidden shrink-0 items-center gap-0.5", lead ? "@[528px]:flex touch:@max-[688px]:hidden" : "@[360px]:flex touch:@max-[480px]:hidden")}>
         {actions.map(({ label, icon: Icon, run, danger, pressed }) => run && (
           <button key={label} type="button" onClick={run} title={label} aria-label={label} aria-pressed={pressed}
-            className={cn("flex size-6 items-center justify-center rounded text-ink-tertiary transition-colors",
+            className={cn("flex size-6 touch:size-11! items-center justify-center rounded text-ink-tertiary transition-colors",
               danger ? "ms-3 hover:bg-danger/10 hover:text-danger" : "hover:bg-raised hover:text-ink")}>
             <Icon size={13} aria-hidden="true" />
           </button>
@@ -327,7 +327,7 @@ function LeafPaneView({
       {(lead ? [["@[448px]:hidden", lead], ["hidden @[448px]:block @[528px]:hidden touch:@min-[448px]:@max-[688px]:block", []]] as const
         : [["@[360px]:hidden touch:@max-[480px]:block", []]] as const).map(([shown, more]) => <div key={shown} className={cn("shrink-0", shown)}>
         <SidebarPopoverMenu ariaLabel={t("externalAgents.pane.actions")} triggerTitle={t("externalAgents.pane.actions")}
-          align="end" triggerClassName="ui-icon-button size-6"
+          align="end" triggerClassName="ui-icon-button size-6 touch:size-11!"
           renderTrigger={() => <MoreHorizontal size={14} aria-hidden="true" />}
           items={[...more, ...actions.flatMap(({ label, icon: Icon, run, danger }) => run
             ? [{ key: label, label, separatorBefore: danger, icon: <Icon size={13} aria-hidden="true" />, onSelect: run }] : [])]} />
@@ -365,7 +365,7 @@ function LeafPaneView({
         <CoordinatorPage agent={agent} model={detail?.model} space={space} steps={detail?.steps ?? []} drag={drag} controls={controls} nameField={nameField("h-7 text-[15px]")} onSendMessage={onSendMessage}>{transcript}</CoordinatorPage>
       ) : (
         <>
-          <div {...drag} className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5 select-none">
+          <div {...drag} className="flex h-8 touch:h-11 shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5 select-none">
             <div className="flex min-w-0 items-center gap-1.5">
               <AgentBrandIcon program={fallbackAgent.program} source={fallbackAgent.source} size={14} className="shrink-0" />
               {nameField() || <span dir="auto" className="truncate text-[12px] font-medium text-ink">{title}</span>}

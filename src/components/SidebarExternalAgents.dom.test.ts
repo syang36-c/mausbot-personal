@@ -227,6 +227,7 @@ describe("a space's agent row", () => {
     expect(host.textContent).not.toContain("智能体");
     expect(host.textContent).not.toContain("WSL · StoraGent");
     expect(group.querySelector('[role="img"][aria-label="运行中"]')).not.toBeNull();
+    expect([...host.querySelectorAll("button")].filter((button) => !button.closest(".touch-room"))).toEqual([]);
   });
 
   it("opens a space by its name, and folds it only by its arrow, which is remembered and leaves the sessions' status on the row", async () => {

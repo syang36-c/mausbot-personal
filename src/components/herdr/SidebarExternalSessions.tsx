@@ -301,7 +301,7 @@ function ProjectList({
   const sectionLabel = "min-w-0 flex-1 truncate ps-2 text-[13px] font-medium text-ink-tertiary";
 
   return (
-    <div data-sidebar-external-sessions="" className="flex flex-col gap-1.5 pt-0.5">
+    <div data-sidebar-external-sessions="" className="touch-room [--touch-room:2.25rem] flex flex-col gap-1.5 pt-0.5">
       {!isSearchMode && (
         <div ref={popoverRef} className="relative flex items-center justify-between gap-1 px-1">
           <div className={sectionLabel}>{t("externalAgents.sessions.projects")}</div>
@@ -405,12 +405,12 @@ function ProjectList({
           const expanded = isFolderExpanded(group.key);
           return (
             <section key={group.key} className="flex flex-col">
-              <div className="group/folder relative flex h-8.5 items-center">
+              <div className="group/folder relative flex h-8.5 items-center touch:h-11">
                 <button
                   type="button"
                   aria-expanded={expanded}
                   onClick={() => handleToggleFolder(group.key)}
-                  className={cn("flex h-8.5 min-w-0 flex-1 items-center gap-2 rounded-lg ps-2 pe-15 text-start text-ink-secondary transition-colors hover:text-ink", SIMPLE_ROW_FOCUS)}
+                  className={cn("flex h-8.5 min-w-0 flex-1 items-center gap-2 rounded-lg ps-2 pe-15 touch:pe-20 text-start text-ink-secondary transition-colors hover:text-ink", SIMPLE_ROW_FOCUS)}
                 >
                   {expanded ? <FolderOpen size={16} aria-hidden="true" className="shrink-0" /> : <Folder size={16} aria-hidden="true" className="shrink-0" />}
                   <span dir="auto" className="min-w-0 truncate text-[13px] font-normal">{group.folderName}</span>
@@ -428,7 +428,7 @@ function ProjectList({
                   }}
                   title={t("externalAgents.sessions.newTerminalIn", { name: group.folderName })}
                   aria-label={t("externalAgents.sessions.newTerminalIn", { name: group.folderName })}
-                  className="absolute end-7.5 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+                  className="absolute end-7.5 touch:end-10 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 touch:opacity-100"
                 >
                   <Plus size={13} aria-hidden="true" />
                 </button>

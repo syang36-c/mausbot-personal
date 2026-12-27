@@ -35,7 +35,7 @@ export function WorkspaceDocTabPills({
           <div
             key={doc.id}
             className={cn(
-              "group flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[12px] transition-colors",
+              "group flex h-7 touch:h-11 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[12px] transition-colors",
               isDocActive ? "border-edge bg-app font-medium text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
             )}
           >
@@ -155,7 +155,7 @@ export function HerdrWorkspaceHeader({
   };
 
   return (
-    <header className="@container flex h-10 shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5">
+    <header className="touch-room @container flex h-10 touch:h-12 [--touch-room:2.25rem] shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5">
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
         {onOpenDrawer && (
           <button type="button" aria-label={t("app.openBotList")} onClick={onOpenDrawer} className="flex size-7 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink md:hidden">
@@ -205,7 +205,7 @@ export function HerdrWorkspaceHeader({
               <div
                 key={tab.id}
                 className={cn(
-                  "group flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[12px] transition-colors",
+                  "group flex h-7 touch:h-11 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[12px] transition-colors",
                   isTabActive ? "border-edge bg-app font-medium text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
                 )}
               >

@@ -467,7 +467,7 @@ function DocumentView({
       data-doc-kind={doc.kind}
       data-preview-kind={doc.kind === "file" ? previewKind : "diff"}
       aria-label={doc.title || doc.path}
-      className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-app text-ink", className)}
+      className={cn("touch-room flex min-h-0 min-w-0 flex-1 flex-col bg-app text-ink", className)}
     >
       <header ref={header} className="shrink-0 border-b border-hairline bg-panel" onKeyDownCapture={(event) => {
         if (more && event.key === "Escape") {
@@ -477,7 +477,7 @@ function DocumentView({
           moreButton.current?.focus();
         }
       }}>
-        <div className="flex h-9 items-center justify-between gap-2 px-2">
+        <div className="flex h-9 touch:h-12 items-center justify-between gap-2 px-2">
           <div className="flex min-w-0 items-center gap-2">
             {compact ? null : doc.kind === "diff" ? (
               <GitCompareArrows size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />

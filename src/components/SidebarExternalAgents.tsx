@@ -571,7 +571,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
             title={space.cwd}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "relative flex min-h-8 w-full scroll-mt-12 items-center gap-2 rounded-lg ps-5 pe-14 py-1 text-start text-[14px] leading-[18px] transition-colors",
+              "relative flex min-h-8 w-full scroll-mt-12 items-center gap-2 rounded-lg ps-5 pe-14 touch:pe-20 py-1 text-start text-[14px] leading-[18px] transition-colors",
               SIMPLE_ROW_FOCUS,
               active && !focusedBelow ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
             )}
@@ -588,7 +588,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
           {foldable && (
             <button type="button" data-sidebar-space-fold={space.id} aria-expanded={expanded} aria-label={t(expanded ? "sidebar.section.collapse" : "sidebar.section.expand", { name: space.name })}
               onClick={() => toggleSpaceCollapsed(space.id)}
-              className={cn("absolute start-0 flex h-8 w-5 items-center justify-center rounded-lg text-ink-tertiary hover:text-ink touch:w-7", SIMPLE_ROW_FOCUS)}>
+              className={cn("absolute start-0 flex h-8 w-5 items-center justify-center rounded-lg text-ink-tertiary hover:text-ink [--touch-room:1.75rem]", SIMPLE_ROW_FOCUS)}>
               <ChevronRight size={12} aria-hidden="true" className={cn("transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", expanded && "rotate-90 rtl:-rotate-90")} />
             </button>
           )}
@@ -661,7 +661,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
   );
 
   return (
-    <div className="flex flex-col gap-2 pt-1" data-herdr-sidebar="">
+    <div className="touch-room flex flex-col gap-2 pt-1 [--touch-room:2.25rem]" data-herdr-sidebar="">
       {iconOnly ? (
         <section aria-label={t("externalAgents.herdr.spaces")} className="flex flex-col gap-1">
           {filteredSpaces.map(space => {
@@ -685,7 +685,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
         </section>
       ) : !isSearchMode && (
         <section aria-label={t("externalAgents.herdr.spaces")} className="flex flex-col gap-0.5">
-          <div className="flex h-6 items-center justify-between px-2.5">
+          <div className="flex h-6 items-center justify-between px-2.5 touch:h-11 touch:pe-1.5">
             <span className="text-[11px] font-medium tracking-wide text-ink-tertiary">
               {t("externalAgents.herdr.spaces")}
             </span>
@@ -703,7 +703,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
 
           {/* Machine: 这台电脑 (win32) */}
           <div className="flex flex-col gap-0.5">
-            <div className="group flex h-6 items-center gap-1.5 px-2.5 text-[12px] text-ink-secondary">
+            <div className="group flex h-6 items-center gap-1.5 px-2.5 text-[12px] text-ink-secondary touch:h-11 touch:pe-1.5">
               <Monitor size={12} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate font-medium">{t("externalAgents.herdr.thisComputer")}</span>
               <button
@@ -722,7 +722,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
 
           {/* Machine: wsl */}
           <div className="mt-0.5 flex flex-col gap-0.5">
-            <div className="group flex h-6 items-center gap-1.5 px-2.5 text-[12px] text-ink-secondary">
+            <div className="group flex h-6 items-center gap-1.5 px-2.5 text-[12px] text-ink-secondary touch:h-11 touch:pe-1.5">
               <WslGridMark className="shrink-0 text-ink-tertiary" />
               <span className="min-w-0 flex-1 truncate font-medium">WSL</span>
               <button
@@ -743,7 +743,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
           {/* Remote SSH Machines */}
           {machineSections.remotes.map((remote) => (
             <div key={remote.name} className="mt-0.5 flex flex-col gap-0.5">
-              <div className="group flex h-6 items-center gap-1.5 px-2.5 text-[12px] text-ink-secondary">
+              <div className="group flex h-6 items-center gap-1.5 px-2.5 text-[12px] text-ink-secondary touch:h-11 touch:pe-1.5">
                 <Server size={12} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate font-medium">{remote.name}</span>
                 <button

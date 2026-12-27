@@ -4776,3 +4776,8 @@ button:focus-visible > .atelier-actor-surface {
 [data-composer-actions] > [data-composer-end="mic"] { order: var(--composer-order-mic, 0); }
 [data-composer-actions] > [data-call-root] { order: var(--composer-order-call, 0); }
 [data-composer-actions] > :is([data-composer-send], [data-composer-follow-up]) { order: var(--composer-order-send, 0); }
+
+/* Room for a finger around the small buttons in here, where the pointer is one. `--touch-room` narrows them where many share a row. */
+@media (hover: none), (pointer: coarse) {
+  .touch-room :is(button, [role^="menuitem"]) { min-width: var(--touch-room, 2.75rem) !important; min-height: 2.75rem !important; }
+}

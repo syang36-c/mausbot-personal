@@ -731,7 +731,7 @@ export function HerdrTerminalPane({
         onDragStart={(e) => startHerdrPaneDrag(e, agent)}
         onDragEnd={endHerdrPaneDrag}
         onDoubleClick={(e) => { if (!(e.target as Element).closest("button, input")) onToggleZoom?.(); }}
-        className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-hairline/60 bg-app px-3 text-[12px]">
+        className="touch-room flex h-8 touch:h-11 shrink-0 items-center justify-between gap-2 border-b border-hairline/60 bg-app px-3 text-[12px]">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="flex shrink-0 items-center text-ink-secondary">{brandIcon ?? <TerminalIcon size={13} aria-hidden="true" />}</span>
           {renaming ? (
@@ -753,7 +753,7 @@ export function HerdrTerminalPane({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5 text-ink-tertiary">
-          <div className="hidden items-center gap-0.5 @sm/terminal:flex">
+          <div className="hidden items-center gap-0.5 @sm/terminal:flex touch:@max-[640px]/terminal:hidden!">
             {actions.map(({ label, icon: Icon, run, shortcut, pressed, danger }) => run && (
               <button key={label} type="button" aria-pressed={pressed} onClick={(e) => { e.stopPropagation(); run(); }}
                 aria-label={label} title={shortcut ? `${label} (Ctrl+Shift+${shortcut})` : label}

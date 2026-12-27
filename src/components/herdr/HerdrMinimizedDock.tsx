@@ -9,7 +9,7 @@ export function HerdrMinimizedDock({ agents, spaceName, onRestore }: { agents: r
   if (agents.length === 0) return null;
   return (
     <div role="toolbar" aria-label={t("externalAgents.herdr.minimized")}
-      className="flex h-8 shrink-0 items-center gap-1.5 overflow-x-auto border-t border-edge bg-panel px-2 text-[12px]">
+      className="touch-room flex h-8 touch:h-12 shrink-0 items-center gap-1.5 overflow-x-auto border-t border-edge bg-panel px-2 text-[12px]">
       <span className="shrink-0 px-1 text-ink-tertiary">{t("externalAgents.herdr.minimized")}</span>
       {agents.map((agent) => {
         const name = compactSidebarRowTitle(agent, spaceName);

@@ -199,7 +199,7 @@ export function SidebarWorkspaceModeBar({
   }
 
   return (
-    <div className="sticky top-0 z-20 -mx-1 mb-1 flex items-center bg-panel/95 px-2.5 py-1 backdrop-blur-md max-md:bg-app/95">
+    <div className="touch-room sticky top-0 z-20 -mx-1 mb-1 flex items-center bg-panel/95 px-2.5 py-1 backdrop-blur-md max-md:bg-app/95">
       <div role="tablist" aria-label={t("externalAgents.mode.aria")} className="grid min-w-0 flex-1 grid-cols-3 gap-0.5 rounded-lg border border-hairline/60 bg-raised/60 p-0.5">
         <button
           type="button" role="tab" aria-selected={mode === "bots"} onClick={handleSelectBots}

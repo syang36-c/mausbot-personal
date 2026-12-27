@@ -874,7 +874,7 @@ function ConversationTranscript({
       {!hideComposer && (
         <div className="relative shrink-0 bg-app px-5 pt-2 pb-4 max-md:px-3">
           {showJumpToLatest && <JumpToLatestButton hasNewReply={showJumpToLatest === "reply"} onClick={jumpToLatest} className="-top-10 bottom-auto" />}
-          <form onSubmit={handleFormSubmit} data-look="composer" data-advanced-composer={advanced && !phone ? "" : undefined} className={cn("relative mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-2 rounded-[18px] px-3.5 pt-3 pb-2.5", ELEVATED_COMPOSER, dropping && "ring-2 ring-focus")}>
+          <form onSubmit={handleFormSubmit} data-look="composer" data-advanced-composer={advanced && !phone ? "" : undefined} className={cn("touch-room relative mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-2 rounded-[18px] px-3.5 pt-3 pb-2.5", ELEVATED_COMPOSER, dropping && "ring-2 ring-focus")}>
             {menu.menu}
             {images.length > 0 && (
               <div className="flex gap-2 overflow-x-auto pt-1.5 pe-1.5 *:shrink-0">

@@ -30,6 +30,8 @@ const notActions: Array<{ file: string; snippet: string; why: string }> = [
   { file: "components/RichTable.tsx", snippet: "min-w-0 truncate pe-2 text-[12px] tabular-nums transition-opacity group-hover/table:opacity-0", why: "the row count making room for the table card's hover plate; nothing to tap" },
   { file: "components/BotPlaceMark.tsx", snippet: "text-ink-secondary opacity-0 transition-opacity duration-150", why: "where a bot lives, not a control: on a touch screen it shows only while it says something (working, asleep, can't be reached), since a device icon on every phone row is noise; a screen reader hears it on every row" },
   { file: "components/PlacesRail.tsx", snippet: "h-2 opacity-0 group-hover/tile:opacity-100", why: "decorative pill beside a rail tile on hover; the tile is the tap target and has its own focus ring" },
+  { file: "components/SidebarThreadRow.tsx", snippet: "animate-spin text-ink-tertiary md:group-hover/thread:opacity-0", why: "the spinner making room for the row's hover ⋯; nothing to tap" },
+  { file: "components/herdr/SpaceAgentRow.tsx", snippet: "group-hover:opacity-0 group-focus-within:opacity-0 touch:opacity-100", why: "the status making room for the row's hover ⋯; a touch screen shows both side by side" },
   { file: "components/BotProfileAvatarCard.tsx", snippet: "-top-7 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-md border border-hairline/50 bg-menu", why: "expression name tooltip in the Mascot picker; the expression button itself is the tap target and carries the name in its aria-label" },
 ];
 
@@ -106,6 +108,13 @@ describe("hover-only actions on touch screens", () => {
     expect(css).toMatch(/@media \(hover: none\), \(pointer: coarse\) \{\s*\.touch\\:opacity-100 \{\s*opacity: 100%;/);
     expect(css).not.toMatch(/\.touch\\:opacity-\d+ \(pointer/);
     expect(css).toMatch(/@media \(hover: hover\) \{\s*\.group-hover\\:opacity-100:is\(:where\(\.group\):hover \*\)/);
+  });
+
+  it("gives the buttons in a touch-room area 44px of height for a finger, and leaves them alone for a mouse", () => {
+    const rule = /@media \(hover: none\), \(pointer: coarse\) \{\s*\.touch-room [^{]*\bbutton\b[^{]*\{([^}]*)\}/.exec(styles)?.[1];
+    expect(rule).toMatch(/min-height: 2\.75rem !important/);
+    expect(rule).toMatch(/min-width: var\(--touch-room, 2\.75rem\) !important/);
+    expect(styles.match(/\.touch-room\b/g)).toHaveLength(1);
   });
 
   it("finds the hover-revealed controls it guards", () => {

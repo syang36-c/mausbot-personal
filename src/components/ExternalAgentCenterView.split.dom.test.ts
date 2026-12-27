@@ -220,3 +220,12 @@ it("trades the places of two panes when one is dropped on the middle of the othe
   await settle();
   expect(sketch(server.tabs[0]!.root)).toEqual({ row: ["c", { col: ["b", "a"], at: 0.7 }], at: 0.3 });
 });
+
+it("gives every button around the panes room for a finger", async () => {
+  await minimize("b");
+  const buttons = [...host.querySelectorAll("button")];
+  expect(buttons.length).toBeGreaterThan(5);
+  expect(buttons.filter((button) => !button.closest(".touch-room")).map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual([]);
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Space options"]')!.click());
+  expect(document.querySelector('[role="menu"]')!.classList).toContain("touch-room");
+});
