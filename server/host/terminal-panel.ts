@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { bestEffortOpenPanel, PANEL_PROGRAMS } from "../../shared/open-panel.ts";
+import { ACROSS, bestEffortOpenPanel, PANEL_PROGRAMS } from "../../shared/open-panel.ts";
 import type { ExternalAgentDetail, ExternalAgentInterruptResult, ExternalAgentKeysResult, ExternalAgentRecord, ExternalAgentSendResult } from "../../shared/external-agents.ts";
 import { extractBlockedPrompt, extractOpenMenu, type ExternalAgentPromptOption } from "../../shared/prompt-options.ts";
 import { OPENS_BOX_RE, TYPING_ROW_RE } from "../../shared/prompt-card.ts";
@@ -81,12 +81,36 @@ export async function sendNow(herdr: HerdrClient, id: string, text: string, wait
   return sent;
 }
 
-/** Esc. Antigravity 1.6 then puts a message that waited back in its box, where the next one would join it: Enter sends it. */
-async function pressStop(herdr: HerdrClient, id: string, enter: (press: () => Promise<unknown>) => Promise<unknown>): Promise<ExternalAgentInterruptResult> {
-  const waiting = herdr.getAgent(id)?.program === "antigravity"
-    && /to edit queued messages\b/.test((await herdr.getDetail(id, { lines: 0 }))?.screenText ?? "");
+/** The lines in Claude Code 2.1's message box as its screen shows them, or null when it shows none. */
+function bestEffortClaudeBox(screen: string): string[] | null {
+  const lines = screen.split(/\r?\n/);
+  const [open, close] = lines.flatMap((line, at) => (ACROSS.test(line.trim()) ? [at] : [])).slice(-2);
+  if (open === undefined || close === undefined || !lines[open + 1]?.startsWith("❯")) return null;
+  return lines.slice(open + 1, close).map((line, at) => (at ? line : line.slice(1)).trim());
+}
+
+/** Whether nothing is typed in the box: Claude Code 2.1 names a message that waits there. */
+const holdsNothing = (box: string[]) => !box.join("") || box[0] === "Press up to edit queued messages";
+const BACK_READS = 2;
+
+/** Esc. Antigravity 1.6 then puts a message that waited back in its box, where the next one would join it: Enter sends it.
+ * Claude Code 2.1 puts the message it was stopped at before answering back in its box, where the next one would send it
+ * again: ctrl+u deletes a line of it, or the break before one. */
+async function pressStop(herdr: HerdrClient, id: string, after: (press: () => Promise<unknown>) => Promise<unknown>): Promise<ExternalAgentInterruptResult> {
+  const program = herdr.getAgent(id)?.program;
+  const screen = async () => (await herdr.getDetail(id, { lines: 0 }))?.screenText ?? "";
+  const before = program === "antigravity" || program === "claude" ? await screen() : "";
   const result = await herdr.interrupt(id);
-  if (waiting) await enter(async () => { await delay(REDRAW_MS * 4); return herdr.sendKeys(id, ["Enter"]); });
+  if (program === "antigravity" && /to edit queued messages\b/.test(before)) await after(async () => { await delay(REDRAW_MS * 4); return herdr.sendKeys(id, ["Enter"]); });
+  if (program === "claude" && holdsNothing(bestEffortClaudeBox(before) ?? ["?"])) {
+    await after(async () => {
+      for (let read = 0; read < BACK_READS; read++) {
+        await delay(REDRAW_MS);
+        const back = bestEffortClaudeBox(await screen());
+        if (back && !holdsNothing(back)) return herdr.sendKeys(id, Array<string>(back.length * 2).fill("ctrl+u"));
+      }
+    });
+  }
   return result;
 }
 
@@ -94,12 +118,15 @@ async function pressStop(herdr: HerdrClient, id: string, enter: (press: () => Pr
  * no longer waits for herdr-core's answer to it: herdr-core 0.1 holds the answer to a send with `wait` until the turn
  * ends, and for 5 s when no turn starts. */
 export function stopTerminal(herdr: HerdrClient, id: string): Promise<ExternalAgentInterruptResult> {
+  const now = (press: () => Promise<unknown>) => press();
+  if (!using.has(id)) return inOrder(id, () => pressStop(herdr, id, now));
   let stop: Promise<ExternalAgentInterruptResult> | undefined;
   const works = () => { const { attention, helping } = herdr.getAgent(id) ?? {}; return attention === "blocked" || (attention === "working" && !helping); };
-  const inTurn = inOrder(id, async () => { if (!stop) await (stop = pressStop(herdr, id, (press) => press())); });
+  const inTurn = inOrder(id, async () => { if (!stop) await (stop = pressStop(herdr, id, now)); });
   const ahead = (async () => {
     while (!stop && !works()) await delay(REDRAW_MS);
-    return stop ??= pressStop(herdr, id, (press) => inOrder(id, press));
+    // What follows the Esc keeps its place among what is asked next, and the stop is done without it.
+    return stop ??= pressStop(herdr, id, async (press) => { void inOrder(id, press).catch(() => {}); });
   })();
   return Promise.race([inTurn.then(() => stop!), ahead]);
 }

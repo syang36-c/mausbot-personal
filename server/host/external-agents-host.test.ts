@@ -193,7 +193,7 @@ describe("a stop asked for while herdr-core still holds its answer to a message"
   };
 
   it("stops the turn that message started, without waiting for the answer", async () => {
-    const { host, id, inputs, within, answer } = held("claude");
+    const { host, id, inputs, within, answer } = held("claude", `${"─".repeat(40)}\n❯ \n${"─".repeat(40)}\n  ⏵⏵ bypass permissions on (shift+tab to cycle)`);
     const sent = host.send(id, { text: "one", wait: true });
     expect(await within(host.interrupt(id))).toEqual({ ok: true });
     expect(inputs).toEqual(["one", "(interrupt)"]);
@@ -210,7 +210,7 @@ describe("a stop asked for while herdr-core still holds its answer to a message"
     expect(inputs).toEqual(["one", "(interrupt)"]);
     answer();
     await Promise.all([sent, stopped]);
-    expect(inputs).toEqual(["one", "(interrupt)", ["Enter"]]);
+    await vi.waitFor(() => expect(inputs).toEqual(["one", "(interrupt)", ["Enter"]]));
   });
 });
 
@@ -315,6 +315,35 @@ it("sends the message that waited when Antigravity is stopped, as Antigravity pu
   expect(await stop(queued)).toEqual(["(interrupt)", ["Enter"]]);
   expect(await stop("⣻ Running command... 10s\n────\n>\n────\nesc to cancel")).toEqual(["(interrupt)"]);
   expect(await stop(queued, "claude")).toEqual(["(interrupt)"]);
+});
+
+describe("a message Claude Code puts back in its box when it is stopped before it answers", () => {
+  const RULE = "─".repeat(40);
+  const box = (...lines: string[]) => ["● Hi", "", RULE, `❯ ${lines[0] ?? ""}`, ...lines.slice(1).map((line) => `  ${line}`), RULE, "  me@pc:~/work [Haiku 5.5] v2.1.358", "  ⏵⏵ bypass permissions on (shift+tab to cycle)"].join("\n");
+  /** Stops a terminal whose box holds `before`, and `after` once it is stopped; ctrl+u empties it. */
+  const stop = async (before: string[], after: string[], program = "claude") => {
+    const { host, herdr, inputs } = terminalShowing("", "working", program);
+    let screen = box(...before);
+    herdr.getDetail = async () => ({ agent: herdr.getAgent("")!, screenText: screen });
+    herdr.interrupt = async () => { inputs.push("(interrupt)"); screen = box(...after); return { ok: true }; };
+    herdr.sendKeys = async (_id, keys) => { inputs.push(keys); screen = box(); return { ok: true }; };
+    await host.interrupt("herdr:win32:t1");
+    return inputs;
+  };
+  const back = ["line one of two", "Run this one shell command and nothing else: sleep 45 ."];
+
+  it("is taken out, so that the next message does not send it again", async () => {
+    expect(await stop([], back)).toEqual(["(interrupt)", ["ctrl+u", "ctrl+u", "ctrl+u", "ctrl+u"]]);
+    expect(await stop(["Press up to edit queued messages"], ["sleep 45"])).toEqual(["(interrupt)", ["ctrl+u", "ctrl+u"]]);
+  });
+
+  it("leaves alone a box that stays empty, one a person was typing in, a message that waits, and other programs", async () => {
+    expect(await stop([], [])).toEqual(["(interrupt)"]);
+    expect(await stop(["my own draft"], ["my own draft"])).toEqual(["(interrupt)"]);
+    expect(await stop(["my own draft"], ["my own draft sleep 45"])).toEqual(["(interrupt)"]);
+    expect(await stop([], ["Press up to edit queued messages"])).toEqual(["(interrupt)"]);
+    expect(await stop([], back, "codex")).toEqual(["(interrupt)"]);
+  });
 });
 
 it("refuses a command Claude Code does not have, which it would drop at the end of its turn, and types nothing", async () => {
