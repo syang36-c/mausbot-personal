@@ -422,10 +422,8 @@ export function ExternalAgentCenterView({
     return read;
   }, []);
   const detailsRead = useRef(new Set<string>());
-  const detailPollMs = useMemo(
-    () => resolveDetailScreenPollMs(detailAgentIds.map((id) => agentsById.get(id)).filter((a): a is ExternalAgentRecord => Boolean(a))),
-    [detailAgentIds, agentsById],
-  );
+  const detailPollMs = useMemo(() => resolveDetailScreenPollMs(detailAgentIds.flatMap((id) => agentsById.get(id) ?? [])),
+    [detailAgentIds, agentsById]);
   useEffect(() => {
     for (const id of detailsRead.current) if (!detailAgentIds.includes(id)) detailsRead.current.delete(id);
     for (const id of detailAgentIds) if (!detailsRead.current.has(id)) { detailsRead.current.add(id); void fetchAgentDetail(id, agentsById.get(id)?.source === "herdr"); }
@@ -596,7 +594,6 @@ export function ExternalAgentCenterView({
         const request = selection.current;
         if (targetAgentId && !(await closeAgents([targetAgentId]))) return;
         if (!space || !tab) {
-          // Closing it has already let go of its selection.
           if (request === selection.current || (space && getSelectedWorkspaceSpaceId() === space.id && !chosen.current)) { if (space) selectWorkspaceSpace(space.id, back); else clearWorkspaceSelection(); }
           await refresh();
           return;
@@ -737,9 +734,11 @@ export function ExternalAgentCenterView({
     [deleteSpace, spaces, agents],
   );
   /** Posts a send, keys or stop. A failure shows in the agent's conversation view; a failed send also rejects, so the composer keeps the draft. */
+  const looksAhead = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => { const ahead = looksAhead.current; return () => ahead.forEach(clearTimeout); }, []);
   const runAgentAction = useCallback(
     async (targetAgentId: string, action: "send" | "keys" | "interrupt", body: unknown) => {
-      const look = (ms: number) => setTimeout(() => void fetchAgentDetail(targetAgentId), ms);
+      const look = (ms: number) => { const timer = setTimeout(() => void fetchAgentDetail(targetAgentId), ms); looksAhead.current.push(timer); return timer; };
       // herdr-core answers a send up to 5 s later, when no turn starts.
       const looks = action === "send" ? [look(800), look(2_500)] : (setBusyActionAgentId(targetAgentId), []);
       setActionError(null);

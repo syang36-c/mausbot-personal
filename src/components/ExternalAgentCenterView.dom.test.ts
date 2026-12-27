@@ -1321,6 +1321,16 @@ it("keeps a later pane selection while a split is saving", async () => {
   expect(select).toHaveBeenLastCalledWith(space.id, "left");
 });
 
+it("looks no more at what a message led to once the page is gone", async () => {
+  vi.useFakeTimers();
+  await render("left");
+  await act(async () => { await stage.onSendMessage!("left", "hello"); });
+  act(() => root.render(null));
+  api.mockClear();
+  await act(async () => vi.advanceTimersByTimeAsync(3_000));
+  expect(api.mock.calls.filter(([path]) => String(path).includes("/screen"))).toEqual([]);
+});
+
 it("saves a spawned tab without reopening a workspace after unmount", async () => {
   await render();
   const pending = Promise.withResolvers<void>();
