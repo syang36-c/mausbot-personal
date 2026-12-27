@@ -14885,6 +14885,8 @@
   "externalAgents.transcript.waiting": "還在等終端回應",
   "externalAgents.transcript.handing": "正在交給終端…",
   "externalAgents.transcript.opening": "正在打開…",
+  "externalAgents.transcript.queued": "排隊中",
+  "externalAgents.transcript.compacting": "正在壓縮對話…",
   "externalAgents.readNow": "讓它馬上讀",
   "externalAgents.readNow.about": "正在執行的命令會移到背景，它先讀這則",
   "externalAgents.readNow.interrupts": "打斷它，馬上讀",

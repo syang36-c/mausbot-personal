@@ -13917,6 +13917,8 @@
   "externalAgents.transcript.waiting": "Still waiting for the terminal",
   "externalAgents.transcript.handing": "Handing it to the terminal…",
   "externalAgents.transcript.opening": "Opening…",
+  "externalAgents.transcript.queued": "Queued",
+  "externalAgents.transcript.compacting": "Compacting the conversation…",
   "externalAgents.readNow": "Read now",
   "externalAgents.readNow.about": "Moves a running command to the background and reads this first",
   "externalAgents.readNow.interrupts": "Interrupt and read now",

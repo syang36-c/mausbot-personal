@@ -454,9 +454,11 @@ function ActivityDisclosure({
 }
 
 function UserMessageRow({
-  agentId, block, join, ownBubbleStyle, readNow, onReadNow, onOpenTerminal,
+  agentId, block, join, ownBubbleStyle, readNow, onReadNow, onOpenTerminal, compacting,
 }: {
   agentId: string;
+  /** The terminal is compacting its conversation, which is what this command asked for. */
+  compacting: boolean;
   onOpenTerminal?: () => void;
   readNow: ReturnType<typeof readNowWords>;
   onReadNow: (message: SentMessage) => void;
@@ -470,6 +472,8 @@ function UserMessageRow({
   const clock = formatStepClock(block.timestamp);
   const passing = block.unread?.passing;
   const slow = useSlow(passing !== undefined);
+  // A command is run, not read: it waits for its turn.
+  const queued = !passing && block.unread?.text.startsWith("/");
 
   return (
     <div {...{ [MESSAGE_ROW]: "" }} data-look="message-user" className={cn("group flex w-full flex-col items-end", join.above && SIMPLE_STACKED)}>
@@ -480,7 +484,7 @@ function UserMessageRow({
         </div>
         {block.unread && (
           <span data-unread="" className="flex shrink-0 flex-col items-end self-end pb-1.5 text-[12px] leading-4 text-ink-tertiary">
-            {t(!passing ? "externalAgents.transcript.unread" : slow ? "externalAgents.transcript.waiting" : passing === "opens" ? "externalAgents.transcript.opening" : "externalAgents.transcript.handing")}
+            {t(compacting ? "externalAgents.transcript.compacting" : queued ? "externalAgents.transcript.queued" : !passing ? "externalAgents.transcript.unread" : slow ? "externalAgents.transcript.waiting" : passing === "opens" ? "externalAgents.transcript.opening" : "externalAgents.transcript.handing")}
             {slow && onOpenTerminal && <button type="button" onClick={onOpenTerminal} className="text-ink-secondary underline underline-offset-2 hover:text-ink">{t("externalAgents.transcript.seeTerminal")}</button>}
             {readNow && !passing && !block.unread.hurried && (
               <button type="button" title={readNow.about} onClick={() => onReadNow(block.unread!)} className="text-ink-secondary underline underline-offset-2 hover:text-ink">{readNow.label}</button>
@@ -836,8 +840,10 @@ function ConversationTranscript({
     </>
   );
 
+  const compacting = agent.program === "claude" && agent.attention === "working" && agent.statusMessage === "compacting";
+  const queuedCommand = unread.find((message) => !message.passing && message.text.startsWith("/"));
   const blockRow = (block: UnifiedTranscriptBlock, last: boolean, idx?: number): ReactNode => {
-    if (block.kind === "user") return <UserMessageRow agentId={agent.id} key={`u-${block.index}`} block={block} readNow={readNow} onReadNow={hurry} onOpenTerminal={onSwitchToTerminal} join={joins[idx ?? -1] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
+    if (block.kind === "user") return <UserMessageRow agentId={agent.id} key={`u-${block.index}`} block={block} compacting={compacting && block.unread !== undefined && block.unread === queuedCommand} readNow={readNow} onReadNow={hurry} onOpenTerminal={onSwitchToTerminal} join={joins[idx ?? -1] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
     if (block.kind === "letter") return <LetterRow key={`l-${block.index}`} block={block} senderTitle={senderTitle} />;
     if (block.kind === "stopped") return <div key={`s-${block.index}`} data-turn-stopped="" className="text-[13px] leading-[18px] text-ink-tertiary">{t("chat.turnStopped")}</div>;
     if (block.kind === "assistant") return <AssistantMessageRow key={`a-${block.index}`} block={block} />;
@@ -882,7 +888,12 @@ function ConversationTranscript({
             </div>
           )}
 
-          {agent.attention === "working" && reading !== "loading" && <div className="py-1 ps-1"><WorkingDots /></div>}
+          {agent.attention === "working" && reading !== "loading" && (
+            <div className="flex items-center gap-2 py-1 ps-1">
+              <WorkingDots />
+              {compacting && <span data-doing="" className="text-[13px] leading-[18px] text-ink-tertiary">{t("externalAgents.transcript.compacting")}</span>}
+            </div>
+          )}
 
           {reading !== "loading" && <TerminalScreenCard agent={agent} screenText={screenText} busy={busy} onSendKeys={pressKeys} onSendText={sendAnswer} onOpenTerminal={onSwitchToTerminal} />}
         </div>

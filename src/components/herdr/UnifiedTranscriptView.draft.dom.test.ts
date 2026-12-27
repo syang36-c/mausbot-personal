@@ -165,6 +165,24 @@ it("drops the bubble of an answer to a prompt and of a command run at rest, whic
   expect(bubbles()).toEqual([]);
 });
 
+it("says a command sent to a working terminal waits its turn, and that the conversation is being compacted once the terminal is at that", async () => {
+  const view = (id: string, statusMessage?: string) => act(() => root.render(createElement(StoreContext.Provider, { value: store as never }, createElement(UnifiedTranscriptView, {
+    agent: { ...agent(id, "working"), program: "claude", ...(statusMessage ? { statusMessage } : {}) }, steps: [said(0, "go on")], onSendMessage: vi.fn(),
+  }))));
+  const doing = () => host.querySelector("[data-doing]")?.textContent;
+  view("compacts");
+  await send("carry on");
+  await send("/compact");
+  expect([...host.querySelectorAll("[data-unread]")].map((el) => el.firstChild!.textContent)).toEqual(["Not read yet", "Queued"]);
+  expect(doing()).toBeUndefined();
+  view("compacts", "compacting");
+  expect([...host.querySelectorAll("[data-unread]")].map((el) => el.firstChild!.textContent)).toEqual(["Not read yet", "Compacting the conversation…"]);
+  expect(doing()).toBe("Compacting the conversation…");
+  view("compacts-by-itself", "compacting");
+  expect(waiting()).toBe(0);
+  expect(doing()).toBe("Compacting the conversation…");
+});
+
 it("says a command is opening its panel, then that it waits for the terminal, and offers the terminal when no panel was seen", async () => {
   vi.useFakeTimers();
   try {

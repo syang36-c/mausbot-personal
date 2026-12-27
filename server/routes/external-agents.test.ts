@@ -454,6 +454,15 @@ describe("createExternalAgentsHost integration", () => {
       expect(await read("✶ Compacting conv" + prompt)).toEqual(idle);
       expect(await read(screen, { ...idle, program: "codex" })).toMatchObject({ attention: "idle" });
       expect(await read(screen, { ...idle, attention: "blocked" })).toMatchObject({ attention: "blocked" });
+      // Claude Code 2.1.358 draws a tip and the conversation's size between its spinner and its box.
+      const box = (above: string, footer = "") => `❯ /compact\n${above}\n${" ".repeat(40)}262524 tokens\n──────────\n❯ \n──────────\n  me@pc:~/work [Haiku 5.5] ctx:58% $0.22 16m v2.1.358\n  ⏵⏵ bypass permissions on (shift+tab to cycle)${footer}`;
+      const tip = "\n  ⎿  Tip: Use /permissions to pre-approve and pre-deny bash, edit, and MCP tools";
+      expect(await read(box("* Compacting conversation… (3s)", " · esc to interrupt"))).toMatchObject({ attention: "working", statusMessage: "compacting" });
+      expect(await read(box("✻ Compacting conversation… (9s · ↓ 946 tokens)" + tip, " · esc to interrupt"))).toMatchObject({ attention: "working", statusMessage: "compacting" });
+      // Its own work, not only its workers': the page offers Stop.
+      expect(await read(box("* Compacting conversation… (3s)", " · esc to interrupt"), { ...idle, attention: "working", helping: true })).toMatchObject({ statusMessage: "compacting", helping: false });
+      expect(await read(box("  ⎿  Compaction canceled."))).toEqual(idle);
+      expect(await read(box("  ⎿  Compacted" + tip))).toEqual(idle);
     } finally {
       await host.close();
     }

@@ -12838,6 +12838,8 @@
   "externalAgents.transcript.waiting": "还在等终端响应",
   "externalAgents.transcript.handing": "正在交给终端…",
   "externalAgents.transcript.opening": "正在打开…",
+  "externalAgents.transcript.queued": "排队中",
+  "externalAgents.transcript.compacting": "正在压缩对话…",
   "externalAgents.readNow": "让它马上读",
   "externalAgents.readNow.about": "正在跑的命令转到后台，它先读这条",
   "externalAgents.readNow.interrupts": "打断它，马上读",

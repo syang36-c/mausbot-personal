@@ -121,12 +121,16 @@ function normalizeProvidersConfig(raw: unknown): ExternalDesktopProvidersConfig 
   };
 }
 
+/** What Claude Code 2.1 draws between its spinner and its box: a tip under the spinner, and the conversation's size. */
+const UNDER_SPINNER = /^(?:⎿|\d+ tokens$)/;
+
 function bestEffortClaudeCompaction(screen: string): boolean {
   const lines = screen.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const last = lines.at(-1);
   const prompt = lines.findLastIndex((line, i) => line.startsWith("❯") && lines[i - 1]?.startsWith("──"));
-  const status = last?.includes("esc to interrupt") || last?.startsWith("──") ? lines[prompt - 2] : last;
-  return /^[·✢✳✶✻✽*] Compacting conversation…(?: \([^)]*\))?$/.test(status ?? "");
+  let at = last?.includes("esc to interrupt") || last?.startsWith("──") ? prompt - 2 : lines.length - 1;
+  while (at > 0 && UNDER_SPINNER.test(lines[at]!)) at--;
+  return /^[·✢✳✶✻✽*] Compacting conversation…(?: \([^)]*\))?$/.test(lines[at] ?? "");
 }
 
 function matchesBinding(agent: ExternalAgentRecord, binding: ExternalAgentTargetBinding): boolean {
@@ -630,7 +634,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
 
     if (agent.program === "claude" && (agent.attention === "idle" || agent.attention === "done" || agent.attention === "working")
       && herdrDetail.screenText && bestEffortClaudeCompaction(herdrDetail.screenText)) {
-      agent = { ...agent, attention: "working", statusMessage: "compacting", unreadDone: false };
+      agent = { ...agent, attention: "working", statusMessage: "compacting", unreadDone: false, helping: false };
     }
     if (Object.hasOwn(RESUMABLE, agent.program)) {
       const talk = await talks.of(agent);
