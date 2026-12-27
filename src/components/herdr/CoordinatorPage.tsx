@@ -14,7 +14,7 @@ import {
   useExternalAgentsStore,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
-import { updateTerminalComposer } from "@/lib/terminal-composer";
+import { inTurn, updateTerminalComposer } from "@/lib/terminal-composer";
 import { useCoordinatorPlan } from "@/lib/use-coordinator-plan";
 import { externalAgentMachineName, type ExternalAgentRecord, type ExternalAgentStep } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
@@ -242,7 +242,7 @@ function Overview({ plan, rows, onToggleSaid, ...actions }: { plan: CoordinatorP
 /** A space's coordinator: the conversation with it, beside its task list and the terminals it started. */
 export function CoordinatorPage({ agent, space, steps, drag, controls, onSendMessage, children }: {
   agent: ExternalAgentRecord; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: ReactNode;
-  onSendMessage: (text: string, options?: { force?: boolean }) => Promise<void> | void; children: ReactNode;
+  onSendMessage: (text: string) => Promise<void> | void; children: ReactNode;
 }) {
   const { agents, spaces } = useExternalAgentsStore();
   const plan = useCoordinatorPlan(agent);
@@ -274,7 +274,7 @@ export function CoordinatorPage({ agent, space, steps, drag, controls, onSendMes
     const message = { id: Date.now(), text, at: new Date().toISOString(), after: steps.at(-1)?.index ?? -1 };
     updateTerminalComposer(agent.id, (now) => ({ sent: [...now.sent, message] }));
     try {
-      await onSendMessage(text, { force: agent.attention === "working" });
+      await inTurn(agent.id, () => onSendMessage(text));
     } catch {
       updateTerminalComposer(agent.id, (now) => ({ sent: now.sent.filter((each) => each.id !== message.id) }));
       return "send";

@@ -499,7 +499,7 @@ it("answers a question on the list with one of its choices, once, as a message t
   await act(async () => choice(row("Fix all three?"), "All of them")!.click());
   expect(row("Fix all three?").textContent).toContain("Answered: All of them");
   await act(async () => receipt.resolve(null));
-  expect(sends()).toEqual([["/api/external-agents/left/send", { text: "On “Fix all three?”: All of them", force: true }]]);
+  expect(sends()).toEqual([["/api/external-agents/left/send", { text: "On “Fix all three?”: All of them" }]]);
   expect(row("Fix all three?").textContent).toContain("Answered: All of them");
   expect(row("Fix all three?").querySelector("button, textarea")).toBeNull();
   expect(host.textContent).toContain("On “Fix all three?”: All of them");
