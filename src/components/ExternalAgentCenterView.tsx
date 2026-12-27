@@ -767,24 +767,19 @@ export function ExternalAgentCenterView({
     if (!target || adopting) return;
     setAdopting(true);
     try {
-      const payload = chiefBot?.id ? { botId: chiefBot.id } : {};
-      const res = (await api(`/api/external-agents/${encodeURIComponent(target.id)}/adopt`, {
-        method: "POST",
-        body: JSON.stringify(payload),
-      })) as ExternalAgentAdoptResult;
-      if (res?.botId && res?.threadId) {
-        setAdoptedFlash(true);
-        clearWorkspaceSelection();
-        dispatch({ type: "showChat" });
-        dispatch({ type: "select", id: res.botId });
-        dispatch({ type: "revealThread", threadId: res.threadId });
-      }
+      const { botId, threadId } = await api<ExternalAgentAdoptResult>(`/api/external-agents/${encodeURIComponent(target.id)}/adopt`, { method: "POST", body: "{}" });
+      setAdoptedFlash(true);
+      clearWorkspaceSelection();
+      // The conversation may be too new for the bot's loaded list, which openThread goes by: the switch asks the server for it.
+      dispatch({ type: "switchTask", botId, threadId });
     } catch (err) {
-      reportError(err);
+      const message = `${t("externalAgents.openInChat")}: ${errorText(err)}`;
+      if (isWorkspaceMode) reportError(message);
+      else setActionError({ agentId: target.id, message });
     } finally {
       setAdopting(false);
     }
-  }, [activeAgent, adopting, chiefBot?.id, dispatch, reportError]);
+  }, [activeAgent, adopting, dispatch, isWorkspaceMode, reportError]);
   const handleCreateWorktree = useCallback(
     async (branchName: string) => {
       if (!effectiveCwd || !branchName.trim()) return;
