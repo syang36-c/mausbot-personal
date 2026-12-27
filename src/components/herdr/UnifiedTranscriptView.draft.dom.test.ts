@@ -501,7 +501,7 @@ it("sends what is typed right after an option is picked, as a message and not as
   }))));
   showPrompt(false);
   type("because it is safe");
-  await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "1. Yes")!.click());
+  await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "Yes")!.click());
   showPrompt(true);
   await act(async () => enter());
   expect(press).toHaveBeenCalledTimes(1);

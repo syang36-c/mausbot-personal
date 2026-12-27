@@ -14238,7 +14238,6 @@
   "externalAgents.sidebar.showMore": "Mostrar mais {count}",
   "externalAgents.sidebar.showLess": "Mostrar menos",
   "externalAgents.viewport.pickAgent": "Inspecionar subagente",
-  "externalAgents.allowEnter": "Permitir (Enter)",
   "externalAgents.cancelEsc": "Cancelar (Esc)",
   "externalAgents.center.terminal": "Terminal ao vivo",
   "externalAgents.center.steps": "Etapas",

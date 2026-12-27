@@ -1,6 +1,7 @@
 /** Transcript parsing, tool-call metadata extraction, and tail/annotation state signals for Desktop Antigravity. */
 import type { ExternalAgentStep, ExternalAgentToolCall } from "../../../shared/external-agents.ts";
 import { jsonlRows, type JsonlParse } from "./appended-jsonl.ts";
+import { agyAnswers } from "./question-answers.ts";
 import { imageRefs } from "./transcript-images.ts";
 
 interface RawTranscriptLine {
@@ -193,6 +194,10 @@ export function summarizeAgyToolCallInfo(name: string, rawArgs?: Record<string, 
     const detail = pathLabel(rawTarget);
     return { ...(detail ? { detail } : {}), ...(filePath ? { filePath } : {}) };
   }
+  if (lower === "ask_question") {
+    const questions = (Array.isArray(args.questions) ? args.questions : []).map((each) => (each as { question?: unknown } | null)?.question).filter((each) => typeof each === "string");
+    return questions.length ? { detail: questions.join(" / ") } : {};
+  }
   if (lower === "run_command") {
     const summary = oneLine(args.toolSummary ?? args.Description, 60);
     const cmd = oneLine(args.CommandLine ?? args.command, 90);
@@ -287,7 +292,10 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
     else if (src.startsWith("SYSTEM") || typ === "SYSTEM_MESSAGE" || typ === "EPHEMERAL_MESSAGE") role = "system";
     else if (src.startsWith("TOOL") || typ === "TOOL_RESPONSE" || typ === "TOOL_RESULT" || (typ === "GENERIC" && !entry.thinking && !toolName)) role = "tool";
 
-    const cleanedContent = cleanHarnessStepText(entry.content, role);
+    const asked = role === "tool" ? steps.at(-1)?.toolCalls?.find((call) => call.name === "ask_question") : undefined;
+    const answered = asked && typeof entry.content === "string" ? agyAnswers(entry.content, asked.detail) : undefined;
+    if (answered) role = "user";
+    const cleanedContent = answered ?? cleanHarnessStepText(entry.content, role);
     const content = cleanedContent.length > 0 ? cleanedContent : undefined;
     const thinking = typeof entry.thinking === "string" && entry.thinking.trim().length > 0 ? entry.thinking : undefined;
     const media = imageRefs(row.offset)(entry.media);

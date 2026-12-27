@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join as winJoin } from "node:path";
 import { posix, win32 } from "node:path";
 
-import { COORDINATOR_RULES, externalAgentMachineName, herdrAddressOfAgentId, type ExternalAgentRecord } from "../../shared/external-agents.ts";
+import { COORDINATOR_RULES, externalAgentMachineName, herdrAddressOfAgentId, isCoordinatorDown, type ExternalAgentRecord } from "../../shared/external-agents.ts";
 import {
   collectHerdrLeafPanes, detachHerdrAgentPane, herdrSpaceTerminals, pickHerdrSpaceColor,
   type HerdrCreateSpaceRequest, type HerdrCreateWorktreeRequest, type HerdrCreateWorktreeResult,
@@ -418,7 +418,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const byTerm = machineTerminals(machine, agents);
       const existing = (await savedSpaces(doc, machine, byTerm)).byFolder.get(key);
       if (request.coordinator && existing && [...byTerm.values()].some(a =>
-        a.coordinator && a.attention !== "finished" && a.space && localId(a.space, machine) === existing.id)) {
+        a.coordinator && !isCoordinatorDown(a) && a.space && localId(a.space, machine) === existing.id)) {
         return { ...await hydrateSpace(existing, machine, byTerm), version: docVersion };
       }
       const rawSpaceId = existing?.id || randomHexId("sp"), rawTabId = randomHexId("tb"), rawPaneId = randomHexId("p");
@@ -454,6 +454,10 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
           throw error;
         }
         saved = committed;
+      }
+      if (request.coordinator) for (const [address, a] of byTerm) {
+        if (!isCoordinatorDown(a) || !a.space || localId(a.space, machine) !== existing?.id) continue;
+        await deps.herdrClient.closeAgent(address).catch(error => console.warn(`herdr spaces: could not close the ended coordinator ${address}: ${String(error)}`));
       }
       if (spawnRes.agent?.terminalId) byTerm.set(spawnRes.agent.terminalId, spawnRes.agent);
       return { ...await hydrateSpace(saved, machine, byTerm), activeTabId: qualifyId(rawTabId, machine), version };

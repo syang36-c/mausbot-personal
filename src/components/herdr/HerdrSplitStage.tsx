@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { StatusMark } from "@/components/StatusMark";
 import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
+import { CoordinatorDown } from "@/components/herdr/CoordinatorDown";
 import { CoordinatorPage } from "@/components/herdr/CoordinatorPage";
 import { HerdrTerminalPane } from "@/components/herdr/HerdrTerminalPane";
 import { conversationReading, UnifiedTranscriptView, type ConversationReading } from "@/components/herdr/UnifiedTranscriptView";
@@ -20,11 +21,7 @@ import { agentMark, compactSidebarRowTitle, shortenAgentHomePath } from "@/lib/e
 import { draggedHerdrPane, endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import type { MausColor } from "@/lib/mascot";
-import type {
-  ExternalAgentDetail,
-  ExternalAgentRecord,
-  ExternalAgentSendRequest,
-} from "../../../shared/external-agents";
+import { isCoordinatorDown, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest } from "../../../shared/external-agents";
 import {
   findHerdrPane,
   type HerdrLeafPane,
@@ -324,7 +321,7 @@ function LeafPaneView({
       </div>
     </>
   );
-  const transcript = (
+  const conversation = (
     <UnifiedTranscriptView
       agent={fallbackAgent}
       steps={detail?.steps ?? []}
@@ -341,6 +338,7 @@ function LeafPaneView({
       className="min-h-0 flex-1"
     />
   );
+  const transcript = agent && isCoordinatorDown(agent) ? <><CoordinatorDown key={agent.id} agent={agent} cwd={space?.cwd || cwd} />{conversation}</> : conversation;
   return (
     <div
       onMouseDown={onFocus}

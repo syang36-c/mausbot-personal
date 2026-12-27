@@ -35,7 +35,7 @@ import { useColorUserBubbles } from "@/lib/user-bubble-preference";
 import { userBubbleStyle } from "@/lib/user-bubble-tone";
 import { formatTime } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
-import { stepSpeaker, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest, type ExternalAgentStep, type ExternalAgentToolCall } from "../../../shared/external-agents";
+import { isCoordinatorDown, stepSpeaker, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest, type ExternalAgentStep, type ExternalAgentToolCall } from "../../../shared/external-agents";
 import { plainPreviewText } from "../../../shared/plain-preview";
 import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
 import { foldAutoTurns } from "./auto-turns";
@@ -861,13 +861,6 @@ function ConversationTranscript({
     <div onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} className={cn("relative flex min-h-0 flex-1 flex-col bg-app", className)}>
       <div ref={scrollerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto px-6 max-md:px-4">
         <div onClick={() => requestAnimationFrame(handleScroll)} className={cn("flex w-full flex-col gap-4 py-6", advanced && !phone ? "chat-column" : "mx-auto max-w-(--chat-column-max)")}>
-          {error && (
-            <div role="alert" className="flex w-full items-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] leading-[18px] text-danger">
-              <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
-              <span className="min-w-0 flex-1 break-words">{error}</span>
-            </div>
-          )}
-
           {reading === "loading" && (
             <div role="status" className="my-12 flex items-center justify-center gap-2 text-[13px] leading-[18px] text-ink-tertiary">
               <StatusMark mark="working" label="" />{t("externalAgents.transcript.loading")}
@@ -877,21 +870,30 @@ function ConversationTranscript({
           {reading === "failed" && (
             <div role="status" className={cn("text-center text-[13px] leading-[18px] text-ink-tertiary", blocks.length === 0 && "my-12")}>{t("externalAgents.transcript.unreadable")}</div>
           )}
-          {reading === "unknown" && (
+          {reading === "unknown" && !agent.starting && (
             <div role="status" data-testid="conversation-unknown" className={cn("flex flex-wrap items-center justify-center gap-x-2 text-[13px] leading-[18px] text-ink-tertiary", blocks.length === 0 && "my-12")}>
               {t("externalAgents.transcript.unknown")}
               {onSwitchToTerminal && <button type="button" onClick={onSwitchToTerminal} className="text-ink-secondary underline underline-offset-2 hover:text-ink">{t("externalAgents.transcript.seeTerminal")}</button>}
             </div>
           )}
-          {blocks.length === 0 && !reading && (
+          {blocks.length === 0 && !reading && !agent.starting && agent.attention !== "blocked" && !isCoordinatorDown(agent) && (
             <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t(agent.coordinator ? "externalAgents.coordinator.empty" : "externalAgents.noSteps")}</div>
           )}
 
           {agent.attention === "working" && reading !== "loading" && <div className="py-1 ps-1"><WorkingDots /></div>}
 
-          <TerminalScreenCard agent={agent} screenText={screenText} busy={busy} onSendKeys={pressKeys} onSendText={sendAnswer} />
+          {reading !== "loading" && <TerminalScreenCard agent={agent} screenText={screenText} busy={busy} onSendKeys={pressKeys} onSendText={sendAnswer} onOpenTerminal={onSwitchToTerminal} />}
         </div>
       </div>
+
+      {error && (
+        <div className="shrink-0 px-5 pt-2 max-md:px-3">
+          <div role="alert" className="mx-auto flex w-full max-w-(--chat-column-max) items-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] leading-[18px] text-danger">
+            <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 break-words">{error}</span>
+          </div>
+        </div>
+      )}
 
       {!hideComposer && (
         <div className="relative shrink-0 bg-app px-5 pt-2 pb-4 max-md:px-3">

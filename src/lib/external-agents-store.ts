@@ -7,7 +7,7 @@ import { api } from "@/state/api";
 import { sameJson } from "@/state/same-json";
 import {
   cleanExternalAgentSpace, cleanExternalAgentTitle, DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
-  externalAgentMachineName, extractExternalAgentFolder, humanizeExternalProgram, isLiveExternalAgent,
+  externalAgentMachineName, extractExternalAgentFolder, humanizeExternalProgram, isCoordinatorDown, isLiveExternalAgent,
   type ExternalAgentAttention, type ExternalAgentDetail, type ExternalAgentMachineInfo, type ExternalAgentRecord,
   type ExternalAgentProject, type ExternalAgentSource, type ExternalAgentsListResponse, type ExternalAgentStep,
   type ExternalDesktopProvidersConfig,
@@ -274,7 +274,7 @@ export function coordinatorOf(agent: ExternalAgentRecord, agents: readonly Exter
     seen.add(up.id);
     const { parent }: ExternalAgentRecord = up;
     up = agents.find((a) => a.id === parent);
-    if (up?.coordinator && up.program !== "shell" && up.attention !== "finished") return up;
+    if (up?.coordinator && !isCoordinatorDown(up)) return up;
   }
   return undefined;
 }

@@ -14,7 +14,9 @@ import type {
   ExternalAgentRecord, ExternalAgentResizeResult, ExternalAgentSendResult, ExternalAgentSpawnRequest,
   ExternalAgentSpawnResult, ExternalAgentTemplateInfo,
 } from "../../shared/external-agents.ts";
-import { herdrAddressOfAgentId } from "../../shared/external-agents.ts";
+import { herdrAddressOfAgentId, isCoordinatorDown } from "../../shared/external-agents.ts";
+import { COORDINATOR_ENGINES } from "../../shared/herdr-workspace-types.ts";
+import { createStartupWatch } from "./startup-questions.ts";
 import {
   createHerdrFramedSizer, discoverHerdrEndpoint, ensureHerdrDaemon, resizeHerdrTerminal, type HerdrEndpoint, type HerdrHostKind,
 } from "./herdr-daemon.ts";
@@ -106,7 +108,7 @@ const WORKER_TEMPLATES: Readonly<Record<string, string>> = {
 };
 /** What a terminal types for a key, as the phone's key row sends it (`sendExternalKeys` in Client.kt), by the name herdr-core presses it by. */
 const KEY_NAMES: Record<string, string> = {
-  "\r": "enter", "\n": "enter", "\t": "tab", "\u001b": "esc", "\u001b[Z": "shift+tab", "\u007f": "backspace", " ": "space", "\u0003": "ctrl+c",
+  "\r": "enter", "\n": "enter", "\t": "tab", "\u001b": "esc", "\u001b[Z": "shift+tab", "\u007f": "backspace", " ": "space", "Space": "space", "\u0003": "ctrl+c",
   "\u001b[A": "up", "\u001b[B": "down", "\u001b[C": "right", "\u001b[D": "left",
 };
 const PS_QUOTES = new Set(["'", "\u2018", "\u2019", "\u201A", "\u201B"]);
@@ -140,8 +142,9 @@ function parsePowerShellWords(line: string): string[] | null {
 /** A terminal started as `hc wait` only tells a coordinator that a worker stopped, so it is not listed. */
 const isWaiter = ({ argv }: Pick<HerdrTerminal, "argv">) => argv?.[1] === "wait" && executableStem(argv[0]!) === "hc";
 
-/** Classifies a terminal's active program from OSC 7501 `app` or foreground `argv`. */
-export function classifyHerdrProgram(statusApp: string | null | undefined, argv: ReadonlyArray<string>): string {
+/** Classifies a terminal's active program from OSC 7501 `app` or foreground `argv`; a template's command line hides its program
+ * in a script, so one such as `codex-worker` is known by its name. */
+export function classifyHerdrProgram(statusApp: string | null | undefined, argv: ReadonlyArray<string>, template?: string | null): string {
   const cleanApp = statusApp?.trim().toLowerCase();
   if (cleanApp) return PROGRAM_ALIASES[cleanApp] ?? cleanApp;
   if (argv.length === 0) return "shell";
@@ -151,6 +154,9 @@ export function classifyHerdrProgram(statusApp: string | null | undefined, argv:
     (argv[2]!.includes('"$@"') || argv[2]!.startsWith("command $argv[2..]"))
   ) {
     return classifyHerdrProgram(null, argv.slice(4));
+  }
+  if (template && argv.length === 3 && SHELL_NAMES.has(firstLower) && argv[1] === "-c") {
+    return template.split("-").map((word) => PROGRAM_ALIASES[word]).find(Boolean) ?? "shell";
   }
   if (argv.length === 4 && SHELL_NAMES.has(firstLower) && argv[1] === "-NoExit" && argv[2] === "-Command") {
     const inner = parsePowerShellWords(argv[3]!);
@@ -174,6 +180,17 @@ export function hasWorkingHelper(terminal: HerdrTerminal, all: ReadonlyArray<Her
   return Object.values(terminal.records ?? {}).some((record) => record.state === "working")
     || all.some((child) => child.parent === terminal.address && child.state === "live" && (child.status?.state === "working" || hasWorkingHelper(child, all, seen)));
 }
+
+const REPORTS_READY = new Set(["claude", "codex", "antigravity"]);
+/** Claude Code 2.1, Codex 0.180 and Antigravity 1.6 report a state once they take messages. Before that they report none, or that
+ * they wait for a sign-in or for the folder to be trusted. */
+function isStarting({ state, status }: HerdrTerminal, program: string): boolean {
+  if (state !== "live" || !REPORTS_READY.has(program)) return false;
+  return !status?.state?.trim() || (status.state === "blocked" && (status.kind === "auth" || /^trust this folder\b/i.test(status.msg ?? "")));
+}
+
+/** A coordinator that ended stays listed, for the person to start it again. */
+const isGone = ({ state, labels }: HerdrTerminal) => state === "finished" && !(labels?.["herdr.role"] === "coordinator" && labels["herdr.space"]);
 
 /** Maps OSC 7501 state + `herdr.seen` turn labels to Herdr's cross-client attention state. */
 export function deriveHerdrAttention(
@@ -454,14 +471,22 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     return address;
   }
 
+  const programOf = ({ status, foreground, argv = [], template }: HerdrTerminal) =>
+    classifyHerdrProgram(status?.app, foreground?.argv?.length ? foreground.argv : argv, template);
+  const startupWatch = createStartupWatch({
+    unreported: () => reducer.allTerminals().flatMap((terminal) => (!terminal.status?.state && isStarting(terminal, programOf(terminal)) ? [terminal.address] : [])),
+    read: async (address) => (await rpcCall<{ text?: string }>("terminal.read", { terminal: address, lines: 0 })).text ?? "",
+    changed: (changedAddress) => emitChange({ changedAddress }),
+  });
+
   function toExternalAgentRecord(terminal: HerdrTerminal, allTerminals: ReadonlyArray<HerdrTerminal>): ExternalAgentRecord {
     const { machine, machinePrefix, localTerminalId } = machineOfAddress(terminal.address);
-    const activeArgv = terminal.foreground?.argv?.length ? terminal.foreground.argv : (terminal.argv ?? []);
-    const program = classifyHerdrProgram(terminal.status?.app, activeArgv);
+    const program = programOf(terminal), starting = isStarting(terminal, program) && !startupWatch.isReady(terminal.address);
+    const asked = starting && !terminal.status?.state ? startupWatch.question(terminal.address) : undefined;
     const own = deriveHerdrAttention(terminal, reducer.seenTurnOf(terminal.address)), { blockedKind, seenTurn } = own;
     // One that stopped to wait for terminals it started is not finished.
     const helping = (own.attention === "idle" || own.attention === "done") && hasWorkingHelper(terminal, allTerminals);
-    const attention = helping ? "working" as const : own.attention, unreadDone = !helping && own.unreadDone;
+    const attention = asked ? "blocked" as const : helping ? "working" as const : own.attention, unreadDone = !helping && own.unreadDone;
     const cwd = terminal.foreground?.cwd || terminal.cwd || undefined;
     const whereLabel = terminal.labels?.where?.trim() || undefined;
     const workspace = whereLabel || folderLeaf(cwd);
@@ -470,7 +495,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const cleanedTitle = cleanTerminalTitle(terminal.title);
     const usableScreenTitle = isGenericShellTitle(cleanedTitle, terminal.address) ? "" : cleanedTitle;
     const statusTitle = terminal.status?.title?.trim() || "";
-    const statusMsg = terminal.status?.msg?.trim() || "";
+    const statusMsg = terminal.status?.msg?.trim() || asked || "";
     const shortMsg = statusMsg.split(/\r?\n/)[0]?.replace(/[*#`]+/g, "").trim().slice(0, 80) ?? "";
     const title =
       customLabelTitle || terminal.name?.trim() || usableScreenTitle || statusTitle ||
@@ -480,6 +505,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const updatedMs = terminal.finished_ms ?? terminal.status_ms ?? terminal.created_ms;
     const updatedAt = typeof updatedMs === "number" && updatedMs > 0 ? new Date(updatedMs).toISOString() : nowIso();
     const isLive = terminal.state === "live" && terminal.reason !== "spawn_pending";
+    const coordinator = terminal.labels?.["herdr.role"] === "coordinator", engine = COORDINATOR_ENGINES.find((name) => name === terminal.labels?.["herdr.engine"]);
     const pid = terminal.foreground?.pid ?? terminal.pid ?? undefined;
     const canonicalTerminalId = machinePrefix ? `${machinePrefix}/${localTerminalId}` : (machine === "wsl" ? `${wslMachineName ?? "wsl"}/${localTerminalId}` : localTerminalId);
 
@@ -492,13 +518,13 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       ...(terminal.parent ? { parent: idFromAddress(terminal.parent), ...(terminal.die_with_parent ? { endsWithParent: true } : {}) } : {}),
       ...(terminal.labels?.["herdr.space"] ? { space: qualifyWithMachine(terminal.labels["herdr.space"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
       ...(terminal.labels?.["herdr.tab"] ? { tab: qualifyWithMachine(terminal.labels["herdr.tab"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
-      ...(terminal.labels?.["herdr.role"] === "coordinator" ? { coordinator: true } : {}),
+      ...(coordinator ? { coordinator, ...(engine ? { coordinatorEngine: engine } : {}) } : {}), ...(starting ? { starting } : {}),
       ...(typeof terminal.cols === "number" && terminal.cols > 0 ? { cols: terminal.cols } : {}),
       ...(typeof terminal.rows === "number" && terminal.rows > 0 ? { rows: terminal.rows } : {}),
       ...(typeof terminal.keep === "boolean" ? { keep: terminal.keep } : {}),
       turn: typeof terminal.turn === "number" ? terminal.turn : 0,
       ...(seenTurn !== undefined ? { seenTurn } : {}), unreadDone,
-      updatedAt, canSend: isLive, canKeys: isLive, canInterrupt: isLive,
+      updatedAt, canSend: isLive && !isCoordinatorDown({ coordinator, program, attention }), canKeys: isLive, canInterrupt: isLive,
     };
   }
 
@@ -507,7 +533,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const includeShells = options.includeShells ?? true;
     const records: ExternalAgentRecord[] = [];
     for (const terminal of terminals) {
-      if (!includeFinished && terminal.state === "finished") continue;
+      if (!includeFinished && isGone(terminal)) continue;
       if (isWaiter(terminal)) continue;
       const projected = toExternalAgentRecord(terminal, terminals);
       if (!includeShells && projected.program === "shell" && !terminal.reported) continue;
@@ -517,6 +543,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   }
 
   function emitChange(info: { changedAddress?: string; removedAddress?: string; closingAddress?: string; docsChanged?: boolean; resynced?: boolean }): void {
+    startupWatch.check();
     if (listeners.size === 0) return;
     const allTerminals = reducer.allTerminals();
     const changed = info.changedAddress ? allTerminals.find((terminal) => terminal.address === info.changedAddress) : undefined;
@@ -645,7 +672,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     generation++; startup = undefined; rpcConnecting = null;
     running = false; connected = false;
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-    sizer.close(); subSession?.close(); subSession = null; rpcSession?.close(); rpcSession = null;
+    startupWatch.stop(); sizer.close(); subSession?.close(); subSession = null; rpcSession?.close(); rpcSession = null;
   }
 
   return {
@@ -701,7 +728,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       const options = typeof optionsOrText === "string" ? { text: optionsOrText } : optionsOrText;
       const terminal = inputAddress(idOrTerminal);
       const cached = reducer.getTerminal(terminal);
-      if (cached && !options.force && deriveHerdrAttention(cached, reducer.seenTurnOf(terminal)).attention === "blocked") {
+      if (cached && !options.force && toExternalAgentRecord(cached, reducer.allTerminals()).attention === "blocked") {
         throw new HerdrRpcError(`Terminal ${terminal} is blocked waiting for user input; pass force: true or use sendKeys`, { kind: "blocked" });
       }
       const params: Record<string, unknown> = {
@@ -777,7 +804,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
         "herdr.seen": "0", ...(trimmedName ? { "herdr.title": trimmedName } : {}),
         ...(request.space ? { "herdr.space": stripMachinePrefix(request.space, onMachine) } : {}),
         ...(request.tab ? { "herdr.tab": stripMachinePrefix(request.tab, onMachine) } : {}),
-        ...(request.template?.startsWith("coordinator-") ? { "herdr.role": "coordinator" } : {}),
+        ...(request.template?.startsWith("coordinator-") ? { "herdr.role": "coordinator", "herdr.engine": request.template.slice("coordinator-".length) } : {}),
       };
       const params: Record<string, unknown> = {
         argv, keep: request.keep ?? true, labels, wait: false,

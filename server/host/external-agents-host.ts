@@ -33,6 +33,8 @@ import {
 import { createHerdrClient, HerdrRpcError, type HerdrClient } from "./herdr-client.ts";
 import { stageClipboardPasteImage } from "./herdr-fs-resolve.ts";
 import { createHerdrWorkspaceHost, type HerdrWorkspaceHost } from "./herdr-workspace.ts";
+import { holdUntilReady } from "./startup-questions.ts";
+import { bestEffortPermissionRequest } from "../../shared/permission-request.ts";
 
 const WAITS_FOR_ANSWER = "它正停下来等你回答，这条没有发送。先回答它，再发一次。";
 
@@ -634,9 +636,11 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     }
 
     const choices = offeredChoices(agent, herdrDetail.screenText);
+    // Codex reports no command, and Antigravity a part of it.
+    const asked = agent.blockedKind === "permission" && !agent.starting && /^$|…$/.test(agent.statusMessage ?? "") ? bestEffortPermissionRequest(agent.program, herdrDetail.screenText ?? "") : null;
     return {
       ...herdrDetail,
-      agent,
+      agent: asked ? { ...agent, statusMessage: `${asked.title}\n${asked.body}` } : agent,
       ...(choices.length ? { choices } : {}),
       ...context,
       ...read,
@@ -676,17 +680,18 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   };
 
   const sendToTerminal = async (id: string, req: ExternalAgentSendRequest): Promise<ExternalAgentSendResult> => {
-    const picked = req.force ? await pickPromptOption(herdr, id, req.text) : null;
+    const { sent, waited } = await holdUntilReady(herdr, id, req.text, req.force), force = req.force || waited;
+    const picked = sent ?? (force ? await pickPromptOption(herdr, id, req.text) : null);
     if (picked) return picked;
     if (!await closeOpenPanel(herdr, id)) throw conflict("终端里开着一个界面，没能关掉，消息没有发送。请到终端里关掉它再发。");
     const agent = herdr.getAgent(id);
-    if (!req.force && await staysBlocked(herdr, id)) throw conflict(WAITS_FOR_ANSWER);
+    if (!force && await staysBlocked(herdr, id)) throw conflict(WAITS_FOR_ANSWER);
     if (req.now === "waiting") return sendNow(herdr, id, req.text, true);
     if (agent && req.text.startsWith("/") && await agentCommands.lacks(commandTerminal(agent), req.text)) {
       throw conflict(`Claude Code 没有 ${req.text.split(/\s/, 1)[0]} 这个命令，收不到这条，所以没有发送。想当普通话说，就去掉开头的“/”。`);
     }
     const result = req.now ? await sendNow(herdr, id, req.text, false)
-      : await herdr.send(id, { text: typedText(agent?.program, req.text), force: req.force, wait: req.wait });
+      : await herdr.send(id, { text: typedText(agent?.program, req.text), force, wait: req.wait });
     const refusal = await refusedCommand(herdr, id, req.text, !req.now && agent?.attention === "working");
     if (refusal) throw conflict(refusal);
     return result;
@@ -804,11 +809,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   };
 
   const assertHerdrTarget = (id: string) => {
-    if (
-      id.startsWith(AGY_AGENT_ID_PREFIX) ||
-      id.startsWith(CLAUDE_STANDALONE_PREFIX) ||
-      id.startsWith(CODEX_STANDALONE_PREFIX)
-    ) {
+    if ([AGY_AGENT_ID_PREFIX, CLAUDE_STANDALONE_PREFIX, CODEX_STANDALONE_PREFIX].some((prefix) => id.startsWith(prefix))) {
       throw conflict("Only Herdr terminal sessions support this operation.");
     }
   };

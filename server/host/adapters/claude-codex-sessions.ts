@@ -15,6 +15,7 @@ import { windowsToWslPath, wslToWindowsPath } from "../../harness/wsl-launch.ts"
 import { cleanHarnessStepText } from "./agy-desktop.ts";
 import { newestMessage, oneLine, shortModelName } from "./agy-transcript.ts";
 import { appendedJsonl, jsonlRows, type JsonlParse } from "./appended-jsonl.ts";
+import { claudeAnswers } from "./question-answers.ts";
 import { imageRefs, readTranscriptImage, type TranscriptImageFile } from "./transcript-images.ts";
 import { claudeLocalCommand, claudeLocalContent, claudeLocalStep, claudeSwitchedModel, codexAdded } from "./program-rows.ts";
 import { detectWindowsHomeOnWsl, wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
@@ -313,14 +314,13 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
       } else if (block.type === "tool_use" && typeof block.name === "string") {
         toolCalls.push(toolCallOf(block.name, block.input));
       } else if (block.type === "tool_result") {
-        const resText = typeof block.content === "string"
-          ? block.content
-          : Array.isArray(block.content)
-            ? (block.content as Array<Record<string, unknown>>).map((i) => (typeof i?.text === "string" ? i.text : "")).filter(Boolean).join("\n")
-            : "";
+        const answered = claudeAnswers(entry.toolUseResult);
+        const resText = answered ?? (typeof block.content === "string" ? block.content : Array.isArray(block.content)
+          ? (block.content as Array<Record<string, unknown>>).map((i) => (typeof i?.text === "string" ? i.text : "")).filter(Boolean).join("\n")
+          : "");
         const said = cleanHarnessStepText(resText, "tool");
         const cleaned = block.is_error === true ? said.replace(/^Exit code (?=\d)/, "Command exited with code ") : said;
-        steps.push({ index: stepIndex++, role: "tool", summary: summarizeLine(cleaned, ""), ...(cleaned ? { content: cleaned } : {}), ...imagesOf(block), timestamp });
+        steps.push({ index: stepIndex++, role: answered ? "user" : "tool", summary: summarizeLine(cleaned, ""), ...(cleaned ? { content: cleaned } : {}), ...imagesOf(block), timestamp });
       } else {
         images.push(...(imagesOf(block).images ?? []));
       }

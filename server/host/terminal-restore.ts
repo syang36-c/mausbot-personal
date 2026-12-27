@@ -81,7 +81,7 @@ export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
   };
 
   const shown = (): Shown[] => herdr.getAgents().flatMap((agent) => {
-    if (agent.machine !== "wsl" || !agent.keep || !agent.canSend) return [];
+    if (agent.machine !== "wsl" || !agent.keep || !agent.canKeys) return [];
     const terminal = herdr.getTerminal(agent.id);
     return terminal?.pid && terminal.created_ms ? [{ agent, pid: terminal.pid, created: terminal.created_ms }] : [];
   });

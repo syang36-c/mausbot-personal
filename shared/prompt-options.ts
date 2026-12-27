@@ -279,6 +279,15 @@ function tryExtractYesNoPrompt(lines: string[]): ExtractedBlockedPrompt | null {
   return null;
 }
 
+/** Antigravity 1.6 ticks the options of a question with Space, and Enter sends all of its answers from any row. */
+const SUBMITS_ALL_RE = /\bspace toggle\b.*\benter submit\b/i;
+
+function severalAtOnce(menu: ExtractedBlockedPrompt): ExtractedBlockedPrompt {
+  const options = menu.options.map((option) => option.action.type === "keys" && /^\d+\. \[.\] /.test(option.label)
+    ? { ...option, action: { type: "keys" as const, keys: [...option.action.keys.slice(0, -1), "Space"] } } : option);
+  return { ...menu, options: [...options, { id: "submit", label: "Submit", action: { type: "keys", keys: ["Enter"] } }] };
+}
+
 /** The options of a menu left open in a terminal, such as `/model`. Its key hints name both Enter and Esc on the last lines of the
  * screen: Claude Code 2.1 and Codex 0.180 end with them, Antigravity 1.6 puts its status line below, and a narrow screen wraps them. */
 export function extractOpenMenu(screenText: string): ExternalAgentPromptOption[] {
@@ -309,14 +318,17 @@ export function extractBlockedPrompt(screenText: string): ExtractedBlockedPrompt
     .filter((line) => line.trim().length > 0)
     .slice(-30);
 
+  let submitsAll = false;
   while (
     nonEmptyLines.length > 0 &&
     FOOTER_HINT_RE.test(nonEmptyLines[nonEmptyLines.length - 1]!.trim())
   ) {
-    nonEmptyLines.pop();
+    submitsAll ||= SUBMITS_ALL_RE.test(nonEmptyLines.pop()!);
   }
 
   if (nonEmptyLines.length === 0) return { options: [] };
+  const several = submitsAll ? tryExtractNumberedMenu(nonEmptyLines) : null;
+  if (several) return severalAtOnce(several);
 
   return (
     tryExtractNumberedMenu(nonEmptyLines) ??

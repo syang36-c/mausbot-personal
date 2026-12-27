@@ -1,4 +1,5 @@
 /** Wire contract for discovering, observing, and steering external CLI and desktop agents. */
+import type { CoordinatorEngine } from "./herdr-workspace-types.ts";
 
 export type ExternalAgentSource =
   | "herdr"
@@ -82,6 +83,10 @@ export interface ExternalAgentRecord {
   tab?: string;
   /** The terminal that talks requirements with the person and hands the space's work to the others. */
   coordinator?: boolean;
+  /** The AI it was started on as coordinator, kept when only a shell is left of it; absent when it was made one later. */
+  coordinatorEngine?: CoordinatorEngine;
+  /** Its AI takes no messages yet: it is still loading, or asks something first, and then `attention` is `blocked`. */
+  starting?: true;
   cols?: number;
   rows?: number;
   keep?: boolean;
@@ -528,6 +533,10 @@ export function herdrAddressOfAgentId(id: string): string {
   return machine !== "wsl" && rest.length > 1 ? `${rest[0]}/${rest.slice(1).join(":")}` : rest.join(":");
 }
 
+/** A coordinator whose AI has ended, with nothing or only a shell left of it: a message would run as a command. */
+export function isCoordinatorDown(agent: Pick<ExternalAgentRecord, "coordinator" | "program" | "attention">): boolean {
+  return Boolean(agent.coordinator) && (agent.program === "shell" || agent.attention === "finished");
+}
 export function isLiveExternalAgent(agent: Pick<ExternalAgentRecord, "source" | "attention">): boolean {
   if (agent.source === "herdr") return agent.attention !== "finished";
   return agent.attention === "working" || agent.attention === "blocked";

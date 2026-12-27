@@ -21,6 +21,8 @@ import type {
   ExternalAgentTargetBinding,
   ExternalAgentUpdatedEvent,
 } from "../../shared/external-agents.ts";
+import { bestEffortPermissionRequest } from "../../shared/permission-request.ts";
+import { suggestedKeys } from "../../shared/startup-question.ts";
 
 export const ATTACHED_AGENT_DRIVER_KIND = "attachedAgent";
 export const ATTACHED_AGENT_INSTANCE_ID = "attached-agent";
@@ -281,7 +283,8 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
           state.lastBlockedKey = blockedKey;
           const requestId = newId();
           state.openRequestId = requestId;
-          const screenExcerpt = detail?.screenText?.trim().slice(-600);
+          const asked = agent.blockedKind === "permission" && !agent.starting ? bestEffortPermissionRequest(agent.program, detail?.screenText ?? "") : null;
+          const screenExcerpt = asked ? `${asked.title}\n${asked.body}` : detail?.screenText?.trim().slice(-600);
           emit(state.threadId, state.turnId, {
             type: "request.opened",
             requestId,
@@ -560,7 +563,7 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
 
           if (decision.behavior === "allow") {
             const ok = agent?.canKeys
-              ? (await bridge.sendKeys(state.agentId, { keys: ["Enter"] }).catch(() => failed)).ok
+              ? (await bridge.sendKeys(state.agentId, { keys: agent.starting ? suggestedKeys(detail?.screenText) : ["Enter"] }).catch(() => failed)).ok
               : (await bridge.send(state.agentId, { text: decision.message?.trim() || "yes", force: true }).catch(() => failed)).ok;
             if (!ok) return unavailable();
             emit(threadId, state.turnId, {

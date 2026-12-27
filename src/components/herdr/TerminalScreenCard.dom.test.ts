@@ -45,3 +45,13 @@ it("shows nothing for a shell, a terminal that has ended or a screen with no pan
     expect(host.innerHTML).toBe("");
   }
 });
+
+it("does not take a prompt just answered for a panel left open", () => {
+  const TRUST = ["─".repeat(60), " Trust this folder?", "", " ❯ No, exit", "   Yes, I trust this folder", "", " enter to confirm · esc to cancel"].join("\n");
+  show(TRUST, { attention: "blocked", starting: true });
+  expect(host.querySelector('[data-testid="blocked-decision-card"]')).not.toBeNull();
+  show(TRUST);
+  expect(host.innerHTML).toBe("");
+  show(MODEL);
+  expect(host.querySelector('[data-testid="open-panel-card"]')).not.toBeNull();
+});

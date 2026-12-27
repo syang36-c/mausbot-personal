@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { bestEffortOpenPanel, PANEL_PROGRAMS } from "../../shared/open-panel.ts";
 import type { ExternalAgentDetail, ExternalAgentInterruptResult, ExternalAgentKeysResult, ExternalAgentRecord, ExternalAgentSendResult } from "../../shared/external-agents.ts";
 import { extractBlockedPrompt, extractOpenMenu, type ExternalAgentPromptOption } from "../../shared/prompt-options.ts";
+import { OPENS_BOX_RE, TYPING_ROW_RE } from "../../shared/prompt-card.ts";
 import type { HerdrClient } from "./herdr-client.ts";
 
 const isPanelOpen = (detail: ExternalAgentDetail | null): boolean =>
@@ -27,8 +28,6 @@ export function conflict(message: string): Error {
   return Object.assign(new Error(message), { status: 409 });
 }
 
-/** The row of a question that takes typed text. */
-const TYPING_ROW_RE = /\btype something\b/i;
 /** An option's own words: "2. [ ] Green" is "green". */
 const optionKey = (text: string) => text.trim().replace(/^\d{1,2}[.)]\s+/, "").replace(/^\[.\]\s+/, "").toLowerCase();
 
@@ -63,8 +62,9 @@ export async function pickPromptOption(herdr: HerdrClient, id: string, text: str
     const listed = options.map((option, index) => (/^\d/.test(option.label) ? option.label : `${index + 1}. ${option.label}`));
     throw conflict(`这里要选一项：${listed.join(" / ")}。想说别的，先点“取消”。`);
   }
-  const toTypingRow = typing.action.keys.slice(0, -1);
+  const opensBox = OPENS_BOX_RE.test(typing.label), toTypingRow = opensBox ? typing.action.keys : typing.action.keys.slice(0, -1);
   if (toTypingRow.length) await herdr.sendKeys(id, toTypingRow);
+  if (opensBox) await delay(REDRAW_MS * 4);
   return null;
 }
 
