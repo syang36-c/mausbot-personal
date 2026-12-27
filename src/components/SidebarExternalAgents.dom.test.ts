@@ -680,12 +680,14 @@ describe("the space's one list of terminals", () => {
       fixture.api.mockImplementation(async (path: string, init?: RequestInit) => path === "/api/external-agents/spaces" && init?.method === "POST" ? { space: started } : known(path));
       await act(async () => host.querySelector<HTMLButtonElement>('[data-sidebar-space-group] [aria-haspopup="menu"]')!.click());
       await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent!.includes("总协调者"))!.click());
+      await act(async () => { document.querySelector('form[role="dialog"]')!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
       await vi.waitFor(() => expect(external.getSelectedExternalAgentId()).toBe("herdr:wsl:t9"));
       act(() => { external.agentRevealed(); clearWorkspaceSelection(); });
       agents = [of(2), of(4), lead];
       await draw();
       act(() => { window.dispatchEvent(new CustomEvent("omb:new-space-menu", { detail: { x: 0, y: 0 } })); });
       await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent!.includes("总协调者"))!.click());
+      await act(async () => { document.querySelector('form[role="dialog"]')!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
       await vi.waitFor(() => expect(external.getSelectedExternalAgentId()).toBe(lead.id));
       act(() => external.agentRevealed());
     });
@@ -694,6 +696,8 @@ describe("the space's one list of terminals", () => {
       await draw({ query: "没有这样的" });
       act(() => { window.dispatchEvent(new CustomEvent("omb:new-space-menu", { detail: { x: 0, y: 0 } })); });
       expect(document.body.querySelector('[role="menu"]')!.textContent).toContain("只开终端");
+      await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent!.includes("总协调者"))!.click());
+      expect(document.querySelector('form[role="dialog"]')).not.toBeNull();
     });
 
     it("shows the coordinator's own name once it has one, and offers no program's title as a start for it", async () => {

@@ -295,7 +295,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
   }, [listed]);
 
   if (!available && !isSearchMode) return null;
-  if (isSearchMode && filteredSpaces.length === 0 && !menu) return null;
+  if (isSearchMode && filteredSpaces.length === 0 && !menu && !starting) return null;
 
   const menuTerminal = menu?.kind === "agent" ? terminalsBySpace.get(menu.spaceId)?.find(({ agent }) => agent.id === menu.agentId) : undefined;
 
