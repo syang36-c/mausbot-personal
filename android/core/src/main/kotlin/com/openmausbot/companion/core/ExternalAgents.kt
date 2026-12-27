@@ -113,11 +113,13 @@ sealed interface TranscriptBlock {
         val images: List<String> = emptyList(),
     ) : TranscriptBlock
 
+    /** [closing]: its turn was over once it was said. */
     data class Assistant(
         val index: Int,
         val text: String,
         val timestamp: String? = null,
         val images: List<String> = emptyList(),
+        val closing: Boolean = false,
     ) : TranscriptBlock
 
     data class ActivityGroup(
@@ -136,11 +138,12 @@ sealed interface TranscriptBlock {
         val timestamp: String? = null,
     ) : TranscriptBlock
 
-    /** Turns in a row that something other than the person started, by [count] messages. */
+    /** Turns in a row that something other than the person started, by [count] messages; [earlier] of them had words for the person, since followed by newer ones. */
     data class AutoRun(
         val index: Int,
         val count: Int,
         val blocks: List<TranscriptBlock>,
+        val earlier: Int = 0,
     ) : TranscriptBlock
 }
 
@@ -834,9 +837,11 @@ object Spaces {
         val item: MutableActivityItem,
     )
 
+    /** [inView]: the steps whose replies the reader has on screen, which stay in full. */
     fun buildTranscriptBlocks(
         steps: List<ExternalAgentStep>,
         lang: UiLanguage = UiLanguage.ZH,
+        inView: Set<Int> = emptySet(),
     ): List<TranscriptBlock> {
         val top = ArrayList<Any>(steps.size)
         // Where the current turn's blocks go: `top`, or the run it belongs to.
@@ -932,8 +937,7 @@ object Spaces {
                     continue
                 }
                 if (!turnOpen) {
-                    val run = top.lastOrNull() as? MutableAutoRun ?: MutableAutoRun(step.index).also { top.add(it) }
-                    rawBlocks = run.blocks
+                    rawBlocks = MutableAutoRun(step.index).also { top.add(it) }.blocks
                 }
                 turnOpen = true
                 val run = top.lastOrNull() as? MutableAutoRun
@@ -976,7 +980,7 @@ object Spaces {
                     ensureGroup(step.index).thinkingEntries.add(trimmedThinking)
                 }
                 if (rawText.isNotEmpty() || step.images.isNotEmpty()) {
-                    rawBlocks.add(TranscriptBlock.Assistant(step.index, rawText, step.timestamp, step.images))
+                    rawBlocks.add(TranscriptBlock.Assistant(step.index, rawText, step.timestamp, step.images, closing = !turnOpen))
                 }
                 if (hasToolCalls) {
                     if (trimmedThinking.isNotEmpty()) {
@@ -1068,7 +1072,7 @@ object Spaces {
                 else -> null
             }
         }
-        return settle(top)
+        return foldAutoTurns(settle(top), inView)
     }
 
     fun programLabel(program: String, lang: UiLanguage = UiLanguage.EN): String = when (program.trim().lowercase()) {

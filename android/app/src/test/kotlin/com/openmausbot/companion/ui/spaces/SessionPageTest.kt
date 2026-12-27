@@ -241,11 +241,11 @@ class SessionPageTest {
     )
     private val reports = listOf(
         "user" to "<hc from=\\\"t2 restore\\\">修好了，提交 0132924a14。\\n改动：重启后恢复对话。\\n检查：相关 12 条用例通过。\\n剩余：没有。</hc>",
-        "assistant" to "收下 t2，派 t3 去审。",
+        "assistant" to "已处理。",
         "user" to "<hc from=\\\"t3 review\\\">没有发现必须改的问题。</hc>",
-        "assistant" to "建议不影响合并，合进 main。",
+        "assistant" to "已处理",
         "user" to "<task-notification><summary>Agent 核对测试环境 completed</summary></task-notification>",
-        "assistant" to "测试环境没有问题。",
+        "assistant" to "已处理",
         "user" to "<hc>t6 build exited (exit 0).</hc>",
         "assistant" to "**三件都做完了**，已合进 main，还没安装。安装会让手机断开约一分钟，等你说一声再装。",
     )
@@ -259,7 +259,7 @@ class SessionPageTest {
         compose.waitForIdle()
         compose.onNodeWithText("两个在做", substring = true).assertIsDisplayed()
         compose.onNodeWithText("三件都做完了，已合进 main，还没安装。安装会让手机断开约一分钟，等你说一声再装。").assertIsDisplayed()
-        compose.onNodeWithText("没有发现必须改的问题。").assertDoesNotExist()
+        for (text in listOf("没有发现必须改的问题。", "已处理")) compose.onNodeWithText(text, substring = true).assertDoesNotExist()
         shoot("quiet-turns-$theme")
 
         compose.onNodeWithText("自动处理了 4 条消息").performClick()
@@ -274,10 +274,10 @@ class SessionPageTest {
         compose.onNodeWithText("好，先不装。看完告诉我。").assertIsDisplayed()
         shoot("quiet-turns-cut-in-$theme")
 
-        now.set(asked1 + reports to "blocked")
+        now.set(asked1 + reports + ("user" to "<hc from=\\\"t7 install\\\">准备好了。</hc>") to "blocked")
         compose.waitUntil(15_000) { compose.onAllNodesWithText("正在处理第 1 条消息").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("屏幕").performClick()
-        waitForText("自动处理了 4 条消息")
+        waitForText("自动处理了 1 条消息")
         compose.waitForIdle()
         shoot("quiet-turns-waiting-$theme")
     }
@@ -295,9 +295,82 @@ class SessionPageTest {
         compose.onNodeWithText("自动处理了 4 条消息").assertExists()
     }
 
+    private val earlier = (1..8).flatMap { n -> listOf("user" to "问题 $n", "assistant" to "回答 $n") }
+    private fun talked(range: IntRange) = range.flatMap { n -> listOf("user" to "<hc from=\\\"t$n job\\\">report $n</hc>", "assistant" to "第 $n 件做完了。\\n\\n- 改了两处样式\\n- 装的时候会断开约一分钟") }
+    private fun y(text: String) = compose.onNodeWithText(text, substring = true).assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
+
+    private fun newReplyBelow(theme: String) {
+        val now = java.util.concurrent.atomic.AtomicReference(earlier + asked1.take(1))
+        open(dark = theme == "dark") { session(steps(now.get()), "working") }
+        waitForText("现在到哪了？还要多久？")
+        now.set(earlier + asked1)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("都验收以后", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val held = y("都验收以后")
+        val quiet = (5..7).flatMap { n -> listOf("user" to "<hc from=\\\"t$n job\\\">report $n</hc>", "assistant" to "已处理") }
+        now.set(earlier + asked1 + reports + quiet + talked(8..8))
+        waitForText("有新回复")
+        compose.waitForIdle()
+        assertEquals(held, y("都验收以后"))
+        shoot("new-reply-$theme")
+        compose.onNodeWithText("有新回复").performClick()
+        gone("有新回复")
+        compose.onNodeWithText("第 8 件做完了。", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun automaticTurnsLeaveTheAnswerInPlaceAndSayANewReplyIsBelow() = newReplyBelow("light")
+
+    @Test
+    fun automaticTurnsLeaveTheAnswerInPlaceInTheDark() = newReplyBelow("dark")
+
+    private fun talkative(theme: String) {
+        open(dark = theme == "dark") { session(steps(earlier + asked1 + talked(1..9)), "idle", extra = "") }
+        waitForText("内有较早的回复 6 条")
+        compose.waitForIdle()
+        compose.onNodeWithText("第 9 件做完了。", substring = true).assertIsDisplayed()
+        shoot("earlier-replies-$theme")
+    }
+
+    @Test
+    fun manyRepliesInARowKeepTheLastThreeInFull() = talkative("light")
+
+    @Test
+    fun manyRepliesInARowKeepTheLastThreeInFullInTheDark() = talkative("dark")
+
+    @Test
+    fun aConversationOpensAtTheStartOfTheLastThingSaidToThePerson() {
+        val long = (1..60).joinToString("\\n\\n") { "第 $it 段" }
+        open { session(steps(earlier + asked1 + ("user" to "<hc from=\\\"t2 fix\\\">改好了</hc>") + ("assistant" to long) + reports.take(2)), "idle") }
+        waitForText("第 1 段")
+        compose.waitUntil(10_000) { asked.count { it.encodedPath.endsWith("/screen") } >= 2 }
+        compose.waitForIdle()
+        compose.onNodeWithText("第 1 段").assertIsDisplayed()
+    }
+
+    @Test
+    fun aReplyBeingReadStaysWhenNewerOnesTakeItsPlaceAndThePersonsOwnMessageGoesToTheEnd() {
+        val now = java.util.concurrent.atomic.AtomicReference(earlier + asked1 + talked(1..3))
+        open { session(steps(now.get()), "working") }
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("第 3 件做完了。", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performTouchInput { swipeDown(startY = top + 40f, endY = top + 240f, durationMillis = 600) }
+        compose.waitForIdle()
+        val held = y("第 1 件做完了。")
+        now.set(earlier + asked1 + talked(1..7))
+        waitForText("有新回复")
+        compose.waitForIdle()
+        assertEquals(held, y("第 1 件做完了。"))
+        now.set(earlier + asked1 + talked(1..7) + ("user" to "装吧"))
+        waitForText("装吧")
+        compose.waitForIdle()
+        compose.onNodeWithText("装吧").assertIsDisplayed()
+    }
+
     @Test
     fun whatArrivesDoesNotMoveAReaderWhoOpenedAnAutomaticTurn() {
-        val long = (1..14).flatMap { n -> listOf("user" to "<hc from=\\\"t$n job\\\">report $n</hc>", "assistant" to "took $n") }
+        val long = (1..14).flatMap { n -> listOf("user" to "<hc from=\\\"t$n job\\\">report $n</hc>", "assistant" to "已处理") }
         val now = java.util.concurrent.atomic.AtomicReference(asked1 + long)
         open { session(steps(now.get()), "working") }
         waitForText("正在处理第 14 条消息")

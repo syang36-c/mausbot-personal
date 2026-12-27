@@ -41,7 +41,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -604,6 +603,7 @@ fun ExternalSessionScreen(
                                 onOpenToolFile = ::openToolCallFile,
                                 onOpenLink = ::openMarkdownLink,
                                 waiting = agent.attention == "blocked",
+                                coordinator = agent.coordinator,
                                 senderTitle = { address ->
                                     val machine = agent.terminalId?.substringBefore('/', "").orEmpty()
                                     val terminal = if ('/' in address || machine.isEmpty()) address else "$machine/$address"
@@ -939,17 +939,21 @@ private fun StepImageRow(refs: List<String>, images: StepImages, lang: UiLanguag
     if (single && refs.size == 1) cell(refs.single(), Modifier.widthIn(max = 360.dp)) else ImageStrip(refs, cell)
 }
 
-/** [toggled] holds the automatic turns the reader opened or closed, by their first step; [openAlone] opens the others when the person never spoke. */
+/**
+ * [toggled] holds the automatic turns the reader opened or closed, by their first step; [openAlone] opens the others when the person never spoke.
+ * [inView]: the steps whose replies the reader has on screen.
+ */
 internal fun externalChatRows(
     steps: List<ExternalAgentStep>,
     lang: UiLanguage,
     toggled: Map<Int, Boolean> = emptyMap(),
     openAlone: Boolean = false,
+    inView: Set<Int> = emptySet(),
 ): List<ExternalChatRow> {
     var previous: Double? = null
     val seen = HashMap<String, Int>()
     val rows = ArrayList<ExternalChatRow>()
-    val blocks = Spaces.buildTranscriptBlocks(steps, lang)
+    val blocks = Spaces.buildTranscriptBlocks(steps, lang, inView)
     val openByDefault = openAlone && blocks.none { it is TranscriptBlock.User }
     fun add(block: TranscriptBlock, inRun: Boolean) {
         val (baseKey, timestamp) = when (block) {
@@ -989,16 +993,16 @@ private fun StepList(
     onOpenToolFile: (ExternalAgentToolCall) -> Unit,
     onOpenLink: ((String) -> Unit)? = null,
     waiting: Boolean = false,
+    coordinator: Boolean = false,
     senderTitle: (String) -> String? = { null },
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    var autoFollow by remember { mutableStateOf(true) }
-    var programmatic by remember { mutableStateOf(false) }
+    val place = remember { TranscriptPlace(listState) }
 
     val steps = feed.detail?.steps.orEmpty()
     var toggled by remember { mutableStateOf(emptyMap<Int, Boolean>()) }
-    fun rowsOf(steps: List<ExternalAgentStep>) = externalChatRows(steps, lang, toggled, openAlone = feed.complete)
+    fun rowsOf(steps: List<ExternalAgentStep>) = externalChatRows(steps, lang, toggled, openAlone = feed.complete && !coordinator, inView = place.repliesInView())
     val blocks = remember(steps, lang, toggled, feed.complete) { rowsOf(steps) }
     val shown by rememberUpdatedState(blocks)
     val nowMs = remember(blocks.size) { System.currentTimeMillis() }
@@ -1013,7 +1017,7 @@ private fun StepList(
             // Hold the first row the reader sees at the same spot, whatever the older steps merged into it.
             val anchor = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key != OLDER_KEY } ?: return@launch
             val step = shown.getOrNull(anchor.index - headerBefore)?.firstStep ?: return@launch
-            if (autoFollow) return@launch
+            if (place.following) return@launch
             val rows = rowsOf(feed.detail?.steps.orEmpty())
             val row = rows.indexOfFirst { it.key == anchor.key }.takeIf { it >= 0 } ?: rows.indexOfLast { it.firstStep <= step }
             if (row >= 0) listState.requestScrollToItem(row + if (feed.hasOlder) 1 else 0, -anchor.offset)
@@ -1023,7 +1027,7 @@ private fun StepList(
     val atTop by remember {
         derivedStateOf {
             listState.layoutInfo.totalItemsCount > 0 && listState.firstVisibleItemIndex == 0 &&
-                (!autoFollow || !listState.canScrollForward)
+                (!place.following || !listState.canScrollForward)
         }
     }
     LaunchedEffect(atTop, steps.size) {
@@ -1032,36 +1036,16 @@ private fun StepList(
         if (atTop && feed.hasOlder && !feed.olderFailed) loadOlder()
     }
 
-    LaunchedEffect(Unit) {
-        snapshotFlow { (listState.isScrollInProgress && !programmatic) to listState.canScrollForward }
-            .collect { (userScrolling, canScrollForward) ->
-                autoFollow = ScrollFollowPolicy.followAfterScroll(userScrolling, canScrollForward, autoFollow)
-            }
-    }
-
-    // Opening or closing a row is reading: what arrives next must not scroll it away.
     fun onToggle() {
-        autoFollow = false
+        place.hold()
         scope.launch {
             repeat(2) { withFrameNanos { } }
-            autoFollow = !listState.canScrollForward
+            place.release()
         }
     }
 
-    LaunchedEffect(blocks.size, blocks.lastOrNull()?.block, working) {
-        if (bottom >= 0 && autoFollow) {
-            programmatic = true
-            try {
-                listState.scrollToItem(bottom)
-            } finally {
-                programmatic = false
-            }
-        }
-    }
-
-    val showJump by remember {
-        derivedStateOf { listState.canScrollForward && !autoFollow && listState.lastScrolledForward }
-    }
+    place.Track(blocks, header, bottom, working, coordinator, feed.settled)
+    val showJump by remember { derivedStateOf { place.showJump } }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -1130,83 +1114,7 @@ private fun StepList(
             }
         }
         if (showJump && blocks.isNotEmpty()) {
-            SmallFloatingActionButton(
-                onClick = {
-                    autoFollow = true
-                    scope.launch {
-                        programmatic = true
-                        try {
-                            listState.animateScrollToItem(bottom)
-                        } finally {
-                            programmatic = false
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(14.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = lang.pick(en = "Jump to bottom", zh = "回到底部"),
-                )
-            }
-        }
-    }
-}
-
-/** The turns the person did not start, on one row with the start of the last reply. */
-@Composable
-private fun AutoRunRow(
-    block: TranscriptBlock.AutoRun,
-    open: Boolean,
-    newest: Boolean,
-    working: Boolean,
-    waiting: Boolean,
-    lang: UiLanguage,
-    onClick: () -> Unit,
-) {
-    val live = newest && working
-    val needsYou = newest && waiting
-    val reply = block.blocks.lastOrNull { it is TranscriptBlock.Assistant } as? TranscriptBlock.Assistant
-    Surface(
-        color = if (needsYou) AppColors.status.warningContainer else Color.Transparent,
-        contentColor = if (needsYou) AppColors.status.onWarningContainer else secondaryTint,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics { stateDescription = if (open) lang.pick(en = "Expanded", zh = "已展开") else lang.pick(en = "Collapsed", zh = "已收起") }
-                .heightIn(min = MIN_TOUCH_TARGET)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (live) CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.5.dp)
-                    Text(
-                        if (live) lang.pick(en = "Handling message ${block.count}", zh = "正在处理第 ${block.count} 条消息")
-                        else lang.pick(en = "Messages handled: ${block.count}", zh = "自动处理了 ${block.count} 条消息"),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-                if (reply != null && !open) {
-                    Text(
-                        Spaces.stripMarkdown(reply.text.take(600)),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = if (needsYou) 4 else if (newest) 2 else 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Icon(
-                imageVector = if (open) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
+            JumpToEnd(place.newReply, lang, Modifier.align(if (place.newReply) Alignment.BottomCenter else Alignment.BottomEnd).padding(14.dp)) { scope.launch { place.toEnd() } }
         }
     }
 }

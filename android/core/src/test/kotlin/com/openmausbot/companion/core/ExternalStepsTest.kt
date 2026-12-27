@@ -111,10 +111,9 @@ class ExternalStepsTest {
         assertEquals(
             listOf<Any>(
                 "user:现在到哪了？", "steps", "assistant:两个在做。",
-                listOf(
-                    4, "t2 fix:改好了", "steps", "assistant:收下 t2。", "子代理汇报:Review finished", "assistant:审查过了。",
-                    "程序通知:t3 build exited (exit 0).", "assistant:构建好了。", "程序通知:继续跟进", "assistant:都做完了。",
-                ),
+                listOf(2, "t2 fix:改好了", "steps", "assistant:收下 t2。", "子代理汇报:Review finished"), "assistant:审查过了。",
+                listOf(1, "程序通知:t3 build exited (exit 0)."), "assistant:构建好了。",
+                listOf(1, "程序通知:继续跟进"), "assistant:都做完了。",
                 "user:装吧", "assistant:在装。",
             ),
             shapeOf(
@@ -125,6 +124,50 @@ class ExternalStepsTest {
                 "@ 继续跟进", "< 都做完了。",
                 "> 装吧", "< 在装。",
             ),
+        )
+    }
+
+    private fun letter(text: String) = "> <hc from=\"t2 fix\">$text</hc>"
+
+    @Test
+    fun aTurnShowsWhatItEndsWithAndFoldsWholeWhenThatIsNothingOrWasSaidOnTheWay() {
+        assertEquals(
+            listOf<Any>(
+                "user:到哪了？", "assistant:在做。",
+                listOf(
+                    3, "t2 fix:一", "assistant:我先核对。", "steps", "assistant:已处理",
+                    "t2 fix:二", "assistant:再看一眼。", "steps", "assistant:**已处理。**", "t2 fix:三", "steps",
+                ),
+                "assistant:t2 的问题已处理，要现在装吗？",
+                listOf(1, "t2 fix:四", "assistant:先读屏幕。"),
+            ),
+            shapeOf(
+                "> 到哪了？", "< 在做。",
+                letter("一"), "< 我先核对。", "$ ls", "< 已处理",
+                letter("二"), "~ 再看一眼。", "$ ls", "< **已处理。**",
+                letter("三"), "$ ls", "< t2 的问题已处理，要现在装吗？",
+                letter("四"), "~ 先读屏幕。",
+            ),
+        )
+    }
+
+    @Test
+    fun theLastThreeRepliesSinceThePersonSpokeAndAnyInViewAreInFull() {
+        fun turns(range: IntRange) = range.flatMap { listOf(letter("信$it"), "< 答$it") }.toTypedArray()
+        val steps = talk("> 开始", "< 好。", *turns(1..5), "> 继续", "< 好。", *turns(6..6))
+        val blocks = Spaces.buildTranscriptBlocks(steps)
+        assertEquals(
+            listOf<Any>(
+                "user:开始", "assistant:好。", listOf(3, "t2 fix:信1", "assistant:答1", "t2 fix:信2", "assistant:答2", "t2 fix:信3"), "assistant:答3",
+                listOf(1, "t2 fix:信4"), "assistant:答4", listOf(1, "t2 fix:信5"), "assistant:答5",
+                "user:继续", "assistant:好。", listOf(1, "t2 fix:信6"), "assistant:答6",
+            ),
+            shape(blocks),
+        )
+        assertEquals(2, assertIs<TranscriptBlock.AutoRun>(blocks[2]).earlier)
+        assertEquals(
+            listOf<Any>(listOf(2, "t2 fix:信1", "assistant:答1", "t2 fix:信2"), "assistant:答2", listOf(1, "t2 fix:信3"), "assistant:答3"),
+            shape(Spaces.buildTranscriptBlocks(steps, inView = setOf(5))).subList(2, 6),
         )
     }
 
@@ -168,6 +211,6 @@ class ExternalStepsTest {
         assertEquals(listOf("how far?", "two left", "<hc from=\"t0 job\">report 0</hc>", "took 0"), held.take(4).map { it.content })
         val blocks = Spaces.buildTranscriptBlocks(held)
         assertEquals(listOf<Any>("user:how far?", "assistant:two left"), shape(blocks).take(2))
-        assertEquals(12, assertIs<TranscriptBlock.AutoRun>(blocks[2]).count)
+        assertEquals(12, blocks.filterIsInstance<TranscriptBlock.AutoRun>().sumOf { it.count })
     }
 }

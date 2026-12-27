@@ -25,6 +25,10 @@ internal class StepFeed(
 
     /** False while only the newest steps of a first open are here. */
     val complete: Boolean get() = !needsFull
+
+    /** True once the computer has sent what it has now; until then [detail] is what the phone kept or the newest steps. */
+    var settled by mutableStateOf(false)
+        private set
     private var reachedStart by mutableStateOf(false)
 
     /** Where the unbroken run starts once the reader paged back; until then the list is trimmed as it grows. */
@@ -46,15 +50,16 @@ internal class StepFeed(
             )
         }.map { fresh ->
             val steps = if (needsFull) fresh.steps else Spaces.mergeSteps(held, fresh.steps, trim = pagedTo == null)
-            val settled = steps != null && (!quick || steps.isEmpty())
-            if (settled) needsFull = false
+            val settledNow = steps != null && (!quick || steps.isEmpty())
+            if (settledNow) needsFull = false
             held = steps.orEmpty()
             if (held.none { it.index == pagedTo }) {
                 pagedTo = null
                 reachedStart = false
             }
             detail = fresh.copy(steps = steps ?: detail?.steps.orEmpty())
-            settled
+            if (settledNow) settled = true
+            settledNow
         }
     }
 
