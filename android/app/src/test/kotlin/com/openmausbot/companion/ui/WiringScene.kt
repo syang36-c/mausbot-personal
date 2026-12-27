@@ -20,6 +20,7 @@ import com.openmausbot.companion.sharing.ShareInbox
 import com.openmausbot.companion.storage.AppLanguage
 import com.openmausbot.companion.storage.ChatPreferences
 import com.openmausbot.companion.storage.OnboardingPreferences
+import com.openmausbot.companion.ui.spaces.SpacesRepository
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +68,7 @@ internal class WiringScene(
     openAppSettings: () -> Unit = {},
     requestPermissions: (Array<String>) -> Unit = {},
     language: AppLanguage? = null,
+    spaces: ((CoroutineScope, Session) -> SpacesRepository)? = null,
     /** The body of the nth stream (1-based). Hangs by default, like a live SSE. */
     private val events: (Int) -> Flow<StreamFrame> = { flow { awaitCancellation() } },
 ) {
@@ -134,6 +136,7 @@ internal class WiringScene(
         shareInbox = ShareInbox(),
         alwaysOnEnabled = MutableStateFlow(false),
         onToggleAlwaysOn = {},
+        spacesRepository = spaces?.invoke(scope, session),
     )
 
     private object SilentDiscovery : CompanionDiscovery {

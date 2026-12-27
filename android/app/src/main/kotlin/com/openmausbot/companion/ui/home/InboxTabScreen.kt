@@ -52,12 +52,14 @@ import com.openmausbot.companion.core.CardChoice
 import com.openmausbot.companion.core.Cards
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.CompanionState
+import com.openmausbot.companion.core.CoordinatorTask
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.InboxView
 import com.openmausbot.companion.core.NotificationTarget
 import com.openmausbot.companion.core.PendingCard
 import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.UiLanguage
+import com.openmausbot.companion.ui.AppColors
 import com.openmausbot.companion.ui.ApprovalChoices
 import com.openmausbot.companion.ui.BotStatusBadge
 import com.openmausbot.companion.ui.BotVisualStatus
@@ -182,7 +184,7 @@ internal fun InboxTabScreen(
                     GroupHeading(lang.pick(en = "Waiting for you", zh = "等你"), inbox.waitingAgents.size + inbox.questions.size + toDo.size)
                 }
                 items(inbox.waitingAgents, key = { "agent-${it.id}" }, contentType = { "agent" }) { agent ->
-                    AgentRow(agent, lang, now, onClick = { onOpenExternalSession(agent.id) })
+                    AgentRow(agent, lang, now, inbox.asked[agent.id].orEmpty(), onClick = { onOpenExternalSession(agent.id) })
                 }
                 items(inbox.questions, key = { "chat-${it.id}" }, contentType = { "question" }) { update ->
                     val rowId = inboxView?.rows?.firstOrNull { it.tab == "needs-you" && resolveChatForInboxRow(state, it)?.conversationId == update.id }?.id
@@ -343,8 +345,8 @@ private fun InboxRowFrame(
 }
 
 @Composable
-private fun AgentRow(agent: ExternalAgent, lang: UiLanguage, now: Long, onClick: () -> Unit) {
-    val status = visualStatus(agent)
+private fun AgentRow(agent: ExternalAgent, lang: UiLanguage, now: Long, asked: List<CoordinatorTask> = emptyList(), onClick: () -> Unit) {
+    val status = if (asked.isEmpty()) visualStatus(agent) else BotVisualStatus.NEEDS_ATTENTION
     InboxRowFrame(
         status = status,
         title = Spaces.title(agent, lang),
@@ -352,7 +354,16 @@ private fun AgentRow(agent: ExternalAgent, lang: UiLanguage, now: Long, onClick:
         onClick = onClick,
         icon = { ProviderBadge(agent.program, size = 26.dp) },
     ) {
-        AgentStateLines(agent, lang, withProject = true, MaterialTheme.typography.bodyMedium)
+        if (asked.isNotEmpty()) {
+            Text(
+                lang.pick(en = "${asked.size} needs you: ", zh = "${asked.size} 项等你定：") + asked.joinToString(" · ") { it.name },
+                style = MaterialTheme.typography.bodyMedium,
+                color = AppColors.status.warning,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (asked.isEmpty() || agent.attention == "blocked") AgentStateLines(agent, lang, withProject = true, MaterialTheme.typography.bodyMedium)
     }
 }
 

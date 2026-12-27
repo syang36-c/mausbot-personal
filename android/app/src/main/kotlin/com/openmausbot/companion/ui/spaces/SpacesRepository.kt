@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui.spaces
 
+import android.content.SharedPreferences
 import androidx.compose.runtime.Stable
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.ExternalAgentDetail
@@ -62,9 +63,12 @@ class SpacesRepository(
     private val scope: CoroutineScope,
     private val session: Session,
     private val foreground: StateFlow<Boolean> = MutableStateFlow(true),
+    answers: SharedPreferences? = null,
 ) {
     private val _snapshot = MutableStateFlow(SpacesSnapshot())
     val snapshot: StateFlow<SpacesSnapshot> = _snapshot.asStateFlow()
+
+    val coordinators = CoordinatorDesk(scope, session, snapshot, answers)
 
     /** Last detail shown per computer and agent, so reopening a session paints at once. */
     private val details = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, ExternalAgentDetail>()
@@ -104,13 +108,17 @@ class SpacesRepository(
                     if (connectionId != snapshotOwner) {
                         snapshotOwner = connectionId
                         _snapshot.value = SpacesSnapshot()
+                        coordinators.forgetPlans()
                     }
                     if (connectionId == null) {
                         details.clear()
                         return@collectLatest
                     }
                     if (!live || !fg) return@collectLatest
-                    streamLoop()
+                    coroutineScope {
+                        launch { coordinators.watch() }
+                        streamLoop()
+                    }
                 }
         }
     }

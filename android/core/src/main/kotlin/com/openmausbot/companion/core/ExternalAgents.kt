@@ -25,6 +25,8 @@ data class ExternalAgent(
     val space: String? = null,
     val projectId: String? = null,
     val coordinator: Boolean = false,
+    /** The `id` of the terminal that started this one. */
+    val parent: String? = null,
     val hasSwarm: Boolean = false,
     val tab: String? = null,
     val turn: Int? = null,
@@ -328,7 +330,7 @@ object Spaces {
         }
     }
 
-    private fun agentMachine(agent: ExternalAgent): String {
+    fun agentMachine(agent: ExternalAgent): String {
         val terminal = agent.terminalId
         return if (agent.source == "herdr" && terminal != null && '/' in terminal) terminal.substringBefore('/') else agent.machine
     }

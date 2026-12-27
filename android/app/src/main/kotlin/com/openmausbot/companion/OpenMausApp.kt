@@ -44,6 +44,7 @@ import com.openmausbot.companion.storage.OnboardingPreferences
 import com.openmausbot.companion.storage.KeystoreTokenStore
 import com.openmausbot.companion.ui.FilePreviews
 import com.openmausbot.companion.ui.UiPreferences
+import com.openmausbot.companion.ui.spaces.CoordinatorDesk
 import com.openmausbot.companion.ui.spaces.SpacesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -207,6 +208,7 @@ class OpenMausApp : Application() {
             scope = appScope,
             session = session,
             foreground = appForeground,
+            answers = getSharedPreferences(CoordinatorDesk.STORAGE_NAME, MODE_PRIVATE),
         ).also { it.start() }
 
         // iOS resets the avatar cache inside signOut. Observe Unpaired here so

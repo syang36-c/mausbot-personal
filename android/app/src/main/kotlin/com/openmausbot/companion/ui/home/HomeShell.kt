@@ -137,8 +137,14 @@ internal fun HomeShell(
 
     val inboxView by session.inbox.collectAsStateWithLifecycle()
     val cards by session.cards.collectAsStateWithLifecycle()
-    val inbox = remember(state, inboxView, spacesSnapshot.agents, cards, lang) {
-        homeInbox(state, inboxView, spacesSnapshot.agents, cards, lang)
+    val desk = environment.spacesRepository?.coordinators
+    val plans = desk?.plans?.collectAsStateWithLifecycle()?.value
+    val answers = desk?.answers?.collectAsStateWithLifecycle()?.value
+    val asked = remember(desk, spacesSnapshot.agents, plans, answers) {
+        desk?.waitingQuestions(spacesSnapshot.agents, plans.orEmpty(), answers.orEmpty()).orEmpty()
+    }
+    val inbox = remember(state, inboxView, spacesSnapshot.agents, cards, lang, asked) {
+        homeInbox(state, inboxView, spacesSnapshot.agents, cards, lang, asked)
     }
     val hasUnreadChats = remember(state.bots, state.rooms) {
         state.bots.any { it.hidden != true && (it.unread || it.tasks.orEmpty().any { t -> t.unread == true }) } ||

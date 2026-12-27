@@ -55,6 +55,7 @@ import com.openmausbot.companion.core.OnboardingRoute
 import com.openmausbot.companion.core.OnboardingRouter
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.ui.home.HomeShell
+import com.openmausbot.companion.ui.spaces.CoordinatorPlanScreen
 import com.openmausbot.companion.ui.spaces.SpaceDetailScreen
 import kotlinx.coroutines.launch
 
@@ -669,6 +670,13 @@ private fun PairedDestination(
                 is Destination.ExternalSession -> ExternalSessionScreen(
                     agentId = destination.agentId,
                     onBack = navigator::pop,
+                    onOpenPlan = { navigator.push(Destination.CoordinatorPlan(destination.agentId)) },
+                    showBackButton = !twoPane,
+                )
+                is Destination.CoordinatorPlan -> CoordinatorPlanScreen(
+                    agentId = destination.agentId,
+                    onBack = navigator::pop,
+                    onOpenSession = { navigator.push(Destination.ExternalSession(it)) },
                     showBackButton = !twoPane,
                 )
             }

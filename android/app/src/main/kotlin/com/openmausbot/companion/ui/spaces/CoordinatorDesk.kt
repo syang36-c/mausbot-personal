@@ -1,0 +1,149 @@
+package com.openmausbot.companion.ui.spaces
+
+import android.content.SharedPreferences
+import androidx.compose.foundation.lazy.LazyListState
+import com.openmausbot.companion.core.APIError
+import com.openmausbot.companion.core.CompanionJson
+import com.openmausbot.companion.core.CoordinatorAnswer
+import com.openmausbot.companion.core.CoordinatorPlan
+import com.openmausbot.companion.core.CoordinatorTask
+import com.openmausbot.companion.core.ExternalAgent
+import com.openmausbot.companion.core.Session
+import com.openmausbot.companion.core.Spaces
+import com.openmausbot.companion.core.UiLanguage
+import com.openmausbot.companion.core.openQuestions
+import com.openmausbot.companion.core.parseCoordinatorPlan
+import com.openmausbot.companion.core.settleAnswers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerializationException
+
+/** The answers of one coordinator, by question. */
+typealias Answers = Map<String, CoordinatorAnswer>
+
+/** The task lists the coordinators of a computer keep, and what the person answered on them, which outlives the app. */
+class CoordinatorDesk(
+    private val scope: CoroutineScope,
+    private val session: Session,
+    private val snapshot: StateFlow<SpacesSnapshot>,
+    private val storage: SharedPreferences?,
+) {
+    private val _plans = MutableStateFlow(emptyMap<String, CoordinatorPlan>())
+
+    /** By the coordinator's agent id. */
+    val plans: StateFlow<Map<String, CoordinatorPlan>> = _plans.asStateFlow()
+
+    private val _answers = MutableStateFlow(stored())
+
+    /** By [spaceKey]. */
+    val answers: StateFlow<Map<String, Answers>> = _answers.asStateFlow()
+
+    private val sending = Mutex()
+    private val places = HashMap<String, LazyListState>()
+
+    /** Where a list was scrolled to, so that coming back from a worker does not start at its top. */
+    fun placeIn(agentId: String): LazyListState = places.getOrPut(agentId) { LazyListState() }
+
+    fun openAtTop(agentId: String) {
+        places.remove(agentId)
+    }
+
+    fun spaceKey(agent: ExternalAgent): String = "${session.connection.value?.id}|${agent.space}"
+
+    /** The unanswered questions of each coordinator that has any, by agent id. */
+    fun waitingQuestions(agents: List<ExternalAgent>, plans: Map<String, CoordinatorPlan>, answers: Map<String, Answers>): Map<String, List<CoordinatorTask>> =
+        agents.filter(::isRunning).associate { it.id to plans[it.id]?.openQuestions(answers[spaceKey(it)].orEmpty()).orEmpty() }.filterValues { it.isNotEmpty() }
+
+    fun forgetPlans() {
+        _plans.value = emptyMap()
+    }
+
+    /** A coordinator writes its list itself, so it is read again whenever that terminal reports, and on a timer while it works. */
+    suspend fun watch(): Unit = coroutineScope {
+        launch {
+            snapshot.map { now -> now.agents.filter(::isRunning).map { listOf(it.id, it.space, it.attention, it.turn, it.updatedAt) } }
+                .distinctUntilChanged()
+                .conflate()
+                .collect {
+                    val running = snapshot.value.agents.filter(::isRunning)
+                    running.forEach { read(it) }
+                    if (running.isNotEmpty()) delay(READ_GAP_MS)
+                }
+        }
+        while (true) {
+            delay(WORKING_POLL_MS)
+            snapshot.value.agents.filter { isRunning(it) && it.attention == "working" }.forEach { read(it) }
+        }
+    }
+
+    private fun isRunning(agent: ExternalAgent) = agent.coordinator && agent.attention != "finished"
+
+    private suspend fun read(agent: ExternalAgent) {
+        val file = agent.space?.substringAfterLast('/')?.takeIf(String::isNotEmpty) ?: return
+        val key = spaceKey(agent)
+        session.withExternalAgents { fsFile("~/.local/share/herdr-coordinator/$file.md", machine = Spaces.agentMachine(agent)) }.onSuccess { read ->
+            if (key != spaceKey(agent)) return
+            val plan = parseCoordinatorPlan(read.content)
+            _plans.update { it + (agent.id to plan) }
+            if (plan.tasks.isNotEmpty()) change(key) { settleAnswers(it, plan.tasks) }
+        }
+    }
+
+    fun draft(agent: ExternalAgent, question: CoordinatorTask, text: String) =
+        changeAnswer(spaceKey(agent), question) { it.copy(draft = text) }
+
+    /** Answers a question in the conversation, as the person. It never carries `force`: a coordinator that waits on a prompt of its own would take the words as the answer to that. */
+    fun reply(agent: ExternalAgent, question: CoordinatorTask, answer: String, lang: UiLanguage) {
+        val key = spaceKey(agent)
+        val draft = _answers.value[key]?.get(question.name)?.draft.orEmpty()
+        changeAnswer(key, question) { it.copy(sent = answer, draft = "", failed = null) }
+        scope.launch {
+            val failed = sending.withLock {
+                if (snapshot.value.agents.find { it.id == agent.id }?.attention == "blocked") {
+                    lang.pick(
+                        en = "The coordinator is waiting on a prompt of its own. Answer that in the conversation first; nothing was sent.",
+                        zh = "总协调者自己正停在一个提示上，先在对话里处理它。你的回答还没发出。",
+                    )
+                } else {
+                    session.withExternalAgents {
+                        sendToExternal(agent.id, lang.pick(en = "On “${question.name}”: $answer", zh = "答“${question.name}”：$answer"))
+                    }.exceptionOrNull()?.let { (it as? APIError)?.message(lang) ?: it.message ?: it.toString() }
+                }
+            }
+            if (failed != null) changeAnswer(key, question) { it.copy(sent = null, draft = draft, failed = failed) }
+        }
+    }
+
+    private fun changeAnswer(key: String, question: CoordinatorTask, to: (CoordinatorAnswer) -> CoordinatorAnswer) =
+        change(key) { it + (question.name to to(it[question.name]?.copy(task = question) ?: CoordinatorAnswer(question))) }
+
+    private fun change(key: String, to: (Answers) -> Answers) {
+        val before = _answers.value
+        _answers.update { all -> to(all[key].orEmpty()).let { if (it.isEmpty()) all - key else all + (key to it) } }
+        if (_answers.value != before) storage?.edit()?.putString(STORED, CompanionJson.encodeToString(_answers.value))?.apply()
+    }
+
+    private fun stored(): Map<String, Answers> = try {
+        storage?.getString(STORED, null)?.let { CompanionJson.decodeFromString<Map<String, Answers>>(it) }.orEmpty()
+    } catch (_: SerializationException) {
+        emptyMap()
+    }
+
+    companion object {
+        const val STORAGE_NAME = "coordinator-answers"
+        private const val STORED = "answers"
+        private const val READ_GAP_MS = 3_000L
+        private const val WORKING_POLL_MS = 15_000L
+    }
+}

@@ -5,6 +5,7 @@ import com.openmausbot.companion.core.Cards
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.CompanionState
+import com.openmausbot.companion.core.CoordinatorTask
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.InboxRow
 import com.openmausbot.companion.core.InboxView
@@ -31,6 +32,8 @@ internal data class HomeInbox(
     val runningChats: List<ChatUpdate> = emptyList(),
     /** Something to learn, then news. */
     val reading: List<PendingCard> = emptyList(),
+    /** What coordinators ask on their task lists, by agent id. */
+    val asked: Map<String, List<CoordinatorTask>> = emptyMap(),
 ) {
     /** What the badge counts. */
     val waiting: Int get() = waitingAgents.size + questions.size + toDo.size
@@ -52,7 +55,7 @@ internal data class HomeInbox(
         }
         return HomeInbox(
             waitingAgents.agents(), questions.chats(), toDo.cards(), finishedAgents.agents(), finishedChats.chats(),
-            runningAgents.agents(), runningChats.chats(), reading.cards(),
+            runningAgents.agents(), runningChats.chats(), reading.cards(), asked,
         )
     }
 }
@@ -63,6 +66,7 @@ internal fun homeInbox(
     agents: List<ExternalAgent>,
     cards: List<PendingCard>,
     lang: UiLanguage,
+    askedByCoordinators: Map<String, List<CoordinatorTask>> = emptyMap(),
 ): HomeInbox {
     val updates = state.updates(state.pendingApprovals, lang)
     val (toDo, reading) = cards.partition { it.kind == "act" }
@@ -86,7 +90,8 @@ internal fun homeInbox(
 
     val rest = updates.filter { it.kind != UpdateKind.NEEDS_YOU && it.chat.conversationId !in waitingIds }
     val shown = (waitingIds + rest.map { it.chat.conversationId }).toMutableSet()
-    val byStatus = agents.sortedWith(Spaces.coordinatorFirst.thenByDescending(Spaces::updatedMs)).groupBy(::visualStatus)
+    val byStatus = agents.sortedWith(Spaces.coordinatorFirst.thenByDescending(Spaces::updatedMs))
+        .groupBy { if (it.id in askedByCoordinators) BotVisualStatus.NEEDS_ATTENTION else visualStatus(it) }
     return HomeInbox(
         waitingAgents = byStatus[BotVisualStatus.NEEDS_ATTENTION].orEmpty(),
         questions = questions,
@@ -97,6 +102,7 @@ internal fun homeInbox(
         runningAgents = byStatus[BotVisualStatus.WORKING].orEmpty(),
         runningChats = rest.filter { it.kind == UpdateKind.WORKING },
         reading = reading,
+        asked = askedByCoordinators,
     )
 }
 

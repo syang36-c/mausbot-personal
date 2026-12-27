@@ -99,6 +99,7 @@ import com.openmausbot.companion.core.TranscriptBlock
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.unreadMessages
 import com.openmausbot.companion.dictation.SpeechDictation
+import com.openmausbot.companion.ui.spaces.CoordinatorStrip
 import com.openmausbot.companion.ui.spaces.FolderPage
 import com.openmausbot.companion.ui.spaces.LinkedFolder
 import com.openmausbot.companion.ui.spaces.RenameTerminalDialog
@@ -222,6 +223,7 @@ private val TERMINAL_KEYS = listOf(
 fun ExternalSessionScreen(
     agentId: String,
     onBack: () -> Unit,
+    onOpenPlan: () -> Unit = {},
     showBackButton: Boolean = true,
 ) {
     val environment = LocalCompanion.current
@@ -522,6 +524,7 @@ fun ExternalSessionScreen(
                 if (isLive) CenteredStatus(failure)
                 return@Column
             }
+            if (agent.coordinator) CoordinatorStrip(agent, lang, onOpenPlan)
             failure?.let { InlineError(it) { failure = null } }
             tapError?.let { InlineError(it) { tapError = null } }
             if ((agent.attention == "blocked" || agent.attention == "error") && !agent.statusMessage.isNullOrBlank()) {
@@ -567,42 +570,23 @@ fun ExternalSessionScreen(
                 )
             }
             if (current.choices.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    current.choices.forEach { choice ->
-                        OutlinedButton(
-                            onClick = {
-                                act({
-                                    sendToExternal(agentId, choice, force = true)
-                                    answeredMs = SystemClock.elapsedRealtime()
-                                })
-                            },
-                            enabled = !busy && lastPollCompletedMs > answeredMs,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(choice, modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                    if (agent.canKeys) {
-                        TextButton(
-                            onClick = {
-                                act({
-                                    sendExternalKeys(agentId, listOf("\u001b"))
-                                    answeredMs = SystemClock.elapsedRealtime()
-                                })
-                            },
-                            enabled = !busy && lastPollCompletedMs > answeredMs,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(lang.pick(en = "Cancel", zh = "取消"))
-                        }
-                    }
-                }
+                PromptChoices(
+                    choices = current.choices,
+                    enabled = !busy && lastPollCompletedMs > answeredMs,
+                    lang = lang,
+                    onChoose = { choice ->
+                        act({
+                            sendToExternal(agentId, choice, force = true)
+                            answeredMs = SystemClock.elapsedRealtime()
+                        })
+                    },
+                    onCancel = {
+                        act({
+                            sendExternalKeys(agentId, listOf("\u001b"))
+                            answeredMs = SystemClock.elapsedRealtime()
+                        })
+                    }.takeIf { agent.canKeys },
+                )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {

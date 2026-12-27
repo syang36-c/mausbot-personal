@@ -63,6 +63,9 @@ sealed interface Destination {
     /** One herdr session, addressed by its external agent id. */
     data class ExternalSession(val agentId: String) : Destination
 
+    /** The task list of the coordinator with this external agent id. */
+    data class CoordinatorPlan(val agentId: String) : Destination
+
     /**
      * A conversation, in one of the two ways something can name one.
      *
@@ -166,6 +169,7 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
         private const val SPACES = "spaces"
         private const val SPACE_DETAIL = "spacedetail:"
         private const val EXTERNAL_SESSION = "external:"
+        private const val COORDINATOR_PLAN = "coordinatorplan:"
 
         fun encode(stack: List<Destination>): List<String> = stack.map {
             when (it) {
@@ -179,6 +183,7 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
                 Destination.Spaces -> SPACES
                 is Destination.SpaceDetail -> SPACE_DETAIL + joinAll(it.spaceId, it.spaceName, it.machine, it.cwd, it.initialTab.toString())
                 is Destination.ExternalSession -> EXTERNAL_SESSION + it.agentId
+                is Destination.CoordinatorPlan -> COORDINATOR_PLAN + it.agentId
                 is Destination.Chat -> when (val target = it.target) {
                     is ChatTarget.Bot -> BOT_CHAT + join(target.botId, target.threadId)
                     is ChatTarget.Room -> ROOM_CHAT + join(target.roomId, target.threadId)
@@ -206,6 +211,7 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
                     }
                 }
                 it.startsWith(EXTERNAL_SESSION) -> Destination.ExternalSession(it.removePrefix(EXTERNAL_SESSION))
+                it.startsWith(COORDINATOR_PLAN) -> Destination.CoordinatorPlan(it.removePrefix(COORDINATOR_PLAN))
                 it.startsWith(BOT_CHAT) -> split(it.removePrefix(BOT_CHAT))
                     ?.let { (owner, thread) -> Destination.Chat(ChatTarget.Bot(owner, thread)) }
                 it.startsWith(ROOM_CHAT) -> split(it.removePrefix(ROOM_CHAT))

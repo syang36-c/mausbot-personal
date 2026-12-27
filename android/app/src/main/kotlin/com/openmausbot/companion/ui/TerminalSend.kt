@@ -4,8 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,5 +54,28 @@ internal fun UnreadMessageRow(text: String, words: Pair<String, String>?, enable
             if (words != null) Text(words.second, style = MaterialTheme.typography.bodySmall, color = secondaryTint)
         }
         if (words != null) TextButton(onClick = onReadNow, enabled = enabled) { Text(words.first) }
+    }
+}
+
+/** What a prompt or an open menu offers; [onCancel] is absent where no keys can be pressed. */
+@Composable
+internal fun PromptChoices(choices: List<String>, enabled: Boolean, lang: UiLanguage, onChoose: (String) -> Unit, onCancel: (() -> Unit)?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 360.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        choices.forEach { choice ->
+            OutlinedButton(onClick = { onChoose(choice) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text(choice, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        if (onCancel != null) {
+            TextButton(onClick = onCancel, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text(lang.pick(en = "Cancel", zh = "取消"))
+            }
+        }
     }
 }
