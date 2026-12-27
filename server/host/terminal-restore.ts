@@ -35,9 +35,12 @@ type Shown = { agent: ExternalAgentRecord; pid: number; created: number };
 
 /** herdr 0.1.22 prints this between a lost program's screen and its new shell's, with `restore_screen` on. */
 const NEW_SHELL = "-- the program above ended; this is a new shell --";
+const HISTORY_LINES = 50;
 /** Whether a replaced shell shows a prompt nobody used: `none` when no prompt is there yet, `used` whenever in doubt.
- * herdr gives a wrapped line as one, so what is typed stands on its prompt's line. A lone `>` asks for more of a command. */
+ * herdr gives a wrapped line as one, so what is typed stands on its prompt's line; more lines than
+ * the history asked for, without the line above, do not reach back to where the shell began. A lone `>` asks for more of a command. */
 export function guessPrompt(screen: string): "none" | "empty" | "used" {
+  if (!screen.includes(NEW_SHELL) && screen.split("\n").length > HISTORY_LINES) return "used";
   const lines = screen.split(NEW_SHELL).at(-1)!.split("\n").map((line) => line.trimEnd()).filter(Boolean);
   const last = lines.pop() ?? "", mark = last.at(-1);
   if (!/[$#%>❯➜]/.test(last)) return "none";
@@ -148,7 +151,7 @@ export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
   /** Settles one replaced shell, on what is read of it alone just before. */
   const settle = async ({ agent: { id }, pid }: Shown) => {
     const facts = await read(id, [pid]);
-    const screen = guessPrompt((await herdr.readScreen(id, { lines: 50 })).text);
+    const screen = guessPrompt((await herdr.readScreen(id, { lines: HISTORY_LINES })).text);
     // Nothing is waited for from here until it is typed into or closed.
     const agent = shown().find((terminal) => terminal.agent.id === id && terminal.pid === pid)?.agent;
     const record = kept.get(id), run = facts.process(pid), front = herdr.getTerminal(id)?.foreground?.pid;

@@ -8,7 +8,8 @@ import type { HerdrChangeEvent, HerdrTerminal } from "./herdr-client.ts";
 import { createTerminalRestore, guessPrompt } from "./terminal-restore.ts";
 
 const A = "aaaaaaaa-0000-4000-8000-000000000001", B = "bbbbbbbb-0000-4000-8000-000000000002";
-const PROMPT = "me@pc:~/repo$";
+const PROMPT = "me@pc:~/repo$", NEW_SHELL = "-- the program above ended; this is a new shell --";
+const COUNT = Array.from({ length: 100 }, (_, i) => i + 1).join("\n");
 type Program = "claude" | "codex" | "antigravity";
 const YOLO = "--dangerously-skip-permissions";
 
@@ -93,7 +94,8 @@ class Machine {
       return terminal ? { address: id, state: terminal.state, pid: terminal.pid, foreground, created_ms: terminal.created, keep: terminal.keep } as HerdrTerminal : null;
     },
     resolveTerminalAddress: (id: string) => `wsl/${id}`,
-    readScreen: async (id: string) => ({ text: this.terminals.get(id)!.screen, complete: true, how: "screen" }),
+    /** The 24 lines of the screen and the history asked for above them. */
+    readScreen: async (id: string, { lines = 0 } = {}) => ({ text: this.terminals.get(id)!.screen.split("\n").slice(-24 - lines).join("\n"), complete: true, how: "screen" }),
     send: async (id: string, { text }: { text: string }) => {
       this.typed.push([id, text]);
       this.terminals.get(id)!.typed++;
@@ -288,6 +290,8 @@ it.each([
   ["the same, with the prompt's own mark", (t: Terminal) => { t.screen = `${PROMPT} echo 5$`; }],
   ["a quote typed in the first seconds is still open", (t: Terminal) => { t.screen = `${PROMPT} echo "a\n>`; }],
   ["a command was run in the first seconds", (t: Terminal) => { t.screen = `${PROMPT} ls\na b\n${PROMPT}`; }],
+  ["what was run in the first seconds has scrolled away", (t: Terminal) => { t.screen = `${PROMPT} seq 100\n${COUNT}\n${PROMPT}`; }],
+  ["the same, below the screen from before", (t: Terminal) => { t.screen = `${PROMPT}\n${NEW_SHELL}\n${PROMPT} seq 100\n${COUNT}\n${PROMPT}`; }],
   ["the folder was changed in the first seconds", (t: Terminal) => { t.screen = `${PROMPT} cd src\nme@pc:~/repo/src$`; }],
   ["something runs", (t: Terminal) => { machine.spawn(t.pid!, ["node"]); }],
 ])("neither types into nor closes a shell in use: %s", async (_what, use) => {
@@ -508,10 +512,10 @@ it("opens a conversation nowhere else after its own restart while the first term
   expect(machine.typed).toEqual([["one", line(A)]]);
 });
 
-const NEW_SHELL = "-- the program above ended; this is a new shell --";
 it.each([
   ["a greeting", `Welcome to Ubuntu 24.04 LTS (GNU/Linux x86_64)\n * Docs: https://help.ubuntu.com\n\n${PROMPT}`],
   ["the screen from before", `${PROMPT} claude\n> hi\nbye\n${PROMPT}\n${NEW_SHELL}\n${PROMPT}`],
+  ["a long screen from before", `${PROMPT} seq 100\n${COUNT}\n${PROMPT}\n${NEW_SHELL}\nHello\n${PROMPT}`],
   ["the screens from before two restarts", `${PROMPT} ls\n${NEW_SHELL}\n${PROMPT}\n${NEW_SHELL}\nHello\n${PROMPT}`],
 ])("deals with a shell that shows %s above its prompt", async (_what, screen) => {
   machine.open("t"); machine.open("empty");
