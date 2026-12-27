@@ -609,7 +609,10 @@ export interface UnifiedTranscriptViewProps {
 let lastSentId = 0;
 
 export function UnifiedTranscriptView(props: UnifiedTranscriptViewProps) {
-  return <ConversationTranscript key={props.agent.id} {...props} />;
+  const { agent } = props;
+  // Its own turn is over while it waits for what it started: there is nothing of its own to stop.
+  const own = useMemo(() => (agent.helping ? { ...agent, attention: "idle" as const } : agent), [agent]);
+  return <ConversationTranscript key={agent.id} {...props} agent={own} />;
 }
 
 function ConversationTranscript({
@@ -777,7 +780,7 @@ function ConversationTranscript({
     for (const file of pictures) void addImage(file);
     textareaRef.current?.focus();
   };
-  const previews = images.map((image) => ({ id: image.id, src: image.previewUrl ?? "", name: image.name }));
+  const previews = images.map((image) => ({ id: image.id, src: image.previewUrl ?? stagedImageUrl(image.path), name: image.name }));
   const previewIndex = previews.findIndex((image) => image.id === previewId);
 
   const menu = useTerminalComposerMenu({
@@ -865,7 +868,7 @@ function ConversationTranscript({
             {images.length > 0 && (
               <div className="flex gap-2 overflow-x-auto pt-1.5 pe-1.5 *:shrink-0">
                 {images.map((image) => (
-                  <ImageChip key={image.id} image={image} src={image.previewUrl} onPreview={() => setPreviewId(image.id)} onRemove={() => removeImage(image)} />
+                  <ImageChip key={image.id} image={image} src={image.previewUrl ?? stagedImageUrl(image.path)} onPreview={() => setPreviewId(image.id)} onRemove={() => removeImage(image)} />
                 ))}
               </div>
             )}

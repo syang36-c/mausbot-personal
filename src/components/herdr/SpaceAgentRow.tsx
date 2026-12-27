@@ -64,7 +64,7 @@ export const SpaceAgentRow = memo(function SpaceAgentRow({ agent, spaceId, space
         </span>
         <span className={cn("flex shrink-0 items-center gap-1.5", canClose && "group-hover:opacity-0 group-focus-within:opacity-0 touch:opacity-100")}>
           {minimized && <PanelBottomClose size={13} role="img" aria-label={t("externalAgents.herdr.minimized")} className="text-ink-tertiary" />}
-          {mark ? <StatusMark mark={mark} size={13} label={waitedOn ? undefined : t(`externalAgents.status.${agent.attention}`)} />
+          {mark ? <StatusMark mark={mark} size={13} label={waitedOn ? undefined : agent.helping ? t("externalAgents.coordinator.busy.workers") : t(`externalAgents.status.${agent.attention}`)} />
             : <span className="text-[12px] text-ink-tertiary tabular-nums"><AgentAge updatedAt={agent.updatedAt} /></span>}
         </span>
       </button>

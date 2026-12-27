@@ -526,6 +526,20 @@ it("counts a terminal as at work while one it started is, at any depth, but not 
   expect(hasWorkingHelper(terminal("t5", "done", "t5"), [terminal("t5", "done", "t5")])).toBe(false);
 });
 
+it("tells a terminal at work from one that waits for what it started", async () => {
+  const fake = new FakeHerdrCore();
+  fake.terminals = [
+    { address: "wsl/t1", state: "live", status: { state: "done" } }, { address: "wsl/t2", state: "live", parent: "wsl/t1", status: { state: "working" } },
+  ];
+  const client = bridge(fake);
+  try {
+    await client.start();
+    expect(client.getAgents().map(({ attention, helping }) => [attention, helping])).toEqual([["working", true], ["working", undefined]]);
+  } finally {
+    await client.close();
+  }
+});
+
 describe("createHerdrClient", () => {
   it("broadcasts layout changes without a terminal update", async () => {
     const fake = new FakeHerdrCore();

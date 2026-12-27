@@ -687,7 +687,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         if ((err as { kind?: string }).kind === "not_text") {
           return { path: shownPath, relativePath: target.relPath || shownPath, absolutePath: target.absolutePath, mimeType, content: "", size: await statSize(), binary: true, truncated: false };
         }
-        throw err;
+        throw (err as { kind?: string }).kind === "not_found" ? Object.assign(err as Error, { status: 404 }) : err;
       }
     },
 

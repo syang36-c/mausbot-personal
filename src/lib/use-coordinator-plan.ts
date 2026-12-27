@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { settleCoordinatorAnswers } from "@/lib/coordinator-answers";
 import { parseCoordinatorPlan, type CoordinatorPlan } from "@/lib/coordinator-plan";
-import { api } from "@/state/api";
+import { useExternalAgentsStore } from "@/lib/external-agents-store";
+import { api, ApiError } from "@/state/api";
 import { externalAgentMachineName, type ExternalAgentRecord } from "../../shared/external-agents";
 import type { HerdrFileContentResponse } from "../../shared/herdr-workspace-types";
 
@@ -12,6 +13,7 @@ const EMPTY_PLAN: CoordinatorPlan = { goal: "", tasks: [], decisions: [] };
 export function useCoordinatorPlan(agent: ExternalAgentRecord): CoordinatorPlan {
   const file = agent.space?.split("/").at(-1);
   const machine = externalAgentMachineName(agent);
+  const { loadFailed } = useExternalAgentsStore();
   const [read, setRead] = useState<{ file: string; plan: CoordinatorPlan } | null>(null);
   useEffect(() => {
     if (!file) return;
@@ -24,10 +26,10 @@ export function useCoordinatorPlan(agent: ExternalAgentRecord): CoordinatorPlan 
       const plan = parseCoordinatorPlan(res.content);
       setRead({ file, plan });
       if (plan.tasks.length > 0) settleCoordinatorAnswers(agent.space!, plan.tasks);
-    }, () => { /* not written yet */ });
+    }, (err) => { if (alive && err instanceof ApiError && err.status === 404) setRead({ file, plan: EMPTY_PLAN }); });
     load();
     const timer = agent.attention === "working" ? setInterval(load, PLAN_POLL_MS) : null;
     return () => { alive = false; if (timer) clearInterval(timer); };
-  }, [file, machine, agent.space, agent.attention, agent.turn, agent.updatedAt]);
+  }, [file, machine, agent.space, agent.attention, agent.turn, agent.updatedAt, loadFailed]);
   return read && read.file === file ? read.plan : EMPTY_PLAN;
 }

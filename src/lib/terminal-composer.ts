@@ -117,7 +117,27 @@ export interface TerminalComposer {
 }
 
 const EMPTY: TerminalComposer = { text: "", images: [], sent: [] };
-const composers = new Map<string, TerminalComposer>();
+const DRAFTS_KEY = "omb-terminal-drafts";
+/** The server keeps a staged picture for a day. */
+const PICTURE_KEPT_MS = 24 * 3_600_000;
+type Draft = Pick<TerminalComposer, "text" | "images">;
+
+function keptDrafts(): Record<string, Draft> {
+  try { return JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? "{}") as Record<string, Draft>; } catch { return {}; }
+}
+
+function keepDraft(agentId: string, { text, images }: Draft): void {
+  const drafts = keptDrafts();
+  const staged = images.filter((image) => image.path).map((image) => ({ ...image, previewUrl: undefined, uploading: undefined }));
+  if (text || staged.length) drafts[agentId] = { text, images: staged };
+  else if (drafts[agentId]) delete drafts[agentId];
+  else return;
+  try { localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts)); } catch { /* kept until the app closes */ }
+}
+
+const isKept = ({ path }: ImageAttachment) => Date.now() - Number(/paste-(\d+)-/.exec(path)?.[1] ?? 0) < PICTURE_KEPT_MS;
+const composers = new Map<string, TerminalComposer>(Object.entries(keptDrafts())
+  .map(([agentId, { text, images }]) => [agentId, { text, images: images.filter(isKept), sent: [] }]));
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 
@@ -126,10 +146,11 @@ export function updateTerminalComposer(agentId: string, change: (now: TerminalCo
   const next = { ...now, ...change(now) };
   if (next.text || next.images.length || next.sent.length) composers.set(agentId, next);
   else composers.delete(agentId);
+  if (next.text !== now.text || next.images !== now.images) keepDraft(agentId, next);
   for (const listener of listeners) listener();
 }
 
-/** What a terminal's composer holds, and what was sent from it and is not read yet, kept across pane, tab and view-mode changes. */
+/** What a terminal's composer holds, and what was sent from it and is not read yet, kept across pane, tab and view-mode changes; what is not sent yet is kept through a restart too. */
 export function useTerminalComposer(agentId: string): TerminalComposer {
   const read = () => composers.get(agentId) ?? EMPTY;
   return useSyncExternalStore(subscribe, read, read);

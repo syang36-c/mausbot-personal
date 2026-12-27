@@ -1,4 +1,4 @@
-/** `unclear` is a line that names none of the five states, which is not to be taken for any of them. */
+/** `unclear` is a line without a state known here, which is not to be taken for any of them. */
 export type CoordinatorTaskState = "decide" | "install" | "doing" | "unclear" | "queued" | "done";
 export interface CoordinatorTask {
   name: string;
@@ -14,7 +14,11 @@ export interface CoordinatorPlan { goal: string; tasks: CoordinatorTask[]; decis
 
 const STATES = new Map<string, CoordinatorTaskState>([
   ["等你定", "decide"], ["待安装", "install"], ["正在做", "doing"], ["排队", "queued"], ["已完成", "done"],
+  // Ways a coordinator writes them that its rules do not name.
+  ["需要你定", "decide"], ["待定", "decide"], ["进行中", "doing"], ["在做", "doing"], ["待办", "queued"], ["", "queued"],
+  ["完成", "done"], ["已安装", "done"], ["已装好", "done"], ["x", "done"], ["X", "done"], ["✓", "done"], ["√", "done"], ["✅", "done"],
 ]);
+const ITEM = /^(?:[-*+]\s+|\d+[.)]\s+|\d+、\s*)(.+)$/;
 const TERMINAL = /^(?:[\w.-]+\/)?t[0-9][0-9a-z]*$/;
 
 /** Reads the task list a space's coordinator keeps (its format is set in ~/.config/herdr-core/coordinator.md). */
@@ -24,10 +28,10 @@ export function parseCoordinatorPlan(markdown: string): CoordinatorPlan {
   let above: CoordinatorTask | undefined;
   for (const raw of markdown.split(/\r?\n/)) {
     const line = raw.trim();
-    const item = /^[-*]\s+(.+)$/.exec(line)?.[1];
+    const item = ITEM.exec(line)?.[1];
     if (item) {
       const tagged = /^\[([^\]]+)\]\s*(.+)$/.exec(item);
-      const state = STATES.get(tagged?.[1]?.trim() ?? "");
+      const state = tagged ? STATES.get(tagged[1]!.trim()) : undefined;
       if (above && !state && /^\s/.test(raw)) {
         if (above.state !== "decide") above.details = [above.details, item].filter(Boolean).join("\n");
         else if (!above.options?.includes(item)) above.options = [...above.options ?? [], item];

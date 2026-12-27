@@ -1,5 +1,5 @@
-import { useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleDashed, CircleDot, CircleHelp, ScrollText, Terminal } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleAlert, CircleDashed, CircleDot, CircleHelp, ScrollText, Terminal } from "lucide-react";
 import { AskChoices, AskError, AskReply } from "@/components/AskCard";
 import { AgentBrandIcon, agentBrandLabel, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { CoordinatorRules } from "@/components/herdr/CoordinatorRules";
@@ -36,15 +36,29 @@ interface OverviewRow {
   worker?: ExternalAgentRecord;
   /** What the worker is up to belongs to this row, not to another task it was given. */
   live?: boolean;
+  /** Why nobody is on it. */
+  trouble?: Trouble;
+  /** The list says it is being done, not by whom. */
+  unnamed?: boolean;
 }
 
+type Trouble = "error" | "gone" | "shell";
+
 /** In the order the overview shows them: first what needs the person. */
-const OPEN_STATES: CoordinatorTaskState[] = ["decide", "install", "doing", "unclear", "queued"];
+const OPEN_STATES: CoordinatorTaskState[] = ["decide", "doing", "install", "unclear", "queued"];
+
+/** A terminal shows a shell while the AI in it starts. */
+const STARTING_MS = 60_000;
+
+const address = (terminal?: string) => terminal?.split("/").at(-1);
 
 /** The open tasks; the finished ones; and the quiet terminals no task speaks for. */
-function overviewRows(plan: CoordinatorPlan, answers: Readonly<Record<string, CoordinatorAnswer>>, peers: readonly ExternalAgentRecord[], started: readonly ExternalAgentRecord[], spaceName: string) {
-  const address = (terminal?: string) => terminal?.split("/").at(-1);
-  const workerOf = (task: CoordinatorTask) => task.terminal ? peers.find((peer) => address(peer.terminalId) === address(task.terminal)) : undefined;
+function overviewRows(plan: CoordinatorPlan, answers: Readonly<Record<string, CoordinatorAnswer>>, peers: readonly ExternalAgentRecord[], started: readonly ExternalAgentRecord[], spaceName: string, isGone: (terminal: string) => boolean) {
+  const named = new Map<string, number>();
+  /** By the terminal the list names; until it names one, by the title its coordinator gave the terminal. */
+  const workerOf = (task: CoordinatorTask) => task.terminal ? peers.find((peer) => address(peer.terminalId) === address(task.terminal))
+    : task.state === "done" || task.state === "decide" ? undefined
+    : started.find((peer) => compactSidebarRowTitle(peer, spaceName) === task.name && !plan.tasks.some((each) => each.terminal && address(each.terminal) === address(peer.terminalId)));
   const open: OverviewRow[] = [], done: OverviewRow[] = [], others: OverviewRow[] = [];
   const pending = plan.tasks.filter((task) => task.state !== "done");
   const speaker = (worker: ExternalAgentRecord) => {
@@ -57,26 +71,36 @@ function overviewRows(plan: CoordinatorPlan, answers: Readonly<Record<string, Co
     const { name, details } = answer.task;
     open.push({ key: name, name, note: t("externalAgents.coordinator.question.gone"), details, state: "decide", question: answer.task, answer });
   }
-  const named = new Map<string, number>();
   for (const task of plan.tasks) {
-    const { name, note, details, state } = task, worker = workerOf(task);
+    const { name, details } = task, worker = workerOf(task);
     const live = Boolean(worker) && speaker(worker!) === task;
-    const answered = state === "decide" && answers[name]?.sent !== undefined;
+    const answered = task.state === "decide" && answers[name]?.sent !== undefined;
     // Its answer is in the conversation; the list still asks until the coordinator writes it anew.
     if (answered && !(live && worker!.attention === "blocked")) continue;
+    // A worker that started since the list was written.
+    const begun = live && task.state === "queued" && (worker!.attention === "working" || worker!.attention === "error" || (!task.terminal && hasStopped(worker!)));
+    const state = live && worker!.attention === "blocked" ? "decide" : begun ? "doing" : task.state;
+    const trouble = task.state !== "done" && live && worker!.attention === "error" ? "error"
+      : task.state !== "doing" ? undefined
+      : task.terminal && isGone(task.terminal) ? "gone"
+      : live && worker!.program === "shell" && Date.now() - Date.parse(worker!.startedAt ?? "") > STARTING_MS ? "shell" : undefined;
+    // Words written before its worker stopped or went say the opposite of what is so.
+    const outdated = begun || trouble || (live && state === "doing" && hasStopped(worker!));
+    const note = outdated ? undefined : task.note;
     const nth = named.get(name) ?? 0;
     named.set(name, nth + 1);
     (state === "done" ? done : open).push({
-      key: nth ? `${name} ${nth}` : name, name, note, details, worker, live, state: live && worker!.attention === "blocked" ? "decide" : state,
-      ...(state === "decide" && !answered ? { question: task, answer: answers[name] } : {}),
+      key: nth ? `${name} ${nth}` : name, name, note, details, worker, live, state, trouble, unnamed: task.state === "doing" && !task.terminal && !worker,
+      ...(task.state === "decide" && !answered ? { question: task, answer: answers[name] } : {}),
     });
   }
   for (const worker of started) {
     if (speaker(worker)) continue;
-    const state = worker.attention === "blocked" ? "decide" : worker.attention === "working" ? "doing" : undefined;
-    if (!state && done.some((row) => row.worker === worker)) continue;
-    (state ? open : others).push({ key: worker.id, name: compactSidebarRowTitle(worker, spaceName), worker, live: true, state, note: state && t("externalAgents.coordinator.unlisted") });
+    const failed = worker.attention === "error", state = worker.attention === "blocked" ? "decide" : failed || worker.attention === "working" ? "doing" : undefined;
+    if ((!state || failed) && done.some((row) => row.worker === worker)) continue;
+    (state ? open : others).push({ key: worker.id, name: compactSidebarRowTitle(worker, spaceName), worker, live: true, state, trouble: failed ? "error" : undefined, note: state && t("externalAgents.coordinator.unlisted") });
   }
+  open.sort((a, b) => Number(!a.trouble) - Number(!b.trouble));
   return { open, done, others };
 }
 
@@ -93,13 +117,18 @@ function stateWord(state: CoordinatorTaskState): string {
 }
 
 /** Where its worker's state is not the task's own. */
-function workerWord({ state, worker, live }: OverviewRow): string | undefined {
+function workerWord({ state, worker, live, trouble, unnamed }: OverviewRow): string | undefined {
+  if (trouble === "error") return t("externalAgents.coordinator.worker.error");
+  if (trouble === "gone") return t("externalAgents.coordinator.worker.gone");
+  if (trouble === "shell") return t("externalAgents.coordinator.worker.shell");
+  if (unnamed) return t("externalAgents.coordinator.worker.nobody");
   if (live && worker!.attention === "blocked") return t("externalAgents.coordinator.worker.waiting");
-  return live && state === "doing" && hasStopped(worker!) ? t("externalAgents.coordinator.state.stopped") : undefined;
+  return live && state === "doing" && hasStopped(worker!) ? t("externalAgents.coordinator.worker.stopped") : undefined;
 }
 
 function StateIcon({ row }: { row: OverviewRow }) {
   const quiet = { size: 14, className: "text-ink-tertiary", "aria-hidden": true } as const;
+  if (row.trouble) return <CircleAlert size={14} className={row.trouble === "error" ? "text-danger" : "text-warning"} aria-hidden="true" />;
   if (row.state === "decide") return <StatusMark mark="needs" size={14} label="" />;
   if (row.state === "install") return <CircleDot size={14} className="text-ink-secondary" aria-hidden="true" />;
   if (row.state === "doing") return row.live && row.worker!.attention === "working" ? <StatusMark mark="working" size={14} label="" /> : <CircleDashed {...quiet} />;
@@ -144,10 +173,10 @@ function Row({ row, saidShown, onOpen, space, onReply }: { row: OverviewRow } & 
           )}
         </span>
         {(word || row.note) && (
-          <span data-task-note="" className="mt-0.5 block">{word}{word && row.note && " · "}{row.note && <bdi>{row.note}</bdi>}</span>
+          <span data-task-note="" className="mt-0.5 block">{word && <span className={cn(row.trouble === "error" ? "text-danger" : row.trouble && "text-ink")}>{word}</span>}{word && row.note && " · "}{row.note && <bdi>{row.note}</bdi>}</span>
         )}
         {row.details && <span data-task-details="" dir="auto" className="mt-1.5 block whitespace-pre-line text-[13px] leading-[18px] text-ink">{row.details}</span>}
-        {saidShown && live && worker!.said && <span data-worker-said="" dir="auto" title={worker!.said} className="mt-1 line-clamp-2">{worker!.said}</span>}
+        {saidShown && live && worker!.said && <span data-worker-said="" dir="auto" title={worker!.said} className="mt-1 line-clamp-2">{plainSaid(worker!.said)}</span>}
       </span>
     </>
   );
@@ -160,6 +189,12 @@ function Row({ row, saidShown, onOpen, space, onReply }: { row: OverviewRow } & 
     </li>
   );
 }
+
+const FOLDERS = /(?<![\w:/\\.])(?:~|[A-Za-z]:)?[\\/](?:[\w.@%+-]+[\\/])+(?=[\w.@%+-])/g;
+const TERMINAL_COMMAND = /`hc [^`]*`|\bhc send \S+(?: "[^"]*")?/g;
+
+/** A worker's words to its coordinator, without the folders and commands that say nothing to the person. */
+const plainSaid = (said: string) => said.replace(TERMINAL_COMMAND, "").replace(FOLDERS, "").trim();
 
 interface RowActions { space: string; saidShown: boolean; onOpen: (agent: ExternalAgentRecord) => void; onReply: Reply }
 
@@ -182,6 +217,7 @@ function Folds({ rows, decisions, ...actions }: { rows: ReturnType<typeof overvi
     ) },
   ];
   const shown = folds.filter((fold) => fold.count > 0);
+  useEffect(() => { if (open) document.getElementById(`${id}-${open}`)?.scrollIntoView({ block: "nearest" }); }, [id, open]);
   return (
     <>
       <div className="mt-2 flex flex-wrap gap-x-1">
@@ -202,11 +238,12 @@ const countIn = (rows: readonly OverviewRow[], state: CoordinatorTaskState) => r
 
 function countsOf(rows: readonly OverviewRow[]): string {
   const count = (state: CoordinatorTaskState) => countIn(rows, state);
-  const decide = count("decide"), install = count("install"), doing = count("doing"), unclear = count("unclear");
+  const decide = count("decide"), install = count("install"), doing = count("doing"), unclear = count("unclear"), idle = rows.filter((row) => row.trouble).length;
   return [
     decide > 0 && t("externalAgents.coordinator.count.decide", { count: decide }),
-    install > 0 && t("externalAgents.coordinator.count.install", { count: install }),
+    idle > 0 && t("externalAgents.coordinator.count.idle", { count: idle }),
     doing > 0 && t("externalAgents.coordinator.count.doing", { count: doing }),
+    install > 0 && t("externalAgents.coordinator.count.install", { count: install }),
     unclear > 0 && t("externalAgents.coordinator.count.unclear", { count: unclear }),
   ].filter(Boolean).join(" · ");
 }
@@ -220,8 +257,8 @@ function Overview({ plan, rows, onToggleSaid, ...actions }: { plan: CoordinatorP
         const group = rows.open.filter((row) => row.state === state);
         const title = <>{stateWord(state)} <span className="tabular-nums">{group.length}</span></>;
         return group.length > 0 && (
-          <section key={state} className="mt-4">
-            <h3 className="mb-1 text-[12px] font-medium leading-4 text-ink-tertiary">
+          <section key={state} className={cn("mt-4", state === "decide" && "rounded-xl bg-success/10 py-2 ring-1 ring-inset ring-success/30")}>
+            <h3 className={cn("mb-1", state === "decide" ? "text-[14px] font-semibold leading-5 text-ink" : "text-[12px] font-medium leading-4 text-ink-tertiary")}>
               {state === "doing" && group.some((row) => row.live && row.worker!.said) ? (
                 <button type="button" aria-expanded={actions.saidShown} title={t("externalAgents.coordinator.said")} onClick={onToggleSaid}
                   className={cn("-my-1 flex items-center gap-1 rounded-lg px-2.5 py-1 touch:my-0 touch:h-11", PRESSABLE)}>
@@ -244,7 +281,7 @@ export function CoordinatorPage({ agent, model, space, steps, drag, controls, na
   agent: ExternalAgentRecord; /** What its session file last names. */ model?: string; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: ReactNode; /** Stands in for its name while that is changed. */ nameField?: ReactNode;
   onSendMessage: (text: string) => Promise<void> | void; children: ReactNode;
 }) {
-  const { agents, spaces } = useExternalAgentsStore();
+  const { agents, spaces, herdrConnected, loading, loadFailed } = useExternalAgentsStore();
   const plan = useCoordinatorPlan(agent);
   const listOf = agent.space ?? "";
   const answers = useCoordinatorAnswers(listOf);
@@ -268,7 +305,11 @@ export function CoordinatorPage({ agent, model, space, steps, drag, controls, na
       && Boolean(home) && resolveSpaceForAgent(peer, spaces)?.id === home!.id)
     .sort(compareExternalAgents), [agents, spaces, agent.id, home]);
   const spaceName = home?.name ?? "";
-  const rows = overviewRows(plan, answers, peers, peers.filter((peer) => coordinatorOf(peer, agents)?.id === agent.id), spaceName);
+  const isGone = (terminal: string) => herdrConnected && !loading && !loadFailed && !agents.some((each) => each.attention !== "finished"
+    && address(each.terminalId) === address(terminal) && (each.machine === agent.machine || terminal.includes("/")));
+  const rows = overviewRows(plan, answers, peers, peers.filter((peer) => coordinatorOf(peer, agents)?.id === agent.id), spaceName, isGone);
+  const busy = agent.attention === "error" ? t("externalAgents.coordinator.worker.error")
+    : agent.attention === "working" ? t(agent.helping ? "externalAgents.coordinator.busy.workers" : "externalAgents.coordinator.busy.self") : undefined;
   const started = plan.goal !== "" || rows.open.length + rows.done.length + rows.others.length > 0;
   /** Says something to the coordinator as the person, shown in the conversation at once and taken back when it does not go. */
   const tell = async (text: string): Promise<Pick<CoordinatorAnswer, "failed" | "reason"> | undefined> => {
@@ -300,7 +341,8 @@ export function CoordinatorPage({ agent, model, space, steps, drag, controls, na
             <div className="min-w-0 @max-[440px]:sr-only">
               <div className="flex items-center gap-2">
                 {nameField || <h1 dir="auto" className="truncate text-[15px] font-semibold leading-5 text-ink">{compactSidebarRowTitle(agent, null)}</h1>}
-                <StatusMark mark={agentMark(agent)} size={13} />
+                {!agent.helping && <StatusMark mark={agentMark(agent)} size={13} label={busy && ""} />}
+                {busy && <span data-coordinator-busy="" className={cn("hidden shrink-0 text-[12px] leading-4 @[520px]:inline", agent.attention === "error" ? "text-danger" : "text-ink-secondary")}>{busy}</span>}
               </div>
               <p dir="auto" className="truncate text-[12px] leading-4 text-ink-tertiary">{[agent.named && t("externalAgents.coordinator.name"), spaceName, agentBrandLabel(agent.program, agent.source)].filter(Boolean).join(" · ")}</p>
             </div>

@@ -19,14 +19,20 @@ it("reads the goal, each task's state, words and terminal, and the decisions", (
   });
 });
 
-it("never takes a task without one of the five states for installed", () => {
-  expect(parseCoordinatorPlan("- 没写状态 · t3ab\n- [x] 旧写法 · 已安装\n- [ ] 旧写法\n- [快好了] 自创状态\n- [已装好] 旧状态\n- [constructor] 怪词").tasks).toEqual([
+it("never takes a task without a state it knows for done", () => {
+  expect(parseCoordinatorPlan("- 没写状态 · t3ab\n- [快好了] 自创状态\n- [constructor] 怪词").tasks).toEqual([
     { name: "没写状态", state: "unclear", terminal: "t3ab" },
-    { name: "[x] 旧写法", state: "unclear", note: "已安装" },
-    { name: "[ ] 旧写法", state: "unclear" },
     { name: "[快好了] 自创状态", state: "unclear" },
-    { name: "[已装好] 旧状态", state: "unclear" },
     { name: "[constructor] 怪词", state: "unclear" },
+  ]);
+});
+
+it("reads numbered lines, and the ways a state is commonly written", () => {
+  expect(parseCoordinatorPlan([
+    "1. [完成] 换标题", "2) [x] 换图", "3、[进行中] 写页面 · t3ab", "* [ ] 压缩图片", "- [待定] 放不放电话？", "  1. 放", "  2. 不放", "10. 没写状态的事", "- [已装好] 旧写法", "3 天内交稿",
+  ].join("\n")).tasks).toEqual([
+    { name: "换标题", state: "done" }, { name: "换图", state: "done" }, { name: "写页面", state: "doing", terminal: "t3ab" }, { name: "压缩图片", state: "queued" },
+    { name: "放不放电话？", state: "decide", options: ["放", "不放"] }, { name: "没写状态的事", state: "unclear" }, { name: "旧写法", state: "done" },
   ]);
 });
 

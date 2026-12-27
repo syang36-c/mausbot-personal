@@ -62,6 +62,8 @@ export interface ExternalAgentRecord {
   /** `title` was given to the terminal, not taken from its program. */
   named?: boolean;
   attention: ExternalAgentAttention;
+  /** `attention` is `working` only because terminals it started are; its own turn is over. */
+  helping?: boolean;
   blockedKind?: string;
   statusMessage?: string;
   /** What the agent last said in words of its own, one plain line; absent once it was written to since. */

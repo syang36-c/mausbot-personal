@@ -514,7 +514,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const canonicalTerminalId = machinePrefix ? `${machinePrefix}/${localTerminalId}` : (machine === "wsl" ? `${wslMachineName ?? "wsl"}/${localTerminalId}` : localTerminalId);
 
     return {
-      id: idFromAddress(terminal.address), source: "herdr", machine, program, title, ...(customLabelTitle ? { named: true } : {}), attention,
+      id: idFromAddress(terminal.address), source: "herdr", machine, program, title, ...(customLabelTitle ? { named: true } : {}), attention, ...(helping ? { helping: true } : {}),
       ...(blockedKind ? { blockedKind } : {}), ...(statusMessage ? { statusMessage } : {}),
       ...(cwd ? { cwd } : {}), ...(workspace ? { workspace } : {}), ...(typeof pid === "number" ? { pid } : {}),
       ...(terminal.created_ms ? { startedAt: new Date(terminal.created_ms).toISOString() } : {}),
