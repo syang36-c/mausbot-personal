@@ -27,6 +27,7 @@ import { switchModel } from "./terminal-model.ts";
 import { closeOpenPanel, conflict, offeredChoices, pickPromptOption, pressPanelKeys, readTerminal, refusedCommand, sendNow, staysBlocked, stopTerminal, typedText } from "./terminal-panel.ts";
 import { createTerminalRestore } from "./terminal-restore.ts";
 import { createTerminalTalks } from "./terminal-talks.ts";
+import { createTerminalTitles } from "./terminal-titles.ts";
 import { createTerminalWaits, type TerminalWaitFrame } from "./terminal-waits.ts";
 import {
   CLAUDE_STANDALONE_PREFIX, CODEX_STANDALONE_PREFIX,
@@ -168,6 +169,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return Buffer.from(stdout ?? "", "base64").toString("utf8");
   });
   const waits = createTerminalWaits({ dataDir, connected: () => herdr.isConnected(), send: (frame) => deps.onWait?.(frame) });
+  const titles = createTerminalTitles({ dataDir, herdr });
   const restore = createTerminalRestore({ dataDir, herdr, isInSplit: (id) => workspace.isInSplit(herdr.resolveTerminalAddress(id)), changed: (id) => {
     const agent = herdr.getAgent(id);
     if (agent) emit({ type: "external_agent.updated", agent: withAdoptionAndSeen(agent), at: new Date().toISOString() });
@@ -429,6 +431,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     unsubHerdr = herdr.subscribe((change) => {
       waits.changed(change);
       restore.changed(change);
+      titles.changed();
       if (change.docsChanged) emit({ type: "external_agent.updated", docsChanged: true, at: new Date().toISOString() });
       if (change.resynced) {
         correlationCache.clear();
@@ -440,11 +443,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         talks.forget(change.removedId);
         const address = herdr.resolveTerminalAddress(change.removedId);
         layoutCleanup = layoutCleanup.then(() => workspace.removeTerminal(address)).catch(error => console.warn("herdr layout", error));
-        emit({
-          type: "external_agent.updated",
-          removedId: change.removedId,
-          at: new Date().toISOString(),
-        });
+        emit({ type: "external_agent.updated", removedId: change.removedId, at: new Date().toISOString() });
         return;
       }
       if (change.changed) {
@@ -647,7 +646,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       ...(choices.length ? { choices } : {}),
       ...context,
       ...read,
-      ...(steps ? { steps } : {}),
+      ...(steps ? { steps: titles.signed(id, steps) } : {}),
       ...(subagents ? { subagents } : {}),
     };
   };

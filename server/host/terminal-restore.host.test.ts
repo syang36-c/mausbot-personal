@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { stepSpeaker, type ExternalAgentStep } from "../../shared/external-agents.ts";
 import { collectHerdrLeafPanes } from "../../shared/herdr-workspace-types.ts";
 import type { AgyDesktopAdapter } from "./adapters/agy-desktop.ts";
 import type { ClaudeCodexSessionsAdapter } from "./adapters/claude-codex-sessions.ts";
@@ -84,12 +85,12 @@ function herdr() {
   return core;
 }
 
-async function start(core: ReturnType<typeof herdr>) {
+async function start(core: ReturnType<typeof herdr>, steps: ExternalAgentStep[] = []) {
   const client = createHerdrClient({ endpoint: { kind: "socket", path: "x", hostKind: "win32-bridge" }, openTransport: core.openTransport });
   host = createExternalAgentsHost({
     herdr: client, dataDir, pollMs: 0, platform: "linux",
     agy: { close: async () => {}, listAgents: async () => ({ connected: false, agents: [], projects: [] }) } as unknown as AgyDesktopAdapter,
-    sessions: { correlateTerminal: async () => null, listAgents: async () => [] } as unknown as ClaudeCodexSessionsAdapter,
+    sessions: { correlateTerminal: async () => (steps.length ? { program: "claude", sessionId: TALK, steps } : null), listAgents: async () => [] } as unknown as ClaudeCodexSessionsAdapter,
   });
   await host.start();
   await vi.advanceTimersByTimeAsync(5_000);
@@ -160,4 +161,16 @@ it("starts nothing in a space that is being deleted, however long its first term
   await deleted;
   expect(typed(core)).toEqual([]);
   expect(core.terminals).toEqual([]);
+});
+
+it("keeps the task name on a worker's letter once the worker is gone, also after a restart", async () => {
+  const core = herdr(), content = 'The page is done: <hc from="t9">', letter = `<hc from="t9 about-page">${content}</hc>`;
+  const steps = [letter, `<pasted_content id="1">\n${letter}\n</pasted_content id="1">`, '<hc from="t8 other">hello</hc>', content].map((text, index): ExternalAgentStep => ({ index, role: "user", summary: text, content: text }));
+  core.terminals.push({ address: "wsl/t9", state: "live", name: "about-page", parent: "wsl/t1", created_ms: Date.now(), turn: 1, labels: { "herdr.space": "s", "herdr.title": '关于"我们"页面' } } as unknown as HerdrTerminal);
+  const speakers = async (running: ExternalAgentsHost) => (await running.readDetail("herdr:wsl:t1"))!.steps!.map((step) => { const speaker = stepSpeaker(step); return speaker.by === "terminal" ? speaker.from : speaker.by; });
+  const running = await start(core, steps);
+  await running.closeAgent("herdr:wsl:t9");
+  expect(await speakers(running)).toEqual(["t9 关于”我们”页面", "t9 关于”我们”页面", "t8 other", "person"]);
+  await running.close();
+  expect(await speakers(await start(core, steps))).toEqual(["t9 关于”我们”页面", "t9 关于”我们”页面", "t8 other", "person"]);
 });
