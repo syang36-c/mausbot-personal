@@ -11424,7 +11424,6 @@
   "externalAgents.coordinator.preparing": "正在準備，可以先把話寫好。",
   "externalAgents.coordinator.empty": "說說你想做什麼，我來安排。",
   "externalAgents.coordinator.answer": "答「{question}」：{answer}",
-  "externalAgents.coordinator.answered": "已回答：{answer}",
   "externalAgents.coordinator.answerBlocked": "總協調者自己正停在一個提示上，先在對話裡處理它。你的回答還沒送出。",
   "externalAgents.coordinator.question.gone": "清單裡已經沒有這個問題",
   "externalAgents.coordinator.noTasks": "還沒有任務",

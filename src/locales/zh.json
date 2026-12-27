@@ -12932,7 +12932,6 @@
   "externalAgents.coordinator.preparing": "正在准备，可以先把话写好。",
   "externalAgents.coordinator.empty": "说说你想做什么，我来安排。",
   "externalAgents.coordinator.answer": "答“{question}”：{answer}",
-  "externalAgents.coordinator.answered": "已回答：{answer}",
   "externalAgents.coordinator.answerBlocked": "总协调者自己正停在一个提示上，先在对话里处理它。你的回答还没发出。",
   "externalAgents.coordinator.question.gone": "清单里已经没有这个问题",
   "externalAgents.coordinator.noTasks": "还没有任务",

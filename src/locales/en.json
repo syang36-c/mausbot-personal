@@ -14011,7 +14011,6 @@
   "externalAgents.coordinator.preparing": "Getting ready. You can write already.",
   "externalAgents.coordinator.empty": "Say what you want done. The coordinator hands it out.",
   "externalAgents.coordinator.answer": "On “{question}”: {answer}",
-  "externalAgents.coordinator.answered": "Answered: {answer}",
   "externalAgents.coordinator.answerBlocked": "The coordinator is waiting on a prompt of its own. Answer that in the conversation first; nothing was sent.",
   "externalAgents.coordinator.question.gone": "This question is no longer on the list",
   "externalAgents.coordinator.noTasks": "No tasks yet",

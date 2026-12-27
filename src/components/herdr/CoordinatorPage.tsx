@@ -17,7 +17,7 @@ import {
 import { t } from "@/lib/i18n";
 import { inTurn, updateTerminalComposer } from "@/lib/terminal-composer";
 import { useCoordinatorPlan } from "@/lib/use-coordinator-plan";
-import { api } from "@/state/api";
+import { api, ApiError } from "@/state/api";
 import { externalAgentMachineName, type ExternalAgentRecord, type ExternalAgentStep } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
@@ -61,11 +61,14 @@ function overviewRows(plan: CoordinatorPlan, answers: Readonly<Record<string, Co
   for (const task of plan.tasks) {
     const { name, note, details, state } = task, worker = workerOf(task);
     const live = Boolean(worker) && speaker(worker!) === task;
+    const answered = state === "decide" && answers[name]?.sent !== undefined;
+    // Its answer is in the conversation; the list still asks until the coordinator writes it anew.
+    if (answered && !(live && worker!.attention === "blocked")) continue;
     const nth = named.get(name) ?? 0;
     named.set(name, nth + 1);
     (state === "done" ? done : open).push({
       key: nth ? `${name} ${nth}` : name, name, note, details, worker, live, state: live && worker!.attention === "blocked" ? "decide" : state,
-      ...(state === "decide" ? { question: task, answer: answers[name] } : {}),
+      ...(state === "decide" && !answered ? { question: task, answer: answers[name] } : {}),
     });
   }
   for (const worker of started) {
@@ -76,8 +79,6 @@ function overviewRows(plan: CoordinatorPlan, answers: Readonly<Record<string, Co
   }
   return { open, done, others };
 }
-
-const isAnswered = (row: OverviewRow) => row.answer?.sent !== undefined;
 
 /** Its turn is over. A plain command never takes one. */
 const hasStopped = ({ attention, turn = 0 }: ExternalAgentRecord) => attention === "done" || attention === "error" || (attention === "idle" && turn > 0);
@@ -99,7 +100,6 @@ function workerWord({ state, worker, live }: OverviewRow): string | undefined {
 
 function StateIcon({ row }: { row: OverviewRow }) {
   const quiet = { size: 14, className: "text-ink-tertiary", "aria-hidden": true } as const;
-  if (isAnswered(row)) return <Check size={14} className="text-success" aria-hidden="true" />;
   if (row.state === "decide") return <StatusMark mark="needs" size={14} label="" />;
   if (row.state === "install") return <CircleDot size={14} className="text-ink-secondary" aria-hidden="true" />;
   if (row.state === "doing") return row.live && row.worker!.attention === "working" ? <StatusMark mark="working" size={14} label="" /> : <CircleDashed {...quiet} />;
@@ -113,14 +113,13 @@ const PRESSABLE = "transition-colors duration-[120ms] motion-reduce:transition-n
 type Reply = (question: CoordinatorTask, text: string) => void;
 
 function QuestionAnswer({ question, answer, space, onReply }: { question: CoordinatorTask; answer?: CoordinatorAnswer; space: string; onReply: Reply }) {
-  if (answer?.sent !== undefined) return <p role="status" dir="auto" className="break-words text-[13px] leading-[18px] text-ink">{t("externalAgents.coordinator.answered", { answer: answer.sent })}</p>;
   const { name, options = [] } = question;
   return (
     <div className="flex flex-col gap-1.5">
       {options.length > 0 && <AskChoices label={name} choices={options.map((label) => ({ label }))} onPick={(label) => onReply(question, label)} />}
       <AskReply label={name} placeholder={t("question.answerPlaceholder")} color={undefined} value={answer?.draft ?? ""}
         onChange={(draft) => updateCoordinatorAnswer(space, question, { draft })} onSend={(text) => onReply(question, text)} />
-      {answer?.failed && <AskError>{t(answer.failed === "blocked" ? "externalAgents.coordinator.answerBlocked" : "ask.error")}</AskError>}
+      {answer?.failed && <AskError>{answer.reason ?? t(answer.failed === "blocked" ? "externalAgents.coordinator.answerBlocked" : "ask.error")}</AskError>}
     </div>
   );
 }
@@ -199,7 +198,7 @@ function Folds({ rows, decisions, ...actions }: { rows: ReturnType<typeof overvi
   );
 }
 
-const countIn = (rows: readonly OverviewRow[], state: CoordinatorTaskState) => rows.filter((row) => row.state === state && !isAnswered(row)).length;
+const countIn = (rows: readonly OverviewRow[], state: CoordinatorTaskState) => rows.filter((row) => row.state === state).length;
 
 function countsOf(rows: readonly OverviewRow[]): string {
   const count = (state: CoordinatorTaskState) => countIn(rows, state);
@@ -219,8 +218,7 @@ function Overview({ plan, rows, onToggleSaid, ...actions }: { plan: CoordinatorP
       {plan.tasks.length + rows.open.length === 0 && <p className="px-2.5 pt-0.5 text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.coordinator.noTasks")}</p>}
       {OPEN_STATES.map((state) => {
         const group = rows.open.filter((row) => row.state === state);
-        const left = countIn(group, state);
-        const title = <>{stateWord(state)}{left > 0 && <> <span className="tabular-nums">{left}</span></>}</>;
+        const title = <>{stateWord(state)} <span className="tabular-nums">{group.length}</span></>;
         return group.length > 0 && (
           <section key={state} className="mt-4">
             <h3 className="mb-1 text-[12px] font-medium leading-4 text-ink-tertiary">
@@ -273,23 +271,23 @@ export function CoordinatorPage({ agent, model, space, steps, drag, controls, on
   const rows = overviewRows(plan, answers, peers, peers.filter((peer) => coordinatorOf(peer, agents)?.id === agent.id), spaceName);
   const started = plan.goal !== "" || rows.open.length + rows.done.length + rows.others.length > 0;
   /** Says something to the coordinator as the person, shown in the conversation at once and taken back when it does not go. */
-  const tell = async (text: string): Promise<"send" | "blocked" | undefined> => {
+  const tell = async (text: string): Promise<Pick<CoordinatorAnswer, "failed" | "reason"> | undefined> => {
     // Its terminal would take the words as the answer to the prompt that is open there.
-    if (agent.attention === "blocked") return "blocked";
+    if (agent.attention === "blocked") return { failed: "blocked" };
     const message = { id: Date.now(), text, at: new Date().toISOString(), after: steps.at(-1)?.index ?? -1 };
     updateTerminalComposer(agent.id, (now) => ({ sent: [...now.sent, message] }));
     try {
       await inTurn(agent.id, () => onSendMessage(text));
-    } catch {
+    } catch (cause) {
       updateTerminalComposer(agent.id, (now) => ({ sent: now.sent.filter((each) => each.id !== message.id) }));
-      return "send";
+      return { failed: "send", ...(cause instanceof ApiError && cause.status === 409 ? { reason: cause.message } : {}) };
     }
   };
   const reply = async (question: CoordinatorTask, answer: string) => {
     const draft = answers[question.name]?.draft ?? "";
-    updateCoordinatorAnswer(listOf, question, { sent: answer, draft: "", failed: undefined });
+    updateCoordinatorAnswer(listOf, question, { sent: answer, draft: "", failed: undefined, reason: undefined });
     const failed = await tell(t("externalAgents.coordinator.answer", { question: question.name, answer }));
-    if (failed) updateCoordinatorAnswer(listOf, question, { sent: undefined, draft, failed });
+    if (failed) updateCoordinatorAnswer(listOf, question, { sent: undefined, draft, ...failed });
   };
   const overview = <Overview plan={plan} rows={rows} space={listOf} saidShown={saidShown} onToggleSaid={toggleSaid} onReply={(question, answer) => void reply(question, answer)} onOpen={(peer) => { setOpen(false); if (home) revealWorkspaceAgent(home.id, peer.id); }} />;
 

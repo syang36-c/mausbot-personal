@@ -499,8 +499,8 @@ const type = (field: HTMLTextAreaElement, text: string) => act(() => {
 });
 const enter = (field: HTMLTextAreaElement) => act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
 
-it("answers a question on the list with one of its choices, once, as a message the conversation shows", async () => {
-  const { panel, strip, row } = await openOverview(ASKED);
+it("takes a question off the list as soon as it is answered, and shows the answer in the conversation", async () => {
+  const { panel, strip, row, rewrite } = await openOverview(`- [正在做] Build\n${ASKED}`);
   expect(row("Fix all three?").textContent).toContain("The review found three.");
   expect(choice(row("Which name?"), "All of them")).toBeUndefined();
   agents = agents.map((agent) => agent.id === "left" ? { ...agent, attention: "working" } : agent);
@@ -508,31 +508,45 @@ it("answers a question on the list with one of its choices, once, as a message t
   const reads = api.getMockImplementation()!, receipt = Promise.withResolvers<null>();
   api.mockImplementation(async (path: string) => path.endsWith("/send") ? receipt.promise : reads(path));
   await act(async () => choice(row("Fix all three?"), "All of them")!.click());
-  expect(row("Fix all three?").textContent).toContain("Answered: All of them");
+  expect(row("Fix all three?")).toBeUndefined();
   await act(async () => receipt.resolve(null));
   expect(sends()).toEqual([["/api/external-agents/left/send", { text: "On “Fix all three?”: All of them" }]]);
-  expect(row("Fix all three?").textContent).toContain("Answered: All of them");
-  expect(row("Fix all three?").querySelector("button, textarea")).toBeNull();
+  expect(row("Fix all three?")).toBeUndefined();
   expect(host.textContent).toContain("On “Fix all three?”: All of them");
-  expect(strip.textContent).toBe("1 needs you");
+  expect(strip.textContent).toContain("1 needs you");
   expect(panel.querySelector("h3")!.textContent).toBe("Needs you 1");
+  type(row("Which name?").querySelector("textarea")!, "Atlas");
+  await enter(row("Which name?").querySelector("textarea")!);
+  expect(strip.textContent).not.toContain("needs you");
+  expect([...panel.querySelectorAll("h3")].map((each) => each.textContent)).toEqual(["Working 1"]);
+  await rewrite(`- [正在做] Build · halfway\n${ASKED}`);
+  expect([...panel.querySelectorAll("h3")].map((each) => each.textContent)).toEqual(["Working 1"]);
+  await rewrite(ASKED.replace("Only the button", "Only the list"));
+  expect(choice(row("Fix all three?"), "Only the list")).toBeDefined();
+  expect(row("Which name?")).toBeUndefined();
+});
+
+it("keeps a worker that waits for the person in sight once its question is answered", async () => {
+  const { row } = await openOverview("- [等你定] Trust it? · t1\n  - Yes", [{ id: "t1", attention: "blocked" }]);
+  await act(async () => choice(row("Trust it?"), "Yes")!.click());
+  expect(row("Trust it?").textContent).toContain("A worker is waiting for you");
+  expect(row("Trust it?").querySelector("[data-ask-choice], textarea")).toBeNull();
 });
 
 it("sends an answer in the person's own words, and keeps them when it does not go", async () => {
   const { row } = await openOverview(ASKED);
   const reads = api.getMockImplementation()!;
-  api.mockImplementation(async (path: string) => { if (path.endsWith("/send")) throw new Error("offline"); return reads(path); });
+  api.mockImplementation(async (path: string) => { if (path.endsWith("/send")) throw new ApiError("It is asking you something first.", 409, {}); return reads(path); });
   const field = () => row("Which name?").querySelector("textarea")!;
   type(field(), "Atlas");
   await enter(field());
   expect(sends()).toHaveLength(1);
   expect(field().value).toBe("Atlas");
-  expect(row("Which name?").querySelector('[role="alert"]')!.textContent).toContain("send your answer");
+  expect(row("Which name?").querySelector('[role="alert"]')!.textContent).toBe("It is asking you something first.");
   api.mockImplementation(reads);
   await enter(field());
   expect(sends().at(-1)).toEqual(["/api/external-agents/left/send", { text: "On “Which name?”: Atlas" }]);
-  expect(row("Which name?").textContent).toContain("Answered: Atlas");
-  expect(row("Which name?").querySelector('[role="alert"]')).toBeNull();
+  expect(row("Which name?")).toBeUndefined();
 });
 
 it("holds an answer back while the coordinator itself waits on a prompt, and says so", async () => {

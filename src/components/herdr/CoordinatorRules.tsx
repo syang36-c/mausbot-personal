@@ -21,7 +21,7 @@ const read = async (machine: string, path: string): Promise<string | null> => {
 
 /** The one prompt every coordinator on a machine works by: to read, to change, and to have this coordinator read it again. */
 export function CoordinatorRules({ machine, onTell, onClose }: {
-  machine: string; onTell: (text: string) => Promise<"send" | "blocked" | undefined>; onClose: () => void;
+  machine: string; onTell: (text: string) => Promise<{ failed?: "send" | "blocked"; reason?: string } | undefined>; onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [rules, setRules] = useState<string | null>();
@@ -75,7 +75,7 @@ export function CoordinatorRules({ machine, onTell, onClose }: {
     const failed = await onTell(t("externalAgents.coordinator.rules.rereadMessage", { path: COORDINATOR_RULES }));
     if (!failed) return;
     setTold(told);
-    setError({ message: t(failed === "blocked" ? "externalAgents.coordinator.answerBlocked" : "externalAgents.coordinator.rules.rereadFailed") });
+    setError({ message: failed.reason ?? t(failed.failed === "blocked" ? "externalAgents.coordinator.answerBlocked" : "externalAgents.coordinator.rules.rereadFailed") });
   };
 
   return createPortal(

@@ -7,6 +7,8 @@ export interface CoordinatorAnswer {
   draft: string;
   sent?: string;
   failed?: "send" | "blocked";
+  /** Why it did not go, in the words of what refused it. */
+  reason?: string;
 }
 type Answers = Readonly<Record<string, CoordinatorAnswer>>;
 
