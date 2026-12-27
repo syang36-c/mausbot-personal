@@ -25,11 +25,11 @@ export function useCoordinatorPlan(agent: ExternalAgentRecord): CoordinatorPlan 
       if (!alive) return;
       const plan = parseCoordinatorPlan(res.content);
       setRead({ file, plan });
-      if (plan.tasks.length > 0) settleCoordinatorAnswers(agent.space!, plan.tasks);
+      if (plan.tasks.length > 0) settleCoordinatorAnswers(agent.space!, plan.tasks, agent.id);
     }, (err) => { if (alive && err instanceof ApiError && err.status === 404) setRead({ file, plan: EMPTY_PLAN }); });
     load();
     const timer = agent.attention === "working" ? setInterval(load, PLAN_POLL_MS) : null;
     return () => { alive = false; if (timer) clearInterval(timer); };
-  }, [file, machine, agent.space, agent.attention, agent.turn, agent.updatedAt, loadFailed]);
+  }, [file, machine, agent.id, agent.space, agent.attention, agent.turn, agent.updatedAt, loadFailed]);
   return read && read.file === file ? read.plan : EMPTY_PLAN;
 }

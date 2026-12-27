@@ -35,6 +35,7 @@ import {
   type ExternalAgentSendResult,
   type ExternalAgentsListResponse,
   type TerminalModels,
+  type CoordinatorHandoverRequest,
   type TerminalModelChoice,
   type AgySwarmSnapshot,
   type ExternalAgentSpawnRequest,
@@ -80,6 +81,8 @@ export interface ExternalAgentsRouteHost {
   sendKeys(id: string, req: ExternalAgentKeysRequest): Promise<ExternalAgentKeysResult>;
   interrupt(id: string): Promise<ExternalAgentInterruptResult>;
   switchModel?(id: string, choice: TerminalModelChoice): Promise<void>;
+  handOver?(leadId: string, request: CoordinatorHandoverRequest): Promise<void>;
+  endHandover?(leadId: string): Promise<void>;
   markSeen(id: string, req?: number | ExternalAgentSeenRequest): Promise<{ ok: boolean }>;
   adopt(id: string, req: ExternalAgentAdoptRequest): Promise<ExternalAgentAdoptResult>;
   spawn(req: ExternalAgentSpawnRequest): Promise<ExternalAgentSpawnResult>;
@@ -189,6 +192,11 @@ const adoptSchema = z.object({
 /** Typed into a terminal and handed to a template's shell, so nothing that ends a line or a word. */
 const modelChoice = { model: z.string().max(160).regex(/^[\w./:[\]@-]+$/).optional(), effort: z.string().max(20).regex(/^[\w-]+$/).optional() };
 const modelChoiceSchema = z.object(modelChoice).strict().refine(({ model, effort }) => model ?? effort, "Pick a model or a thinking level.");
+
+const handoverSchema = z.union([
+  z.object({ now: z.boolean().optional(), coordinator: z.enum(COORDINATOR_ENGINES), ...modelChoice }).strict(),
+  z.object({ now: z.boolean().optional(), agentId: z.string().min(1).max(200) }).strict(),
+]);
 
 const spawnSchema = z.object({
   source: z.enum(["herdr", "agy-desktop"]).optional(),
@@ -555,7 +563,7 @@ export function createExternalAgentsRoutes(
         return json(res, 200, await host.spawn(parsed.data));
       }
 
-      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|image|swarm|commands|send|keys|interrupt|seen|adopt|close|model|resize|label|paste-image)$/);
+      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|image|swarm|commands|send|keys|interrupt|seen|adopt|close|model|handover|resize|label|paste-image)$/);
       if (actionMatch) {
         const agentId = decodeAgentId(actionMatch[1]!);
         const action = actionMatch[2]!;
@@ -576,6 +584,17 @@ export function createExternalAgentsRoutes(
           const parsed = modelChoiceSchema.safeParse((await readBody(req)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid model." });
           await host.switchModel(agentId, parsed.data);
+          return json(res, 200, { ok: true });
+        }
+
+        if (action === "handover" && (method === "POST" || method === "DELETE")) {
+          if (!host.handOver || !host.endHandover) return json(res, 501, { error: "Handing a space over is unavailable." });
+          if (method === "DELETE") await host.endHandover(agentId);
+          else {
+            const parsed = handoverSchema.safeParse(await readBody(req));
+            if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid handover." });
+            await host.handOver(agentId, parsed.data);
+          }
           return json(res, 200, { ok: true });
         }
 

@@ -89,8 +89,16 @@ export interface ExternalAgentRecord {
   tab?: string;
   /** The terminal that talks requirements with the person and hands the space's work to the others. */
   coordinator?: boolean;
-  /** The AI it was started on as coordinator, kept when only a shell is left of it; absent when it was made one later. */
+  /** The AI it was started on as coordinator, or to become one, kept when only a shell is left of it; absent when it was made one later. */
   coordinatorEngine?: CoordinatorEngine;
+  /** Coordinators this one took over from, the latest first; `/api/external-agents/:id/screen` still has what each said. */
+  formers?: FormerCoordinator[];
+  /** Why the last attempt to put another coordinator in its place came to nothing, for the person to read. */
+  handoverFailed?: string;
+  /** The `id` of the coordinator it is getting ready to replace; it is not one yet. */
+  successorOf?: string;
+  /** It does not wait for that one to end its turn. */
+  takesOverAtOnce?: true;
   /** Its AI takes no messages yet: it is still loading, or asks something first, and then `attention` is `blocked`. */
   starting?: true;
   /** What was picked in the app for the AI here, at `turn`; its session file knows better once a later turn has run. */
@@ -110,6 +118,12 @@ export interface ExternalAgentRecord {
   adoptedBotId?: string;
   adoptedThreadId?: string;
 }
+
+export interface FormerCoordinator { id: string; program: string; endedAt?: string }
+
+/** Puts another AI, newly started or already open in the space, in a coordinator's place; that one stops once the other is ready
+ * and its own turn is over, or, with `now`, in the middle of it. */
+export type CoordinatorHandoverRequest = { now?: boolean } & (({ coordinator: CoordinatorEngine } & TerminalModelChoice) | { agentId: string });
 
 export interface ExternalAgentDetail {
   agent: ExternalAgentRecord;
@@ -570,6 +584,10 @@ export function herdrAddressOfAgentId(id: string): string {
 /** A coordinator whose AI has ended, with nothing or only a shell left of it: a message would run as a command. */
 export function isCoordinatorDown(agent: Pick<ExternalAgentRecord, "coordinator" | "program" | "attention">): boolean {
   return Boolean(agent.coordinator) && (agent.program === "shell" || agent.attention === "finished");
+}
+/** Whether its own turn is under way, one that waits for the person included; waiting for terminals it started is not. */
+export function isMidTurn({ attention, helping }: Pick<ExternalAgentRecord, "attention" | "helping">): boolean {
+  return attention === "blocked" || (attention === "working" && !helping);
 }
 export function isLiveExternalAgent(agent: Pick<ExternalAgentRecord, "source" | "attention">): boolean {
   if (agent.source === "herdr") return agent.attention !== "finished";

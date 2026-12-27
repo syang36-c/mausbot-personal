@@ -29,7 +29,7 @@ import { reducedMotion } from "../MenuMotion";
 import type { MausColor } from "@/lib/mascot";
 import { sendKeyLabel, sendsMessage, useSendKey } from "@/lib/send-key";
 import {
-  inTurn, isUnread, readOwnMessage, runsWhileWorking, stageTerminalImage, unreadMessages, updateTerminalComposer, useTerminalComposer, type SendsMessage, type SentMessage,
+  inTurn, isUnread, readOwnMessage, runsWhileWorking, stageTerminalImage, unreadMessages, updateDraftImage, updateTerminalComposer, useTerminalComposer, type SendsMessage, type SentMessage,
 } from "@/lib/terminal-composer";
 import { useSlow } from "@/lib/use-slow";
 import { useColorUserBubbles } from "@/lib/user-bubble-preference";
@@ -760,13 +760,12 @@ function ConversationTranscript({
     pastedFiles.delete(image.id);
   };
   const stageImage = async (id: string, file: File) => {
-    const change = (next: Partial<ImageAttachment>) => updateTerminalComposer(agent.id, (now) => ({ images: now.images.map((each) => (each.id === id ? { ...each, ...next } : each)) }));
-    change({ uploading: true, failed: false });
+    updateDraftImage(id, { uploading: true, failed: false });
     try {
       const { path } = await stageTerminalImage(agent.id, file);
       pastedFiles.delete(id);
-      change({ path, uploading: false });
-    } catch { change({ uploading: false, failed: true }); }
+      updateDraftImage(id, { path, uploading: false });
+    } catch { updateDraftImage(id, { uploading: false, failed: true }); }
   };
   const addImage = (file: File) => {
     try {

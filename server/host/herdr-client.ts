@@ -14,10 +14,11 @@ import type {
   ExternalAgentKeysResult, ExternalAgentLabelRequest, ExternalAgentMachine, ExternalAgentMachineInfo,
   ExternalAgentMachineManageRequest, ExternalAgentMachineManageResult, ExternalAgentPruneResult,
   ExternalAgentRecord, ExternalAgentResizeResult, ExternalAgentSendResult, ExternalAgentSpawnRequest,
-  ExternalAgentSpawnResult, ExternalAgentTemplateInfo,
+  ExternalAgentSpawnResult, ExternalAgentTemplateInfo, FormerCoordinator,
 } from "../../shared/external-agents.ts";
 import { herdrAddressOfAgentId, isCoordinatorDown } from "../../shared/external-agents.ts";
 import { COORDINATOR_ENGINES } from "../../shared/herdr-workspace-types.ts";
+import type { TerminalTalk } from "./machine-facts.ts";
 import { createStartupWatch } from "./startup-questions.ts";
 import {
   createHerdrFramedSizer, discoverHerdrEndpoint, ensureHerdrDaemon, resizeHerdrTerminal, type HerdrEndpoint, type HerdrHostKind,
@@ -83,7 +84,9 @@ export interface HerdrClient {
   sendKeys(idOrTerminal: string, keys: string[]): Promise<ExternalAgentKeysResult>;
   interrupt(idOrTerminal: string, timeoutSec?: number): Promise<ExternalAgentInterruptResult>;
   markSeen(idOrTerminal: string, seenTurn?: number): Promise<void>;
-  spawn(request: ExternalAgentSpawnRequest): Promise<ExternalAgentSpawnResult>;
+  spawn(request: ExternalAgentSpawnRequest, labels?: Record<string, string>): Promise<ExternalAgentSpawnResult>;
+  /** Counts the live terminals `from` started, or was passed before, as started by `to`, and returns them. */
+  workersOf(idOrTerminal: string): ExternalAgentRecord[];
   /** Says that all of these are about to be closed, before the first of them is. */
   announceClosing(idsOrTerminals: Iterable<string>): void;
   closeAgent(idOrTerminal: string): Promise<ExternalAgentCloseResult>;
@@ -176,11 +179,11 @@ export function classifyHerdrProgram(statusApp: string | null | undefined, argv:
 }
 
 /** A terminal this one started, at any depth, or a part of its own that it reports, is at work. */
-export function hasWorkingHelper(terminal: HerdrTerminal, all: ReadonlyArray<HerdrTerminal>, seen = new Set<string>()): boolean {
+export function hasWorkingHelper(terminal: HerdrTerminal, all: ReadonlyArray<HerdrTerminal>, leadOf = (child: HerdrTerminal) => child.parent, seen = new Set<string>()): boolean {
   if (seen.has(terminal.address)) return false;
   seen.add(terminal.address);
   return Object.values(terminal.records ?? {}).some((record) => record.state === "working")
-    || all.some((child) => child.parent === terminal.address && child.state === "live" && (child.status?.state === "working" || hasWorkingHelper(child, all, seen)));
+    || all.some((child) => leadOf(child) === terminal.address && child.state === "live" && (child.status?.state === "working" || hasWorkingHelper(child, all, leadOf, seen)));
 }
 
 const REPORTS_READY = new Set(["claude", "codex", "antigravity"]);
@@ -484,13 +487,27 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     changed: (changedAddress) => emitChange({ changedAddress }),
   });
 
+  /** herdr sets a terminal's parent once, at its start; `herdr.lead` names the coordinator that took it over since. */
+  const leadOf = ({ labels, parent }: HerdrTerminal) => (labels?.["herdr.lead"] ? resolveTerminalAddress(labels["herdr.lead"]) : parent);
+  const spaceOf = ({ address, labels }: HerdrTerminal) => {
+    const { machine, machinePrefix } = machineOfAddress(address);
+    return qualifyWithMachine(labels?.["herdr.space"], machinePrefix ?? (machine === "wsl" ? "wsl" : null));
+  };
+  const formersOf = (terminal: HerdrTerminal, all: ReadonlyArray<HerdrTerminal>): FormerCoordinator[] => {
+    const replaces = terminal.labels?.["herdr.replaces"], replaced = replaces && resolveTerminalAddress(replaces);
+    return all.filter((each) => each.address === replaced || (each.labels?.["herdr.role"] === "former" && spaceOf(each) === spaceOf(terminal)
+      && machineOfAddress(each.address).machinePrefix === machineOfAddress(terminal.address).machinePrefix))
+      .sort((a, b) => (b.finished_ms ?? Infinity) - (a.finished_ms ?? Infinity))
+      .map((each) => ({ id: idFromAddress(each.address), program: each.labels?.["herdr.talk"] ? (JSON.parse(each.labels["herdr.talk"]) as TerminalTalk).program : programOf(each), ...(each.finished_ms ? { endedAt: new Date(each.finished_ms).toISOString() } : {}) }));
+  };
+
   function toExternalAgentRecord(terminal: HerdrTerminal, allTerminals: ReadonlyArray<HerdrTerminal>): ExternalAgentRecord {
     const { machine, machinePrefix, localTerminalId } = machineOfAddress(terminal.address);
     const program = programOf(terminal), starting = isStarting(terminal, program) && !startupWatch.isReady(terminal.address);
     const asked = starting && !terminal.status?.state ? startupWatch.question(terminal.address) : undefined;
     const own = deriveHerdrAttention(terminal, reducer.seenTurnOf(terminal.address)), { blockedKind, seenTurn } = own;
     // One that stopped to wait for terminals it started is not finished.
-    const helping = (own.attention === "idle" || own.attention === "done") && hasWorkingHelper(terminal, allTerminals);
+    const helping = (own.attention === "idle" || own.attention === "done") && hasWorkingHelper(terminal, allTerminals, leadOf);
     const attention = asked ? "blocked" as const : helping ? "working" as const : own.attention, unreadDone = !helping && own.unreadDone;
     const cwd = terminal.foreground?.cwd || terminal.cwd || undefined;
     const whereLabel = terminal.labels?.where?.trim() || undefined;
@@ -510,7 +527,9 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const updatedMs = terminal.finished_ms ?? terminal.status_ms ?? terminal.created_ms;
     const updatedAt = typeof updatedMs === "number" && updatedMs > 0 ? new Date(updatedMs).toISOString() : nowIso();
     const isLive = terminal.state === "live" && terminal.reason !== "spawn_pending";
-    const coordinator = terminal.labels?.["herdr.role"] === "coordinator", engine = COORDINATOR_ENGINES.find((name) => name === terminal.labels?.["herdr.engine"]);
+    const role = terminal.labels?.["herdr.role"], replaces = terminal.labels?.["herdr.replaces"];
+    const coordinator = role === "coordinator", parent = coordinator ? undefined : leadOf(terminal), formers = coordinator ? formersOf(terminal, allTerminals) : [];
+    const engine = COORDINATOR_ENGINES.find((name) => name === terminal.labels?.["herdr.engine"]);
     const pid = terminal.foreground?.pid ?? terminal.pid ?? undefined;
     const canonicalTerminalId = machinePrefix ? `${machinePrefix}/${localTerminalId}` : (machine === "wsl" ? `${wslMachineName ?? "wsl"}/${localTerminalId}` : localTerminalId);
 
@@ -520,10 +539,12 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       ...(cwd ? { cwd } : {}), ...(workspace ? { workspace } : {}), ...(typeof pid === "number" ? { pid } : {}),
       ...(terminal.created_ms ? { startedAt: new Date(terminal.created_ms).toISOString() } : {}),
       terminalId: canonicalTerminalId,
-      ...(terminal.parent ? { parent: idFromAddress(terminal.parent), ...(terminal.die_with_parent ? { endsWithParent: true } : {}) } : {}),
-      ...(terminal.labels?.["herdr.space"] ? { space: qualifyWithMachine(terminal.labels["herdr.space"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
+      ...(parent ? { parent: idFromAddress(parent), ...(terminal.die_with_parent && parent === terminal.parent ? { endsWithParent: true } : {}) } : {}),
+      ...(terminal.labels?.["herdr.space"] ? { space: spaceOf(terminal) } : {}),
       ...(terminal.labels?.["herdr.tab"] ? { tab: qualifyWithMachine(terminal.labels["herdr.tab"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
-      ...(coordinator ? { coordinator, ...(engine ? { coordinatorEngine: engine } : {}) } : {}), ...(starting ? { starting } : {}),
+      ...(coordinator ? { coordinator, ...(engine ? { coordinatorEngine: engine } : {}) } : {}),
+      ...(formers.length ? { formers } : {}), ...(coordinator && !replaces && terminal.labels?.["herdr.handover"] ? { handoverFailed: terminal.labels["herdr.handover"] } : {}),
+      ...(replaces && (role === "successor" || role === "appointee") ? { successorOf: idFromAddress(resolveTerminalAddress(replaces)), ...(terminal.labels?.["herdr.now"] ? { takesOverAtOnce: true } : {}), ...(engine ? { coordinatorEngine: engine } : {}) } : {}), ...(starting ? { starting } : {}),
       ...(terminal.labels?.["herdr.model"] ? { chosenModel: pickedModel(terminal.labels["herdr.model"]) } : {}),
       ...(typeof terminal.cols === "number" && terminal.cols > 0 ? { cols: terminal.cols } : {}),
       ...(typeof terminal.rows === "number" && terminal.rows > 0 ? { rows: terminal.rows } : {}),
@@ -759,7 +780,12 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       emitChange({ changedAddress: terminal });
     },
 
-    async spawn(request: ExternalAgentSpawnRequest): Promise<ExternalAgentSpawnResult> {
+    workersOf(idOrTerminal: string): ExternalAgentRecord[] {
+      const lead = resolveTerminalAddress(idOrTerminal), all = reducer.allTerminals();
+      return all.filter((each) => leadOf(each) === lead && each.state === "live" && !isWaiter(each)).map((each) => toExternalAgentRecord(each, all));
+    },
+
+    async spawn(request: ExternalAgentSpawnRequest, extraLabels: Record<string, string> = {}): Promise<ExternalAgentSpawnResult> {
       const hostKind = (activeEndpoint ?? resolveEndpoint())?.hostKind ?? "wsl-local";
       const requestedMachine: ExternalAgentMachine = request.machine ?? "wsl";
       let onMachine: string | null = request.on?.trim() || null;
@@ -802,6 +828,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
         ...(request.space ? { "herdr.space": stripMachinePrefix(request.space, onMachine) } : {}),
         ...(request.tab ? { "herdr.tab": stripMachinePrefix(request.tab, onMachine) } : {}),
         ...(request.template?.startsWith("coordinator-") ? { "herdr.role": "coordinator", "herdr.engine": request.template.slice("coordinator-".length) } : {}),
+        ...extraLabels,
         ...(request.model || request.effort ? { "herdr.model": modelLabel(request, 0) } : {}),
       };
       const params: Record<string, unknown> = {

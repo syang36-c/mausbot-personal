@@ -344,12 +344,12 @@ it("keeps the row and the pane when closing a terminal fails", async () => {
   expect(fixture.api.mock.calls.some(([path, init]) => String(path).startsWith("/api/external-agents/spaces/") && init?.method === "PUT")).toBe(false);
 });
 
-it("makes a terminal the coordinator in place of the former one, and leaves both as they were when it cannot be told", async () => {
-  const former = { ...agent, id: "herdr:wsl:t8", terminalId: "wsl/t8", attention: "idle" as const, coordinator: true };
+it("makes a terminal the coordinator, or leaves it as it was when it cannot be told, and hands it the place of one that has ended", async () => {
+  const former = { ...agent, id: "herdr:wsl:t8", terminalId: "wsl/t8", program: "shell", attention: "idle" as const, coordinator: true };
   const quiet = { ...agent, attention: "idle" as const };
-  let refuse = true;
+  let refuse = true, agents: ExternalAgentRecord[] = [quiet];
   fixture.api.mockImplementation(async (path: string) => {
-    if (path === "/api/external-agents") return { agents: [quiet, former], herdrConnected: true };
+    if (path === "/api/external-agents") return { agents, herdrConnected: true };
     if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
     if (path === "/api/external-agents/machines") return { machines: [] };
     if (path.endsWith("/send") && refuse) throw new Error("waiting for an answer");
@@ -367,8 +367,69 @@ it("makes a terminal the coordinator in place of the former one, and leaves both
   await vi.waitFor(() => expect(roles()).toEqual([[agent.id, "coordinator"], [agent.id, ""]]));
   refuse = false;
   fixture.api.mockClear();
+  agents = [quiet, former];
   await make();
-  await vi.waitFor(() => expect(roles()).toEqual([[agent.id, "coordinator"], [former.id, ""]]));
+  await vi.waitFor(() => expect(roles()).toEqual([[agent.id, "coordinator"]]));
+  await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${former.id}"]`)).not.toBeNull());
+  fixture.api.mockClear();
+  await make();
+  await vi.waitFor(() => expect(fixture.api).toHaveBeenCalledWith("/api/external-agents/herdr%3Awsl%3At8/handover", { method: "POST", body: JSON.stringify({ agentId: agent.id }) }));
+  expect(roles()).toEqual([]);
+  clearWorkspaceSelection();
+});
+
+describe("a space that has a coordinator", () => {
+  const lead = { ...agent, id: "herdr:wsl:t8", terminalId: "wsl/t8", attention: "idle" as ExternalAgentRecord["attention"], coordinator: true };
+  const handedOver = () => fixture.api.mock.calls.filter(([path]) => String(path).endsWith("/handover")).map(([path, init]) => [decodeURIComponent(String(path).split("/")[3]!), JSON.parse(String(init?.body))]);
+  const press = (words: string) => act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"], [role="alertdialog"] button')].find((each) => each.textContent === words)!.click());
+  const open = async (led: ExternalAgentRecord) => {
+    fixture.api.mockClear();
+    fixture.api.mockImplementation(async (path: string) => {
+      if (path === "/api/external-agents") return { agents: [{ ...agent, attention: "idle", parent: led.id }, led], herdrConnected: true };
+      if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
+      return null;
+    });
+    await act(async () => root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" })));
+    await vi.waitFor(() => expect(host.querySelector('button[aria-label="StoraGent · 空间选项"]')).not.toBeNull());
+  };
+  const openMenu = () => act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="StoraGent · 空间选项"]')!.click());
+  const submit = () => act(async () => { document.querySelector('form[role="dialog"]')!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+
+  it("offers to replace it, not to add another", async () => {
+    await open(lead);
+    await openMenu();
+    expect([...document.body.querySelectorAll('[role="menuitem"]')].map((each) => each.textContent)).toEqual(expect.arrayContaining(["换一个总协调者 · Claude Code", "换一个总协调者 · Codex", "换一个总协调者 · Antigravity"]));
+    await press("换一个总协调者 · Codex");
+    expect(document.querySelector('form[role="dialog"]')!.textContent).toContain("清单和工人都归它");
+    await submit();
+    await vi.waitFor(() => expect(handedOver()).toEqual([[lead.id, { coordinator: "codex", now: false }]]));
+    await vi.waitFor(() => expect(external.getSelectedExternalAgentId()).toBe(lead.id));
+    clearWorkspaceSelection();
+  });
+
+  it.each([["等它忙完再换", false], ["现在就换", true]] as const)("says first that it is busy, and leaves when to the person: %s", async (words, now) => {
+    await open({ ...lead, attention: "working" });
+    await openMenu();
+    await press("换一个总协调者 · Codex");
+    expect(document.querySelector('[role="alertdialog"]')!.textContent).toContain("正在忙");
+    expect(document.querySelector('form[role="dialog"]')).toBeNull();
+    await press(words);
+    await submit();
+    await vi.waitFor(() => expect(handedOver()).toEqual([[lead.id, { coordinator: "codex", now }]]));
+    clearWorkspaceSelection();
+  });
+
+  it("hands it to an open terminal only after asking", async () => {
+    await open(lead);
+    await act(async () => { external.selectWorkspaceSpace(space.id, agent.id); });
+    await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull());
+    await act(async () => host.querySelector<HTMLButtonElement>(`[data-sidebar-external-agent="${agent.id}"] ~ [aria-haspopup="menu"]`)!.click());
+    await press("设为总协调者");
+    expect(handedOver()).toEqual([]);
+    await press("换");
+    await vi.waitFor(() => expect(handedOver()).toEqual([[lead.id, { agentId: agent.id, now: false }]]));
+    clearWorkspaceSelection();
+  });
 });
 
 it("asks before a quiet coordinator is closed from its menu", async () => {

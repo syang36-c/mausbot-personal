@@ -31,11 +31,17 @@ export function createTerminalTalks(herdr: Pick<HerdrClient, "getAgents" | "getT
     return read;
   };
 
+  /** The conversation a coordinator was in when another took over from it. */
+  const noted = (agentId: string): TerminalTalk | undefined => {
+    const talk = herdr.getTerminal(agentId)?.labels?.["herdr.talk"];
+    return talk ? JSON.parse(talk) as TerminalTalk : undefined;
+  };
+
   return {
     /** Null when nothing was said in the terminal yet, undefined when its conversation cannot be told. */
     async of(agent: ExternalAgentRecord): Promise<TerminalTalk | null | undefined> {
       const pid = pidOf(agent), known = last.get(agent.id);
-      if (!pid) return agent.attention === "finished" ? known?.talk : undefined;
+      if (!pid) return agent.attention === "finished" ? known?.talk ?? noted(agent.id) : undefined;
       const read = latest && latest.pids.get(agent.id) === pid && (!latest.answered || Date.now() - latest.at < FRESH_MS) ? latest : readAll(agent, pid);
       try {
         return (await read.talks).get(agent.id) ?? (agent.turn ? undefined : null);

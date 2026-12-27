@@ -3,15 +3,14 @@ import { AlertCircle } from "lucide-react";
 import { openedTerminal, startCoordinator } from "@/lib/coordinator-start";
 import { selectWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
-import { updateTerminalComposer, useTerminalComposer } from "@/lib/terminal-composer";
+import { moveTerminalDraft } from "@/lib/terminal-composer";
 import { externalAgentMachineName, type ExternalAgentRecord } from "../../../shared/external-agents";
 import { COORDINATOR_ENGINES, type CoordinatorEngine } from "../../../shared/herdr-workspace-types";
 import { agentBrandLabel } from "./AgentBrandIcon";
 
 /** Says that a coordinator's AI has ended, and starts another in its place with what is still in the message box. */
 export function CoordinatorDown({ agent, cwd }: { agent: ExternalAgentRecord; cwd: string }) {
-  const { refresh } = useExternalAgentsStore();
-  const { text, images } = useTerminalComposer(agent.id);
+  const { agents, refresh } = useExternalAgentsStore();
   const [starting, setStarting] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
@@ -22,10 +21,7 @@ export function CoordinatorDown({ agent, cwd }: { agent: ExternalAgentRecord; cw
       const space = await startCoordinator({ machine: externalAgentMachineName(agent), cwd }, coordinator, agent.coordinatorEngine ? { model: agent.chosenModel?.model, effort: agent.chosenModel?.effort } : {});
       if (!space) return;
       const started = openedTerminal(space);
-      if (started && (text || images.length)) {
-        updateTerminalComposer(started, () => ({ text, images }));
-        updateTerminalComposer(agent.id, () => ({ text: "", images: [] }));
-      }
+      if (started) moveTerminalDraft(agent.id, started);
       await refresh();
       selectWorkspaceSpace(space.id, started);
     } catch (error) {
@@ -35,6 +31,7 @@ export function CoordinatorDown({ agent, cwd }: { agent: ExternalAgentRecord; cw
     }
   };
 
+  if (agents.some((each) => each.successorOf === agent.id)) return null;
   const engines = agent.coordinatorEngine ? [agent.coordinatorEngine] : COORDINATOR_ENGINES;
   return (
     <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-edge bg-warning/10 px-4 py-2.5 text-[13px] leading-[18px] text-ink">

@@ -1,9 +1,11 @@
-import { useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleAlert, CircleDashed, CircleDot, CircleHelp, Cpu, MessageSquareText, ScrollText, Terminal } from "lucide-react";
 import { AskChoices, AskError, AskReply } from "@/components/AskCard";
 import { AgentBrandIcon, agentBrandLabel, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
+import { HandoverBar } from "@/components/herdr/ChangeCoordinator";
 import { CoordinatorRules } from "@/components/herdr/CoordinatorRules";
+import { FormerCoordinators } from "@/components/herdr/FormerCoordinators";
 import { ModelButton, ModelMenu, ModelNote, useModelSwitch, type ModelInUse } from "@/components/herdr/ModelMenu";
 import type { SidebarMenuItem } from "@/components/SidebarPopoverMenu";
 import { StatusMark } from "@/components/StatusMark";
@@ -18,10 +20,10 @@ import {
   useExternalAgentsStore,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
-import { inTurn, updateTerminalComposer, type SendsMessage } from "@/lib/terminal-composer";
+import { inTurn, moveTerminalDraft, updateTerminalComposer, type SendsMessage } from "@/lib/terminal-composer";
 import { useCoordinatorPlan } from "@/lib/use-coordinator-plan";
 import { ApiError } from "@/state/api";
-import { externalAgentMachineName, isCoordinatorDown, type ExternalAgentRecord, type ExternalAgentStep } from "../../../shared/external-agents";
+import { externalAgentMachineName, isCoordinatorDown, type ExternalAgentRecord, type ExternalAgentStep, type FormerCoordinator } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
 interface OverviewRow {
@@ -258,7 +260,7 @@ function countsOf(rows: readonly OverviewRow[]): string {
   ].filter(Boolean).join(" · ");
 }
 
-function Overview({ plan, rows, space, onOpen, onReply }: { plan: CoordinatorPlan; rows: ReturnType<typeof overviewRows> } & Pick<RowActions, "space" | "onOpen" | "onReply">) {
+function Overview({ plan, formers, rows, space, onOpen, onReply }: { plan: CoordinatorPlan; formers: readonly FormerCoordinator[]; rows: ReturnType<typeof overviewRows> } & Pick<RowActions, "space" | "onOpen" | "onReply">) {
   const { folded, said } = useCoordinatorFolds(space);
   const listed = [...rows.open, ...rows.done, ...rows.others];
   const onSaid = (row: string) => {
@@ -278,6 +280,7 @@ function Overview({ plan, rows, space, onOpen, onReply }: { plan: CoordinatorPla
         {plan.decisions.map((decision, index) => <li key={`${index}-${decision}`} dir="auto" className="break-words text-[13px] leading-[18px] text-ink-secondary">{decision}</li>)}
       </ul>
     ) },
+    { name: "formers", label: t("externalAgents.handover.formers"), count: formers.length, foldedAtFirst: true, content: <FormerCoordinators formers={formers} /> },
   ];
   return (
     <div className="px-3 py-4">
@@ -299,6 +302,8 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   const plan = useCoordinatorPlan(agent);
   const listOf = agent.space ?? "";
   const answers = useCoordinatorAnswers(listOf);
+  const { formers = [] } = agent, replaced = formers[0]?.id;
+  useEffect(() => { if (replaced) moveTerminalDraft(replaced, agent.id); }, [replaced, agent.id]);
   const [open, setOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
@@ -321,7 +326,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   const rows = overviewRows(plan, answers, peers, peers.filter((peer) => coordinatorOf(peer, agents)?.id === agent.id), spaceName, isGone);
   const busy = agent.attention === "error" ? t("externalAgents.coordinator.worker.error")
     : agent.attention === "working" ? t(agent.helping ? "externalAgents.coordinator.busy.workers" : "externalAgents.coordinator.busy.self") : undefined;
-  const started = plan.goal !== "" || rows.open.length + rows.done.length + rows.others.length > 0;
+  const started = plan.goal !== "" || rows.open.length + rows.done.length + rows.others.length + formers.length > 0;
   /** Says something to the coordinator as the person, shown in the conversation at once and taken back when it does not go. */
   const tell = async (text: string): Promise<Pick<CoordinatorAnswer, "failed" | "reason"> | undefined> => {
     // Its terminal would take the words as the answer to the prompt that is open there.
@@ -337,11 +342,11 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   };
   const reply = async (question: CoordinatorTask, answer: string) => {
     const draft = answers[question.name]?.draft ?? "";
-    updateCoordinatorAnswer(listOf, question, { sent: answer, draft: "", failed: undefined, reason: undefined });
+    updateCoordinatorAnswer(listOf, question, { sent: answer, to: agent.id, draft: "", failed: undefined, reason: undefined });
     const failed = await tell(t("externalAgents.coordinator.answer", { question: question.name, answer }));
     if (failed) updateCoordinatorAnswer(listOf, question, { sent: undefined, draft, ...failed });
   };
-  const overview = <Overview plan={plan} rows={rows} space={listOf} onReply={(question, answer) => void reply(question, answer)} onOpen={(peer) => { setOpen(false); if (home) revealWorkspaceAgent(home.id, peer.id); }} />;
+  const overview = <Overview plan={plan} formers={formers} rows={rows} space={listOf} onReply={(question, answer) => void reply(question, answer)} onOpen={(peer) => { setOpen(false); if (home) revealWorkspaceAgent(home.id, peer.id); }} />;
 
   return (
     <div data-coordinator-page="" className="flex min-h-0 flex-1">
@@ -381,6 +386,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
           </button>
           <div id={panelId} hidden={!open} className="popover-surface absolute inset-x-2 top-full z-20 mt-1 max-h-[60vh] overflow-y-auto rounded-xl border border-hairline/50 bg-menu">{overview}</div>
         </div>}
+        <HandoverBar key={agent.id} lead={agent} />
 
         {children}
       </div>

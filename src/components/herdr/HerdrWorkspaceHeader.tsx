@@ -84,7 +84,9 @@ export interface HerdrWorkspaceHeaderProps {
   onCloseDoc: (docId: string) => void;
   /** Absent for a project's conversation: a single terminal outside any space. */
   onAddTab?: () => void;
-  /** Absent where the space has a coordinator already, or its machine has none to offer. */
+  /** The space has a coordinator, which another would replace. */
+  coordinated?: boolean;
+  /** Absent where the space's machine has none to offer. */
   onAddCoordinator?: (engine: CoordinatorEngine) => void;
   onToggleInspector: (mode: HerdrInspectorMode) => void;
   onAdopt: () => void;
@@ -96,7 +98,7 @@ export interface HerdrWorkspaceHeaderProps {
 export function HerdrWorkspaceHeader({
   activeSpace, led, terminalsListed, syntheticTab, focusedPaneByTab, zoomedPaneByTab, agentsById, agentsByTerminal, visibleDocs, activeDocId, splitDocBeside,
   spawningPane, effectiveCwd, inspectorMode, hasActiveAgent, adopting, adoptedFlash, onOpenDrawer,
-  onSelectTerminalTab, onCloseTerminalTab, onSelectDoc, onCloseDoc, onAddTab, onAddCoordinator, onToggleInspector,
+  onSelectTerminalTab, onCloseTerminalTab, onSelectDoc, onCloseDoc, onAddTab, coordinated, onAddCoordinator, onToggleInspector,
   onAdopt, onRenameSpace, onDeleteSpace, onRevealSpace,
 }: HerdrWorkspaceHeaderProps) {
   const [spaceMenu, setSpaceMenu] = useState<{ x: number; y: number; tabId?: string } | null>(null);
@@ -240,7 +242,7 @@ export function HerdrWorkspaceHeader({
               renderTrigger={() => <Plus size={14} aria-hidden="true" />}
               items={[
                 { key: "terminal", label: t("externalAgents.spaceMenu.newTerminal"), icon: <Terminal size={14} aria-hidden="true" />, onSelect: onAddTab },
-                ...coordinatorChoices().map(({ engine, label }, index) => ({
+                ...coordinatorChoices(coordinated).map(({ engine, label }, index) => ({
                   key: engine, label, icon: <AgentBrandIcon program={engine} source="herdr" size={14} />, separatorBefore: index === 0, onSelect: () => onAddCoordinator(engine),
                 })),
               ]} />

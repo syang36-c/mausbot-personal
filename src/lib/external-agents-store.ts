@@ -77,6 +77,7 @@ export function compactSidebarRowTitle(
   folder: string | null,
 ): string {
   if (agent.coordinator) return agent.named ? agent.title : t("externalAgents.coordinator.name");
+  if (agent.successorOf) return t("externalAgents.handover.next");
   const base = cleanExternalAgentTitle(agent);
   const shell = humanizeExternalProgram(agent.program) === "Terminal";
   const placeholder = /^(\S+) \((?:[\w.-]+\/)?(t\d[0-9a-z]*)\)$/.exec(base);
@@ -573,6 +574,8 @@ let spacesRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 function publish(changes: Partial<Snapshot>) {
   if ((Object.keys(changes) as (keyof Snapshot)[]).every(key => changes[key] === snapshot[key])) return;
   snapshot = { ...snapshot, ...changes };
+  const heir = changes.agents?.find(({ formers }) => formers?.some(({ id }) => id === selectedExternalAgentId));
+  if (heir) { selectedExternalAgentId = heir.id; emitSelectionChange(); }
   for (const sub of subscribers) sub();
 }
 
@@ -649,7 +652,7 @@ export async function saveWorkspaceSpaceTabs(space: HerdrSpace, tabs: HerdrTab[]
 
 /** A herdr terminal can go to another Space on its own machine: each machine keeps its own Spaces. */
 export function canMoveAgentToSpace(agent: ExternalAgentRecord, target: HerdrSpace, spaces: readonly HerdrSpace[]): boolean {
-  return agent.source === "herdr" && Boolean(agent.terminalId)
+  return agent.source === "herdr" && Boolean(agent.terminalId) && !agent.coordinator && !agent.successorOf
     && normalizeWorkspaceMachineBucket(externalAgentMachineName(agent)) === normalizeWorkspaceMachineBucket(target.machine)
     && resolveSpaceForAgent(agent, spaces)?.id !== target.id;
 }

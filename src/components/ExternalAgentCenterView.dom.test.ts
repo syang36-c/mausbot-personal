@@ -9,6 +9,7 @@ import type { ExternalAgentRecord } from "../../shared/external-agents";
 import { ExternalAgentCenterView } from "./ExternalAgentCenterView";
 import { agentRevealed, clearWorkspaceSelection, getAgentToReveal, getSelectedWorkspaceSpaceId, restoreWorkspaceAgent, revealWorkspaceAgent, setTerminalsListed, useStagePanes, type StagePanes } from "@/lib/external-agents-store";
 import { publishExternalAgentEvent } from "@/lib/live-events";
+import { updateTerminalComposer } from "@/lib/terminal-composer";
 import { ApiError } from "@/state/api";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -834,7 +835,7 @@ describe("the coordinator's rules", () => {
   });
 });
 
-it("starts a coordinator where a terminal is started, unless the space has one or runs on Windows", async () => {
+it("starts a coordinator where a terminal is started, and replaces the one the space has", async () => {
   const plus = () => host.querySelector<HTMLButtonElement>('button[aria-label="New terminal"]')!;
   const items = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].map((item) => item.textContent);
   await render();
@@ -854,8 +855,56 @@ it("starts a coordinator where a terminal is started, unless the space has one o
   agents = agents.map((agent) => agent.id === "left" ? { ...agent, coordinator: true, space: space.id } : agent);
   await render();
   await act(async () => plus().click());
-  expect(items()).toEqual([]);
-  expect(api.mock.calls.some(([path]) => String(path).endsWith("/spawn"))).toBe(true);
+  expect(items()).toEqual(["New terminal", "Replace the coordinator · Codex", "Replace the coordinator · Claude Code", "Replace the coordinator · Antigravity"]);
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Replace the coordinator · Claude Code")!.click());
+  await submit();
+  expect(api.mock.calls.filter(([, init]) => init?.method === "POST").map(([path, init]) => [path, JSON.parse(init.body)])).toEqual([["/api/external-agents/left/handover", { coordinator: "claude", now: false }]]);
+});
+
+it("tells on the coordinator's page how far its replacement is, or why there is none, and lets it be called off", async () => {
+  const next = (more: Partial<ExternalAgentRecord>) => [{ id: "next", program: "codex", successorOf: "left", parent: undefined, attention: "idle" as const, ...more }];
+  await openOverview("# Goal\n- [排队] A", next({}));
+  const bar = () => host.querySelector("[data-handover]");
+  expect(bar()!.textContent).toContain("Changing to Codex");
+  const lead = (more: Partial<ExternalAgentRecord>) => { agents = agents.map((agent) => agent.id === "left" ? { ...agent, ...more } : agent); return render("left"); };
+  await lead({ attention: "blocked" });
+  expect(bar()!.textContent).toContain("as soon as this one is done");
+  await lead({ attention: "finished" });
+  expect(host.querySelector("[data-coordinator-page]")!.textContent).not.toContain("Start the coordinator again");
+  expect(bar()!.textContent).toContain("Changing to Codex");
+  expect(bar()!.textContent).not.toContain("still in charge");
+  await lead({ attention: "working" });
+  agents = agents.map((agent) => agent.id === "next" ? { ...agent, takesOverAtOnce: true } : agent);
+  await render("left");
+  expect(bar()!.textContent).toContain("takes over when it is ready");
+  agents = agents.map((agent) => agent.id === "next" ? { ...agent, attention: "blocked" } : agent);
+  await render("left");
+  expect(bar()!.textContent).toContain("stopped at a question");
+  await act(async () => [...bar()!.querySelectorAll("button")].find((each) => each.textContent === "Answer it")!.click());
+  expect(getAgentToReveal()).toBe("next");
+  act(() => agentRevealed());
+  await act(async () => [...bar()!.querySelectorAll("button")].find((each) => each.textContent === "Keep this one")!.click());
+  expect(api).toHaveBeenCalledWith("/api/external-agents/left/handover", { method: "DELETE" });
+  agents = agents.filter((agent) => agent.id !== "next");
+  await lead({ attention: "idle", handoverFailed: "codex: command not found" });
+  expect(bar()!.textContent).toContain("codex: command not found");
+  await lead({ handoverFailed: undefined });
+  expect(bar()).toBeNull();
+});
+
+it("keeps what the former coordinator said within reach, and the words still in its box", async () => {
+  Object.assign(agents[0]!, { formers: [{ id: "herdr:wsl:t0", program: "claude", endedAt: "2026-12-20T08:00:00.000Z" }] });
+  act(() => updateTerminalComposer("herdr:wsl:t0", () => ({ text: "half a sentence" })));
+  const { fold } = await openOverview("");
+  expect(host.querySelector<HTMLTextAreaElement>("[data-coordinator-page] textarea")!.value).toBe("half a sentence");
+  api.mockImplementation(async (path: string) => path === "/api/external-agents/herdr%3Awsl%3At0/screen"
+    ? { agent: { ...agents[0]!, id: "herdr:wsl:t0", coordinator: undefined, attention: "finished" }, steps: [{ index: 0, role: "assistant", summary: "We chose blue", content: "We chose blue" }] } : null);
+  await act(async () => fold("Former coordinators")!.click());
+  await act(async () => [...host.querySelectorAll<HTMLButtonElement>("aside li button")].find((each) => each.textContent!.includes("Claude Code"))!.click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  await vi.waitFor(() => expect(dialog.textContent).toContain("We chose blue"));
+  expect(dialog.querySelector("textarea")).toBeNull();
+  act(() => updateTerminalComposer("left", () => ({ text: "" })));
 });
 
 it("drops a thinking level the next model does not have, and starts on the engine's defaults when nothing is picked", async () => {

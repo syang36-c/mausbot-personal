@@ -95,7 +95,7 @@ export function SpawnExternalAgentDialog({
       .catch(() => {});
     void api<{ templates?: TemplateSummary[] }>("/api/external-agents/templates", { background: true })
       .then((res) => {
-        if (!cancelled && Array.isArray(res?.templates)) setTemplates(res.templates);
+        if (!cancelled && Array.isArray(res?.templates)) setTemplates(res.templates.filter(({ name }) => !name.startsWith("coordinator-")));
       })
       .catch(() => {});
     return () => {

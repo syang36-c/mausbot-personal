@@ -137,6 +137,19 @@ describe("createHerdrWorkspaceHost", () => {
     expect(again.tabs).toHaveLength(2);
   });
 
+  it.each([["t1", "wsl/t9"], ["wsl/t1", "t9"]])("puts one terminal in another's pane whichever way the layout wrote them down: %s, %s", async (old, next) => {
+    let value: unknown = { spaces: [{ id: "sp1", folder: "/work", tabs: [old, next].map((terminal, i) => ({ id: `tab${i}`, root: { type: "block", content: { terminal } } })) }] };
+    const host = createHerdrWorkspaceHost({
+      herdrClient: { listAgents: async () => [], endpoint: () => ({ kind: "command", command: "x", args: [], hostKind: "win32-bridge" }), wslMachineName: "wsl" } as never,
+      rpcCall: async <T,>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.set") value = structuredClone(params.value);
+        return { version: 1, value: structuredClone(value) } as T;
+      },
+    });
+    await host.replacePane("wsl/t1", "wsl/t9");
+    expect((value as { spaces: { tabs: { root: unknown }[] }[] }).spaces[0]!.tabs.map(({ root }) => root)).toEqual([{ type: "block", content: { terminal: "t9" } }]);
+  });
+
   it("keeps a terminal minimized when its label names a space that is gone", async () => {
     const cwd = "/home/yangshuo/project/StoraGent";
     const agents = [

@@ -36,6 +36,7 @@ import {
 import { createHerdrClient, HerdrRpcError, type HerdrClient } from "./herdr-client.ts";
 import { stageClipboardPasteImage } from "./herdr-fs-resolve.ts";
 import { createHerdrWorkspaceHost, type HerdrWorkspaceHost } from "./herdr-workspace.ts";
+import { createCoordinatorHandover } from "./coordinator-handover.ts";
 import { holdUntilReady } from "./startup-questions.ts";
 import { opensPanel } from "../../shared/open-panel.ts";
 import { bestEffortPermissionRequest } from "../../shared/permission-request.ts";
@@ -160,7 +161,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const providersFile = join(dataDir, "external-providers.json");
   const seenFile = join(dataDir, "seen-external-agents.json");
   const herdr = deps.herdr ?? createHerdrClient();
-  const workspace = deps.workspace ?? createHerdrWorkspaceHost({ herdrClient: herdr, rpcCall: herdr.rpcCall });
+  const workspace = deps.workspace ?? createHerdrWorkspaceHost({ herdrClient: herdr, rpcCall: herdr.rpcCall, passWorkers: (from, to) => handover.passWorkers(from, to) });
   const agy = deps.agy ?? createAgyDesktopAdapter({ ...deps.agyDeps, platform });
   const sessions = deps.sessions ?? createClaudeCodexSessionsAdapter();
   const talks = createTerminalTalks(herdr);
@@ -181,6 +182,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const correlationCache = new Map<string, CorrelationCacheEntry>();
   const agySignatureCache = new Map<string, string>();
   let started: Promise<void> | undefined;
+  const handover = createCoordinatorHandover({
+    herdr, replacePane: workspace.replacePane, talkOf: talks.of, lastWords: async (id) => (await readOwnDetail(id))?.agent.said,
+  });
   let layoutCleanup = Promise.resolve();
   let closed = false;
   let unsubHerdr: (() => void) | null = null;
@@ -433,6 +437,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       waits.changed(change);
       restore.changed(change);
       titles.changed();
+      handover.look();
       if (change.docsChanged) emit({ type: "external_agent.updated", docsChanged: true, at: new Date().toISOString() });
       if (change.resynced) {
         correlationCache.clear();
@@ -450,17 +455,14 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       if (change.changed) {
         if (!change.changed.canSend) correlationCache.delete(change.changed.id);
         void enrichHerdrSummary(change.changed).then((enriched) => {
-          emit({
-            type: "external_agent.updated",
-            agent: enriched,
-            at: new Date().toISOString(),
-          });
+          emit({ type: "external_agent.updated", agent: enriched, at: new Date().toISOString() });
         });
       }
     });
 
     started = herdr.start();
     await started;
+    handover.look();
     if (!closed) scheduleNextPoll();
   };
 
@@ -565,6 +567,8 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       agyConnected: agyResult.connected,
     };
   };
+
+  const tellAll = async () => emit({ type: "external_agent.updated", agents: (await list()).agents, at: new Date().toISOString() });
 
   const readSwarm = async (id: string): Promise<AgySwarmSnapshot | null> => {
     if (!enabled || !id.startsWith(AGY_AGENT_ID_PREFIX)) return null;
@@ -677,11 +681,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const notifyAgentChanged = async (id: string) => {
     const detail = await readDetail(id).catch(() => null);
     if (detail) {
-      emit({
-        type: "external_agent.updated",
-        agent: detail.agent,
-        at: new Date().toISOString(),
-      });
+      emit({ type: "external_agent.updated", agent: detail.agent, at: new Date().toISOString() });
     }
   };
 
@@ -810,6 +810,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         projectId: req.projectId,
       });
     } else {
+      if (req.template?.startsWith("coordinator-")) handover.refuseSecond(req.space);
       spawned = await herdr.spawn(req);
     }
     if (spawned.agent) {
@@ -843,8 +844,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     if (!enabled) throw conflict("External agents bridge is disabled.");
     await ensureStarted();
     const res = await herdr.pruneFinished();
-    const fresh = await list();
-    emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() });
+    await tellAll();
     return res;
   };
 
@@ -865,6 +865,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     if (!enabled) throw conflict("External agents bridge is disabled.");
     assertHerdrTarget(id);
     await ensureStarted();
+    if (req.labels?.["herdr.role"] === "coordinator") handover.refuseSecond(herdr.getAgent(id)?.space, id);
     const updated = await herdr.labelAgent(id, req);
     const wrapped = updated ? withAdoptionAndSeen(updated) : null;
     if (wrapped) {
@@ -906,12 +907,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     agySignatureCache.clear();
     agy.invalidateCache?.();
     scheduleNextPoll();
-    const fresh = await list();
-    emit({
-      type: "external_agent.updated",
-      agents: fresh.agents,
-      at: new Date().toISOString(),
-    });
+    await tellAll();
     return { ok: true, providers: { ...providers } };
   };
 
@@ -946,6 +942,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     close: async () => {
       closed = true;
       restore.close();
+      handover.close();
       if (agyPollTimer) clearTimeout(agyPollTimer);
       agyPollTimer = null;
       if (seenFlushTimer) saveSeenStoreNow();
@@ -971,6 +968,8 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     sendKeys,
     interrupt,
     switchModel: switchTerminalModel,
+    handOver: async (id, req) => { await ensureStarted(); await handover.begin(id, req); handover.look(); },
+    endHandover: async (id) => { await ensureStarted(); await handover.end(id); },
     markSeen: async (id: string, req?: number | ExternalAgentSeenRequest) => {
       return markSeen(id, req);
     },
@@ -984,10 +983,10 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     listMachines,
     manageMachine,
     listSpaces: async () => { if (!enabled) return { spaces: [], versions: {} }; await ensureStarted(); await layoutCleanup; return workspace.listSpaces(); },
-    createSpace: async (req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const sp = await workspace.createSpace(req); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return sp; },
+    createSpace: async (req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const sp = await workspace.createSpace(req); await tellAll(); return sp; },
     updateSpace: async (id, req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); return workspace.updateSpace(id, req); },
-    deleteSpace: async (id, opts) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const out = await workspace.deleteSpace(id, opts); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return out; },
-    createWorktreeSpace: async (req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const out = await workspace.createWorktreeSpace(req); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return out; },
+    deleteSpace: async (id, opts) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const out = await workspace.deleteSpace(id, opts); await tellAll(); return out; },
+    createWorktreeSpace: async (req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const out = await workspace.createWorktreeSpace(req); await tellAll(); return out; },
     listDirectory: async (opts) => { await ensureStarted(); return workspace.listDirectory(opts); },
     resolveFile: async (req) => { await ensureStarted(); return workspace.resolveFile(req); },
     readFileContent: async (opts) => { await ensureStarted(); return workspace.readFileContent(opts); },

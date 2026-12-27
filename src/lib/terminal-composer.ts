@@ -155,6 +155,21 @@ export function updateTerminalComposer(agentId: string, change: (now: TerminalCo
   for (const listener of listeners) listener();
 }
 
+/** Puts what is still unsent in one terminal's box into another's. */
+export function moveTerminalDraft(from: string, to: string): void {
+  const { text, images } = composers.get(from) ?? EMPTY;
+  if (!text && !images.length) return;
+  updateTerminalComposer(to, (now) => ({ text: [now.text, text].filter(Boolean).join("\n"), images: [...now.images, ...images] }));
+  updateTerminalComposer(from, () => ({ text: "", images: [] }));
+}
+
+/** Changes a picture that is not sent yet, in whichever terminal's box it is by now. */
+export function updateDraftImage(id: string, change: Partial<ImageAttachment>): void {
+  for (const [agentId, { images }] of composers) {
+    if (images.some((image) => image.id === id)) updateTerminalComposer(agentId, () => ({ images: images.map((image) => (image.id === id ? { ...image, ...change } : image)) }));
+  }
+}
+
 /** What a terminal's composer holds, and what was sent from it and is not read yet, kept across pane, tab and view-mode changes; what is not sent yet is kept through a restart too. */
 export function useTerminalComposer(agentId: string): TerminalComposer {
   const read = () => composers.get(agentId) ?? EMPTY;

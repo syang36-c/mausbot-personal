@@ -7,12 +7,12 @@ import { COORDINATOR_ENGINES, type CoordinatorEngine, type HerdrSpace } from "..
 
 const ENGINE_KEY = "omb.sidebar.coordinatorEngine";
 
-/** What a coordinator can run on, the AI picked last first, each under the name it is offered by. */
-export function coordinatorChoices(): { engine: CoordinatorEngine; label: string }[] {
+/** What a coordinator can run on, the AI picked last first, each under the name it is offered by: as the space's first, or in the place of the one it has. */
+export function coordinatorChoices(replacing = false): { engine: CoordinatorEngine; label: string }[] {
   let last: string | null = null;
   try { last = localStorage.getItem(ENGINE_KEY); } catch { /* ignore */ }
   return [...COORDINATOR_ENGINES].sort((a, b) => Number(b === last) - Number(a === last))
-    .map((engine) => ({ engine, label: `${t("externalAgents.coordinator.name")} · ${agentBrandLabel(engine, "herdr")}` }));
+    .map((engine) => ({ engine, label: `${t(replacing ? "externalAgents.handover.title" : "externalAgents.coordinator.name")} · ${agentBrandLabel(engine, "herdr")}` }));
 }
 
 /** The terminal a space just opened, which its folder's older ones must not hide. */

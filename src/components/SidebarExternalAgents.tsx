@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState, type FormEvent, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState, type ComponentProps, type FormEvent, type MouseEvent } from "react";
 import {
   ChevronRight,
   FolderOpen,
@@ -18,6 +18,7 @@ import {
   SpaceBadge,
 } from "@/components/herdr/AgentBrandIcon";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { beginHandover, ChangeCoordinator } from "@/components/herdr/ChangeCoordinator";
 import { ModelDialog } from "@/components/herdr/ModelDialog";
 import { asksBeforeClosing, CloseAgentsDialog } from "@/components/herdr/CloseAgentsDialog";
 import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
@@ -72,6 +73,7 @@ import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import {
   COORDINATOR_BRIEF,
+  isCoordinatorDown,
   type ExternalAgentRecord,
   type ExternalAgentSpawnResult,
   type TerminalModelChoice,
@@ -145,6 +147,7 @@ function useWorkspaceState() {
     spawnPresets: useState<SpawnDialogPresets | null>(null),
     /** A coordinator whose AI is picked, and how it starts once its model is too. */
     starting: useState<{ machine: string; engine: CoordinatorEngine; start: (choice: TerminalModelChoice) => Promise<void> } | null>(null),
+    replacing: useState<Pick<ComponentProps<typeof ChangeCoordinator>, "lead" | "to"> | null>(null),
     closingBusy: useState<ExternalAgentRecord[] | null>(null),
     renamingAgent: useState<{ id: string; draft: string } | null>(null),
     menu: useState<SidebarMenu | null>(null),
@@ -176,6 +179,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
   const {
     spawnPresets: [spawnPresets, setSpawnPresets],
     starting: [starting, setStarting],
+    replacing: [replacing, setReplacing],
     closingBusy: [closingBusy, setClosingBusy],
     renamingAgent: [renamingAgent, setRenamingAgent],
     menu: [menu, setMenu],
@@ -295,7 +299,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
   }, [listed]);
 
   if (!available && !isSearchMode) return null;
-  if (isSearchMode && filteredSpaces.length === 0 && !menu && !starting) return null;
+  if (isSearchMode && filteredSpaces.length === 0 && !menu && !starting && !replacing) return null;
 
   const menuTerminal = menu?.kind === "agent" ? terminalsBySpace.get(menu.spaceId)?.find(({ agent }) => agent.id === menu.agentId) : undefined;
 
@@ -364,18 +368,24 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
     }
   };
 
+  const leadOf = (spaceId: string) => terminalsBySpace.get(spaceId)?.find(({ agent }) => agent.coordinator && !isCoordinatorDown(agent))?.agent;
   const pickCoordinator = (coordinator: CoordinatorEngine) => {
     if (menu?.kind === "newSpace") setStarting({ machine: menu.machine, engine: coordinator, start: (choice) => startSpace(menu.machine, coordinator, choice) });
+    else if (menu?.kind === "space" && leadOf(menu.space.id)) setReplacing({ lead: leadOf(menu.space.id)!, to: { engine: coordinator } });
     else if (menu?.kind === "space") setStarting({ machine: menu.space.machine, engine: coordinator, start: (choice) => addCoordinator(menu.space, coordinator, choice) });
     setMenu(null);
   };
 
   const setCoordinator = async (agent: ExternalAgentRecord, on: boolean) => {
     setMenu(null);
+    const home = spaceForAgent(agent, spaces), lead = on && home && leadOf(home.id);
+    if (lead) { setReplacing({ lead, to: { agent } }); return; }
+    const ended = on && home && terminalsBySpace.get(home.id)?.find(({ agent: each }) => each.coordinator)?.agent;
     const label = (id: string, role: string) => api(`/api/external-agents/${encodeURIComponent(id)}/label`, {
       method: "POST", body: JSON.stringify({ labels: { "herdr.role": role } }),
     });
     try {
+      if (ended) { await beginHandover(ended, { agentId: agent.id }, spaces); return; }
       await label(agent.id, on ? "coordinator" : "");
       if (on) {
         try {
@@ -384,9 +394,6 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
           await label(agent.id, "");
           throw cause;
         }
-        const space = spaceForAgent(agent, spaces);
-        const former = (space && terminalsBySpace.get(space.id) || []).filter(({ agent: a }) => a.coordinator && a.id !== agent.id);
-        await Promise.all(former.map(({ agent: a }) => label(a.id, "")));
       }
     } catch (cause) {
       showError(cause);
@@ -850,10 +857,10 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
                     <span>{t("externalAgents.spaceMenu.reveal")}</span>
                   </button>
                 )}
-                {menu.space.machine !== "win32" && !terminalsBySpace.get(menu.space.id)?.some(({ agent }) => agent.coordinator) && (
+                {menu.space.machine !== "win32" && (
                   <>
                     <div className="my-1 border-t border-hairline/60" />
-                    <CoordinatorChoices onPick={pickCoordinator} />
+                    <CoordinatorChoices replacing={Boolean(leadOf(menu.space.id))} onPick={pickCoordinator} />
                   </>
                 )}
                 <div className="my-1 border-t border-hairline/60" />
@@ -875,6 +882,7 @@ function WorkspaceList({ density, query, beside = false, onOpened, spaceForAgent
           document.body,
         )}
 
+      {replacing && <ChangeCoordinator {...replacing} onClose={() => setReplacing(null)} />}
       {starting && <ModelDialog machine={starting.machine} program={starting.engine} title={t("externalAgents.coordinator.new")} onClose={() => setStarting(null)}
         onPick={(choice) => { void starting.start(choice); }} />}
 
@@ -949,10 +957,10 @@ function TerminalMenu({ terminal: { agent, split, minimized }, onCoordinator, on
   );
 }
 
-function CoordinatorChoices({ autoFocus = false, onPick }: { autoFocus?: boolean; onPick: (engine: CoordinatorEngine) => void }) {
+function CoordinatorChoices({ autoFocus = false, replacing = false, onPick }: { autoFocus?: boolean; replacing?: boolean; onPick: (engine: CoordinatorEngine) => void }) {
   return (
     <div role="group" aria-label={t("externalAgents.coordinator.name")}>
-      {coordinatorChoices().map(({ engine, label }, index) => (
+      {coordinatorChoices(replacing).map(({ engine, label }, index) => (
         <button key={engine} type="button" role="menuitem" autoFocus={autoFocus && index === 0} onClick={() => onPick(engine)} className={MENU_BUTTON}>
           <AgentBrandIcon program={engine} source="herdr" size={14} />
           <span>{label}</span>

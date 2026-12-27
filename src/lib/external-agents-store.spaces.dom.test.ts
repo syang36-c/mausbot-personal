@@ -4,10 +4,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, onTestFinished, vi } from "vitest";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
-import {
-  clearExternalAgentTombstonesForTests, isExternalAgentTombstoned, removeExternalAgentOptimistically,
-  removeWorkspaceSpace, saveWorkspaceSpaceTabs, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useExternalAgentsStore,
-} from "./external-agents-store";
+import { clearExternalAgentTombstonesForTests, clearWorkspaceSelection, getSelectedExternalAgentId, isExternalAgentTombstoned, removeExternalAgentOptimistically, removeWorkspaceSpace, saveWorkspaceSpaceTabs, selectWorkspaceSpace, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useExternalAgentsStore } from "./external-agents-store";
 import { publishExternalAgentEvent } from "./live-events";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -71,6 +68,18 @@ it("reads the spaces again when their layout changes, not when a terminal's stat
     });
     expect(spaceReads()).toBe(count + 1);
   }
+});
+
+it("goes on from a coordinator's page to the one that took over from it, and from no other page", async () => {
+  await mountStore();
+  onTestFinished(() => { clearWorkspaceSelection(); });
+  const heir = { ...agent, id: "next", terminalId: "wsl/t9", coordinator: true, formers: [{ id: agent.id, program: "codex" }] };
+  selectWorkspaceSpace("one", "other");
+  await act(async () => publishExternalAgentEvent({ type: "external_agent.updated", agent: heir, at: "" }));
+  expect(getSelectedExternalAgentId()).toBe("other");
+  selectWorkspaceSpace("one", agent.id);
+  await act(async () => publishExternalAgentEvent({ type: "external_agent.updated", agent: { ...heir, turn: 1 }, at: "" }));
+  expect(getSelectedExternalAgentId()).toBe("next");
 });
 
 it("ignores duplicate agent events and publishes only the changed record", async () => {

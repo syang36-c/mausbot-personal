@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as mode from "@/lib/interface-mode";
 import { initialState, StoreContext, type AppState } from "@/state/store";
 import type { ExternalAgentRecord, ExternalAgentSendResult, ExternalAgentStep } from "../../../shared/external-agents";
-import { unreadMessages, type SentMessage } from "@/lib/terminal-composer";
+import { moveTerminalDraft, unreadMessages, type SentMessage } from "@/lib/terminal-composer";
 import { UnifiedTranscriptView } from "./UnifiedTranscriptView";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -281,6 +281,18 @@ it("removes a picture, keeps one that was not uploaded to be tried again, and gi
   apiMock.mockResolvedValue({ ok: true, path: STAGED, shellText: "" });
   await act(async () => retry.click());
   expect([thumbs(), submit().disabled, host.querySelector("form [role=alert]")]).toEqual([2, false, null]);
+});
+
+it("finishes a picture's upload in the box its draft was moved to meanwhile", async () => {
+  let staged: (answer: unknown) => void = () => {};
+  apiMock.mockImplementation((path: string) => path.endsWith("/paste-image") ? new Promise((resolve) => { staged = resolve; }) : Promise.resolve({ commands: [] }));
+  show("moved-from");
+  await give("paste", [picture()]);
+  act(() => moveTerminalDraft("moved-from", "moved-to"));
+  show("moved-to");
+  expect([thumbs(), submit().disabled]).toEqual([1, true]);
+  await act(async () => staged({ ok: true, path: STAGED, shellText: "" }));
+  expect([thumbs(), submit().disabled]).toEqual([1, false]);
 });
 
 const heard = (index: number, content: string, extra: Partial<ExternalAgentStep> = {}): ExternalAgentStep => ({ index, role: "assistant", summary: content, content, ...extra });

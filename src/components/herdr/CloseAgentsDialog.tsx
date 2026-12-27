@@ -14,20 +14,26 @@ const titles = (agents: readonly ExternalAgentRecord[]) => ({ count: agents.leng
 /** Closing it loses work in progress, or leaves workers without the one who gives them work. */
 export const asksBeforeClosing = (agent: ExternalAgentRecord): boolean => isBusy(agent) || isLead(agent);
 
+/** A coordinator's workers that are busy: those that end with it and those that go on. */
+export function workersLeft(lead: ExternalAgentRecord, agents: readonly ExternalAgentRecord[], closing: readonly ExternalAgentRecord[] = []) {
+  const byId = new Map(agents.map((agent) => [agent.id, agent]));
+  const ends = (agent: ExternalAgentRecord | undefined): boolean =>
+    agent !== undefined && (agent.id === lead.id || (Boolean(agent.endsWithParent) && ends(byId.get(agent.parent ?? ""))));
+  const workers = agents.filter((agent) => isBusy(agent) && !closing.some(({ id }) => id === agent.id) && coordinatorOf(agent, agents)?.id === lead.id);
+  const stopped = workers.filter(ends), kept = workers.filter((agent) => !ends(agent));
+  return { stops: stopped.length > 0 && titles(stopped), keeps: kept.length > 0 && titles(kept) };
+}
+
 /** What closing a coordinator does to the terminals it started, and what its list still holds. */
 function CoordinatorLoss({ lead, closing }: { lead: ExternalAgentRecord; closing: readonly ExternalAgentRecord[] }) {
   const { agents } = useExternalAgentsStore();
   const left = useCoordinatorPlan(lead).tasks.filter((task) => task.state !== "done").map((task) => task.name);
-  const byId = new Map(agents.map((agent) => [agent.id, agent]));
-  const stops = (agent: ExternalAgentRecord | undefined): boolean =>
-    agent !== undefined && (agent.id === lead.id || (Boolean(agent.endsWithParent) && stops(byId.get(agent.parent ?? ""))));
-  const workers = agents.filter((agent) => isBusy(agent) && !closing.some(({ id }) => id === agent.id) && coordinatorOf(agent, agents)?.id === lead.id);
-  const stopped = workers.filter(stops), kept = workers.filter((agent) => !stops(agent));
+  const { stops, keeps } = workersLeft(lead, agents, closing);
   return (
     <>
-      {stopped.length > 0 && <span className="mb-1.5 block">{t("externalAgents.coordinator.close.stops", titles(stopped))}</span>}
-      {kept.length > 0 && <span className="mb-1.5 block">{t("externalAgents.coordinator.close.keeps", titles(kept))}</span>}
-      {workers.length === 0 && <span className="mb-1.5 block">{t("externalAgents.coordinator.close.noWorkers")}</span>}
+      {stops && <span className="mb-1.5 block">{t("externalAgents.coordinator.close.stops", stops)}</span>}
+      {keeps && <span className="mb-1.5 block">{t("externalAgents.coordinator.close.keeps", keeps)}</span>}
+      {!stops && !keeps && <span className="mb-1.5 block">{t("externalAgents.coordinator.close.noWorkers")}</span>}
       {left.length > 0 && <span className="mb-1.5 block">{t("externalAgents.coordinator.close.left", { count: left.length, names: listed(left) })}</span>}
       <span className="block">{t("externalAgents.coordinator.close.final")}</span>
     </>

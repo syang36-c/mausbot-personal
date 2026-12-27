@@ -54,6 +54,7 @@ describe("moveAgentToSpace", () => {
     upsertWorkspaceSpace(from);
     expect(canMoveAgentToSpace(agent("a1"), space("win32/spC", "win32", []), [from])).toBe(false);
     expect(canMoveAgentToSpace(agent("a1"), from, [from])).toBe(false);
+    expect(canMoveAgentToSpace({ ...agent("a1"), coordinator: true }, space("wsl/spB", "wsl", []), [from])).toBe(false);
     expect(canMoveAgentToSpace({ ...agent("a1"), source: "agy-desktop" }, space("wsl/spB", "wsl", []), [from])).toBe(false);
     await moveAgentToSpace(agent("a1"), space("win32/spC", "win32", []));
     expect(puts()).toEqual([]);
