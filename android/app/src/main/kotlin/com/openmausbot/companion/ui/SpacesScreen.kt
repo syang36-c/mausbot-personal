@@ -585,7 +585,7 @@ fun ExternalSessionScreen(
                                 senderTitle = { address ->
                                     val machine = agent.terminalId?.substringBefore('/', "").orEmpty()
                                     val terminal = if ('/' in address || machine.isEmpty()) address else "$machine/$address"
-                                    repoSnapshot.agents.firstOrNull { it.terminalId == terminal }?.title
+                                    repoSnapshot.agents.firstOrNull { it.terminalId == terminal }?.let { Spaces.title(it, lang) }
                                 },
                             )
                         }
@@ -766,7 +766,7 @@ fun ExternalSessionScreen(
 
     if (renaming && agent != null) {
         RenameTerminalDialog(
-            title = Spaces.title(agent, lang),
+            title = Spaces.nameToEdit(agent, lang),
             onDismiss = { renaming = false },
             onRename = { act({ labelExternalAgent(agentId, it) }) },
         )

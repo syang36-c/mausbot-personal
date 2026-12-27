@@ -763,7 +763,7 @@ internal fun SpaceDetailScreen(
 
     renamingAgent?.let { agent ->
         RenameTerminalDialog(
-            title = Spaces.title(agent, lang),
+            title = Spaces.nameToEdit(agent, lang),
             onDismiss = { renamingAgent = null },
             onRename = { title ->
                 scope.launch {

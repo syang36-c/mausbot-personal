@@ -82,13 +82,14 @@ class CoordinatorPlanPageTest {
     private val desk get() = requireNotNull(scene.environment.spacesRepository).coordinators
 
     @Volatile private var plan: String? = null
+    @Volatile private var asked = "现在到哪了？"
     @Volatile private var refusal: String? = null
 
     private fun agent(id: String, title: String, attention: String, program: String = "claude", extra: String = ""","parent":"herdr:wsl:t0"""") =
         """{"id":"herdr:wsl:$id","source":"herdr","machine":"wsl","program":"$program","title":"$title","attention":"$attention","terminalId":"wsl/$id","space":"wsl/omb","cwd":"/repo","updatedAt":"2026-12-27T08:00:00Z","canSend":true,"canKeys":true$extra}"""
 
     private val lead = agent("t0", "总协调者", "idle", extra = ""","coordinator":true""")
-    private val agents = listOf(lead, agent("t2", "手机页", "working"), agent("t3", "收成一行", "idle", "codex"), agent("t4", "评审", "idle", "antigravity"))
+    private var agents = listOf(lead, agent("t2", "手机页", "working"), agent("t3", "收成一行", "idle", "codex"), agent("t4", "评审", "idle", "antigravity"))
 
     private val long = """
         # 修好总协调者和手机的 bug
@@ -137,7 +138,7 @@ class CoordinatorPlanPageTest {
                     path.endsWith("/external-agents/events") -> MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
                     path.endsWith("/screen") -> {
                         val shown = agents.first { """"id":"${url.pathSegments.dropLast(1).last()}"""" in it }
-                        MockResponse().setBody("""{"agent":$shown,"steps":[{"index":0,"role":"user","content":"现在到哪了？"},{"index":1,"role":"assistant","content":"在这个终端里说的话"}]}""")
+                        MockResponse().setBody("""{"agent":$shown,"steps":[{"index":0,"role":"user","content":"$asked"},{"index":1,"role":"assistant","content":"在这个终端里说的话"}]}""")
                     }
                     else -> MockResponse().setBody("{}")
                 }
@@ -306,6 +307,32 @@ class CoordinatorPlanPageTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("项在做", substring = true).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("任务清单").assertDoesNotExist()
     }
+
+    private fun aRenamedCoordinatorKeepsItsNameEverywhere(theme: String) {
+        plan = long
+        agents = listOf(agent("t0", "装修总管", "idle", extra = ""","coordinator":true,"named":true""")) + agents.drop(1)
+        open(dark = theme == "dark")
+        waitForText("3 项等你定")
+        compose.onNodeWithText("装修总管").assertIsDisplayed()
+        shoot("coordinator-named-$theme")
+        compose.onNodeWithText("3 项等你定", substring = true).performClick()
+        waitForText("装修总管 · 任务清单")
+        shoot("coordinator-named-list-$theme")
+        val now = requireNotNull(scene.environment.spacesRepository).snapshot.value.agents
+        val inbox = homeInbox(scene.session.state.value, null, now, emptyList(), UiLanguage.ZH, desk.waitingQuestions(now, desk.plans.value, desk.answers.value))
+        assertEquals(listOf("herdr:wsl:t0"), inbox.matching("装修总管", UiLanguage.ZH).waitingAgents.map { it.id })
+        asked = """<hc from=\"t0\">先量尺寸</hc>"""
+        compose.runOnIdle { navigator.push(Destination.ExternalSession("herdr:wsl:t2")) }
+        waitForText("先量尺寸")
+        waitForText("装修总管")
+        shoot("coordinator-named-letter-$theme")
+    }
+
+    @Test
+    fun aRenamedCoordinatorKeepsItsNameEverywhere() = aRenamedCoordinatorKeepsItsNameEverywhere("light")
+
+    @Test
+    fun aRenamedCoordinatorKeepsItsNameEverywhereInTheDark() = aRenamedCoordinatorKeepsItsNameEverywhere("dark")
 
     private fun inbox(theme: String) {
         plan = long

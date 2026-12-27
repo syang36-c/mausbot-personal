@@ -14,6 +14,8 @@ data class ExternalAgent(
     val machine: String = "",
     val program: String = "",
     val title: String = "",
+    /** [title] was given to the terminal, not taken from its program. */
+    val named: Boolean = false,
     /** working | blocked | done | idle | finished | error */
     val attention: String = "idle",
     val blockedKind: String? = null,
@@ -1088,7 +1090,7 @@ object Spaces {
 
     /** The title with separators deduplicated and a bare program name replaced by program · space. */
     fun title(agent: ExternalAgent, lang: UiLanguage = UiLanguage.EN): String {
-        if (agent.coordinator) return lang.pick(en = "Coordinator", zh = "总协调者")
+        if (agent.coordinator) return if (agent.named) agent.title else lang.pick(en = "Coordinator", zh = "总协调者")
         val label = programLabel(agent.program, lang)
         val generic = setOf(label.lowercase(), agent.program.trim().lowercase(), "antigravity cli", "claude code")
         val cleaned = stripMarkdown(agent.title).replace(TERMINAL_ADDRESS_RE, "")
@@ -1105,6 +1107,9 @@ object Spaces {
         }?.let(::leafName)
         return if (space != null) "$label · $space" else label
     }
+
+    /** The name a rename box opens with: none for a coordinator nobody has named. */
+    fun nameToEdit(agent: ExternalAgent, lang: UiLanguage): String = if (agent.coordinator && !agent.named) "" else title(agent, lang)
 
     /** The computer's last resort for a name: "shell (wsl/t3f5)". */
     private val TERMINAL_ADDRESS_RE = Regex("""\s*\([\w-]+/[\w-]+\)$""")

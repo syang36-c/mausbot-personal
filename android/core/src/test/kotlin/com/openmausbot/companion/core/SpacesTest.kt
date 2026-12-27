@@ -105,6 +105,21 @@ class SpacesTest {
     }
 
     @Test
+    fun aCoordinatorGoesByTheNameItWasGivenAndOnlyWithoutOneByTheUsual() {
+        fun lead(extra: String) = CompanionJson.decodeFromString<ExternalAgent>(
+            """{"id":"lead","source":"herdr","machine":"wsl","program":"claude","space":"wsl/sp1","title":"装修总管","coordinator":true$extra}""",
+        )
+        val named = lead(""","named":true""")
+        assertEquals("装修总管", Spaces.title(named, UiLanguage.ZH))
+        assertEquals("装修总管", Spaces.nameToEdit(named, UiLanguage.ZH))
+        val sections = Spaces.sections(listOf(named), listOf(libtv), emptyList(), true)
+        assertEquals(listOf(named), Spaces.filterSections(sections, "装修", UiLanguage.ZH).single().spaces.single().sessions)
+
+        assertEquals("总协调者", Spaces.title(lead(""), UiLanguage.ZH), "a title its program made up is not a name")
+        assertEquals("", Spaces.nameToEdit(lead(""), UiLanguage.ZH), "saving an untouched box must not name it")
+    }
+
+    @Test
     fun ordersBlockedThenWorkingThenNewest() {
         val sorted = listOf(
             agent("old", updatedAt = "2026-12-17T09:00:00Z"),

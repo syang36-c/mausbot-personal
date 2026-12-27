@@ -119,7 +119,8 @@ internal fun CoordinatorPlanScreen(agentId: String, onBack: () -> Unit, onOpenSe
     val snapshot by repository.snapshot.collectAsStateWithLifecycle()
     val agent = snapshot.agents.find { it.id == agentId }
     Column(Modifier.fillMaxSize().imePadding()) {
-        ScreenHeader(title = lang.pick(en = "Task list", zh = "任务清单"), onBack = onBack, showBackButton = showBackButton)
+        val list = lang.pick(en = "Task list", zh = "任务清单")
+        ScreenHeader(title = agent?.let { "${Spaces.title(it, lang)} · $list" } ?: list, onBack = onBack, showBackButton = showBackButton)
         if (agent == null) return@Column
         val (plan, rows) = openRows(repository, agent, lang)
         val place = repository.coordinators.placeIn(agentId)
