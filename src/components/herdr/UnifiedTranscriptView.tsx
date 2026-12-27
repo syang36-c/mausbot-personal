@@ -37,6 +37,7 @@ import { userBubbleStyle } from "@/lib/user-bubble-tone";
 import { formatTime } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
 import { isCoordinatorDown, stepSpeaker, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentStep, type ExternalAgentToolCall } from "../../../shared/external-agents";
+import { bestEffortClaudeCompaction } from "../../../shared/claude-compaction";
 import { bestEffortOpenPanel, opensPanel } from "../../../shared/open-panel";
 import { plainPreviewText } from "../../../shared/plain-preview";
 import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
@@ -840,7 +841,8 @@ function ConversationTranscript({
     </>
   );
 
-  const compacting = agent.program === "claude" && agent.attention === "working" && agent.statusMessage === "compacting";
+  // Read off the screen here: the list of terminals, which `agent` follows, does not know it.
+  const compacting = agent.program === "claude" && agent.attention === "working" && Boolean(screenText && bestEffortClaudeCompaction(screenText));
   const queuedCommand = unread.find((message) => !message.passing && message.text.startsWith("/"));
   const blockRow = (block: UnifiedTranscriptBlock, last: boolean, idx?: number): ReactNode => {
     if (block.kind === "user") return <UserMessageRow agentId={agent.id} key={`u-${block.index}`} block={block} compacting={compacting && block.unread !== undefined && block.unread === queuedCommand} readNow={readNow} onReadNow={hurry} onOpenTerminal={onSwitchToTerminal} join={joins[idx ?? -1] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;

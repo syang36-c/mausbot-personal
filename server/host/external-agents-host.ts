@@ -24,6 +24,7 @@ import { formatAgyConversationTitle, newestMessage, stoppedOnScreen } from "./ad
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import type { TerminalTalk } from "./machine-facts.ts";
 import { switchModel } from "./terminal-model.ts";
+import { bestEffortClaudeCompaction } from "../../shared/claude-compaction.ts";
 import { closeOpenPanel, conflict, inOrder, offeredChoices, pickPromptOption, pressPanelKeys, readTerminal, refusedCommand, sendCommand, sendNow, staysBlocked, stopTerminal, typedText } from "./terminal-panel.ts";
 import { createTerminalRestore } from "./terminal-restore.ts";
 import { createTerminalTalks } from "./terminal-talks.ts";
@@ -119,18 +120,6 @@ function normalizeProvidersConfig(raw: unknown): ExternalDesktopProvidersConfig 
     codexDesktop: typeof rec.codexDesktop === "boolean" ? rec.codexDesktop : DEFAULT_EXTERNAL_DESKTOP_PROVIDERS.codexDesktop,
     claudeDesktop: typeof rec.claudeDesktop === "boolean" ? rec.claudeDesktop : DEFAULT_EXTERNAL_DESKTOP_PROVIDERS.claudeDesktop,
   };
-}
-
-/** What Claude Code 2.1 draws between its spinner and its box: a tip under the spinner, and the conversation's size. */
-const UNDER_SPINNER = /^(?:⎿|\d+ tokens$)/;
-
-function bestEffortClaudeCompaction(screen: string): boolean {
-  const lines = screen.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-  const last = lines.at(-1);
-  const prompt = lines.findLastIndex((line, i) => line.startsWith("❯") && lines[i - 1]?.startsWith("──"));
-  let at = last?.includes("esc to interrupt") || last?.startsWith("──") ? prompt - 2 : lines.length - 1;
-  while (at > 0 && UNDER_SPINNER.test(lines[at]!)) at--;
-  return /^[·✢✳✶✻✽*] Compacting conversation…(?: \([^)]*\))?$/.test(lines[at] ?? "");
 }
 
 function matchesBinding(agent: ExternalAgentRecord, binding: ExternalAgentTargetBinding): boolean {
