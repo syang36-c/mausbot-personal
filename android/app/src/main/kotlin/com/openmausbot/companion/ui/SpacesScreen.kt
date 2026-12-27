@@ -47,7 +47,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -269,9 +268,6 @@ fun ExternalSessionScreen(
     }
     var busy by remember(agentId) { mutableStateOf(false) }
     val attachments = drafts.attachments(agentId)
-    DisposableEffect(drafts, agentId) {
-        onDispose { drafts.clearAttachments(agentId) }
-    }
     val pickers = rememberAttachmentPickers(attachments)
     var plusOpen by remember(agentId) { mutableStateOf(false) }
     var openFolder by remember(agentId) { mutableStateOf<LinkedFolder?>(null) }

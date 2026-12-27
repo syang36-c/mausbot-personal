@@ -26,6 +26,7 @@ import com.openmausbot.companion.ui.ExternalSessionScreen
 import com.openmausbot.companion.ui.LocalCompanion
 import com.openmausbot.companion.ui.WiringScene
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
@@ -52,6 +53,7 @@ class ExternalSessionComposerTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 if (request.method == "POST") sent += "$path ${request.body.readUtf8()}"
+                if (path.endsWith("/paste-image")) return MockResponse().setBody("""{"path":"/tmp/Photo.png"}""")
                 return if (path.startsWith("/api/external-agents/ext-1/screen")) {
                     MockResponse().setBody(
                         """{"agent":{"id":"ext-1","source":"herdr","program":"claude","title":"Review","attention":"$attention","canSend":true,"canKeys":true,"canInterrupt":true},"steps":[{"index":1,"role":"assistant","content":"Previous reply"}]}""",
@@ -90,19 +92,30 @@ class ExternalSessionComposerTest {
             val drafts = scene.environment.chatDrafts
             compose.runOnIdle {
                 drafts.attachments("ext-1").items += PendingMessageAttachment(
-                    data = byteArrayOf(4), name = "a.pdf", mime = "application/pdf", kind = PendingMessageAttachment.Kind.FILE,
+                    data = byteArrayOf(1, 2, 3), name = "Photo.png", mime = "image/png", kind = PendingMessageAttachment.Kind.IMAGE,
                 )
             }
-            compose.onNodeWithText("a.pdf").assertIsDisplayed()
+            compose.onNodeWithText("Photo.png").assertIsDisplayed()
             compose.runOnIdle { open = false }
             compose.waitForIdle()
-            compose.runOnIdle {
-                assertTrue(drafts.attachments("ext-1").items.isEmpty())
-                open = true
-            }
+            compose.runOnIdle { open = true }
             compose.waitUntil(5_000) { compose.onAllNodesWithText("Previous reply").fetchSemanticsNodes().isNotEmpty() }
 
             compose.onNodeWithText("check the workspace").assertIsDisplayed()
+            compose.onNodeWithText("Photo.png").assertIsDisplayed()
+            assertTrue(sent.isEmpty())
+            compose.onNodeWithContentDescription("Send").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Photo.png").fetchSemanticsNodes().isEmpty() &&
+                    compose.onNode(hasSetTextAction()).fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty()
+            }
+            assertEquals(
+                listOf(
+                    """/api/external-agents/ext-1/paste-image {"mimeType":"image/png","fileName":"Photo.png","dataBase64":"AQID"}""",
+                    """/api/external-agents/ext-1/send {"text":"check the workspace\n/tmp/Photo.png"}""",
+                ),
+                sent.toList(),
+            )
         } finally {
             scene.session.disconnect()
             server.shutdown()
