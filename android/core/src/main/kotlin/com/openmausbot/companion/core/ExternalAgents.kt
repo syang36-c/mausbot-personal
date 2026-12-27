@@ -77,6 +77,10 @@ data class ExternalAgentStep(
     /** Opaque refs for [CompanionClient.externalImage], in order. */
     val images: List<String> = emptyList(),
     val timestamp: String? = null,
+    /** `program` on a `user` step the program wrote itself, such as a prompt it had scheduled. */
+    val origin: String? = null,
+    /** On an `assistant` step its program marks as said before the turn is over. */
+    val interim: Boolean = false,
 )
 
 /** A background subagent of a Claude session; times are ISO. */
@@ -122,6 +126,21 @@ sealed interface TranscriptBlock {
         val toolsLabel: String,
         val items: List<ActivityItem>,
         val thinkingEntries: List<String> = emptyList(),
+    ) : TranscriptBlock
+
+    /** [from] is the sending terminal's `hc` address and name, or what sent it when that was no terminal. */
+    data class Letter(
+        val index: Int,
+        val from: String,
+        val text: String,
+        val timestamp: String? = null,
+    ) : TranscriptBlock
+
+    /** Turns in a row that something other than the person started, by [count] messages. */
+    data class AutoRun(
+        val index: Int,
+        val count: Int,
+        val blocks: List<TranscriptBlock>,
     ) : TranscriptBlock
 }
 
@@ -481,7 +500,7 @@ object Spaces {
     }
 
     private fun isConversationStep(step: ExternalAgentStep): Boolean = when (step.role) {
-        "user" -> step.images.isNotEmpty() || cleanStepText(step.content?.takeIf { it.isNotBlank() } ?: step.summary).isNotEmpty()
+        "user" -> step.images.isNotEmpty() || cleanStepText(step.recorded).isNotEmpty()
         "assistant" -> {
             val text = step.content?.let(::cleanStepText).orEmpty()
             text.isNotEmpty() && !TOOL_PREFIX_RE.matches(text)
@@ -489,20 +508,24 @@ object Spaces {
         else -> false
     }
 
+    private val ExternalAgentStep.recorded: String get() = (content?.takeIf { it.isNotBlank() } ?: summary).trim()
+
+    /**
+     * The newest [maxTail] steps, topped up to 12 of the conversation's own, with all that was said since the person last
+     * spoke and since the message that opened the turn the tail starts in, as the computer's own window keeps them.
+     */
     internal fun trimSteps(steps: List<ExternalAgentStep>, maxTail: Int = MAX_STEPS): List<ExternalAgentStep> {
         if (steps.size <= maxTail) return steps
         val splitAt = steps.size - maxTail
         val tail = steps.subList(splitAt, steps.size)
-        val tailConv = tail.count(::isConversationStep)
-        if (tailConv >= MIN_CONVERSATION_STEPS) return tail
-        val needed = MIN_CONVERSATION_STEPS - tailConv
-        val preserved = ArrayList<ExternalAgentStep>(needed)
+        val needed = MIN_CONVERSATION_STEPS - tail.count(::isConversationStep)
+        val opened = steps.subList(0, splitAt + 1).indexOfLast { it.role == "user" }
+        val spoke = steps.indexOfLast { it.role == "user" && StepSpeaker.of(it, cleanStepText(it.recorded)) == StepSpeaker.Person }
+        val whole = listOf(opened, spoke).filter { it >= 0 }.minOrNull() ?: splitAt
+        val preserved = ArrayList<ExternalAgentStep>()
         for (i in (splitAt - 1) downTo 0) {
-            val step = steps[i]
-            if (isConversationStep(step)) {
-                preserved.add(step)
-                if (preserved.size >= needed) break
-            }
+            if (i < whole && preserved.size >= needed) break
+            if (isConversationStep(steps[i])) preserved.add(steps[i])
         }
         preserved.reverse()
         return preserved + tail
@@ -615,8 +638,6 @@ object Spaces {
         """^The tool's output was truncated due to being too long\.[^\r\n]*(?:\r?\n+Here is a preview[^\r\n]*:)?""",
         RegexOption.IGNORE_CASE,
     )
-    private val TASK_NOTIFICATION_RE = Regex("""^<task-notification>""", RegexOption.IGNORE_CASE)
-    private val XML_TAG_RE = Regex("""<[^>]+>""")
     private val SEARCH_SUMMARY_RE = Regex("""^The search for\s+(['"`][\s\S]+?['"`])\s+returned the following summary:""", RegexOption.IGNORE_CASE)
     private val READ_RANGE_CALL_RE = Regex("""^(.*?)\s*\(L(\d+-\d+|\d+\+)\)\s*$""", RegexOption.IGNORE_CASE)
     private val SHOWING_LINES_RE = Regex("""(?:^|\r?\n)(?:Showing lines|Partial read \(lines)\s+(\d+-\d+)\s+of\s+(\d+)\)?""", RegexOption.IGNORE_CASE)
@@ -802,6 +823,11 @@ object Spaces {
         var images: List<String> = emptyList(),
     )
 
+    private class MutableAutoRun(val index: Int) {
+        var count = 0
+        val blocks = ArrayList<Any>()
+    }
+
     private data class PendingToolEntry(
         val rawName: String,
         val initialDetail: String,
@@ -812,7 +838,11 @@ object Spaces {
         steps: List<ExternalAgentStep>,
         lang: UiLanguage = UiLanguage.ZH,
     ): List<TranscriptBlock> {
-        val rawBlocks = ArrayList<Any>(steps.size)
+        val top = ArrayList<Any>(steps.size)
+        // Where the current turn's blocks go: `top`, or the run it belongs to.
+        var rawBlocks = top
+        var turnOpen = false
+        var gettingReady = false
         val pendingToolQueue = ArrayDeque<PendingToolEntry>()
 
         fun ensureGroup(stepIndex: Int): MutableActivityGroup {
@@ -876,23 +906,8 @@ object Spaces {
         }
 
         for (step in steps) {
-            val sourceRaw = (step.content?.takeIf { it.isNotBlank() } ?: step.summary).trim()
-            if (TASK_NOTIFICATION_RE.containsMatchIn(sourceRaw)) {
-                val group = ensureGroup(step.index)
-                group.totalCount += 1
-                val plain = sourceRaw.replace(XML_TAG_RE, " ").replace(WHITESPACE_RE, " ").trim()
-                group.items.add(
-                    MutableActivityItem(
-                        index = step.index,
-                        rawToolName = "subagent",
-                        label = friendlyToolName("subagent", lang),
-                        detail = summarizeToolDetail(plain, lang),
-                    ),
-                )
-                continue
-            }
-
-            val rawText = cleanStepText(sourceRaw)
+            if (gettingReady && step.role != "user") continue
+            val rawText = cleanStepText(step.recorded)
             val toolPrefixMatch = TOOL_PREFIX_RE.find(rawText)
             val hasToolCalls = step.toolCalls.isNotEmpty() || !step.toolName.isNullOrBlank() || toolPrefixMatch != null
             val trimmedContent = step.content?.let(::cleanStepText).orEmpty()
@@ -901,11 +916,58 @@ object Spaces {
                 ((trimmedContent.isEmpty() && (hasToolCalls || trimmedThinking.isNotEmpty())) || toolPrefixMatch != null)
 
             if (step.role == "user") {
-                pendingToolQueue.clear()
-                if (rawText.isNotEmpty() || step.images.isNotEmpty()) {
-                    rawBlocks.add(TranscriptBlock.User(step.index, rawText, step.timestamp, step.images))
+                val speaker = StepSpeaker.of(step, rawText)
+                if (speaker == StepSpeaker.Brief) {
+                    gettingReady = top.isEmpty()
+                    continue
                 }
+                gettingReady = false
+                if (speaker == StepSpeaker.Person) {
+                    val text = StepSpeaker.unwrap(rawText)
+                    if (text.isEmpty() && step.images.isEmpty()) continue
+                    pendingToolQueue.clear()
+                    rawBlocks = top
+                    turnOpen = true
+                    rawBlocks.add(TranscriptBlock.User(step.index, text, step.timestamp, step.images))
+                    continue
+                }
+                if (!turnOpen) {
+                    val run = top.lastOrNull() as? MutableAutoRun ?: MutableAutoRun(step.index).also { top.add(it) }
+                    rawBlocks = run.blocks
+                }
+                turnOpen = true
+                val run = top.lastOrNull() as? MutableAutoRun
+                if (run != null) {
+                    run.count += 1
+                } else if (speaker is StepSpeaker.Hc) {
+                    continue
+                } else if (speaker is StepSpeaker.Subagent) {
+                    val group = ensureGroup(step.index)
+                    group.totalCount += 1
+                    group.items.add(
+                        MutableActivityItem(
+                            index = step.index,
+                            rawToolName = "subagent",
+                            label = friendlyToolName("subagent", lang),
+                            detail = summarizeToolDetail(speaker.text, lang),
+                        ),
+                    )
+                    continue
+                }
+                pendingToolQueue.clear()
+                val notice = lang.pick(en = "Notice from the program", zh = "程序通知")
+                val (from, said) = when (speaker) {
+                    is StepSpeaker.Terminal -> speaker.from to speaker.text
+                    is StepSpeaker.Subagent -> friendlyToolName("subagent", lang) to speaker.text
+                    is StepSpeaker.Hc -> notice to speaker.text
+                    is StepSpeaker.Program -> notice to speaker.text
+                    StepSpeaker.Person, StepSpeaker.Brief -> continue
+                }
+                rawBlocks.add(TranscriptBlock.Letter(step.index, from, said, step.timestamp))
                 continue
+            }
+            if (step.role != "system") {
+                turnOpen = step.role == "tool" || hasToolCalls || step.content.isNullOrBlank() || step.interim
             }
 
             if (step.role == "assistant" && !isPureToolOrThinking) {
@@ -970,9 +1032,10 @@ object Spaces {
         }
 
         val genericSkip = setOf("执行结果", "Result", "system", "assistant")
-        return rawBlocks.mapNotNull { entry ->
+        fun settle(entries: List<Any>): List<TranscriptBlock> = entries.mapNotNull { entry ->
             when (entry) {
                 is TranscriptBlock -> entry
+                is MutableAutoRun -> TranscriptBlock.AutoRun(entry.index, entry.count, settle(entry.blocks))
                 is MutableActivityGroup -> {
                     if (entry.items.isEmpty() && entry.thinkingEntries.isEmpty()) return@mapNotNull null
                     val counts = LinkedHashMap<String, Int>()
@@ -1005,6 +1068,7 @@ object Spaces {
                 else -> null
             }
         }
+        return settle(top)
     }
 
     fun programLabel(program: String, lang: UiLanguage = UiLanguage.EN): String = when (program.trim().lowercase()) {

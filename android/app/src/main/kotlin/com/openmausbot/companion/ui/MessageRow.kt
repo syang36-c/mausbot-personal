@@ -1767,7 +1767,7 @@ fun ActivityRunChip(items: List<Message>, threadId: String, openThread: ((Thread
 }
 
 @Composable
-internal fun ActivityGroupChip(id: String, count: Int, running: Boolean, images: Int = 0, content: @Composable () -> Unit) {
+internal fun ActivityGroupChip(id: String, count: Int, running: Boolean, images: Int = 0, onToggle: () -> Unit = {}, content: @Composable () -> Unit) {
     val haptics = rememberHaptics()
     // Keyed on the run's identity — the same one the LazyColumn keys the row by
     // (`TranscriptRow.ActivityRun.id = "run.${head.id}"`). Keying on the last id
@@ -1793,6 +1793,7 @@ internal fun ActivityGroupChip(id: String, count: Int, running: Boolean, images:
                 .heightIn(min = MIN_TOUCH_TARGET)
                 .clickable(role = Role.Button) {
                     expanded = !expanded
+                    onToggle()
                     haptics.play(TactileAction.TOGGLE_ACTIVITY_RUN)
                 }
                 .semantics {

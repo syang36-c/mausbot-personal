@@ -21,7 +21,10 @@ internal class StepFeed(
     var olderFailed by mutableStateOf(false)
         private set
     private var held = cached?.steps.orEmpty()
-    private var needsFull = held.isEmpty()
+    private var needsFull by mutableStateOf(held.isEmpty())
+
+    /** False while only the newest steps of a first open are here. */
+    val complete: Boolean get() = !needsFull
     private var reachedStart by mutableStateOf(false)
 
     /** Where the unbroken run starts once the reader paged back; until then the list is trimmed as it grows. */

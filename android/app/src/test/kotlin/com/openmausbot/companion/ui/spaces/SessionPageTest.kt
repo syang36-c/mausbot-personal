@@ -98,6 +98,7 @@ class SessionPageTest {
         commands: () -> MockResponse = { MockResponse().setResponseCode(404) },
         files: (url: HttpUrl, body: String) -> MockResponse = { _, _ -> MockResponse().setResponseCode(404) },
         picks: List<Uri> = emptyList(),
+        dark: Boolean = false,
         screen: (HttpUrl) -> String,
     ) {
         server.dispatcher = object : Dispatcher() {
@@ -135,7 +136,7 @@ class SessionPageTest {
                 }
             }
             CompositionLocalProvider(LocalCompanion provides scene.environment, LocalActivityResultRegistryOwner provides picker) {
-                CompanionTheme(darkTheme = false) {
+                CompanionTheme(darkTheme = dark) {
                     Surface { ExternalSessionScreen(agentId = "ext-1", onBack = {}) }
                 }
             }
@@ -232,6 +233,82 @@ class SessionPageTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("回到底部").assertIsDisplayed()
         assertEquals(1, asked.count { it.queryParameter("before") != null })
+    }
+
+    private val asked1 = listOf(
+        "user" to "现在到哪了？还要多久？",
+        "assistant" to "两个在做，一个在审：\\n\\n- **重启后恢复对话**：正在跑测试。\\n- **核对手机连接**：读日志，还没有结论。\\n\\n都验收以后我一次装好。",
+    )
+    private val reports = listOf(
+        "user" to "<hc from=\\\"t2 restore\\\">修好了，提交 0132924a14。\\n改动：重启后恢复对话。\\n检查：相关 12 条用例通过。\\n剩余：没有。</hc>",
+        "assistant" to "收下 t2，派 t3 去审。",
+        "user" to "<hc from=\\\"t3 review\\\">没有发现必须改的问题。</hc>",
+        "assistant" to "建议不影响合并，合进 main。",
+        "user" to "<task-notification><summary>Agent 核对测试环境 completed</summary></task-notification>",
+        "assistant" to "测试环境没有问题。",
+        "user" to "<hc>t6 build exited (exit 0).</hc>",
+        "assistant" to "**三件都做完了**，已合进 main，还没安装。安装会让手机断开约一分钟，等你说一声再装。",
+    )
+    private fun steps(lines: List<Pair<String, String>>) =
+        lines.withIndex().joinToString(",") { (at, line) -> """{"index":$at,"role":"${line.first}","content":"${line.second}"}""" }
+
+    private fun quietTurns(theme: String) {
+        val now = java.util.concurrent.atomic.AtomicReference(asked1 + reports to "idle")
+        open(dark = theme == "dark") { now.get().let { (lines, attention) -> session(steps(lines), attention) } }
+        waitForText("自动处理了 4 条消息")
+        compose.waitForIdle()
+        compose.onNodeWithText("两个在做", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("三件都做完了，已合进 main，还没安装。安装会让手机断开约一分钟，等你说一声再装。").assertIsDisplayed()
+        compose.onNodeWithText("没有发现必须改的问题。").assertDoesNotExist()
+        shoot("quiet-turns-$theme")
+
+        compose.onNodeWithText("自动处理了 4 条消息").performClick()
+        compose.waitForIdle()
+        for (text in listOf("restore", "没有发现必须改的问题。", "t6 build exited (exit 0).")) compose.onNodeWithText(text).assertExists()
+        shoot("quiet-turns-open-$theme")
+        compose.onNodeWithText("自动处理了 4 条消息").performClick()
+
+        now.set(asked1 + reports.dropLast(1) + ("user" to "先别装，我想先看一眼。") + ("assistant" to "好，先不装。看完告诉我。") + reports.take(1) to "working")
+        waitForText("正在处理第 1 条消息")
+        compose.waitForIdle()
+        compose.onNodeWithText("好，先不装。看完告诉我。").assertIsDisplayed()
+        shoot("quiet-turns-cut-in-$theme")
+
+        now.set(asked1 + reports to "blocked")
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("正在处理第 1 条消息").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("屏幕").performClick()
+        waitForText("自动处理了 4 条消息")
+        compose.waitForIdle()
+        shoot("quiet-turns-waiting-$theme")
+    }
+
+    @Test
+    fun automaticTurnsTakeOneRowThatOpensInFull() = quietTurns("light")
+
+    @Test
+    fun automaticTurnsTakeOneRowThatOpensInFullInTheDark() = quietTurns("dark")
+
+    @Test
+    fun aConversationThePersonNeverSpokeInIsShownInFull() {
+        open { session(steps(reports), "idle") }
+        waitForText("没有发现必须改的问题。")
+        compose.onNodeWithText("自动处理了 4 条消息").assertExists()
+    }
+
+    @Test
+    fun whatArrivesDoesNotMoveAReaderWhoOpenedAnAutomaticTurn() {
+        val long = (1..14).flatMap { n -> listOf("user" to "<hc from=\\\"t$n job\\\">report $n</hc>", "assistant" to "took $n") }
+        val now = java.util.concurrent.atomic.AtomicReference(asked1 + long)
+        open { session(steps(now.get()), "working") }
+        waitForText("正在处理第 14 条消息")
+        compose.waitForIdle()
+        compose.onNodeWithText("正在处理第 14 条消息").performClick()
+        compose.waitForIdle()
+        val held = compose.onNodeWithText("report 1").assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
+        now.set(asked1 + long + ("user" to "<hc from=\\\"t15 job\\\">report 15</hc>"))
+        waitForText("正在处理第 15 条消息")
+        compose.waitForIdle()
+        assertEquals(held, compose.onNodeWithText("report 1").assertIsDisplayed().fetchSemanticsNode().positionInRoot.y)
     }
 
     @Test

@@ -76,7 +76,7 @@ class ExternalAgentsClientTest {
 
     @Test
     fun `screen asks for older steps and for one subagent`() = runBlocking {
-        repeat(2) { server.enqueue(MockResponse().setBody("""{"agent":{"id":"a"},"subagents":[{"id":"x1","title":"Check keys","state":"running","startedAt":"2026-12-26T01:00:00Z"}],"steps":[{"index":4,"role":"user","images":["12-0"]}]}""")) }
+        repeat(2) { server.enqueue(MockResponse().setBody("""{"agent":{"id":"a"},"subagents":[{"id":"x1","title":"Check keys","state":"running","startedAt":"2026-12-26T01:00:00Z"}],"steps":[{"index":4,"role":"user","images":["12-0"],"origin":"program"},{"index":5,"content":"looking","interim":true}]}""")) }
 
         val detail = client.externalScreen("a", before = 120)
         client.externalScreen("a", after = 7, subagent = "x1")
@@ -84,7 +84,8 @@ class ExternalAgentsClientTest {
         assertEquals("/api/external-agents/a/screen?before=120", server.takeRequest().path)
         assertEquals("/api/external-agents/a/screen?after=7&subagent=x1", server.takeRequest().path)
         assertEquals(ExternalSubagent("x1", "Check keys", "running", "2026-12-26T01:00:00Z"), detail.subagents.single())
-        assertEquals(listOf("12-0"), detail.steps.single().images)
+        assertEquals(listOf("12-0"), detail.steps.first().images)
+        assertEquals(listOf("program" to false, null to true), detail.steps.map { it.origin to it.interim })
     }
 
     @Test

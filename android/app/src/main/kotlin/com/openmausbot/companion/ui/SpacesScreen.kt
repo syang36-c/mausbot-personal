@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -72,6 +73,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -601,6 +603,12 @@ fun ExternalSessionScreen(
                                 activity = agent.statusMessage.takeIf { agent.isCompacting },
                                 onOpenToolFile = ::openToolCallFile,
                                 onOpenLink = ::openMarkdownLink,
+                                waiting = agent.attention == "blocked",
+                                senderTitle = { address ->
+                                    val machine = agent.terminalId?.substringBefore('/', "").orEmpty()
+                                    val terminal = if ('/' in address || machine.isEmpty()) address else "$machine/$address"
+                                    repoSnapshot.agents.firstOrNull { it.terminalId == terminal }?.title
+                                },
                             )
                         }
                     }
@@ -893,12 +901,14 @@ fun ExternalSessionScreen(
 private const val POLL_WAKE_MIN_INTERVAL_MS = 1_200L
 private const val STOP_AFTER_SEND_MS = 1_000L
 
-internal data class ExternalChatRow(val key: String, val block: TranscriptBlock, val separator: Double?) {
+internal data class ExternalChatRow(val key: String, val block: TranscriptBlock, val separator: Double?, val inRun: Boolean = false) {
     val firstStep: Int
         get() = when (block) {
             is TranscriptBlock.User -> block.index
             is TranscriptBlock.Assistant -> block.index
             is TranscriptBlock.ActivityGroup -> block.startIndex
+            is TranscriptBlock.Letter -> block.index
+            is TranscriptBlock.AutoRun -> block.index
         }
 }
 
@@ -929,23 +939,29 @@ private fun StepImageRow(refs: List<String>, images: StepImages, lang: UiLanguag
     if (single && refs.size == 1) cell(refs.single(), Modifier.widthIn(max = 360.dp)) else ImageStrip(refs, cell)
 }
 
-internal fun externalChatRows(steps: List<ExternalAgentStep>, lang: UiLanguage): List<ExternalChatRow> {
+/** [toggled] holds the automatic turns the reader opened or closed, by their first step; [openAlone] opens the others when the person never spoke. */
+internal fun externalChatRows(
+    steps: List<ExternalAgentStep>,
+    lang: UiLanguage,
+    toggled: Map<Int, Boolean> = emptyMap(),
+    openAlone: Boolean = false,
+): List<ExternalChatRow> {
     var previous: Double? = null
     val seen = HashMap<String, Int>()
-    return Spaces.buildTranscriptBlocks(steps, lang).map { block ->
-        val baseKey = when (block) {
-            is TranscriptBlock.User -> "u-${block.index}"
-            is TranscriptBlock.Assistant -> "a-${block.index}"
-            is TranscriptBlock.ActivityGroup -> "g-${block.startIndex}"
+    val rows = ArrayList<ExternalChatRow>()
+    val blocks = Spaces.buildTranscriptBlocks(steps, lang)
+    val openByDefault = openAlone && blocks.none { it is TranscriptBlock.User }
+    fun add(block: TranscriptBlock, inRun: Boolean) {
+        val (baseKey, timestamp) = when (block) {
+            is TranscriptBlock.User -> "u-${block.index}" to block.timestamp
+            is TranscriptBlock.Assistant -> "a-${block.index}" to block.timestamp
+            is TranscriptBlock.ActivityGroup -> "g-${block.startIndex}" to null
+            is TranscriptBlock.Letter -> "l-${block.index}" to block.timestamp
+            is TranscriptBlock.AutoRun -> "r-${block.index}" to block.blocks.firstNotNullOfOrNull { (it as? TranscriptBlock.Letter)?.timestamp }
         }
         val dupCount = seen.getOrDefault(baseKey, 0)
         seen[baseKey] = dupCount + 1
         val uniqueKey = if (dupCount == 0) baseKey else "$baseKey#$dupCount"
-        val timestamp = when (block) {
-            is TranscriptBlock.User -> block.timestamp
-            is TranscriptBlock.Assistant -> block.timestamp
-            is TranscriptBlock.ActivityGroup -> null
-        }
         val at = timestamp?.let {
             try {
                 Instant.parse(it).toEpochMilli().toDouble()
@@ -955,8 +971,11 @@ internal fun externalChatRows(steps: List<ExternalAgentStep>, lang: UiLanguage):
         }
         val last = previous
         if (at != null) previous = at
-        ExternalChatRow(uniqueKey, block, at?.takeIf { last == null || it - last > TranscriptLayout.GAP_MILLIS })
+        rows += ExternalChatRow(uniqueKey, block, at?.takeIf { last == null || it - last > TranscriptLayout.GAP_MILLIS }, inRun)
+        if (block is TranscriptBlock.AutoRun && toggled[block.index] ?: openByDefault) block.blocks.forEach { add(it, inRun = true) }
     }
+    blocks.forEach { add(it, inRun = false) }
+    return rows
 }
 
 @Composable
@@ -969,6 +988,8 @@ private fun StepList(
     activity: String?,
     onOpenToolFile: (ExternalAgentToolCall) -> Unit,
     onOpenLink: ((String) -> Unit)? = null,
+    waiting: Boolean = false,
+    senderTitle: (String) -> String? = { null },
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -976,7 +997,9 @@ private fun StepList(
     var programmatic by remember { mutableStateOf(false) }
 
     val steps = feed.detail?.steps.orEmpty()
-    val blocks = remember(steps, lang) { externalChatRows(steps, lang) }
+    var toggled by remember { mutableStateOf(emptyMap<Int, Boolean>()) }
+    fun rowsOf(steps: List<ExternalAgentStep>) = externalChatRows(steps, lang, toggled, openAlone = feed.complete)
+    val blocks = remember(steps, lang, toggled, feed.complete) { rowsOf(steps) }
     val shown by rememberUpdatedState(blocks)
     val nowMs = remember(blocks.size) { System.currentTimeMillis() }
     val header = if (feed.hasOlder) 1 else 0
@@ -991,7 +1014,8 @@ private fun StepList(
             val anchor = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key != OLDER_KEY } ?: return@launch
             val step = shown.getOrNull(anchor.index - headerBefore)?.firstStep ?: return@launch
             if (autoFollow) return@launch
-            val row = externalChatRows(feed.detail?.steps.orEmpty(), lang).indexOfLast { it.firstStep <= step }
+            val rows = rowsOf(feed.detail?.steps.orEmpty())
+            val row = rows.indexOfFirst { it.key == anchor.key }.takeIf { it >= 0 } ?: rows.indexOfLast { it.firstStep <= step }
             if (row >= 0) listState.requestScrollToItem(row + if (feed.hasOlder) 1 else 0, -anchor.offset)
         }
     }
@@ -1015,8 +1039,16 @@ private fun StepList(
             }
     }
 
-    val lastGroupCount = (blocks.lastOrNull()?.block as? TranscriptBlock.ActivityGroup)?.totalCount
-    LaunchedEffect(blocks.size, lastGroupCount, working) {
+    // Opening or closing a row is reading: what arrives next must not scroll it away.
+    fun onToggle() {
+        autoFollow = false
+        scope.launch {
+            repeat(2) { withFrameNanos { } }
+            autoFollow = !listState.canScrollForward
+        }
+    }
+
+    LaunchedEffect(blocks.size, blocks.lastOrNull()?.block, working) {
         if (bottom >= 0 && autoFollow) {
             programmatic = true
             try {
@@ -1049,12 +1081,14 @@ private fun StepList(
                         is TranscriptBlock.User -> "user"
                         is TranscriptBlock.Assistant -> "assistant"
                         is TranscriptBlock.ActivityGroup -> "activity"
+                        is TranscriptBlock.Letter -> "letter"
+                        is TranscriptBlock.AutoRun -> "run"
                     }
                 },
             ) { idx ->
-                val (blockKey, block, separator) = blocks[idx]
+                val (blockKey, block, separator, inRun) = blocks[idx]
                 if (separator != null) ConversationTime(separator, nowMs, lang)
-                when (block) {
+                Box(Modifier.padding(start = if (inRun) 16.dp else 0.dp)) { when (block) {
                     is TranscriptBlock.User -> Box(Modifier.padding(vertical = 4.dp)) {
                         ConversationBubble(mine = true) {
                             if (block.text.isNotEmpty()) SelectionContainer { UserBubbleText(block.text) }
@@ -1073,9 +1107,18 @@ private fun StepList(
                         images = images,
                         lang = lang,
                         live = working && idx == blocks.lastIndex,
+                        onToggle = ::onToggle,
                         onOpenToolFile = onOpenToolFile,
                     )
-                }
+                    is TranscriptBlock.Letter -> LetterRow(blockKey, block, senderTitle, lang, ::onToggle)
+                    is TranscriptBlock.AutoRun -> {
+                        val open = blocks.getOrNull(idx + 1)?.inRun == true
+                        AutoRunRow(block, open, newest = blocks.none { !it.inRun && it.firstStep > block.index }, working = working, waiting = waiting, lang = lang) {
+                            onToggle()
+                            toggled = toggled + (block.index to !open)
+                        }
+                    }
+                } }
             }
             if (working) item(key = "working") {
                 WorkingBubble(
@@ -1112,6 +1155,108 @@ private fun StepList(
     }
 }
 
+/** The turns the person did not start, on one row with the start of the last reply. */
+@Composable
+private fun AutoRunRow(
+    block: TranscriptBlock.AutoRun,
+    open: Boolean,
+    newest: Boolean,
+    working: Boolean,
+    waiting: Boolean,
+    lang: UiLanguage,
+    onClick: () -> Unit,
+) {
+    val live = newest && working
+    val needsYou = newest && waiting
+    val reply = block.blocks.lastOrNull { it is TranscriptBlock.Assistant } as? TranscriptBlock.Assistant
+    Surface(
+        color = if (needsYou) AppColors.status.warningContainer else Color.Transparent,
+        contentColor = if (needsYou) AppColors.status.onWarningContainer else secondaryTint,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { stateDescription = if (open) lang.pick(en = "Expanded", zh = "已展开") else lang.pick(en = "Collapsed", zh = "已收起") }
+                .heightIn(min = MIN_TOUCH_TARGET)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (live) CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.5.dp)
+                    Text(
+                        if (live) lang.pick(en = "Handling message ${block.count}", zh = "正在处理第 ${block.count} 条消息")
+                        else lang.pick(en = "Messages handled: ${block.count}", zh = "自动处理了 ${block.count} 条消息"),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                if (reply != null && !open) {
+                    Text(
+                        Spaces.stripMarkdown(reply.text.take(600)),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = if (needsYou) 4 else if (newest) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Icon(
+                imageVector = if (open) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+/** A message that did not come from the person. */
+@Composable
+private fun LetterRow(
+    blockKey: String,
+    block: TranscriptBlock.Letter,
+    senderTitle: (String) -> String?,
+    lang: UiLanguage,
+    onToggle: () -> Unit,
+) {
+    var expanded by remember(blockKey) { mutableStateOf(false) }
+    val address = block.from.substringBefore(' ')
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, AppColors.hairline),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .clickable(role = Role.Button) {
+                    expanded = !expanded
+                    onToggle()
+                }
+                .semantics { stateDescription = if (expanded) lang.pick(en = "Expanded", zh = "已展开") else lang.pick(en = "Collapsed", zh = "已收起") }
+                .heightIn(min = MIN_TOUCH_TARGET)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                senderTitle(address) ?: block.from.substringAfter(' ', address),
+                style = MaterialTheme.typography.labelMedium,
+                color = secondaryTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                block.text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @Composable
 private fun ActivityGroupRow(
     blockKey: String,
@@ -1119,10 +1264,11 @@ private fun ActivityGroupRow(
     images: StepImages,
     lang: UiLanguage,
     live: Boolean,
+    onToggle: () -> Unit,
     onOpenToolFile: (ExternalAgentToolCall) -> Unit,
 ) {
     var thinkingExpanded by remember(blockKey) { mutableStateOf(false) }
-    ActivityGroupChip(blockKey, block.totalCount, live, images = block.items.sumOf { it.images.size }) {
+    ActivityGroupChip(blockKey, block.totalCount, live, images = block.items.sumOf { it.images.size }, onToggle = onToggle) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(12.dp),
@@ -1157,7 +1303,10 @@ private fun ActivityGroupRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(role = Role.Button) { thinkingExpanded = !thinkingExpanded }
+                                .clickable(role = Role.Button) {
+                                    thinkingExpanded = !thinkingExpanded
+                                    onToggle()
+                                }
                                 .heightIn(min = MIN_TOUCH_TARGET)
                                 .padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
