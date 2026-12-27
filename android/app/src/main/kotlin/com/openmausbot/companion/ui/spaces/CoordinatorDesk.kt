@@ -32,7 +32,7 @@ import kotlinx.serialization.SerializationException
 /** The answers of one coordinator, by question. */
 typealias Answers = Map<String, CoordinatorAnswer>
 
-/** The task lists the coordinators of a computer keep, and what the person answered on them, which outlives the app. */
+/** The task lists the coordinators of a computer keep, and what the person answered and folded away on them, which outlives the app. */
 class CoordinatorDesk(
     private val scope: CoroutineScope,
     private val session: Session,
@@ -48,6 +48,11 @@ class CoordinatorDesk(
 
     /** By [spaceKey]. */
     val answers: StateFlow<Map<String, Answers>> = _answers.asStateFlow()
+
+    private val _folded = MutableStateFlow(storedFolds())
+
+    /** The groups of a list that are folded to their heading, by [spaceKey] and then by the group's name. */
+    val folded: StateFlow<Map<String, Set<String>>> = _folded.asStateFlow()
 
     private val sending = Mutex()
     private val places = HashMap<String, LazyListState>()
@@ -125,6 +130,18 @@ class CoordinatorDesk(
         }
     }
 
+    fun fold(agent: ExternalAgent, group: String, folded: Boolean) {
+        val key = spaceKey(agent)
+        _folded.update { all -> all[key].orEmpty().let { if (folded) it + group else it - group }.let { if (it.isEmpty()) all - key else all + (key to it) } }
+        storage?.edit()?.putString(FOLDED, CompanionJson.encodeToString(_folded.value))?.apply()
+    }
+
+    private fun storedFolds(): Map<String, Set<String>> = try {
+        storage?.getString(FOLDED, null)?.let { CompanionJson.decodeFromString<Map<String, Set<String>>>(it) }.orEmpty()
+    } catch (_: SerializationException) {
+        emptyMap()
+    }
+
     private fun changeAnswer(key: String, question: CoordinatorTask, to: (CoordinatorAnswer) -> CoordinatorAnswer) =
         change(key) { it + (question.name to to(it[question.name]?.copy(task = question) ?: CoordinatorAnswer(question))) }
 
@@ -143,6 +160,7 @@ class CoordinatorDesk(
     companion object {
         const val STORAGE_NAME = "coordinator-answers"
         private const val STORED = "answers"
+        private const val FOLDED = "folded"
         private const val READ_GAP_MS = 3_000L
         private const val WORKING_POLL_MS = 15_000L
     }

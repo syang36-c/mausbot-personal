@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,16 +31,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +63,7 @@ import com.openmausbot.companion.ui.ProviderBadge
 import com.openmausbot.companion.ui.ScreenHeader
 import com.openmausbot.companion.ui.hairline
 import com.openmausbot.companion.ui.secondaryTint
+import kotlinx.coroutines.launch
 
 /** How `~/.config/herdr-core/coordinator.md` has a coordinator mark the choice it would take. */
 private const val RECOMMENDED = "（推荐）"
@@ -125,7 +130,11 @@ internal fun CoordinatorPlanScreen(agentId: String, onBack: () -> Unit, onOpenSe
         val (plan, rows) = openRows(repository, agent, lang)
         val place = repository.coordinators.placeIn(agentId)
         val sections = rows.groupBy { it.state }
-        val order = listOfNotNull("goal".takeIf { plan.goal.isNotEmpty() }) + sections.flatMap { (state, group) -> listOf(state.name) + group.map { it.key } }
+        val scope = rememberCoroutineScope()
+        val folds by repository.coordinators.folded.collectAsStateWithLifecycle()
+        val folded = folds[repository.coordinators.spaceKey(agent)].orEmpty()
+        val order = listOfNotNull("goal".takeIf { plan.goal.isNotEmpty() }) +
+            sections.flatMap { (state, group) -> listOf(state.name) + if (state.name in folded) emptyList() else group.map { it.key } }
         // The list keeps the item on screen in place, which would put what comes in above it out of sight.
         DisposableEffect(order) {
             if (!place.canScrollBackward) place.requestScrollToItem(0)
@@ -153,14 +162,18 @@ internal fun CoordinatorPlanScreen(agentId: String, onBack: () -> Unit, onOpenSe
             }
             for ((state, group) in sections) {
                 item(key = state.name) {
-                    Text(
-                        "${stateWord(state, lang)} ${group.size}",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (state == CoordinatorTaskState.DECIDE) AppColors.status.warning else secondaryTint,
-                        modifier = Modifier.padding(top = 12.dp).semantics { heading() },
-                    )
+                    GroupHeading(state, group.size, state.name in folded, lang) {
+                        val unfolds = state.name in folded
+                        repository.coordinators.fold(agent, state.name, !unfolds)
+                        // What it held would come in under the edge of the screen.
+                        if (unfolds) scope.launch {
+                            withFrameNanos {}
+                            val first = place.layoutInfo.visibleItemsInfo.find { it.key == group.first().key }
+                            if (first == null || first.offset + first.size > place.layoutInfo.viewportEndOffset) place.animateScrollToItem(order.indexOf(state.name))
+                        }
+                    }
                 }
-                items(group, key = { it.key }) { row ->
+                if (state.name !in folded) items(group, key = { it.key }) { row ->
                     TaskCard(
                         row = row,
                         lang = lang,
@@ -171,6 +184,37 @@ internal fun CoordinatorPlanScreen(agentId: String, onBack: () -> Unit, onOpenSe
                 }
             }
         }
+    }
+}
+
+/** A group's name and count; all of it folds the group to this line, unless the group is what needs the person. */
+@Composable
+private fun GroupHeading(state: CoordinatorTaskState, count: Int, folded: Boolean, lang: UiLanguage, onFold: () -> Unit) {
+    val title = "${stateWord(state, lang)} $count"
+    if (state == CoordinatorTaskState.DECIDE) {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = AppColors.status.warning, modifier = Modifier.padding(top = 12.dp).semantics { heading() })
+        return
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onFold)
+            .heightIn(min = MIN_TOUCH_TARGET)
+            .semantics {
+                heading()
+                stateDescription = if (folded) lang.pick(en = "Collapsed", zh = "已折叠") else lang.pick(en = "Expanded", zh = "已展开")
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = secondaryTint)
+        Icon(
+            if (folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+            tint = secondaryTint,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

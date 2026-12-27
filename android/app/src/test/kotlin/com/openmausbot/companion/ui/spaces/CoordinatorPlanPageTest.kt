@@ -376,6 +376,49 @@ class CoordinatorPlanPageTest {
         assertEquals(setOf("好"), reopened.answers.value.values.single().values.map { it.sent }.toSet(), "answers outlive the app")
     }
 
+    private fun aGroupFolds(theme: String) {
+        plan = long
+        open(dark = theme == "dark", at = Destination.CoordinatorPlan("herdr:wsl:t0"))
+        waitForText("概览的评审提了 3 处")
+        scrollTo("更新说明")
+        compose.onNodeWithText("排队 1").performClick()
+        waitUntilGone("更新说明")
+        compose.onNodeWithText("待安装 1").performClick()
+        waitUntilGone("工人消息收成一行")
+        for (text in listOf("待安装 1", "手机上回答问题", "排队 1")) compose.onNodeWithText(text).assertIsDisplayed()
+
+        plan = long.replace("- [排队] 更新说明", "- [排队] 更新说明\n- [排队] 又来一件")
+        blocked("working")
+        waitForText("排队 2")
+        compose.onNodeWithText("又来一件").assertDoesNotExist()
+        shoot("coordinator-folded-$theme")
+
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.onNodeWithText("等你定 3").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("概览的评审提了 3 处，要不要都改？").assertIsDisplayed()
+
+        compose.runOnIdle { navigator.pop() }
+        compose.runOnIdle { navigator.push(Destination.CoordinatorPlan("herdr:wsl:t0")) }
+        waitForText("概览的评审提了 3 处")
+        scrollTo("排队 2")
+        compose.onNodeWithText("又来一件").assertDoesNotExist()
+        compose.onNodeWithText("工人消息收成一行").assertDoesNotExist()
+        val reopened = SpacesRepository(kotlinx.coroutines.MainScope(), scene.session, answers = answers).coordinators
+        assertEquals(setOf("INSTALL", "QUEUED"), reopened.folded.value.values.single(), "what is folded outlives the app")
+
+        compose.onNodeWithText("排队 2").performClick()
+        waitForText("又来一件")
+        compose.onNodeWithText("又来一件").assertIsDisplayed()
+        compose.onNodeWithText("工人消息收成一行").assertDoesNotExist()
+    }
+
+    @Test
+    fun aGroupFoldsToItsNameAndCountFromItsHeadingAndStaysFolded() = aGroupFolds("light")
+
+    @Test
+    fun aGroupFoldsToItsNameAndCountInTheDark() = aGroupFolds("dark")
+
     @Test
     fun theInboxSaysACoordinatorWaitsForDecisions() = inbox("light")
 
