@@ -176,7 +176,7 @@ it("keeps standalone remote file trees and previews on the terminal machine", as
   }
 });
 
-it("discards a stale screen and reads once more for updates during the request", async () => {
+it("shows the steps but not the stale screen of a read an update overtook, and reads once more", async () => {
   await render();
   const first = Promise.withResolvers<unknown>();
   const latest = Promise.withResolvers<unknown>();
@@ -188,13 +188,83 @@ it("discards a stale screen and reads once more for updates during the request",
     for (const agent of [agents[2]!, updated, updated]) publishExternalAgentEvent({ type: "external_agent.updated", agent, at: "" });
   });
   expect(screen).toHaveBeenCalledTimes(1);
-  await act(async () => first.resolve({ agent: agents[1], screenText: "stale" }));
+  const steps = [{ index: 0, role: "assistant", summary: "said", content: "said" }];
+  await act(async () => first.resolve({ agent: agents[1], screenText: "stale", steps }));
   expect(upsert).not.toHaveBeenCalled();
-  expect(stage.detailsById.right).toBeUndefined();
+  expect(stage.detailsById.right).toMatchObject({ steps });
+  expect(stage.detailsById.right?.screenText).toBeUndefined();
   expect(screen.mock.calls).toEqual([["/api/external-agents/right/screen"], ["/api/external-agents/right/screen"]]);
   await act(async () => latest.resolve({ agent: updated, screenText: "reply" }));
   expect(upsert).toHaveBeenCalledExactlyOnceWith(updated);
   expect(stage.detailsById.right?.screenText).toBe("reply");
+});
+
+const step = (index: number, content: string) => ({ index, role: "assistant" as const, summary: content, content });
+const screenReads = () => api.mock.calls.map(([path]) => String(path)).filter((path) => path.includes("/screen"));
+const reopen = async (agentId: string) => {
+  act(() => root.unmount());
+  root = createRoot(host);
+  await render(agentId);
+};
+/** Coordinators open on their conversation; each has a tab of its own. */
+const coordinators = () => {
+  agents = agents.map((a) => ({ ...a, id: `${space.id}:${a.id}`, coordinator: true }));
+  space = { ...space, tabs: agents.map((a) => ({ id: `tab-${a.id}`, title: a.title, root: { kind: "leaf", id: `pane-${a.id}`, terminalId: a.terminalId, agentId: a.id } })) };
+  return agents.map((a) => a.id) as [string, string, string];
+};
+
+it("opens a conversation from its newest steps, then reads the whole of it", async () => {
+  const [first] = coordinators();
+  const quick = Promise.withResolvers<unknown>(), whole = Promise.withResolvers<unknown>();
+  api.mockImplementation((path: string) => path.endsWith("?quick=1") ? quick.promise : path.endsWith("/screen") ? whole.promise : Promise.resolve(null));
+  await render(first);
+  expect(host.textContent).toContain("Loading the conversation");
+  expect(host.textContent).not.toContain("Say what you want done");
+  await act(async () => quick.resolve({ agent: agents[0], recentOnly: true, steps: [step(900, "newest reply")] }));
+  expect(host.textContent).toContain("newest reply");
+  expect(host.textContent).not.toContain("Loading the conversation");
+  expect(upsert).not.toHaveBeenCalled();
+  const newest = [...host.querySelectorAll('[data-look="message-bot"]')].at(-1);
+  await act(async () => whole.resolve({ agent: agents[0], steps: [step(10, "older reply"), step(900, "newest reply")] }));
+  expect(host.textContent).toContain("older reply");
+  expect([...host.querySelectorAll('[data-look="message-bot"]')].at(-1)).toBe(newest);
+  expect(screenReads()).toEqual([`/api/external-agents/${encodeURIComponent(first)}/screen?quick=1`, `/api/external-agents/${encodeURIComponent(first)}/screen`]);
+});
+
+it("shows a conversation opened before at once, never in another terminal, and without its old screen", async () => {
+  const [first, second] = coordinators();
+  api.mockImplementation(async (path: string) => path.includes(encodeURIComponent(first)) ? { agent: agents[0], screenText: "old prompt", steps: [step(5, "said in the first")] } : null);
+  await render(first);
+  expect(host.textContent).toContain("said in the first");
+  api.mockImplementation(() => new Promise(() => {}));
+  await reopen(second);
+  expect(host.textContent).not.toContain("said in the first");
+  expect(host.textContent).toContain("Loading the conversation");
+  await reopen(first);
+  expect(host.textContent).toContain("said in the first");
+  expect(stage.detailsById[first]?.screenText).toBeUndefined();
+});
+
+it("tells an empty conversation from one that could not be read, and keeps what it had", async () => {
+  const [first, second, third] = coordinators();
+  const failed = "Couldn't read the latest messages", guide = "Say what you want done";
+  api.mockImplementation(async (path: string) => {
+    if (!path.includes("/screen")) return null;
+    if (path.includes(encodeURIComponent(first))) return { agent: agents[0], steps: [] };
+    if (path.includes(encodeURIComponent(second))) throw new Error("down");
+    return { agent: agents[2], steps: [step(1, "kept reply")] };
+  });
+  await render(first);
+  expect(host.textContent).toContain(guide);
+  await reopen(second);
+  expect(host.textContent).toContain(failed);
+  expect(host.textContent).not.toContain(guide);
+  await reopen(third);
+  expect(host.textContent).not.toContain(failed);
+  api.mockImplementation(async (path: string) => path.includes("/screen") ? { agent: agents[2], stepsUnread: true } : null);
+  await reopen(third);
+  expect(host.textContent).toContain("kept reply");
+  expect(host.textContent).toContain(failed);
 });
 
 it("reads an open chat pane once, not again when an unrelated terminal changes", async () => {
@@ -207,14 +277,14 @@ it("reads an open chat pane once, not again when an unrelated terminal changes",
   expect(screens()).toEqual(["/api/external-agents/right/screen"]);
 });
 
-it("keeps a finished conversation's unread marker until its steps have been read", async () => {
+it.each([["throws", () => Promise.reject(new Error("slow read failed"))], ["finds the steps unreadable", () => ({ agent: agents[0], stepsUnread: true })]])("keeps a finished conversation's unread marker while a read %s, until its steps have been read", async (_how, fail) => {
   vi.useFakeTimers();
   const finished: ExternalAgentRecord = { id: "agy:1", source: "agy-desktop", title: "agy", machine: "win32", program: "agy", attention: "done", unreadDone: true, turn: 2, updatedAt: "", canSend: true, canKeys: false, canInterrupt: false };
   agents = [finished];
   let reads = 0;
   api.mockImplementation(async (path: string) => {
     if (!path.endsWith("/screen")) return null;
-    if (reads++ === 0) throw new Error("slow read failed");
+    if (reads++ === 0) return fail();
     return { agent: finished, steps: [{ index: 0, role: "assistant", summary: "done" }] };
   });
   await render("agy:1", null);

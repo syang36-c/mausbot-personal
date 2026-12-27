@@ -95,6 +95,34 @@ describe("appendedJsonl", () => {
     expect((await reader.read(file)).lines).toEqual(["x"]);
   });
 
+  it("reads the end of a long file at the places a whole read gives, and leaves a file already read to that", async () => {
+    const file = join(dir, "end.jsonl");
+    writeFileSync(file, "one\ntwo\nthree\nfour\n");
+    const reader = appendedJsonl((text: string, previous?: { value: { at: Record<string, number> }; offset: number }) => {
+      let offset = previous?.offset ?? 0;
+      const at = { ...previous?.value.at };
+      for (const line of text.split("\n").filter(Boolean)) { at[line] = offset; offset += line.length + 1; }
+      return { at };
+    });
+    expect(await reader.readEnd(file, 10, { at: {} })).toEqual({ at: { four: 14 } });
+    expect(await reader.readEnd(file, 100, { at: {} })).toBeUndefined();
+    expect((await reader.read(file)).at).toEqual({ one: 0, two: 4, three: 8, four: 14 });
+    appendFileSync(file, "five\n");
+    const growing = reader.read(file);
+    expect(await reader.readEnd(file, 10, { at: {} })).toBeUndefined();
+    expect((await growing).at.five).toBe(19);
+  });
+
+  it("parses a file once for readers that come together", async () => {
+    const file = join(dir, "together.jsonl");
+    writeFileSync(file, "a\nb\n");
+    const reader = appendedJsonl(parse);
+    parsed.length = 0;
+    const all = await Promise.all([reader.read(file), reader.read(file), reader.read(file)]);
+    expect(all.map((each) => each.lines)).toEqual([["a", "b"], ["a", "b"], ["a", "b"]]);
+    expect(parsed).toEqual(["a\nb\n"]);
+  });
+
   it("keeps only the files read most recently", async () => {
     const reader = appendedJsonl(parse, 2);
     for (const name of ["one", "two", "three"]) writeFileSync(join(dir, `${name}.jsonl`), `${name}\n`);

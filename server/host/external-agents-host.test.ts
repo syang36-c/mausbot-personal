@@ -127,6 +127,24 @@ it("leaves the model out when two Codex terminals share a folder, as a session i
   expect([detail?.model, detail?.contextLeft]).toEqual([undefined, undefined]);
 });
 
+it("opens a conversation without waiting for a terminal's screen, and says when it was not read whole or at all", async () => {
+  const agent = { id: "herdr:win32:t1", source: "herdr", machine: "win32", program: "claude", title: "T", attention: "working", terminalId: "t1", updatedAt: "" };
+  const herdr = {
+    start: async () => {}, close: async () => {}, subscribe: () => () => {}, isConnected: () => true, endpoint: () => null, rpcCall: async () => ({}),
+    getAgent: () => agent, getAgents: () => [agent], resolveTerminalAddress: () => "t1", getDetail: () => new Promise(() => {}),
+  } as unknown as HerdrClient;
+  const steps = [{ index: 9, role: "user" as const, summary: "hi" }];
+  const correlateTerminal = vi.fn<ClaudeCodexSessionsAdapter["correlateTerminal"]>().mockResolvedValueOnce({ program: "claude", sessionId: "s1", steps, recentOnly: true })
+    .mockResolvedValueOnce({ program: "claude", sessionId: "s1", steps: [], stepsUnread: true });
+  const host = createExternalAgentsHost({ herdr, pollMs: 0, sessions: { correlateTerminal } as unknown as ClaudeCodexSessionsAdapter });
+  hosts.push(host);
+  expect(await host.readDetail(agent.id, undefined, true)).toMatchObject({ steps, recentOnly: true });
+  expect(correlateTerminal).toHaveBeenCalledWith(expect.objectContaining({ quick: true }));
+  const unread = await host.readDetail(agent.id, undefined, true);
+  expect(unread).toMatchObject({ stepsUnread: true });
+  expect(unread).not.toHaveProperty("steps");
+});
+
 it("reads a Claude terminal's subagents, one subagent's steps and an image from the session it runs", async () => {
   const steps = (summary: string) => [{ index: 0, role: "user" as const, summary }];
   const subagents = [{ id: "a1", title: "Check", state: "running" as const, startedAt: "2026-12-26T01:00:00Z" }];

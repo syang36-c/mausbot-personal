@@ -278,6 +278,15 @@ describe("external-agents routes", () => {
     expect(body.steps.map((step) => step.index)).toEqual(steps.slice(-200).map((step) => step.index));
   });
 
+  it("asks for what is at hand only when a conversation is being opened", async () => {
+    const { base, host } = await startFixture();
+    vi.mocked(host.readDetail).mockResolvedValue({ agent: sampleAgent, steps: [], recentOnly: true });
+    const url = `${base}/api/external-agents/${encodeURIComponent(sampleAgent.id)}/screen`;
+    expect(await (await fetch(`${url}?quick=1`)).json()).toMatchObject({ recentOnly: true });
+    await fetch(url);
+    expect(vi.mocked(host.readDetail).mock.calls).toEqual([[sampleAgent.id, undefined, true], [sampleAgent.id, undefined, false]]);
+  });
+
   it("sends the steps from the caller's last step on, or the last 200 when that step is gone", async () => {
     const { base, host } = await startFixture();
     const steps = Array.from({ length: 300 }, (_, index) => ({ index, role: "assistant" as const, summary: `step ${index}` }));
@@ -302,7 +311,7 @@ describe("external-agents routes", () => {
     expect(await screen("before=3&limit=2")).toEqual([1, 2]);
     expect(await screen("before=0")).toEqual([]);
     await screen("subagent=a1&before=5");
-    expect(host.readDetail).toHaveBeenLastCalledWith(sampleAgent.id, "a1");
+    expect(host.readDetail).toHaveBeenLastCalledWith(sampleAgent.id, "a1", false);
   });
 
   it("returns a terminal's commands, and 404 for what takes none", async () => {

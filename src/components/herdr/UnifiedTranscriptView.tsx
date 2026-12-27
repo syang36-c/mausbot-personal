@@ -35,7 +35,7 @@ import { useColorUserBubbles } from "@/lib/user-bubble-preference";
 import { userBubbleStyle } from "@/lib/user-bubble-tone";
 import { formatTime } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
-import { stepSpeaker, type ExternalAgentRecord, type ExternalAgentStep, type ExternalAgentToolCall } from "../../../shared/external-agents";
+import { stepSpeaker, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentStep, type ExternalAgentToolCall } from "../../../shared/external-agents";
 import { plainPreviewText } from "../../../shared/plain-preview";
 import { extractBlockedPrompt, type ExternalAgentPromptOption } from "../../../shared/prompt-options";
 import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
@@ -599,9 +599,18 @@ function AutoRunRow({ block, state, defaultOpen, children }: {
   );
 }
 
+/** Why the steps shown may not be all there is: nothing has been read yet, or the last read failed. */
+export type ConversationReading = "loading" | "failed";
+
+export function conversationReading(detail: ExternalAgentDetail | undefined, failed: boolean): ConversationReading | undefined {
+  if (failed) return "failed";
+  return !detail || ((detail.recentOnly || detail.stepsUnread) && !detail.steps?.length) ? "loading" : undefined;
+}
+
 export interface UnifiedTranscriptViewProps {
   agent: ExternalAgentRecord;
   steps: readonly ExternalAgentStep[];
+  reading?: ConversationReading;
   screenText?: string;
   error?: string | null;
   busyAction?: string | null;
@@ -625,7 +634,7 @@ export function UnifiedTranscriptView(props: UnifiedTranscriptViewProps) {
 }
 
 function ConversationTranscript({
-  agent, steps, screenText, error, busyAction = null, bubbleColor = "chrome", senderTitle,
+  agent, steps, reading, screenText, error, busyAction = null, bubbleColor = "chrome", senderTitle,
   onSendMessage, onSendKeys, onInterrupt, onSwitchToTerminal, onOpenSwarm, hideComposer = false, className,
 }: UnifiedTranscriptViewProps) {
   const advanced = useAdvancedMode();
@@ -840,13 +849,20 @@ function ConversationTranscript({
             </div>
           )}
 
-          {blocks.length > 0 ? (
-            blocks.map((block, idx) => blockRow(block, idx === recorded.length - 1, idx))
-          ) : (
+          {reading === "loading" && (
+            <div role="status" className="my-12 flex items-center justify-center gap-2 text-[13px] leading-[18px] text-ink-tertiary">
+              <StatusMark mark="working" label="" />{t("externalAgents.transcript.loading")}
+            </div>
+          )}
+          {blocks.map((block, idx) => blockRow(block, idx === recorded.length - 1, idx))}
+          {reading === "failed" && (
+            <div role="status" className={cn("text-center text-[13px] leading-[18px] text-ink-tertiary", blocks.length === 0 && "my-12")}>{t("externalAgents.transcript.unreadable")}</div>
+          )}
+          {blocks.length === 0 && !reading && (
             <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t(agent.coordinator ? "externalAgents.coordinator.empty" : "externalAgents.noSteps")}</div>
           )}
 
-          {agent.attention === "working" && <div className="py-1 ps-1"><WorkingDots /></div>}
+          {agent.attention === "working" && reading !== "loading" && <div className="py-1 ps-1"><WorkingDots /></div>}
 
           {agent.attention === "blocked" && (
             <div data-testid="blocked-decision-card" className={cn("flex w-full flex-col gap-2.5 rounded-xl px-4 py-3", ELEVATED_CARD)}>

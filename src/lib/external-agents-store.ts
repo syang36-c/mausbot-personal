@@ -8,7 +8,7 @@ import { sameJson } from "@/state/same-json";
 import {
   cleanExternalAgentSpace, cleanExternalAgentTitle, DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
   externalAgentMachineName, extractExternalAgentFolder, humanizeExternalProgram, isLiveExternalAgent,
-  type ExternalAgentAttention, type ExternalAgentMachineInfo, type ExternalAgentRecord,
+  type ExternalAgentAttention, type ExternalAgentDetail, type ExternalAgentMachineInfo, type ExternalAgentRecord,
   type ExternalAgentProject, type ExternalAgentSource, type ExternalAgentsListResponse, type ExternalAgentStep,
   type ExternalDesktopProvidersConfig,
 } from "../../shared/external-agents";
@@ -674,7 +674,20 @@ export function upsertExternalAgentSnapshot(updated: ExternalAgentRecord): void 
   publish({ agents, available: true, loading: false });
 }
 
+const OPENED_CONVERSATIONS = 20;
+const openedConversations = new Map<string, ExternalAgentDetail>();
+
+/** What a terminal's conversation last held, shown at once when it is opened again. Never its screen: an old prompt must not be answered. */
+export const openedConversation = (agentId: string): ExternalAgentDetail | undefined => openedConversations.get(agentId);
+
+export function keepOpenedConversation(agentId: string, { screenText: _screen, ...detail }: ExternalAgentDetail): void {
+  openedConversations.delete(agentId);
+  openedConversations.set(agentId, detail);
+  if (openedConversations.size > OPENED_CONVERSATIONS) openedConversations.delete(openedConversations.keys().next().value!);
+}
+
 function removeAgent(agentId: string) {
+  openedConversations.delete(agentId);
   const agents = snapshot.agents.filter(a => a.id !== agentId);
   if (agents.length !== snapshot.agents.length) publish({ agents });
 }

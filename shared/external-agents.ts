@@ -35,6 +35,7 @@ export interface ExternalAgentToolCall {
 }
 
 export interface ExternalAgentStep {
+  /** Grows through a conversation, with gaps; a step keeps its own from one read to the next. */
   index: number;
   role: "user" | "assistant" | "system" | "tool";
   summary: string;
@@ -104,6 +105,10 @@ export interface ExternalAgentDetail {
   /** The latest batch of a Claude session's background subagents; absent when it never had one. `/screen?subagent=<id>` reads one's steps. */
   subagents?: ExternalSubagent[];
   steps?: ExternalAgentStep[];
+  /** `/screen?quick=1` read only the end of a long conversation: older steps exist, and `/screen` has them. */
+  recentOnly?: true;
+  /** The conversation is on file but could not be read, so `steps` says nothing of what it holds. */
+  stepsUnread?: true;
 }
 
 /** One thing a terminal's program takes from its command list: `text` is typed as it stands. */

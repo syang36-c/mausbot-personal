@@ -10,10 +10,10 @@ import { canRevealOnHostClient, HerdrSideInspector, type HerdrInspectorMode } fr
 import { HerdrMinimizedDock } from "@/components/herdr/HerdrMinimizedDock";
 import { HerdrSplitStage, herdrStageLayout, paneGridKey, type PaneSize } from "@/components/herdr/HerdrSplitStage";
 import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/HerdrWorkspaceHeader";
-import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
+import { conversationReading, UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
-import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
+import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, keepOpenedConversation, openedConversation, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { usePageVisible } from "@/lib/page-visible";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
@@ -122,6 +122,7 @@ export function ExternalAgentCenterView({
   const phone = useMediaQuery(PHONE_LAYOUT);
   const [split, setSplitDocBeside] = useState(false);
   const [detailsById, setDetailsById] = useState<Record<string, ExternalAgentDetail | undefined>>({});
+  const [failedReads, setFailedReads] = useState<ReadonlySet<string>>(new Set());
   const [busyActionAgentId, setBusyActionAgentId] = useState<string | null>(null);
   const [adopting, setAdopting] = useState(false);
   const [adoptedFlash, setAdoptedFlash] = useState(false);
@@ -346,12 +347,16 @@ export function ExternalAgentCenterView({
     return [...ids].sort().join("\n");
   }, [syntheticTab, activeAgent, agentsById, agentsByTerminal]);
   const detailAgentIds = useMemo(() => (detailIdsKey ? detailIdsKey.split("\n") : []), [detailIdsKey]);
+  const conversations = useMemo(
+    () => Object.fromEntries(detailAgentIds.map((id) => [id, detailsById[id] ?? openedConversation(id)])),
+    [detailAgentIds, detailsById],
+  );
   useEffect(() => {
     if (!agentVisible || !activeAgent || (!activeAgent.unreadDone && activeAgent.attention !== "done")) return;
     // A conversation shown from its steps counts as seen only once those steps, for its latest turn, have been read.
     const shown = detailAgentIds.includes(activeAgent.id);
     const read = detailsById[activeAgent.id];
-    if (shown && (!read || (read.agent.turn ?? 0) < (activeAgent.turn ?? 0))) return;
+    if (shown && (!read || read.stepsUnread || (read.agent.turn ?? 0) < (activeAgent.turn ?? 0))) return;
     const targetId = activeAgent.id;
     const targetTurn = activeAgent.turn;
     const timer = setTimeout(() => {
@@ -368,21 +373,30 @@ export function ExternalAgentCenterView({
   }, [activeAgent, agentVisible, detailAgentIds, detailsById]);
   const detailReads = useRef(new Map<string, Promise<void>>());
   const pendingDetails = useRef(new Set<string>());
-  const fetchAgentDetail = useCallback(function fetchDetail(targetId: string): Promise<void> {
+  /** `opening`: first what the server has at hand, then the whole of it. */
+  const fetchAgentDetail = useCallback(function fetchDetail(targetId: string, opening = false): Promise<void> {
     const running = detailReads.current.get(targetId);
     if (running) {
       pendingDetails.current.add(targetId);
       return running;
     }
-    const read = api<ExternalAgentDetail>(`/api/external-agents/${encodeURIComponent(targetId)}/screen`, { background: true })
+    const read = api<ExternalAgentDetail>(`/api/external-agents/${encodeURIComponent(targetId)}/screen${opening ? "?quick=1" : ""}`, { background: true })
       .then((d) => {
-        if (pendingDetails.current.has(targetId)) return;
-        if (d?.agent) upsertExternalAgentSnapshot(d.agent);
-        if (d) setDetailsById((prev) => ({ ...prev, [targetId]: d }));
-      }, () => {})
+        if (!d) return;
+        const current = !opening && !pendingDetails.current.has(targetId);
+        if (current && d.agent) upsertExternalAgentSnapshot(d.agent);
+        const held = openedConversation(targetId);
+        const next = d.stepsUnread || (d.recentOnly && held?.steps?.length) ? { ...d, steps: held?.steps } : d;
+        keepOpenedConversation(targetId, next);
+        setDetailsById((prev) => ({ ...prev, [targetId]: current ? next : { ...next, screenText: prev[targetId]?.screenText } }));
+        return Boolean(d.stepsUnread);
+      }, () => true)
+      .then((failed) => {
+        if (!opening) setFailedReads((prev) => prev.has(targetId) === Boolean(failed) ? prev : new Set(failed ? [...prev, targetId] : [...prev].filter((id) => id !== targetId)));
+      })
       .finally(() => {
         detailReads.current.delete(targetId);
-        if (pendingDetails.current.delete(targetId)) return fetchDetail(targetId);
+        if (pendingDetails.current.delete(targetId) || opening) return fetchDetail(targetId);
       });
     detailReads.current.set(targetId, read);
     return read;
@@ -394,8 +408,8 @@ export function ExternalAgentCenterView({
   );
   useEffect(() => {
     for (const id of detailsRead.current) if (!detailAgentIds.includes(id)) detailsRead.current.delete(id);
-    for (const id of detailAgentIds) if (!detailsRead.current.has(id)) { detailsRead.current.add(id); void fetchAgentDetail(id); }
-  }, [detailAgentIds, fetchAgentDetail]);
+    for (const id of detailAgentIds) if (!detailsRead.current.has(id)) { detailsRead.current.add(id); void fetchAgentDetail(id, agentsById.get(id)?.source === "herdr"); }
+  }, [detailAgentIds, agentsById, fetchAgentDetail]);
   useEffect(() => {
     if (detailAgentIds.length === 0) return;
     let cancelled = false;
@@ -868,7 +882,8 @@ export function ExternalAgentCenterView({
                   tab={syntheticTab}
                   agentsById={agentsById}
                   agentsByTerminal={agentsByTerminal}
-                  detailsById={detailsById}
+                  detailsById={conversations}
+                  failedReads={failedReads}
                   focusedPaneId={focusedPaneId}
                   focusRequest={focusRequest}
                   layout={layout}
@@ -981,7 +996,7 @@ export function ExternalAgentCenterView({
   }
 
   const display = formatAgentDisplay(activeAgent, advanced);
-  const agentDetail = detailsById[activeAgent.id];
+  const agentDetail = conversations[activeAgent.id];
   return (
     <WorkspaceFileContext.Provider value={workspaceFileCtx}>
     <main data-unified-external-chat="" className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-app text-ink">
@@ -1053,6 +1068,7 @@ export function ExternalAgentCenterView({
         <div className={cn("flex min-h-0 min-w-0 overflow-hidden", (activeDoc && !splitDocBeside) || (swarmOpen && activeAgent.hasSwarm) ? "hidden" : "flex-1")}>
           <UnifiedTranscriptView
             agent={activeAgent} steps={agentDetail?.steps ?? []} screenText={agentDetail?.screenText}
+            reading={conversationReading(agentDetail, failedReads.has(activeAgent.id))}
             error={actionError?.agentId === activeAgent.id ? actionError.message : null}
             busyAction={busyActionAgentId === activeAgent.id ? "send" : null} bubbleColor={chiefBot?.color}
             onSendMessage={(text, opts) => handleSendMessage(activeAgent.id, text, opts)}

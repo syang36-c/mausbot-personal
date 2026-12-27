@@ -637,8 +637,8 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return { commands: [...await commandsOf({ ...at, program: agent.program, ...(agent.cwd ? { cwd: agent.cwd } : {}) })] };
   };
 
-  const readDetail = async (id: string, subagentId?: string): Promise<ExternalAgentDetail | null> => {
-    const detail = await readOwnDetail(id);
+  const readDetail = async (id: string, subagentId?: string, quick = false): Promise<ExternalAgentDetail | null> => {
+    const detail = await readOwnDetail(id, quick);
     if (!detail || subagentId === undefined) return detail;
     const { program, sessionId, cwd } = detail.agent;
     const steps = program === "claude" && sessionId ? await sessions.readSubagentSteps(sessionId, subagentId, cwd) : undefined;
@@ -646,13 +646,13 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   };
 
   const readImage = async (id: string, ref: string, subagentId?: string) => {
-    const agent = (await readOwnDetail(id))?.agent;
+    const agent = (await readOwnDetail(id, true))?.agent;
     if (!agent?.sessionId) return undefined;
     if (agent.program === "claude" || agent.program === "codex") return sessions.readImage(agent, ref, subagentId);
     return subagentId === undefined ? agy.readImage(agent.sessionId, ref, agent.source === "agy-desktop" ? "desktop" : "wsl-cli") : undefined;
   };
 
-  const readOwnDetail = async (id: string): Promise<ExternalAgentDetail | null> => {
+  const readOwnDetail = async (id: string, quick = false): Promise<ExternalAgentDetail | null> => {
     if (!enabled) return null;
     await ensureStarted();
 
@@ -666,12 +666,14 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       return detail ? { ...detail, agent: withAdoptionAndSeen(detail.agent) } : null;
     }
 
-    const herdrDetail = await herdr.getDetail(id, { lines: 160 });
+    const known = quick ? herdr.getAgent(id) : null;
+    const herdrDetail: ExternalAgentDetail | null = known ? { agent: known } : await herdr.getDetail(id, { lines: 160 });
     if (!herdrDetail) return null;
     let agent = withAdoptionAndSeen(herdrDetail.agent);
     let steps = herdrDetail.steps;
     let subagents: ExternalAgentDetail["subagents"];
     let context: Pick<ExternalAgentDetail, "model" | "contextLeft"> = {};
+    let read: Pick<ExternalAgentDetail, "recentOnly" | "stepsUnread"> = {};
 
     if (agent.program === "claude" && (agent.attention === "idle" || agent.attention === "done" || agent.attention === "working")
       && herdrDetail.screenText && bestEffortClaudeCompaction(herdrDetail.screenText)) {
@@ -685,6 +687,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
           cwd: agent.cwd,
           program: agent.program,
           steps: true,
+          quick,
           ended: agent.attention === "finished",
         })
         .catch(() => null);
@@ -696,6 +699,8 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
           ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
         });
         if (match.steps?.length) steps = match.steps;
+        if (match.recentOnly) read = { recentOnly: true };
+        if (match.stepsUnread) read = { stepsUnread: true };
         subagents = match.subagents;
         // A Codex session is found by its folder, so with two terminals in one it may be the other's.
         const mayBeAnothers = agent.program === "codex" && herdr.getAgents().filter((other) => other.program === "codex" && other.machine === agent.machine && other.cwd === agent.cwd).length > 1;
@@ -748,6 +753,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       agent,
       ...(choices.length ? { choices } : {}),
       ...context,
+      ...read,
       ...(steps ? { steps } : {}),
       ...(subagents ? { subagents } : {}),
     };

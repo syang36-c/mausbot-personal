@@ -25,15 +25,18 @@ export const CODEX_STANDALONE_PREFIX = "codex-standalone:";
 
 const HEADER_SNIFF_BYTES = 65_536;
 const TAIL_SNIFF_BYTES = 16_384;
+export const QUICK_READ_BYTES = 8 * 1024 * 1024;
 const PID_CACHE_TTL_MS = 4_000;
 const DEFAULT_STALE_SESSION_MS = 90_000;
 
 /** `steps`: read the whole transcript for its steps; without it only the session, cost and tokens are read, from the file's end.
+ * `quick`: of a long Claude transcript not read yet, only the end.
  * `ended`: the terminal's program has exited, so nothing it started still runs. */
-export interface TerminalCorrelationInput { machine: ExternalAgentMachine; pid?: number; cwd?: string; program?: string; steps?: boolean; ended?: boolean; }
+export interface TerminalCorrelationInput { machine: ExternalAgentMachine; pid?: number; cwd?: string; program?: string; steps?: boolean; quick?: boolean; ended?: boolean; }
 export interface TerminalCorrelationMatch {
   program: "claude" | "codex"; sessionId: string; cwd?: string; title?: string;
   costUsd?: number; tokensUsed?: number; model?: string; contextLeft?: number; steps: ExternalAgentStep[]; subagents?: ExternalSubagent[];
+  recentOnly?: true; stepsUnread?: true;
 }
 export interface ClaudeCodexExecResult { stdout: string; stderr: string; }
 
@@ -54,6 +57,7 @@ export interface ClaudeStepsResult {
   steps: ExternalAgentStep[]; costUsd?: number; tokensUsed?: number; cwd?: string; mtimeMs?: number; subagentEvents?: SubagentEvent[];
   /** The last model named, and the tokens the last answer read; none after a compaction. */
   model?: string; contextUsed?: number;
+  recentOnly?: true; stepsUnread?: true;
 }
 
 export interface ClaudeCodexSessionsAdapter {
@@ -256,9 +260,9 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
   const metrics = { ...(previous?.value.costUsd !== undefined ? { costUsd: previous.value.costUsd } : {}), ...(previous?.value.tokensUsed !== undefined ? { tokensUsed: previous.value.tokensUsed } : {}), ...parseClaudeCostMetrics(raw) };
   const subagentEvents: SubagentEvent[] = [...(previous?.value.subagentEvents ?? [])];
   let { cwd, model, contextUsed } = previous?.value ?? {} as Partial<ClaudeStepsResult>;
-  let stepIndex = steps.length;
 
   for (const { entry, offset } of jsonlRows(raw, previous)) {
+    let stepIndex = offset;
     const subagentEvent = subagentEventOf(entry);
     if (subagentEvent) subagentEvents.push(subagentEvent);
     if (!cwd && typeof entry.cwd === "string" && entry.cwd) cwd = entry.cwd;
@@ -658,18 +662,23 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     } catch { return {}; } finally { await fh?.close().catch(() => {}); }
   }
 
-  async function readClaudeByPath(filePath: string): Promise<ClaudeStepsResult> {
-    try { return await claudeTranscripts.read(filePath); } catch { return { steps: [] }; }
+  async function readClaudeByPath(filePath: string, quick = false): Promise<ClaudeStepsResult> {
+    try {
+      const end = quick && await claudeTranscripts.readEnd(filePath, QUICK_READ_BYTES, { steps: [] });
+      return end ? { ...end, recentOnly: true } : await claudeTranscripts.read(filePath);
+    } catch (error) {
+      return { steps: [], ...((error as NodeJS.ErrnoException).code === "ENOENT" ? {} : { stepsUnread: true as const }) };
+    }
   }
 
-  async function readClaudeSteps(sessionId: string, cwd?: string): Promise<ClaudeStepsResult> {
+  async function readClaudeSteps(sessionId: string, cwd?: string, quick = false): Promise<ClaudeStepsResult> {
     const clean = sessionId.startsWith(CLAUDE_STANDALONE_PREFIX) ? sessionId.slice(CLAUDE_STANDALONE_PREFIX.length) : sessionId;
     const meta = claudeMeta.get(clean);
     const targetId = meta?.sessionId ?? clean;
     const filePath = await findClaudeFile(targetId, cwd ?? meta?.cwd);
     if (filePath) {
-      const primary = await readClaudeByPath(filePath);
-      if (primary.steps.length > 0) return primary;
+      const primary = await readClaudeByPath(filePath, quick);
+      if (primary.steps.length > 0 || primary.recentOnly || primary.stepsUnread) return primary;
     }
     return await readClaudeJobFallback(meta?.bgId ?? targetId);
   }
@@ -1076,7 +1085,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
           const meta = await claudeSessionOf(claudeDir, input.pid);
           if (meta?.sessionId) {
             if (input.steps) {
-              const t = await readClaudeSteps(meta.sessionId, meta.cwd ?? input.cwd);
+              const t = await readClaudeSteps(meta.sessionId, meta.cwd ?? input.cwd, input.quick);
               return { program: "claude", sessionId: meta.sessionId, cwd: meta.cwd ?? t.cwd ?? input.cwd, title: meta.name, ...t, ...await claudeContextLeft(t), ...subagentsOf(t, input.ended ? Date.now() : meta.startedAt) };
             }
             const file = await findClaudeFile(meta.sessionId, meta.cwd ?? input.cwd);
@@ -1092,7 +1101,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
           const stats = await Promise.all(names.map(async (n) => ({ n, full: join(slugDir, n), mtime: (await statAsync(join(slugDir, n))).mtimeMs })));
           const latest = stats.sort((a, b) => b.mtime - a.mtime)[0];
           if (latest) {
-            const { model: _model, ...t }: ClaudeStepsResult = input.steps ? await readClaudeByPath(latest.full) : { ...(await readClaudeSummaryByPath(latest.full)), steps: [] };
+            const { model: _model, ...t }: ClaudeStepsResult = input.steps ? await readClaudeByPath(latest.full, input.quick) : { ...(await readClaudeSummaryByPath(latest.full)), steps: [] };
             return { program: "claude", sessionId: latest.n.replace(/\.jsonl$/, ""), cwd: input.cwd, ...t, ...subagentsOf(t, input.ended ? Date.now() : undefined) };
           }
         } catch { /* ignore */ }

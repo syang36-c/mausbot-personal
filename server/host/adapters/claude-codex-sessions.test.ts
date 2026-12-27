@@ -24,6 +24,7 @@ import {
   parseCodexCliPathFromToml,
   parseCodexRolloutJsonl,
   parsePsPidComm,
+  QUICK_READ_BYTES,
 } from "./claude-codex-sessions.ts";
 
 const tempDirs: string[] = [];
@@ -137,8 +138,9 @@ describe("Claude and Codex JSONL parsers", () => {
       { type: "user", message: { content: [{ type: "text", text: "see" }, { type: "text", text: "[Image: source: /tmp/a.png]" }] } },
     ];
     const { steps } = parseClaudeTranscriptJsonl(rows.map(row => JSON.stringify(row)).join("\n"));
-    expect(steps.map(step => [step.index, step.role, step.content])).toEqual([
-      [0, "user", "stop after this"], [1, "user", "like this\nand that"], [2, "user", "see"],
+    expect(steps.map(step => step.index)).toEqual(steps.map(step => step.index).toSorted((a, b) => a - b));
+    expect(steps.map(step => [step.role, step.content])).toEqual([
+      ["user", "stop after this"], ["user", "like this\nand that"], ["user", "see"],
     ]);
     expect(steps[0]).toMatchObject({ summary: "stop after this", timestamp: "2026-12-26T01:00:00Z" });
   });
@@ -486,11 +488,11 @@ describe("createClaudeCodexSessionsAdapter", () => {
     );
     const compacted = await read();
     expect(compacted?.sessionId).toBe(sessionId);
-    expect(compacted?.steps.map(step => [step.index, step.role, step.content])).toEqual([
-      [0, "assistant", "previous"], [1, "user", "/compact"], [2, "user", "设置监控"],
+    expect(compacted?.steps.map(step => [step.role, step.content])).toEqual([
+      ["assistant", "previous"], ["user", "/compact"], ["user", "设置监控"],
     ]);
     append({ type: "assistant", message: { content: "monitoring" } });
-    expect((await read())?.steps).toEqual([...compacted!.steps, expect.objectContaining({ index: 3, role: "assistant", content: "monitoring" })]);
+    expect((await read())?.steps).toEqual([...compacted!.steps, expect.objectContaining({ role: "assistant", content: "monitoring" })]);
   });
 
   // The adapter plays a WSL host (platform "linux"): it finds the Windows codex.exe under /mnt/<drive>/, which a Windows file system lacks.
@@ -747,6 +749,36 @@ describe("createClaudeCodexSessionsAdapter", () => {
     rmSync(latest);
     expect((await match())?.sessionId).toBe("older");
     expect(reads.files.filter((path) => path === index)).toHaveLength(1);
+  });
+
+  it("opens a long Claude conversation from its end, numbered as the whole of it is, and says when it cannot be read", async () => {
+    const wslClaudeDir = makeTempDir("omb-cc-quick-");
+    const cwd = "/work", sessionId = "5f1c2d3e-0000-4000-8000-000000000002";
+    const project = join(wslClaudeDir, "projects", claudeProjectSlug(cwd));
+    mkdirSync(join(wslClaudeDir, "sessions"), { recursive: true });
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(wslClaudeDir, "sessions", "7.json"), JSON.stringify({ pid: 7, sessionId, cwd }));
+    const file = join(project, `${sessionId}.jsonl`);
+    const read = (quick: boolean, adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir, wslCodexDir: "" })) =>
+      adapter.correlateTerminal({ machine: "wsl", pid: 7, cwd, program: "claude", steps: true, quick });
+
+    expect(await read(true)).toMatchObject({ steps: [] });
+    expect(await read(true)).not.toHaveProperty("stepsUnread");
+
+    const row = (i: number) => JSON.stringify({ type: i % 2 ? "assistant" : "user", message: { content: [{ type: "text", text: `turn ${i} ${"x".repeat(QUICK_READ_BYTES / 40)}` }] } });
+    writeFileSync(file, Array.from({ length: 60 }, (_, i) => row(i)).join("\n") + "\n");
+    const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir, wslCodexDir: "" });
+    const end = await read(true, adapter), whole = await read(false, adapter);
+    expect(whole!.steps).toHaveLength(60);
+    expect(whole).not.toHaveProperty("recentOnly");
+    expect(end!.recentOnly).toBe(true);
+    expect(end!.steps.length).toBeGreaterThan(30);
+    expect(end!.steps).toEqual(whole!.steps.slice(-end!.steps.length));
+    expect((await read(true, adapter))!.steps).toHaveLength(60);
+
+    rmSync(file);
+    mkdirSync(file);
+    expect(await read(false)).toMatchObject({ steps: [], stepsUnread: true });
   });
 
   it("names a terminal's session and its cost from the end of the transcript, and reads every step only when asked", async () => {

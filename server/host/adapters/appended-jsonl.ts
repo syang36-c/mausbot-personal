@@ -19,11 +19,36 @@ export function* jsonlRows(text: string, from: { lines: number; offset: number }
 
 export function appendedJsonl<T>(parse: (text: string, previous?: JsonlParse<T>) => T, max = 16) {
   const entries = new Map<string, Entry<T>>();
+  const reading = new Map<string, Promise<unknown>>();
 
-  async function read(path: string, retry = true): Promise<T & { mtimeMs: number }> {
+  /** One read of a file at a time: a second reader continues from what the first has parsed. */
+  function read(path: string): Promise<T & { mtimeMs: number }> {
+    const turn = Promise.resolve(reading.get(path)).then(() => readNow(path));
+    const done = turn.catch(() => {}).then(() => { if (reading.get(path) === done) reading.delete(path); });
+    reading.set(path, done);
+    return turn;
+  }
+
+  /** The rows in the last `bytes` of a file not read yet; undefined when the whole of it is as near. */
+  async function readEnd(path: string, bytes: number, empty: T): Promise<T | undefined> {
+    const { size } = await stat(path);
+    if (size <= bytes || entries.has(path)) return undefined;
+    const from = size - bytes;
+    const text = Buffer.allocUnsafe(bytes);
+    const handle = await open(path, "r");
+    let length = 0;
+    try {
+      for (let got = 1; got && length < bytes; length += got) got = (await handle.read(text, length, bytes - length, from + length)).bytesRead;
+    } finally {
+      await handle.close();
+    }
+    const start = text.subarray(0, length).indexOf(0x0a) + 1;
+    return start ? parse(text.subarray(start, length).toString("utf8"), { value: empty, lines: 0, offset: from + start }) : empty;
+  }
+
+  async function readNow(path: string, retry = true): Promise<T & { mtimeMs: number }> {
     const info = await stat(path);
     let entry = entries.get(path);
-    entries.delete(path);
     if (!entry || entry.ino !== info.ino || entry.size !== info.size || entry.mtimeMs !== info.mtimeMs) {
       if (entry && (entry.ino !== info.ino || info.size <= entry.size)) entry = undefined;
       const from = entry?.offset ?? 0;
@@ -33,7 +58,7 @@ export function appendedJsonl<T>(parse: (text: string, previous?: JsonlParse<T>)
         for (let at = 0; at < text.length;) {
           const { bytesRead } = await handle.read(text, at, text.length - at, from + at);
           if (!bytesRead) {
-            if (retry) return read(path, false);
+            if (retry) return readNow(path, false);
             throw new Error("Unexpected EOF reading session log");
           }
           at += bytesRead;
@@ -48,6 +73,7 @@ export function appendedJsonl<T>(parse: (text: string, previous?: JsonlParse<T>)
       const rest = text.subarray(end).toString("utf8");
       entry = { ...committed, ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, shown: rest.trim() ? parse(rest, committed) : committed.value };
     }
+    entries.delete(path);
     entries.set(path, entry);
     if (entries.size > max) entries.delete(entries.keys().next().value!);
     return { ...entry.shown, mtimeMs: entry.mtimeMs };
@@ -58,7 +84,7 @@ export function appendedJsonl<T>(parse: (text: string, previous?: JsonlParse<T>)
     return entry && { size: entry.size, mtimeMs: entry.mtimeMs, value: entry.shown };
   }
 
-  return { read, peek };
+  return { read, readEnd, peek };
 }
 
 function countLines(text: Buffer, end: number): number {

@@ -64,8 +64,9 @@ import type {
 export interface ExternalAgentsRouteHost {
   ptyAddress?(id: string): Promise<string>;
   list(): Promise<ExternalAgentsListResponse>;
-  /** With `subagentId`, the steps are that subagent's own; null when there is no such agent or subagent. */
-  readDetail(id: string, subagentId?: string): Promise<ExternalAgentDetail | null>;
+  /** With `subagentId`, the steps are that subagent's own; null when there is no such agent or subagent.
+   * `quick`: what is at hand at once, without the screen and, in a long conversation, without its older steps. */
+  readDetail(id: string, subagentId?: string, quick?: boolean): Promise<ExternalAgentDetail | null>;
   readImage?(id: string, ref: string, subagentId?: string): Promise<{ bytes: Buffer; mimeType: string } | undefined>;
   readSwarm?(id: string): Promise<AgySwarmSnapshot | null>;
   /** What the program in a terminal takes from its command list; null when `id` is no terminal that takes keys. */
@@ -542,7 +543,7 @@ export function createExternalAgentsRoutes(
           return commands ? json(res, 200, commands) : json(res, 404, { error: "This terminal takes no commands." });
         }
         if (action === "screen" && method === "GET") {
-          const detail = await host.readDetail(agentId, url.searchParams.get("subagent") ?? undefined);
+          const detail = await host.readDetail(agentId, url.searchParams.get("subagent") ?? undefined, url.searchParams.get("quick") === "1");
           if (!detail) return json(res, 404, { error: "External agent not found." });
           if (!detail.steps) return json(res, 200, detail);
           const after = url.searchParams.get("after");

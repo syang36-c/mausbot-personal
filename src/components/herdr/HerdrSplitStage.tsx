@@ -13,7 +13,7 @@ import { StatusMark } from "@/components/StatusMark";
 import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
 import { CoordinatorPage } from "@/components/herdr/CoordinatorPage";
 import { HerdrTerminalPane } from "@/components/herdr/HerdrTerminalPane";
-import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
+import { conversationReading, UnifiedTranscriptView, type ConversationReading } from "@/components/herdr/UnifiedTranscriptView";
 import { SidebarPopoverMenu } from "@/components/SidebarPopoverMenu";
 import { cn } from "@/lib/cn";
 import { agentMark, compactSidebarRowTitle, shortenAgentHomePath } from "@/lib/external-agents-store";
@@ -91,7 +91,10 @@ export interface HerdrSplitStageProps {
   zoomedPaneId?: string | undefined;
   agentsById: ReadonlyMap<string, ExternalAgentRecord>;
   agentsByTerminal: ReadonlyMap<string, ExternalAgentRecord>;
+  /** An entry for each conversation shown, undefined until it has been read. */
   detailsById: Readonly<Record<string, ExternalAgentDetail | undefined>>;
+  /** The conversations whose last read failed. */
+  failedReads?: ReadonlySet<string>;
   focusedPaneId: string | null;
   focusRequest?: number;
   busyActionAgentId?: string | null;
@@ -187,6 +190,7 @@ function LeafPaneView({
   space,
   agent,
   detail,
+  reading,
   focused,
   focusRequest,
   onPendingInput,
@@ -212,6 +216,7 @@ function LeafPaneView({
   space: HerdrSpace | null;
   agent: ExternalAgentRecord | undefined;
   detail: ExternalAgentDetail | undefined;
+  reading: ConversationReading | undefined;
   focused: boolean;
   focusRequest?: number;
   onPendingInput: (pending: boolean) => void;
@@ -322,6 +327,7 @@ function LeafPaneView({
     <UnifiedTranscriptView
       agent={fallbackAgent}
       steps={detail?.steps ?? []}
+      reading={reading}
       screenText={detail?.screenText}
       error={error}
       busyAction={busyAction}
@@ -389,6 +395,7 @@ function SplitNodeRenderer(
         space={props.space}
         agent={agent}
         detail={detail}
+        reading={resolvedId && resolvedId in props.detailsById ? conversationReading(detail, Boolean(props.failedReads?.has(resolvedId))) : undefined}
         focused={props.focusedPaneId === node.id}
         focusRequest={props.focusRequest}
         onPendingInput={pending => props.onPendingInput(node.id, pending)}
