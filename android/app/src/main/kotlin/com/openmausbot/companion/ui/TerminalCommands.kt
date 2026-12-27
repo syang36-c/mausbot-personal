@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -37,12 +36,10 @@ import com.openmausbot.companion.core.UiLanguage
 private const val LOW_CONTEXT = 20
 private const val PRINT_POLLS = 5
 
-/** What a terminal's program takes. While it works, only what goes in the box can be picked. */
+/** What a terminal's program takes. */
 @Composable
 internal fun TerminalCommandList(
     commands: List<ExternalAgentCommand>,
-    working: Boolean,
-    lang: UiLanguage,
     onPick: (ExternalAgentCommand) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -52,22 +49,12 @@ internal fun TerminalCommandList(
             .chromeSheet(cornerRadius = 16.dp)
             .clip(RoundedCornerShape(16.dp)),
     ) {
-        if (working && commands.any { it.tap != "fill" }) {
-            Text(
-                text = lang.pick(en = "It's busy; pick these once it stops", zh = "它正在忙，停下后再用"),
-                style = MaterialTheme.typography.labelMedium,
-                color = secondaryTint,
-                modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 2.dp),
-            )
-        }
         LazyColumn(state = remember(commands) { LazyListState() }, contentPadding = PaddingValues(vertical = 4.dp)) {
             items(commands) { command ->
-                val enabled = !working || command.tap == "fill"
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = enabled, role = Role.Button) { onPick(command) }
-                        .alpha(if (enabled) 1f else 0.38f)
+                        .clickable(role = Role.Button) { onPick(command) }
                         .heightIn(min = MIN_TOUCH_TARGET)
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.Center,

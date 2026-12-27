@@ -56,7 +56,7 @@ class ExternalSessionComposerTest {
                 if (path.endsWith("/paste-image")) return MockResponse().setBody("""{"path":"/tmp/Photo.png"}""")
                 return if (path.startsWith("/api/external-agents/ext-1/screen")) {
                     MockResponse().setBody(
-                        """{"agent":{"id":"ext-1","source":"herdr","program":"claude","title":"Review","attention":"$attention","canSend":true,"canKeys":true,"canInterrupt":true},"steps":[{"index":1,"role":"assistant","content":"Previous reply"}]}""",
+                        """{"agent":{"id":"ext-1","source":"herdr","program":"claude","title":"Review","attention":"$attention","canSend":true,"canKeys":true,"canInterrupt":true},"screenText":"Trust this folder?","steps":[{"index":1,"role":"assistant","content":"Previous reply"}]}""",
                     )
                 } else {
                     MockResponse().setBody("""{"ok":true}""")

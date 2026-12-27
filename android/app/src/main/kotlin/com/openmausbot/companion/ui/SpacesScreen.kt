@@ -92,10 +92,12 @@ import com.openmausbot.companion.core.ExternalAgentToolCall
 import com.openmausbot.companion.core.ExternalSubagent
 import com.openmausbot.companion.core.LocalMessageLink
 import com.openmausbot.companion.core.PendingMessageAttachment
+import com.openmausbot.companion.core.SentMessage
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.TranscriptBlock
 import com.openmausbot.companion.core.UiLanguage
+import com.openmausbot.companion.core.unreadMessages
 import com.openmausbot.companion.dictation.SpeechDictation
 import com.openmausbot.companion.ui.spaces.FolderPage
 import com.openmausbot.companion.ui.spaces.LinkedFolder
@@ -213,7 +215,7 @@ private val TERMINAL_KEYS = listOf(
 
 /**
  * Upgraded live view for one external CLI or desktop session:
- * non-destructive polling, SSE status overlay, auto-follow scroll, force send while busy/blocked,
+ * non-destructive polling, SSE status overlay, auto-follow scroll, typed answers to a prompt in view,
  * collapsible thinking, clickable tool-call file refs, and Termius quick keys.
  */
 @Composable
@@ -250,8 +252,8 @@ fun ExternalSessionScreen(
     var answeredMs by remember(agentId, connection?.id) { mutableLongStateOf(0L) }
     var seenTurn by remember(agentId, connection?.id) { mutableStateOf<Int?>(null) }
     var failure by remember(agentId) { mutableStateOf<String?>(null) }
-    /** Why a tapped path did not open; apart from [failure], which the next poll clears. */
-    var linkError by remember(agentId) { mutableStateOf<String?>(null) }
+    /** Why the last tap or send did nothing; apart from [failure], which the next poll clears. */
+    var tapError by remember(agentId) { mutableStateOf<String?>(null) }
     var showScreen by rememberSaveable(agentId) { mutableStateOf<Boolean?>(null) }
     val drafts = environment.chatDrafts
     val composer = rememberSaveable(agentId, saver = ChatComposerDraft.saver(agentId, drafts)) {
@@ -285,6 +287,7 @@ fun ExternalSessionScreen(
     var commandsOn by remember(agentId) { mutableStateOf<String?>(null) }
     var asking by remember(agentId) { mutableStateOf<ExternalAgentCommand?>(null) }
     var printWatch by remember(agentId) { mutableStateOf<PrintWatch?>(null) }
+    var queued by remember(agentId) { mutableStateOf(emptyList<SentMessage>()) }
     val composerFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -347,6 +350,7 @@ fun ExternalSessionScreen(
     fun act(call: suspend com.openmausbot.companion.core.CompanionClient.() -> Unit, sent: String? = null) {
         if (busy) return
         busy = true
+        tapError = null
         scope.launch {
             val result = session.withExternalAgents(call)
                 .onSuccess {
@@ -354,7 +358,7 @@ fun ExternalSessionScreen(
                     pollWake.trySend(Unit)
                 }
                 .onFailure { err ->
-                    failure = err.message ?: err.toString()
+                    tapError = err.message ?: err.toString()
                 }
             if (shouldClearDraft(sent, composer.text, result)) {
                 composer.onSend()
@@ -368,7 +372,14 @@ fun ExternalSessionScreen(
     val screenMode = showScreen ?: (agent?.attention == "blocked" || current?.steps.isNullOrEmpty())
 
     val working = agent?.attention == "working"
-    val willForce = forcesExternalSend(agent?.attention) || current?.choices.orEmpty().isNotEmpty()
+    // Until the screen is read again, what is typed after an answer is a message.
+    val answers = answersPrompt(current, agent?.attention, screenMode) && lastPollCompletedMs > answeredMs
+    LaunchedEffect(agent?.attention) {
+        if (agent != null && !working && agent.attention != "blocked") queued = emptyList()
+    }
+    val unread = remember(queued, current?.steps, working) {
+        if (working) unreadMessages(queued, current?.steps.orEmpty()).firstOrNull() else null
+    }
     val commandsUsable = agent != null && agent.canKeys && agent.canSend && agent.attention != "blocked" &&
         commands.isNotEmpty() && current?.choices.isNullOrEmpty()
     val recentCommands = remember(commandsOn != null, agent?.program) {
@@ -388,11 +399,17 @@ fun ExternalSessionScreen(
         val command = commands.firstOrNull { it.text == text.split(' ', '\n').first() }
         if (command != null) environment.chatPreferences.rememberCommand(agent?.program.orEmpty(), command.text)
         val before = current?.screenText
+        val newest = current?.steps?.lastOrNull()?.index ?: -1
+        val runs = command != null && command.tap != "fill"
         act({
             val paths = files.map { stageForExternal(agentId, it.data, it.name, it.mime) }
-            sendToExternal(agentId, (listOf(text) + paths).filter(String::isNotEmpty).joinToString("\n"), force = willForce)
+            val whole = (listOf(text) + paths).filter(String::isNotEmpty).joinToString("\n")
+            sendToExternal(agentId, whole, force = answers)
             attachments.items.removeAll(files)
-            printWatch = if (command?.tap == "send") PrintWatch(before) else null
+            if (answers) answeredMs = SystemClock.elapsedRealtime()
+            if (working && runs) showScreen = true
+            if (working && !runs) queued = queued + SentMessage(whole, text, newest)
+            printWatch = if (command?.tap == "send" && !working) PrintWatch(before) else null
         }, draft)
     }
 
@@ -418,7 +435,7 @@ fun ExternalSessionScreen(
     fun openToolCallFile(toolCall: ExternalAgentToolCall) {
         val path = toolCall.filePath?.takeIf { it.isNotBlank() } ?: return
         if (loadingPreview) return
-        linkError = null
+        tapError = null
         loadingPreview = true
         scope.launch {
             try {
@@ -431,7 +448,7 @@ fun ExternalSessionScreen(
                 ).onSuccess { item ->
                     previewItem = item
                 }.onFailure { err ->
-                    linkError = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件")
+                    tapError = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件")
                 }
             } finally {
                 loadingPreview = false
@@ -445,15 +462,15 @@ fun ExternalSessionScreen(
 
     suspend fun openPath(path: String) {
         val named = session.withExternalAgents { fsResolve(path, agent?.cwd, agent?.machine) }.getOrElse {
-            linkError = cannotOpen(path, it, lang)
+            tapError = cannotOpen(path, it, lang)
             return
         }
         when {
             named.isDir || (named.hostPath == null && !named.found && path.endsWith('/')) -> openFolder = named.folder()
-            !named.found && named.hostPath != null -> linkError = pathNotFound(path, lang)
+            !named.found && named.hostPath != null -> tapError = pathNotFound(path, lang)
             else -> loadWorkspaceFilePreview(session, named.absolutePath, agent?.cwd, named.machine, named.line)
                 .onSuccess { previewItem = it }
-                .onFailure { linkError = cannotOpen(path, it, lang) }
+                .onFailure { tapError = cannotOpen(path, it, lang) }
         }
     }
 
@@ -463,7 +480,7 @@ fun ExternalSessionScreen(
             is LocalMessageLink.DesktopFile -> {
                 if (loadingPreview) return
                 loadingPreview = true
-                linkError = null
+                tapError = null
                 scope.launch {
                     try {
                         openPath(resolved.path)
@@ -506,7 +523,7 @@ fun ExternalSessionScreen(
                 return@Column
             }
             failure?.let { InlineError(it) { failure = null } }
-            linkError?.let { InlineError(it) { linkError = null } }
+            tapError?.let { InlineError(it) { tapError = null } }
             if ((agent.attention == "blocked" || agent.attention == "error") && !agent.statusMessage.isNullOrBlank()) {
                 Surface(
                     color = if (agent.attention == "blocked") {
@@ -536,7 +553,7 @@ fun ExternalSessionScreen(
             }
             if (current.model != null || current.contextLeft != null || current.subagents.isNotEmpty()) {
                 fun tap(text: String, then: (ExternalAgentCommand) -> Unit) =
-                    commands.firstOrNull { it.text == text && commandsUsable && !working && !busy }?.let { { then(it) } }
+                    commands.firstOrNull { it.text == text && commandsUsable && !busy }?.let { { then(it) } }
                 TerminalStatusLine(
                     model = current.model,
                     contextLeft = current.contextLeft,
@@ -647,7 +664,10 @@ fun ExternalSessionScreen(
                                     if (key == "\u0003") {
                                         confirmCtrlC = true
                                     } else {
-                                        act({ sendExternalKeys(agentId, listOf(key)) })
+                                        act({
+                                            sendExternalKeys(agentId, listOf(key))
+                                            answeredMs = SystemClock.elapsedRealtime()
+                                        })
                                     }
                                 },
                                 enabled = !busy,
@@ -662,8 +682,6 @@ fun ExternalSessionScreen(
                 if (commandRows.isNotEmpty()) {
                     TerminalCommandList(
                         commands = commandRows,
-                        working = working,
-                        lang = lang,
                         onPick = ::pick,
                         modifier = Modifier.padding(horizontal = 12.dp).heightIn(max = 240.dp),
                     )
@@ -686,6 +704,16 @@ fun ExternalSessionScreen(
                         onRemove = { attachments.items.remove(it) },
                         onPreview = { previewItem = FilePreviewItem(file = null, filename = it.name, contentType = it.mime, data = it.data) },
                     )
+                }
+            }
+            unread?.let { message ->
+                val words = if (message.hurried || !agent.canKeys) null else readNowWords(agent.program, lang)
+                val text = message.typed.replace('\n', ' ').ifEmpty { lang.pick(en = "files", zh = "文件") }
+                UnreadMessageRow(text, words, enabled = !busy, lang = lang) {
+                    act({
+                        sendToExternal(agentId, message.text, readWaiting = true)
+                        queued = queued.map { if (it === message) it.copy(hurried = true) else it }
+                    })
                 }
             }
             dictationError?.let {
@@ -729,7 +757,7 @@ fun ExternalSessionScreen(
                     shiftEnterOnly = sendOnlyWithShiftEnter,
                     placeholder = if (working) {
                         lang.pick(en = "It's busy; this will queue", zh = "它正在忙，发了会排队")
-                    } else if (willForce) {
+                    } else if (answers) {
                         lang.pick(en = "Answer the prompt…", zh = "回答当前提示…")
                     } else {
                         lang.pick(en = "Message", zh = "发消息")
@@ -868,10 +896,10 @@ fun ExternalSessionScreen(
                 program = agent?.program?.let { Spaces.programLabel(it, lang) },
                 live = isLive,
                 lang = lang,
-                linkError = linkError,
+                linkError = tapError,
                 onBack = {
                     openSubagent = null
-                    linkError = null
+                    tapError = null
                 },
                 onOpenImage = ::openImage,
                 onOpenToolFile = ::openToolCallFile,
@@ -1459,9 +1487,6 @@ private fun ScreenText(text: String) {
 
 /** A terminal draws its rules as wide as itself, which here would wrap into several lines each. */
 internal fun shortenRules(screen: String) = screen.replace(Regex("([─━═])\\1{40,}")) { it.value.take(40) }
-
-/** A blocked terminal rejects an unforced send, and the typed text is the answer the prompt waits for. */
-internal fun forcesExternalSend(attention: String?) = attention == "working" || attention == "blocked"
 
 internal fun shouldClearDraft(sent: String?, current: String, result: Result<Unit>) =
     result.isSuccess && sent == current

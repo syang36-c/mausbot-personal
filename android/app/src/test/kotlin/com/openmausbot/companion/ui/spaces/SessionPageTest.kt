@@ -20,7 +20,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -98,6 +97,7 @@ class SessionPageTest {
         commands: () -> MockResponse = { MockResponse().setResponseCode(404) },
         files: (url: HttpUrl, body: String) -> MockResponse = { _, _ -> MockResponse().setResponseCode(404) },
         picks: List<Uri> = emptyList(),
+        refuse: (path: String) -> String? = { null },
         dark: Boolean = false,
         screen: (HttpUrl) -> String,
     ) {
@@ -110,7 +110,8 @@ class SessionPageTest {
                     "/fs/" in url.encodedPath || url.encodedPath.endsWith("/paste-image") -> files(url, request.body.readUtf8())
                     request.method == "POST" -> {
                         posted += "${url.pathSegments.last()} ${request.body.readUtf8()}"
-                        MockResponse().setBody("""{"ok":true}""")
+                        refuse(url.pathSegments.last())?.let { MockResponse().setResponseCode(409).setBody("""{"error":"$it"}""") }
+                            ?: MockResponse().setBody("""{"ok":true}""")
                     }
                     url.encodedPath.endsWith("/screen") -> MockResponse().setBody(screen(url))
                     url.encodedPath.endsWith("/image") -> image(url)
@@ -510,14 +511,65 @@ class SessionPageTest {
     }
 
     @Test
-    fun anOpenMenuInAnIdleTerminalHasButtonsAndTypedTextAnswersIt() {
+    fun anOpenMenuInAnIdleTerminalHasButtonsAndTypedTextIsAMessage() {
         open { session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", attention = "idle", extra = ""","choices":["Opus","Sonnet"]""") }
         waitForText("Sonnet")
         compose.onNodeWithText("Earlier reply").assertIsDisplayed()
         compose.onNodeWithText("Sonnet").performClick()
         compose.waitUntil(5_000) { posted.isNotEmpty() }
         assertEquals(listOf("""send {"text":"Sonnet","force":true}"""), posted.toList())
+        compose.waitForIdle()
+        composer.performTextInput("2")
+        compose.onNodeWithContentDescription("发送").performClick()
+        waitForPost(2)
+        assertEquals("""send {"text":"2"}""", posted.last())
     }
+
+    @Test
+    fun aMessageSentAsAQuestionComesUpIsNotItsAnswerAndStaysInTheBox() {
+        val waits = "它正停下来等你回答，这条没有发送。先回答它，再发一次。"
+        open(refuse = { waits.takeIf { _ -> it == "send" } }) { session("""{"index":1,"role":"assistant","content":"Earlier reply"}""") }
+        waitForText("Earlier reply")
+        composer.performTextInput("1 点再装")
+        compose.onNodeWithContentDescription("发送").performClick()
+        waitForText(waits)
+        assertEquals(listOf("""send {"text":"1 点再装"}"""), posted.toList())
+        val polls = asked.count { it.encodedPath.endsWith("/screen") }
+        compose.waitUntil(15_000) { asked.count { it.encodedPath.endsWith("/screen") } >= polls + 2 }
+        compose.waitForIdle()
+        compose.onNodeWithText(waits).assertIsDisplayed()
+        assertEquals("1 点再装", draft())
+    }
+
+    private fun readAtOnce(theme: String) {
+        val now = java.util.concurrent.atomic.AtomicReference(earlier + asked1)
+        open(dark = theme == "dark") { session(steps(now.get()), "working") }
+        waitForText("它正在忙，发了会排队")
+        for (text in listOf("先别装，我想先看一眼", "看完告诉你")) {
+            composer.performTextInput(text)
+            compose.onNodeWithContentDescription("发送").performClick()
+            compose.waitUntil(5_000) { draft().isEmpty() }
+        }
+        waitForText("还没读到：先别装，我想先看一眼")
+        shoot("read-now-$theme")
+        compose.onNodeWithText("让它马上读").performClick()
+        gone("让它马上读")
+        assertEquals("""send {"text":"先别装，我想先看一眼","now":"waiting"}""", posted.last())
+        compose.onNodeWithText("还没读到：先别装，我想先看一眼").assertIsDisplayed()
+
+        now.set(earlier + asked1 + ("user" to "先别装，我想先看一眼"))
+        waitForText("还没读到：看完告诉你")
+        compose.onNodeWithText("让它马上读").assertIsDisplayed()
+        now.set(earlier + asked1 + ("user" to "先别装，我想先看一眼") + ("user" to "看完告诉你"))
+        gone("让它马上读")
+        assertEquals(3, posted.size)
+    }
+
+    @Test
+    fun aWorkingTerminalCanBeMadeToReadAMessageAtOnce() = readAtOnce("light")
+
+    @Test
+    fun aWorkingTerminalCanBeMadeToReadAMessageAtOnceInTheDark() = readAtOnce("dark")
 
     @Test
     fun theScreenOpensAndStaysAtItsBottomUntilThePersonScrollsUp() {
@@ -556,7 +608,7 @@ class SessionPageTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("中断").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("中断").performClick()
         compose.waitForIdle()
-        assertEquals(listOf("""send {"text":"继续","force":true}"""), posted.toList())
+        assertEquals(listOf("""send {"text":"继续"}"""), posted.toList())
 
         SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + 1_100)
         compose.onNodeWithContentDescription("中断").performClick()
@@ -668,23 +720,24 @@ class SessionPageTest {
     }
 
     @Test
-    fun whileTheTerminalWorksOnlySkillsCanBePicked() {
-        open(commands = claudeCommands) { session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", extra = ""","model":"Opus 5.6"""") }
+    fun whileTheTerminalWorksItsCommandsCanBePickedToo() {
+        open(commands = claudeCommands) { session("""{"index":1,"role":"assistant","content":"Earlier reply"}""", extra = ""","model":"Opus 5.6","screenText":"Select model"""") }
         waitForText("/ 命令")
         compose.onNodeWithText("它正在忙，发了会排队").assertIsDisplayed()
-        compose.onNodeWithText("Opus 5.6").assertIsNotEnabled()
+        compose.onNodeWithText("Opus 5.6").assertIsEnabled()
         compose.onNodeWithText("/ 命令").performClick()
-        waitForText("它正在忙，停下后再用")
-        compose.onNodeWithText("/model").assertIsNotEnabled()
-        compose.onNodeWithText("/clear").assertIsNotEnabled()
-        compose.onNodeWithText("/writing-plans").performScrollTo().assertIsEnabled().performClick()
+        waitForText("/writing-plans")
+        shoot("commands-while-working")
+        compose.onNodeWithText("/writing-plans").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals("/writing-plans ", draft())
-
-        composer.performTextReplacement("/model")
-        compose.onNodeWithContentDescription("发送").performClick()
+        composer.performTextReplacement("")
+        compose.onNodeWithText("/ 命令").performClick()
+        compose.onNodeWithText("/model").performClick()
         waitForPost(1)
-        assertEquals(listOf("""send {"text":"/model","force":true}"""), posted.toList(), "what the person types is not held back")
+        waitForText("Select model")
+        compose.onNodeWithText("还没读到", substring = true).assertDoesNotExist()
+        assertEquals(listOf("""send {"text":"/model"}"""), posted.toList())
     }
 
     @Test

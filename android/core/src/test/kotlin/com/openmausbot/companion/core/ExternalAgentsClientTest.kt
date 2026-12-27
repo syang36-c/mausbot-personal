@@ -103,7 +103,7 @@ class ExternalAgentsClientTest {
 
     @Test
     fun `sendToExternal omits force when false and includes it when true`() = runBlocking {
-        repeat(2) { server.enqueue(MockResponse().setBody("""{"ok":true}""")) }
+        repeat(3) { server.enqueue(MockResponse().setBody("""{"ok":true}""")) }
         client.sendToExternal("a-1", "hello", force = false)
         client.sendToExternal("a-1", "interrupt and reply", force = true)
 
@@ -111,6 +111,9 @@ class ExternalAgentsClientTest {
         val secondBody = server.takeRequest().body.readUtf8()
         assertEquals("""{"text":"hello"}""", firstBody)
         assertEquals("""{"text":"interrupt and reply","force":true}""", secondBody)
+
+        client.sendToExternal("a-1", "hello", readWaiting = true)
+        assertEquals("""{"text":"hello","now":"waiting"}""", server.takeRequest().body.readUtf8())
     }
 
     @Test
