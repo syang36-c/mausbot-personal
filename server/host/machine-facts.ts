@@ -42,10 +42,10 @@ export function parseMachineFacts(text: string) {
   const [now, uptime] = (lines("N")[0] ?? "").split(" ").map(Number);
   if (!boot || !now || !uptime) throw new Error("the machine's facts could not be read");
 
-  const processes = new Map<number, { parent: number; start: number }>();
+  const processes = new Map<number, { parent: number; group: number; front: number; start: number }>();
   for (const line of lines("S")) {
     const pid = Number.parseInt(line, 10), rest = line.slice(line.lastIndexOf(") ") + 2).split(" ");
-    if (rest.length > 19) processes.set(pid, { parent: Number(rest[1]), start: Number(rest[19]) });
+    if (rest.length > 19) processes.set(pid, { parent: Number(rest[1]), group: Number(rest[2]), front: Number(rest[5]), start: Number(rest[19]) });
   }
   const children = (pid: number) => [...processes].flatMap(([child, { parent }]) => (parent === pid ? [child] : []));
   const keyOf = (pid: number) => `${boot}:${pid}:${processes.get(pid)?.start}`;
@@ -79,15 +79,20 @@ export function parseMachineFacts(text: string) {
     alive: (key: string): boolean => alive.has(key),
     hasChildren: (pid: number): boolean => children(pid).length > 0,
     isOpen: (program: ResumableProgram, id: string): boolean => open.some((held) => held.program === program && held.id === id),
-    /** The conversation a terminal's process holds, itself or nearest below it. */
+    /** The conversation a terminal's process holds, itself or nearest below it; one in front before one suspended. */
     conversationUnder(root: number): HeldConversation | undefined {
+      let behind: HeldConversation | undefined;
       for (let level = [root]; level.length; level = level.flatMap(children)) {
         for (const pid of level) {
           const held = open.find((conversation) => conversation.pid === pid), command = commands.get(pid);
           const args = held && command && keptArgs(held.program, command.argv);
-          if (args) return { program: held.program, id: held.id, process: keyOf(pid), cwd: held.cwd ?? command.cwd, args };
+          if (!args) continue;
+          const conversation = { program: held.program, id: held.id, process: keyOf(pid), cwd: held.cwd ?? command.cwd, args };
+          if (processes.get(pid)?.group === processes.get(root)?.front) return conversation;
+          behind ??= conversation;
         }
       }
+      return behind;
     },
     /** When what was typed in a terminal was last read, or undefined when nothing was. */
     typedAt: (pid: number): number | undefined => typed.get(pid),

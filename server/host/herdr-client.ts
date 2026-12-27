@@ -77,6 +77,8 @@ export interface HerdrClient {
   interrupt(idOrTerminal: string, timeoutSec?: number): Promise<ExternalAgentInterruptResult>;
   markSeen(idOrTerminal: string, seenTurn?: number): Promise<void>;
   spawn(request: ExternalAgentSpawnRequest): Promise<ExternalAgentSpawnResult>;
+  /** Says that all of these are about to be closed, before the first of them is. */
+  announceClosing(idsOrTerminals: Iterable<string>): void;
   closeAgent(idOrTerminal: string): Promise<ExternalAgentCloseResult>;
   pruneFinished(): Promise<ExternalAgentPruneResult>;
   resizeAgent(idOrTerminal: string, cols: number, rows: number): Promise<ExternalAgentResizeResult>;
@@ -790,6 +792,10 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       const agent = toExternalAgentRecord(stored, reducer.allTerminals());
       emitChange({ changedAddress: stored.address });
       return { ok: true, agent, terminalId: agent.terminalId, firstMessageSent: runResult.first_message?.sent };
+    },
+
+    announceClosing(idsOrTerminals) {
+      for (const id of idsOrTerminals) emitChange({ closingAddress: resolveTerminalAddress(id) });
     },
 
     async closeAgent(idOrTerminal: string): Promise<ExternalAgentCloseResult> {

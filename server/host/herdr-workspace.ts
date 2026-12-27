@@ -12,7 +12,7 @@ import { posix, win32 } from "node:path";
 
 import { externalAgentMachineName, herdrAddressOfAgentId, type ExternalAgentRecord } from "../../shared/external-agents.ts";
 import {
-  collectHerdrLeafPanes, herdrSpaceTerminals, pickHerdrSpaceColor,
+  collectHerdrLeafPanes, detachHerdrAgentPane, herdrSpaceTerminals, pickHerdrSpaceColor,
   type HerdrCreateSpaceRequest, type HerdrCreateWorktreeRequest, type HerdrCreateWorktreeResult,
   type HerdrDirectoryResponse, type HerdrFileContentResponse, type HerdrFileEntry,
   type HerdrGitChangeGroup, type HerdrGitChangeStatus, type HerdrGitDiffResponse, type HerdrGitStatusResponse,
@@ -53,7 +53,7 @@ interface GitPlaceCacheEntry {
 }
 
 export interface HerdrWorkspaceHostDeps {
-  herdrClient: Pick<HerdrClient, "listAgents" | "listMachines" | "spawn" | "closeAgent" | "labelAgent" | "endpoint" | "wslMachineName">;
+  herdrClient: Pick<HerdrClient, "listAgents" | "listMachines" | "spawn" | "announceClosing" | "closeAgent" | "labelAgent" | "endpoint" | "wslMachineName">;
   rpcCall: <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<T>;
   spawnExplorerImpl?: typeof spawnChild;
   gitCacheTtlMs?: number;
@@ -504,6 +504,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const machine = parseSpaceMachine(address);
       const removed = new Set([localId(address, machine)]);
       await mutateMachineDoc(machine, doc => removeTerminals(doc, removed) ? doc : null);
+      lastSpaces.set(machine, (lastSpaces.get(machine) ?? []).map(space => ({ ...space, tabs: detachHerdrAgentPane(space.tabs, "", address)?.tabs ?? space.tabs })));
     },
     async deleteSpace(spaceId, options) {
       const machine = parseSpaceMachine(spaceId), target = localId(spaceId, machine);
@@ -519,6 +520,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
           tabs: s.tabs.map(tab => ({ root: parsePaneTree(tab.root, machine, tab.id || "tb", deps.herdrClient.wslMachineName) })),
         }));
         const owned = herdrSpaceTerminals(spaceId, machine, spaces, agents);
+        deps.herdrClient.announceClosing(owned);
         for (const terminal of owned) {
           try {
             const result = await deps.herdrClient.closeAgent(terminal);

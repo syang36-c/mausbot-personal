@@ -27,14 +27,23 @@ const conversationSchema = z.object({ program: programSchema, id: z.string().opt
  * that is only watched. It is saved as `sent` before anything is typed, so nothing is ever typed twice. */
 const recordSchema = z.object({
   created: z.number(), run: z.string(), conversation: conversationSchema.optional(),
-  step: z.enum(["waiting", "sent", "failed"]).optional(), failure: z.string().optional(), typedAt: z.number().optional(),
+  step: z.enum(["waiting", "sent", "failed"]).optional(), sentAt: z.number().optional(), failure: z.string().optional(), typedAt: z.number().optional(),
 });
 const fileSchema = z.record(z.string(), recordSchema);
 type Kept = z.infer<typeof recordSchema>;
 type Shown = { agent: ExternalAgentRecord; pid: number; created: number };
 
-/** One line that is only a prompt: a screen an unused shell shows. */
-const guessEmptyPrompt = (screen: string) => /^[^\n]*[$#%>❯➜]$/.test(screen.trim());
+/** herdr 0.1.22 prints this between a lost program's screen and its new shell's, with `restore_screen` on. */
+const NEW_SHELL = "-- the program above ended; this is a new shell --";
+/** Whether a replaced shell shows a prompt nobody used: `none` when no prompt is there yet, `used` whenever in doubt.
+ * herdr gives a wrapped line as one, so what is typed stands on its prompt's line. A lone `>` asks for more of a command. */
+export function guessPrompt(screen: string): "none" | "empty" | "used" {
+  const lines = screen.split(NEW_SHELL).at(-1)!.split("\n").map((line) => line.trimEnd()).filter(Boolean);
+  const last = lines.pop() ?? "", mark = last.at(-1);
+  if (!/[$#%>❯➜]/.test(last)) return "none";
+  if (!/^[^$#%>❯➜]*[$#%❯➜]$/.test(last)) return "used";
+  return lines.some((line) => line.startsWith(last) || `${line} `.includes(`${mark} `)) ? "used" : "empty";
+}
 
 export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
   dataDir: string;
@@ -54,7 +63,9 @@ export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
     saved = next;
   };
 
-  const leftAt = new Map<string, number>(), sentAt = new Map<string, number>();
+  const leftAt = new Map<string, number>();
+  /** Terminals being closed: what still runs there is not to come back. */
+  const closing = new Set<string>();
   let lastKey = "", timer: ReturnType<typeof setTimeout> | undefined, due = Infinity, busy = false, closed = false;
 
   const lookIn = (ms: number) => {
@@ -81,8 +92,9 @@ export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
 
   const watch = (record: Kept, conversation?: Kept["conversation"]) => {
     record.conversation = conversation;
-    delete record.step; delete record.failure; delete record.typedAt;
+    delete record.step; delete record.sentAt; delete record.failure; delete record.typedAt;
   };
+  const isBeingResumed = ({ step, sentAt = 0 }: Kept) => step === "sent" && Date.now() - sentAt < RESUMED_WITHIN_MS;
   const fail = (record: Kept, facts: MachineFacts, pid: number) => {
     const { program, ...talk } = record.conversation!;
     const { name, pick } = RESUMABLE[program];
@@ -99,19 +111,20 @@ export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
     if (!run) return;
     let record = kept.get(agent.id);
     if (record?.created !== created) record = undefined;
+    if (record && record.run !== run.key) closing.delete(agent.id);
     if (record ? record.run !== run.key : run.startedMs - created > REPLACED_AFTER_MS) {
       record = { created, run: run.key, ...(record?.conversation ? { conversation: record.conversation } : {}), step: "waiting" };
       leftAt.delete(agent.id);
     }
     record ??= { created, run: run.key };
     kept.set(agent.id, record);
+    if (closing.has(agent.id)) { watch(record); return; }
 
     const talk = facts.conversationUnder(pid);
     if (talk) { watch(record, talk); leftAt.delete(agent.id); return; }
     if (record.step === "waiting") return;
     if (record.step === "sent") {
-      const waited = Date.now() - (sentAt.get(agent.id) ?? 0);
-      if (waited < RESUMED_WITHIN_MS) lookIn(RESUMED_WITHIN_MS - waited);
+      if (isBeingResumed(record)) lookIn(RESUMED_WITHIN_MS - (Date.now() - record.sentAt!));
       else if (agent.program === "shell") fail(record, facts, pid);
       else watch(record, record.conversation);
       return;
@@ -132,28 +145,27 @@ export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
     record.conversation = untold;
   };
 
-  /** Settles one replaced shell, on facts read for it alone just before. */
-  const settle = async (id: string) => {
-    const screen = (await herdr.readScreen(id, { lines: 50 })).text;
-    const terminal = shown().find(({ agent }) => agent.id === id), record = kept.get(id);
-    if (!terminal || record?.step !== "waiting") return;
-    const { agent, pid } = terminal;
+  /** Settles one replaced shell, on what is read of it alone just before. */
+  const settle = async ({ agent: { id }, pid }: Shown) => {
     const facts = await read(id, [pid]);
-    const run = facts.process(pid);
-    if (kept.get(id) !== record || record.step !== "waiting" || run?.key !== record.run) return;
-    if (!screen.trim() && Date.now() - run.startedMs < SHELL_START_MS) { lookIn(STARTING_MS); return; }
-    if (!guessEmptyPrompt(screen) || facts.typedAt(pid) !== undefined || facts.hasChildren(pid)) { watch(record); return; }
+    const screen = guessPrompt((await herdr.readScreen(id, { lines: 50 })).text);
+    // Nothing is waited for from here until it is typed into or closed.
+    const agent = shown().find((terminal) => terminal.agent.id === id && terminal.pid === pid)?.agent;
+    const record = kept.get(id), run = facts.process(pid), front = herdr.getTerminal(id)?.foreground?.pid;
+    // herdr has yet to say what is in front: when it does, that is a change to look at.
+    if (!agent || record?.step !== "waiting" || run?.key !== record.run || front === undefined) return;
+    if (screen === "none" && Date.now() - run.startedMs < SHELL_START_MS) { lookIn(STARTING_MS); return; }
+    if (screen !== "empty" || front !== pid || facts.typedAt(pid) !== undefined || facts.hasChildren(pid)) { watch(record); return; }
 
     const talk = record.conversation;
     if (talk && !talk.id) { fail(record, facts, pid); return; }
-    const open = talk && (facts.isOpen(talk.program, talk.id!) || [...kept].some(([other, { step, conversation }]) =>
-      other !== id && step === "sent" && conversation?.program === talk.program && conversation.id === talk.id));
+    const open = talk && (facts.isOpen(talk.program, talk.id!) || [...kept].some(([other, held]) =>
+      other !== id && isBeingResumed(held) && held.conversation?.program === talk.program && held.conversation.id === talk.id));
     if (talk && !open) {
       const line = resumeLine({ ...talk, id: talk.id! });
       if (!line) { watch(record, { ...talk, id: undefined }); fail(record, facts, pid); return; }
-      record.step = "sent";
+      Object.assign(record, { step: "sent", sentAt: Date.now() });
       save();
-      sentAt.set(id, Date.now());
       lookIn(RESUMED_WITHIN_MS);
       console.log(`terminal restore: ${id} takes up ${talk.program} ${talk.id}`);
       // The look that follows tells whether it was taken up, whatever this said.
@@ -162,7 +174,7 @@ export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
       watch(record);
     } else {
       console.log(`terminal restore: ${id} is an empty shell after a restart; closing it`);
-      await herdr.closeAgent(id);
+      try { await herdr.closeAgent(id); } catch (error) { closing.delete(id); throw error; }
     }
   };
 
@@ -180,10 +192,15 @@ export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
       save();
       const waiting = terminals.filter(({ agent }) => kept.get(agent.id)?.step === "waiting")
         .sort((a, b) => Number(b.agent.coordinator ?? false) - Number(a.agent.coordinator ?? false));
-      for (const { agent } of waiting) {
+      for (const terminal of waiting) {
         if (closed) return;
-        await settle(agent.id);
-        save();
+        try {
+          await settle(terminal);
+          save();
+        } catch (error) {
+          console.warn(`terminal restore: ${terminal.agent.id}: ${String(error)}`);
+          lookIn(RETRY_MS);
+        }
       }
     } catch (error) {
       console.warn(`terminal restore: ${String(error)}`);
@@ -199,12 +216,19 @@ export function createTerminalRestore({ dataDir, herdr, changed: tell }: {
   return {
     /** Every change of the terminals, with all that run now. */
     changed({ agents, closingId, removedId, resynced }: Pick<HerdrChangeEvent, "agents" | "closingId" | "removedId" | "resynced">): void {
-      const closing = closingId && kept.get(closingId);
       // Forgotten before it is closed: a terminal whose machine is down comes back when that does.
-      if (closing) { watch(closing); trySave(); return; }
-      if (removedId && kept.delete(removedId)) trySave();
+      if (closingId) {
+        closing.add(closingId);
+        const record = kept.get(closingId);
+        if (record) { watch(record); trySave(); }
+        return;
+      }
+      if (removedId) {
+        closing.delete(removedId);
+        if (kept.delete(removedId)) trySave();
+      }
       const key = agents.filter(({ machine, keep }) => machine === "wsl" && keep)
-        .map(({ id, pid, program, turn, attention }) => [id, pid, herdr.getTerminal(id)?.pid, program, turn, attention].join()).join(" ");
+        .map(({ id, program, turn, attention }) => [id, herdr.getTerminal(id)?.foreground?.pid, herdr.getTerminal(id)?.pid, program, turn, attention].join()).join(" ");
       if (key === lastKey && !resynced) return;
       lastKey = key;
       lookIn(SETTLE_MS);

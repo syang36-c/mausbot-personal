@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ExternalAgentRecord } from "../../shared/external-agents.ts";
 import type { HerdrChangeEvent, HerdrTerminal } from "./herdr-client.ts";
-import { createTerminalRestore } from "./terminal-restore.ts";
+import { createTerminalRestore, guessPrompt } from "./terminal-restore.ts";
 
 const A = "aaaaaaaa-0000-4000-8000-000000000001", B = "bbbbbbbb-0000-4000-8000-000000000002";
 const PROMPT = "me@pc:~/repo$";
@@ -69,7 +69,8 @@ class Machine {
   facts(): string {
     const lines = [`B ${this.boot}`, `N ${Math.round(Date.now() / 1000)} ${(Date.now() - this.bootedAt) / 1000}`];
     for (const [pid, { ppid, start, argv, talk }] of this.processes) {
-      lines.push(`S ${pid} (${argv[0]}) S ${ppid} ${Array.from({ length: 17 }, () => 0).join(" ")} ${start} 0`);
+      const shell = [...this.terminals].find(([, terminal]) => terminal.pid === pid);
+      lines.push(`S ${pid} (${argv[0]}) S ${ppid} ${pid} 0 0 ${shell ? this.front(shell[0]) : 0} ${"0 ".repeat(13)}${start} 0`);
       if (!talk) continue;
       if (talk.program === "claude") {
         lines.push(`J ${JSON.stringify({ pid, sessionId: talk.id, cwd: "/repo", procStart: String(start), kind: "interactive" })}`);
@@ -88,7 +89,8 @@ class Machine {
     getAgents: () => this.records(),
     getTerminal: (id: string) => {
       const terminal = this.terminals.get(id);
-      return terminal ? { address: id, state: terminal.state, pid: terminal.pid, created_ms: terminal.created, keep: terminal.keep } as HerdrTerminal : null;
+      const foreground = terminal?.pid ? { pid: this.front(id) } : undefined;
+      return terminal ? { address: id, state: terminal.state, pid: terminal.pid, foreground, created_ms: terminal.created, keep: terminal.keep } as HerdrTerminal : null;
     },
     resolveTerminalAddress: (id: string) => `wsl/${id}`,
     readScreen: async (id: string) => ({ text: this.terminals.get(id)!.screen, complete: true, how: "screen" }),
@@ -282,6 +284,11 @@ it.each([
   ["something was typed and run", (t: Terminal) => { t.typed = 1; t.screen = `${PROMPT} ls\na b\n${PROMPT}`; }],
   ["the screen was cleared after typing", (t: Terminal) => { t.typed = 1; }],
   ["a line is half typed", (t: Terminal) => { t.screen = `${PROMPT} git com`; }],
+  ["a line half typed in the first seconds ends like a prompt", (t: Terminal) => { t.screen = `${PROMPT} echo x >`; }],
+  ["the same, with the prompt's own mark", (t: Terminal) => { t.screen = `${PROMPT} echo 5$`; }],
+  ["a quote typed in the first seconds is still open", (t: Terminal) => { t.screen = `${PROMPT} echo "a\n>`; }],
+  ["a command was run in the first seconds", (t: Terminal) => { t.screen = `${PROMPT} ls\na b\n${PROMPT}`; }],
+  ["the folder was changed in the first seconds", (t: Terminal) => { t.screen = `${PROMPT} cd src\nme@pc:~/repo/src$`; }],
   ["something runs", (t: Terminal) => { machine.spawn(t.pid!, ["node"]); }],
 ])("neither types into nor closes a shell in use: %s", async (_what, use) => {
   machine.open("t"); machine.open("empty");
@@ -411,3 +418,137 @@ it("follows a terminal to another conversation, and leaves terminals without kee
   await settle();
   expect([machine.typed, machine.closed]).toEqual([[["t", line(B)]], []]);
 });
+
+it.each(["machine.exec", "terminal.read"])("leaves a shell alone in which something starts while %s is on its way back", async (method) => {
+  machine.open("t"); machine.open("empty");
+  machine.agent("t", "claude", A);
+  start();
+  await settle();
+  const { rpcCall, readScreen } = machine.herdr, begin = (pid: number | null) => { if (!machine.kids(pid!).length) machine.spawn(pid!, ["python3"]); };
+  if (method === "terminal.read") machine.herdr.readScreen = async (id) => { const screen = await readScreen(id); begin(machine.terminals.get(id)!.pid); return screen; };
+  else machine.herdr.rpcCall = async (name, params) => {
+    const facts = await rpcCall(name, params), pids = (params.argv as string[]).slice(4);
+    if (pids.length === 1) begin(Number(pids[0]));
+    return facts;
+  };
+  machine.restarts();
+  await settle(600);
+  expect([machine.typed, machine.closed]).toEqual([[], []]);
+});
+
+it.each(["the first", "a later"])("forgets a closed terminal's conversation although %s look at it was still under way", async (which) => {
+  machine.open("t");
+  machine.agent("t", "claude", A);
+  const { rpcCall } = machine.herdr;
+  let answer = () => {};
+  const hold = () => { machine.herdr.rpcCall = async (method, params) => { const facts = await rpcCall(method, params); await new Promise<void>((resolve) => { answer = resolve; }); return facts; }; };
+  if (which === "the first") hold();
+  start();
+  await settle();
+  if (which === "a later") { hold(); machine.terminals.get("t")!.turn++; machine.tell(); await settle(5); }
+  machine.tell({ closingId: "t" });
+  machine.herdr.rpcCall = rpcCall;
+  answer();
+  await settle(5);
+  // Another look finds it still running: closing it takes its time, or failed.
+  machine.terminals.get("t")!.turn++;
+  machine.tell();
+  await settle();
+  machine.restarts({ boot: true });
+  await settle();
+  expect([machine.typed, machine.closed]).toEqual([[], ["t"]]);
+});
+
+it("restores what ran in front, not what was suspended behind it", async () => {
+  machine.open("t");
+  machine.agent("t", "claude", A);
+  machine.agent("t", "claude", B);
+  start();
+  await settle();
+  machine.restarts({ boot: true });
+  await settle();
+  expect(machine.typed).toEqual([["t", line(B)]]);
+});
+
+it("restores a conversation that was once being opened in a terminal gone since", async () => {
+  machine.open("gone"); machine.open("t");
+  machine.agent("gone", "claude", A);
+  start();
+  await settle();
+  const { runs } = machine;
+  machine.runs = () => {};
+  machine.terminals.get("t")!.keep = false;
+  machine.restarts();
+  await settle(5);
+  expect(machine.typed).toEqual([["gone", line(A)]]);
+  quit();
+  machine.terminals.delete("gone");
+  machine.terminals.get("t")!.keep = true;
+  machine.agent("t", "claude", A);
+  machine.runs = runs;
+  await settle(60);
+  start();
+  await settle();
+  machine.restarts({ boot: true });
+  await settle();
+  expect([machine.typed.slice(1), machine.closed]).toEqual([[["t", line(A)]], []]);
+});
+
+it("opens a conversation nowhere else after its own restart while the first terminal still has time", async () => {
+  for (const id of ["one", "two"]) { machine.open(id); machine.agent(id, "claude", A); }
+  start();
+  await settle();
+  machine.runs = () => {};
+  machine.herdr.closeAgent = async () => new Promise(() => {});
+  machine.restarts();
+  await settle(3);
+  quit();
+  start();
+  await settle(600);
+  expect(machine.typed).toEqual([["one", line(A)]]);
+});
+
+const NEW_SHELL = "-- the program above ended; this is a new shell --";
+it.each([
+  ["a greeting", `Welcome to Ubuntu 24.04 LTS (GNU/Linux x86_64)\n * Docs: https://help.ubuntu.com\n\n${PROMPT}`],
+  ["the screen from before", `${PROMPT} claude\n> hi\nbye\n${PROMPT}\n${NEW_SHELL}\n${PROMPT}`],
+  ["the screens from before two restarts", `${PROMPT} ls\n${NEW_SHELL}\n${PROMPT}\n${NEW_SHELL}\nHello\n${PROMPT}`],
+])("deals with a shell that shows %s above its prompt", async (_what, screen) => {
+  machine.open("t"); machine.open("empty");
+  machine.agent("t", "claude", A);
+  start();
+  await settle();
+  machine.goes();
+  machine.comes();
+  // The prompt comes a little after the rest.
+  for (const terminal of machine.terminals.values()) terminal.screen = screen.slice(0, -PROMPT.length);
+  machine.tell();
+  await settle(5);
+  expect([machine.typed, machine.closed]).toEqual([[], []]);
+  for (const terminal of machine.terminals.values()) terminal.screen = screen;
+  await settle();
+  expect([machine.typed, machine.closed]).toEqual([[["t", line(A)]], ["empty"]]);
+});
+
+it("deals with the other terminals when one cannot be read, and with that one once it can", async () => {
+  for (const id of ["stuck", "t", "empty"]) machine.open(id);
+  machine.agent("stuck", "claude", B);
+  machine.agent("t", "claude", A);
+  start();
+  await settle();
+  const { readScreen } = machine.herdr;
+  machine.herdr.readScreen = async (id) => { if (id === "stuck") throw new Error("terminal.read timed out"); return readScreen(id); };
+  machine.restarts();
+  await settle(20);
+  expect([machine.typed, machine.closed]).toEqual([[["t", line(A)]], ["empty"]]);
+  machine.herdr.readScreen = readScreen;
+  await settle();
+  expect(machine.typed).toEqual([["t", line(A)], ["stuck", line(B)]]);
+});
+
+it.each([
+  ["empty", "me@pc:~/repo$ "], ["empty", "~/repo\n❯"], ["empty", "root@pc:~#\n\n"], ["empty", "Hello\npc%"],
+  ["none", ""], ["none", "Welcome to Ubuntu"], ["none", `me@pc:~$ ls\n${NEW_SHELL}`],
+  ["used", "me@pc:~$ ls"], ["used", "me@pc:~$ echo x >"], ["used", "me@pc:~$echo 5$"], ["used", ">"], ["used", "dquote>"],
+  ["used", "me@pc:~$\nme@pc:~$"], ["used", `${NEW_SHELL}\nme@pc:~$ cd a\nme@pc:~/a$`],
+])("takes for %s: %j", (state, screen) => { expect(guessPrompt(screen)).toBe(state); });

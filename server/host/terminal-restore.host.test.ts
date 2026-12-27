@@ -7,7 +7,7 @@ import { collectHerdrLeafPanes } from "../../shared/herdr-workspace-types.ts";
 import type { AgyDesktopAdapter } from "./adapters/agy-desktop.ts";
 import type { ClaudeCodexSessionsAdapter } from "./adapters/claude-codex-sessions.ts";
 import { createExternalAgentsHost, type ExternalAgentsHost } from "./external-agents-host.ts";
-import { createHerdrClient, type HerdrTerminal, type HerdrTransport } from "./herdr-client.ts";
+import { createHerdrClient, HerdrRpcError, type HerdrTerminal, type HerdrTransport } from "./herdr-client.ts";
 
 const TALK = "aaaaaaaa-0000-4000-8000-000000000001";
 const RESUME = `cd /repo && command claude --dangerously-skip-permissions --resume ${TALK}`;
@@ -22,7 +22,7 @@ function herdr() {
   const core = {
     boot: 1, seq: 1, resumes: true, calls: [] as Array<[string, Record<string, unknown>]>, push: (_message: object) => {},
     terminals: ["t1", "t2", "t3"].map((id, i) => ({
-      address: `wsl/${id}`, state: "live", keep: true, created_ms: created, pid: 10 + i, argv: ["/bin/bash"], title: id, turn: i ? 0 : 3,
+      address: `wsl/${id}`, state: "live", keep: true, created_ms: created, pid: 10 + i, foreground: { pid: 10 + i }, argv: ["/bin/bash"], title: id, turn: i ? 0 : 3,
       labels: { "herdr.space": "s", ...(i ? {} : { "herdr.role": "coordinator" }) } as Record<string, string>,
       ...(i ? {} : { status: { state: "idle", app: "claude-code" } }),
     })) as HerdrTerminal[],
@@ -33,9 +33,13 @@ function herdr() {
     restart(): void {
       core.boot++;
       for (const terminal of core.terminals) core.event("lost", terminal.address, { reason: "holder_lost" });
-      for (const terminal of core.terminals) { Object.assign(terminal, { pid: terminal.pid! + 100, status: null }); core.event("restarted", terminal.address, terminal); }
+      for (const terminal of core.terminals) { Object.assign(terminal, { pid: terminal.pid! + 100, foreground: { pid: terminal.pid! + 100 }, status: null }); core.event("restarted", terminal.address, terminal); }
     },
-    find: (params: Record<string, unknown>): HerdrTerminal => core.terminals.find(({ address }) => address === params.terminal)!,
+    find(params: Record<string, unknown>): HerdrTerminal {
+      const terminal = core.terminals.find(({ address }) => address === params.terminal);
+      if (!terminal) throw new HerdrRpcError("not_found", { kind: "not_found" });
+      return terminal;
+    },
     facts: (): string => [
       `B ${core.boot}`, `N ${Date.now() / 1000} 1000`,
       ...core.terminals.flatMap(({ pid, status }) => {
@@ -52,7 +56,8 @@ function herdr() {
           const { id, method, params } = JSON.parse(text) as { id: number; method: string; params: Record<string, unknown> };
           core.calls.push([method, params]);
           if (method === "events.subscribe") core.push = (message) => deliver(JSON.stringify({ jsonrpc: "2.0", ...message }));
-          deliver(JSON.stringify({ jsonrpc: "2.0", id, result: core.answer[method]?.(params) ?? {} }));
+          const result = core.answer[method]?.(params) ?? {}, reply = (value: unknown) => deliver(JSON.stringify({ jsonrpc: "2.0", id, result: value }));
+          if (result instanceof Promise) void result.then(reply); else reply(result);
         },
         onLine(listener: (line: string) => void) { deliver = listener; }, onClose() {}, close() {},
       };
@@ -69,6 +74,7 @@ function herdr() {
       if (core.resumes) { core.find(params).status = { state: "idle", app: "claude-code" }; core.event("status", String(params.terminal), { status: core.find(params).status }); }
       return { turn: 3 };
     },
+    "terminal.get": (params: Record<string, unknown>) => core.find(params),
     "terminal.keep": (params: Record<string, unknown>) => core.find(params),
     "terminal.kill": (params: Record<string, unknown>) => Object.assign(core.find(params), { state: "finished" }),
     "terminal.rm": (params: Record<string, unknown>) => { core.terminals = core.terminals.filter((terminal) => terminal !== core.find(params)); return { removed: params.terminal }; },
@@ -135,6 +141,23 @@ it("does not take up a conversation whose terminal was closed while WSL was down
   core.terminals[0]!.labels = { "herdr.space": "s" };
   core.restart();
   await vi.advanceTimersByTimeAsync(90_000);
+  expect(typed(core)).toEqual([]);
+  expect(core.terminals).toEqual([]);
+});
+
+it("starts nothing in a space that is being deleted, however long its first terminal takes to close", async () => {
+  const core = herdr();
+  core.terminals[1]!.status = { state: "idle", app: "claude-code" };
+  const running = await start(core), { "terminal.keep": keep } = core.answer;
+  core.restart();
+  let closeFirst = () => {};
+  core.answer["terminal.keep"] = (params) => (params.terminal === "wsl/t1" ? new Promise((resolve) => { closeFirst = () => resolve(keep!(params)); }) : keep!(params));
+  const deleted = running.deleteSpace("wsl/s", { closeTerminals: true });
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(typed(core)).toEqual([]);
+  closeFirst();
+  await vi.advanceTimersByTimeAsync(1_000);
+  await deleted;
   expect(typed(core)).toEqual([]);
   expect(core.terminals).toEqual([]);
 });
