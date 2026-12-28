@@ -184,7 +184,7 @@ describe("what a terminal's next message runs on", () => {
   it("is the default of new conversations only while nothing was said, and unknown when the session file cannot be read", () => {
     expect(on({ turn: 0 })).toEqual([undefined, undefined]);
     expect(on({ turn: 7 })).toEqual(["unknown", undefined]);
-    expect(on({ turn: 7, args, unread: true })[0]).toBe("unknown");
+    expect(on({ turn: 7, args, unread: true })).toEqual(["unknown", undefined]);
   });
 
   it("counts everything on file for a conversation whose program is gone", () => {

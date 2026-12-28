@@ -131,9 +131,9 @@ export function modelInUse({ program, turn = 0, picked, args = [], startedAt = 0
 }): RunsOn {
   const at = (each: { at?: number } | undefined) => each?.at ?? 0;
   const since = <T extends { at?: number }>(each?: T) => (each && at(each) >= startedAt ? each : undefined);
-  const own = argsModel(program, args);
+  const own = unread ? {} : argsModel(program, args);
   const seen = [since(used), since(switched)].reduce((a, b) => (a && b ? (at(a) > at(b) ? a : b) : a ?? b))
-    ?? (own.model && !unread ? { ...own, model: own.model, name: shortModelName(own.model) } : undefined);
+    ?? (own.model ? { ...own, model: own.model, name: shortModelName(own.model) } : undefined);
   const pick = since(picked) && turn <= picked!.turn && at(switched) <= at(picked) ? picked : undefined;
   const changedSince = (when: number | undefined, told: boolean) => when !== undefined && when >= startedAt && !(told && at(pick) >= when);
   const effort = changedSince(changed?.effort, Boolean(pick)) ? undefined : pick?.effort ?? (pick?.model ? undefined : seen ? seen.effort : own.effort);

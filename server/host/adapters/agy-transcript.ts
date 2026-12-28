@@ -267,7 +267,11 @@ function summarizeStepText(text: string | undefined, fallback: string): string {
   return firstLine.length > 160 ? `${firstLine.slice(0, 157)}...` : firstLine;
 }
 
-export interface AgyTranscript { steps: ExternalAgentStep[]; tokensUsed?: number; model?: string; effort?: string; used?: ModelSeen }
+export interface AgyTranscript { steps: ExternalAgentStep[]; tokensUsed?: number; model?: string; effort?: string; used?: ModelSeen; stepsUnread?: true }
+
+/** What a session file that could not be read gives: nothing was said yet when there is none. */
+export const unreadSteps = (error: unknown): { steps: ExternalAgentStep[]; stepsUnread?: true } =>
+  ({ steps: [], ...((error as NodeJS.ErrnoException).code === "ENOENT" ? {} : { stepsUnread: true as const }) });
 
 export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTranscript>): AgyTranscript {
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];

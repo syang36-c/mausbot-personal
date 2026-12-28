@@ -451,7 +451,8 @@ it("opens a conversation without waiting for a terminal's screen, and says when 
   } as unknown as HerdrClient;
   const steps = [{ index: 9, role: "user" as const, summary: "hi" }];
   const correlateTerminal = vi.fn<ClaudeCodexSessionsAdapter["correlateTerminal"]>().mockResolvedValueOnce({ program: "claude", sessionId: "s1", steps, recentOnly: true })
-    .mockResolvedValueOnce({ program: "claude", sessionId: "s1", steps: [], stepsUnread: true });
+    .mockResolvedValueOnce({ program: "claude", sessionId: "s1", steps: [], stepsUnread: true })
+    .mockRejectedValueOnce(new Error("cannot be read"));
   const host = createExternalAgentsHost({ herdr, pollMs: 0, sessions: { correlateTerminal } as unknown as ClaudeCodexSessionsAdapter });
   hosts.push(host);
   expect(await host.readDetail(agent.id, undefined, true)).toMatchObject({ steps, recentOnly: true });
@@ -459,6 +460,7 @@ it("opens a conversation without waiting for a terminal's screen, and says when 
   const unread = await host.readDetail(agent.id, undefined, true);
   expect(unread).toMatchObject({ stepsUnread: true });
   expect(unread).not.toHaveProperty("steps");
+  expect(await host.readDetail(agent.id, undefined, true)).toMatchObject({ stepsUnread: true, modelUnknown: true });
 });
 
 it("reads a Claude terminal's subagents, one subagent's steps and an image from the session it runs", async () => {

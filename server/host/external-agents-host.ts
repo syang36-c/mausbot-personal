@@ -337,10 +337,10 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const readTalk = async (agent: ExternalAgentRecord, { program, id: sessionId, cwd, startedAt, said }: TerminalTalk, how: Pick<TerminalCorrelationInput, "steps" | "quick"> = {}): Promise<Omit<TerminalCorrelationMatch, "program">> => {
     if (said === false) return { sessionId, steps: [] };
     if (program === "antigravity") {
-      const { steps, tokensUsed, used } = await agy.readSteps(sessionId, "wsl-cli");
-      return { sessionId, steps, tokensUsed, used, newest: newestMessage(steps) };
+      const { steps, tokensUsed, used, stepsUnread } = await agy.readSteps(sessionId, "wsl-cli");
+      return { sessionId, steps, tokensUsed, used, stepsUnread, newest: newestMessage(steps) };
     }
-    return await sessions.correlateTerminal({ machine: agent.machine, program, sessionId, cwd: cwd ?? agent.cwd, startedAt, ended: agent.attention === "finished", ...how }).catch(() => null) ?? { sessionId, steps: [] };
+    return await sessions.correlateTerminal({ machine: agent.machine, program, sessionId, cwd: cwd ?? agent.cwd, startedAt, ended: agent.attention === "finished", ...how }).catch(() => ({ sessionId, steps: [], stepsUnread: true as const })) ?? { sessionId, steps: [] };
   };
   /** What the next message to a terminal runs on. Before anything is said in it, only how its program was started tells. */
   const runsOn = (agent: ExternalAgentRecord, talk: Pick<TerminalTalk, "args" | "startedAt"> | null | undefined, { used, switched, changed, stepsUnread }: Partial<TerminalCorrelationMatch> = {}): RunsOn => {

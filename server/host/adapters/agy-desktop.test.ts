@@ -91,6 +91,9 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
     writeFileSync(join(logs, "transcript.jsonl"), JSON.stringify({ step_index: 0, source: "MODEL", type: "PLANNER_RESPONSE", content: "hi", model: "gemini-helium-low", created_at: "2026-12-28T02:40:40Z" }) + "\n");
     const adapter = createAgyDesktopAdapter({ platform: "linux", wslCliDataDir: home });
     expect((await adapter.readSteps("talk-1", "wsl-cli")).used).toEqual({ model: "gemini-helium", name: "Gemini Helium", effort: "low", at: Date.parse("2026-12-28T02:40:40Z") });
+    expect(await adapter.readSteps("talk-new", "wsl-cli")).toEqual({ steps: [] });
+    mkdirSync(join(home, "brain", "talk-2", ".system_generated", "logs", "transcript.jsonl"), { recursive: true });
+    expect(await adapter.readSteps("talk-2", "wsl-cli")).toEqual({ steps: [], stepsUnread: true });
     await adapter.close();
     await removeTempDir(home);
   });

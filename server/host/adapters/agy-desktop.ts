@@ -25,6 +25,7 @@ import {
   parseAgyTranscriptJsonl,
   summarizeAgyToolCallDetail,
   summarizeAgyToolCallInfo,
+  unreadSteps,
   unwrapAgyArgValue,
   type AgyTranscript,
   type AgyTranscriptTailSignals,
@@ -460,7 +461,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     try {
       const { steps, tokensUsed, model, effort, used } = await transcripts.read(transcriptPath);
       return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(used ? { used } : {}) };
-    } catch { return { steps: [] }; }
+    } catch (error) { return unreadSteps(error); }
   }
 
   async function readImage(idOrConvId: string, ref: string, source: "desktop" | "wsl-cli" = "desktop"): Promise<TranscriptImageFile | undefined> {

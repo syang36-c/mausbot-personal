@@ -13,7 +13,7 @@ import type {
 } from "../../../shared/external-agents.ts";
 import { windowsToWslPath, wslToWindowsPath } from "../../harness/wsl-launch.ts";
 import { cleanHarnessStepText } from "./agy-desktop.ts";
-import { modelSeen, newestMessage, oneLine, type ModelSeen } from "./agy-transcript.ts";
+import { modelSeen, newestMessage, oneLine, unreadSteps, type ModelSeen } from "./agy-transcript.ts";
 import { appendedJsonl, jsonlRows, type JsonlParse } from "./appended-jsonl.ts";
 import { claudeAnswers } from "./question-answers.ts";
 import { imageRefs, readTranscriptImage, type TranscriptImageFile } from "./transcript-images.ts";
@@ -682,9 +682,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     try {
       const end = quick && await claudeTranscripts.readEnd(filePath, QUICK_READ_BYTES, { steps: [] });
       return end ? { ...end, recentOnly: true } : await claudeTranscripts.read(filePath);
-    } catch (error) {
-      return { steps: [], ...((error as NodeJS.ErrnoException).code === "ENOENT" ? {} : { stepsUnread: true as const }) };
-    }
+    } catch (error) { return unreadSteps(error); }
   }
 
   async function readClaudeSteps(sessionId: string, cwd?: string, quick = false): Promise<ClaudeStepsResult> {
@@ -890,8 +888,8 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     } catch { return {}; } finally { await fh?.close().catch(() => {}); }
   }
 
-  async function readCodexByPath(filePath: string): Promise<CodexRollout & { mtimeMs?: number }> {
-    try { return await codexRollouts.read(filePath); } catch { return { steps: [] }; }
+  async function readCodexByPath(filePath: string): Promise<CodexRollout & { mtimeMs?: number; stepsUnread?: true }> {
+    try { return await codexRollouts.read(filePath); } catch (error) { return unreadSteps(error); }
   }
 
   // shortcut: a tool output longer than the tail after the last token_count leaves the count out until the next one.

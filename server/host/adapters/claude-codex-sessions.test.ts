@@ -793,6 +793,13 @@ describe("createClaudeCodexSessionsAdapter", () => {
     expect(await read(false)).toMatchObject({ steps: [], stepsUnread: true });
   });
 
+  it("says when a Codex conversation cannot be read", async () => {
+    const wslCodexDir = makeTempDir("omb-cc-unread-"), sessionId = "01a2ba91-d8a5-7772-98a9-0235712df84d";
+    mkdirSync(join(wslCodexDir, "sessions", "2026", "12", "27", `rollout-2026-12-27T18-54-00-${sessionId}.jsonl`), { recursive: true });
+    const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir: "", wslCodexDir });
+    expect(await adapter.correlateTerminal({ machine: "wsl", sessionId, cwd: "/work", program: "codex", steps: true })).toMatchObject({ steps: [], stepsUnread: true });
+  });
+
   it("names a terminal's session and its cost from the end of the transcript, and reads every step only when asked", async () => {
     const root = makeTempDir("omb-cc-correlate-");
     const wslClaudeDir = join(root, "wsl-claude");
