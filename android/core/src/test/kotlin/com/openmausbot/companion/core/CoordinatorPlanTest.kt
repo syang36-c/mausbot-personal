@@ -1,6 +1,5 @@
 package com.openmausbot.companion.core
 
-import com.openmausbot.companion.core.OverviewState.ANSWERED
 import com.openmausbot.companion.core.OverviewState.DECIDE
 import com.openmausbot.companion.core.OverviewState.DOING
 import com.openmausbot.companion.core.OverviewState.DONE
@@ -27,7 +26,7 @@ class CoordinatorPlanTest {
             {"goal":"搬镜像","decisions":["旧镜像先留着"],"writtenAt":"2026-12-27T08:05:00.000Z","later":1,"topics":[{"name":"官网","doing":3,"stuck":1,"done":2},{"name":"","doing":4,"stuck":0,"done":0}],
               "archived":7,"putAway":"2026-12-27T08:06:00.000Z","leftover":{"goal":"旧的","decisions":[],"carriedOn":true,"rows":[{"key":"list:甲","name":"甲","state":"queued"},{"key":"list:乙","name":"乙","state":"done"}]},"rows":[
               {"key":"list:重启？","name":"重启？","state":"decide","asks":true,"note":"现在还是今晚","details":"要断一分钟","options":["现在","今晚"]},
-              {"key":"lost:拷贝","name":"拷贝","state":"stopped","trouble":"restart","topic":"镜像","gone":["w7","w8"],"resumable":true},
+              {"key":"lost:拷贝","name":"拷贝","state":"stopped","trouble":"restart","topic":"镜像","gone":["w7","w8"],"resumable":["w7"]},
               {"key":"worker:w1","name":"","state":"review","worker":"w1","helpers":2,"progress":"拷完了。"},
               {"key":"list:新","name":"新","state":"paused","trouble":"asleep","later":true}
             ]}
@@ -37,7 +36,7 @@ class CoordinatorPlanTest {
                 goal = "搬镜像",
                 rows = listOf(
                     OverviewRow("list:重启？", "重启？", DECIDE, asks = true, note = "现在还是今晚", details = "要断一分钟", options = listOf("现在", "今晚")),
-                    OverviewRow("lost:拷贝", "拷贝", STOPPED, trouble = OverviewTrouble.RESTART, topic = "镜像", gone = listOf("w7", "w8"), resumable = true),
+                    OverviewRow("lost:拷贝", "拷贝", STOPPED, trouble = OverviewTrouble.RESTART, topic = "镜像", gone = listOf("w7", "w8"), resumable = listOf("w7")),
                     OverviewRow("worker:w1", "", REVIEW, worker = "w1", helpers = 2, progress = "拷完了。"),
                     OverviewRow("list:新", "新", UNCLEAR, later = true),
                 ),
@@ -57,7 +56,7 @@ class CoordinatorPlanTest {
     fun anAnswerJustSentHidesItsQuestionUntilTheComputerHasSeenIt() {
         val which = asks("Which?", options = listOf("A", "B"))
         val name = asks("Name?")
-        val later = asks("Later?", ANSWERED)
+        val later = asks("Later?")
         val overview = CoordinatorOverview(rows = listOf(which, name, later), writtenAt = "t1")
         val answers = mapOf(
             "Which?" to CoordinatorAnswer(which.question(), sent = "A", listAt = "t1"),
@@ -72,7 +71,7 @@ class CoordinatorPlanTest {
         assertEquals(listOf("hm", "Atl"), rows.map { it.answer?.draft })
         assertEquals("The coordinator no longer asks this", coordinatorRows(overview, answers, emptyList(), UiLanguage.EN).first().task.note)
         assertEquals(listOf(name), overview.openQuestions(answers))
-        assertEquals(listOf(which, name), overview.openQuestions(emptyMap()), "a question the person spoke after no longer waits")
+        assertEquals(listOf(which, name, later), overview.openQuestions(emptyMap()))
 
         assertEquals(answers, settleAnswers(answers, overview))
         assertEquals(setOf("Name?", "Gone?"), settleAnswers(answers, overview.copy(writtenAt = "t2")).keys, "what was sent is let go once the coordinator wrote again")
@@ -92,19 +91,19 @@ class CoordinatorPlanTest {
                 OverviewRow("worker:w9", "四", REVIEW, worker = "w9"),
                 OverviewRow("list:五", "五", INSTALL),
                 OverviewRow("list:六", "六", UNCLEAR),
-                asks("八？", ANSWERED),
+                OverviewRow("list:八", "八", QUEUED),
                 OverviewRow("list:十", "十", DONE),
                 OverviewRow("worker:w3", "", OTHER, worker = "w3"),
             ),
         )
         val rows = coordinatorRows(overview, emptyMap(), listOf(worker("w1", "job 1"), worker("w2", "job 2"), worker("w3", "job 3")), UiLanguage.ZH)
         assertEquals(
-            listOf("job 2" to "w2", "一" to null, "二" to null, "三" to "w1", "四" to null, "五" to null, "六" to null, "八？" to null, "十" to null, "job 3" to "w3"),
+            listOf("job 2" to "w2", "一" to null, "二" to null, "三" to "w1", "四" to null, "五" to null, "六" to null, "八" to null, "十" to null, "job 3" to "w3"),
             rows.map { it.task.name to it.worker?.id },
         )
         assertEquals("1 项等你定 · 2 项停了 · 1 项在做 · 1 项待安装 · 1 项状态不明", coordinatorCounts(rows, overview, UiLanguage.ZH))
         assertEquals("1 needs you · 2 stopped · 1 in progress · 1 to install · 1 unclear", coordinatorCounts(rows, overview, UiLanguage.EN))
-        assertEquals("", coordinatorCounts(rows.filter { it.task.state in setOf(ANSWERED, DONE, OTHER) }, overview, UiLanguage.ZH))
+        assertEquals("", coordinatorCounts(rows.filter { it.task.state in setOf(QUEUED, DONE, OTHER) }, overview, UiLanguage.ZH))
     }
 
     @Test

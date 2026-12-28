@@ -112,7 +112,7 @@ private fun openRows(repository: SpacesRepository, agent: ExternalAgent, lang: U
 internal fun CoordinatorStrip(agent: ExternalAgent, lang: UiLanguage, onOpen: () -> Unit) {
     val repository = LocalCompanion.current.spacesRepository ?: return
     val (overview, rows) = openRows(repository, agent, lang)
-    if (rows.isEmpty() && overview.leftover == null && !overview.unread) return
+    if (rows.isEmpty() && overview.leftover == null && overview.putAway == null && !overview.unread) return
     val waits = rows.any { it.task.state == OverviewState.DECIDE }
     Surface(
         color = if (waits) AppColors.status.warningContainer else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -153,7 +153,7 @@ private sealed interface Opened {
 }
 
 /** The groups that stand in one line each, below what waits, stopped and is being done. */
-private val LINES = listOf(OverviewState.REVIEW, OverviewState.INSTALL, OverviewState.UNCLEAR, OverviewState.QUEUED, OverviewState.ANSWERED, OverviewState.BEFORE, OverviewState.DONE)
+private val LINES = listOf(OverviewState.REVIEW, OverviewState.INSTALL, OverviewState.UNCLEAR, OverviewState.QUEUED, OverviewState.DONE)
 
 /** How many questions stand in the list before the rest is asked for. */
 private const val QUESTIONS_SHOWN = 5
@@ -181,10 +181,10 @@ private class PlanActions(
         scope.launch { try { failure = doing() } finally { busy = false } }
     }
 
-    fun resume(rows: List<OverviewRow>) = run { desk.act(agent, "resume", rows.flatMap { it.gone }, lang) }
-    fun putAway(rows: List<OverviewRow>) = run { desk.act(agent, "putAway", rows.flatMap { it.gone }, lang) }
-    fun putAwayLeftover() = run { desk.act(agent, "putAway", null, lang) }
-    fun putBack() = run { desk.act(agent, "putBack", null, lang) }
+    fun resume(rows: List<OverviewRow>) = run { desk.act(agent, "resume", rows.flatMap { it.resumable }, lang = lang) }
+    fun putAway(rows: List<OverviewRow>) = run { desk.act(agent, "putAway", rows.flatMap { it.gone }, lang = lang) }
+    fun putAwayLeftover() = run { desk.act(agent, "putAway", lang = lang) }
+    fun putBack() = run { desk.act(agent, "putBack", lang = lang) }
     fun handOutAgain(rows: List<OverviewRow>) = rows.joinToString("、") { it.name }.let { names ->
         run { desk.say(agent, lang.pick(en = "Nobody is on these any more: $names. Please hand them out again.", zh = "这些事现在没人在做：$names。请重新派人接着做。"), lang = lang) }
     }
@@ -282,7 +282,7 @@ internal fun CoordinatorPlanScreen(agentId: String, onBack: () -> Unit, onOpenSe
             }
             for (state in LINES) {
                 val group = groups[state].orEmpty()
-                if (group.isEmpty()) continue
+                if (group.isEmpty() && !(state == OverviewState.DONE && overview.archived > 0)) continue
                 item(key = state.name) {
                     val fresh = group.count { it.task.fresh }
                     val hint = if (state != OverviewState.DONE) group.first().task.name else fresh.takeIf { it > 0 }?.let { lang.pick(en = "$it new to you", zh = "$it 件没看过") }
@@ -334,7 +334,7 @@ private fun OpenedSheet(
         Opened.Leftover -> overview.leftover?.rows.orEmpty().map { it.drawn(agents, lang) }
         Opened.Decisions -> emptyList()
     }
-    val isGone = shown.isEmpty() && opened != Opened.Decisions
+    val isGone = shown.isEmpty() && opened != Opened.Decisions && !(opened == Opened.Group(OverviewState.DONE) && overview.archived > 0)
     LaunchedEffect(isGone) { if (isGone) onOpened(null) }
     if (isGone) return
     val title = when (opened) {
@@ -412,7 +412,7 @@ private fun DoneDetail(rows: List<CoordinatorRow>, archived: Int, desk: Coordina
     var byDay by remember { mutableStateOf(false) }
     var old by remember { mutableStateOf<Result<ArchivedOverview>?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { if (fresh.isNotEmpty()) desk.act(agent, "seen", lang = lang) }
+    LaunchedEffect(Unit) { if (fresh.isNotEmpty()) desk.act(agent, "seen", keys = fresh.toList(), lang = lang) }
     val part = if (byDay) dayPart(lang) else topicPart(lang)
     LazyColumn(contentPadding = SHEET_PADDING) {
         item(key = "by") {
@@ -562,7 +562,7 @@ private fun DetailRow(row: CoordinatorRow, actions: PlanActions, lines: Int, day
             Chevron()
         }
         if (row.task.gone.isNotEmpty()) {
-            if (row.task.resumable) TextButton(onClick = { actions.resume(listOf(row.task)) }, enabled = !actions.busy) { Text(actions.lang.pick(en = "Resume", zh = "恢复")) }
+            if (row.task.resumable.isNotEmpty()) TextButton(onClick = { actions.resume(listOf(row.task)) }, enabled = !actions.busy) { Text(actions.lang.pick(en = "Resume", zh = "恢复")) }
             else TextButton(onClick = { actions.handOutAgain(listOf(row.task)) }, enabled = !actions.busy) { Text(actions.lang.pick(en = "Hand out again", zh = "重新派")) }
             IconButton(onClick = { actions.putAway(listOf(row.task)) }, enabled = !actions.busy) { Icon(Icons.Filled.Close, contentDescription = actions.lang.pick(en = "Not needed", zh = "不要了"), tint = secondaryTint, modifier = Modifier.size(18.dp)) }
         }
@@ -574,8 +574,8 @@ private fun DetailRow(row: CoordinatorRow, actions: PlanActions, lines: Int, day
 @Composable
 private fun StoppedButtons(rows: List<CoordinatorRow>, actions: PlanActions, onLook: (() -> Unit)? = null) {
     val lang = actions.lang
-    val resumable = rows.map { it.task }.filter { it.resumable }
-    val lost = rows.map { it.task }.filter { !it.resumable && it.worker == null }
+    val resumable = rows.map { it.task }.filter { it.resumable.isNotEmpty() }
+    val lost = rows.map { it.task }.filter { it.resumable.isEmpty() && it.worker == null }
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (resumable.isNotEmpty()) {
             FilledTonalButton(onClick = { actions.resume(resumable) }, enabled = !actions.busy) {
@@ -596,11 +596,12 @@ private fun StoppedButtons(rows: List<CoordinatorRow>, actions: PlanActions, onL
 private fun StoppedCard(trouble: OverviewTrouble, rows: List<CoordinatorRow>, actions: PlanActions, onLook: () -> Unit) {
     val lang = actions.lang
     val only = rows.singleOrNull()
-    val silent = rows.count { !it.task.resumable }
+    val gone = rows.sumOf { it.task.gone.size }
+    val silent = gone - rows.sumOf { it.task.resumable.size }
     val talks = when {
-        rows.all { it.task.gone.isEmpty() } -> null
+        gone == 0 -> null
         silent == 0 -> lang.pick(en = "conversation kept, can go on", zh = "对话还在，可以接着做")
-        silent == rows.size -> lang.pick(en = "no conversation on record", zh = "没有记下对话，恢复不了")
+        silent == gone -> lang.pick(en = "no conversation on record", zh = "没有记下对话，恢复不了")
         else -> lang.pick(en = "$silent have no conversation on record", zh = "其中 $silent 件没有记下对话")
     }
     Card {
@@ -663,8 +664,6 @@ private fun stateWord(state: OverviewState, lang: UiLanguage): String = when (st
     OverviewState.INSTALL -> lang.pick(en = "To install", zh = "待安装")
     OverviewState.UNCLEAR -> lang.pick(en = "Unclear", zh = "状态不明")
     OverviewState.QUEUED -> lang.pick(en = "Queued", zh = "排队")
-    OverviewState.ANSWERED -> lang.pick(en = "Answered, to be confirmed", zh = "已回话，待确认")
-    OverviewState.BEFORE -> lang.pick(en = "Queued, noted before the last handout", zh = "排队，派新活之前记的")
     OverviewState.DONE -> lang.pick(en = "Done", zh = "已完成")
     OverviewState.OTHER -> lang.pick(en = "Other terminals", zh = "其他终端")
 }

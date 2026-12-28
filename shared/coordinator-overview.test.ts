@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { coordinatorOverview, coordinatorWorkers, parseCoordinatorList, type CoordinatorOverview, type EndedWorker, type OverviewFacts } from "./coordinator-overview.ts";
-import type { ExternalAgentRecord, ExternalAgentStep } from "./external-agents.ts";
+import type { ExternalAgentRecord } from "./external-agents.ts";
 
 const at = (minute: number, second = 0) => Date.UTC(2026, 11, 27, 3, minute, second);
 const agent = (id: string, more: Partial<ExternalAgentRecord> = {}): ExternalAgentRecord => ({
@@ -10,11 +10,9 @@ const agent = (id: string, more: Partial<ExternalAgentRecord> = {}): ExternalAge
 const lead = agent("lead", { coordinator: true });
 const worker = (id: string, title: string, more: Partial<ExternalAgentRecord> = {}) =>
   agent(id, { parent: "lead", title, named: true, attention: "working", turn: 1, startedAt: new Date(at(22)).toISOString(), ...more });
-const says = (minute: number, content: string, more: Partial<ExternalAgentStep> = {}): ExternalAgentStep =>
-  ({ index: minute, role: "user", summary: content, content, timestamp: new Date(at(minute)).toISOString(), ...more });
 
 const overview = (list: string[] | null, terminals: ExternalAgentRecord[] = [], more: Partial<OverviewFacts> = {}) => coordinatorOverview({
-  coordinator: lead, terminals, ...(list ? { list: { text: list.join("\n"), writtenAt: at(14) } } : {}), steps: [], lost: [], ...more,
+  coordinator: lead, terminals, ...(list ? { list: { text: list.join("\n"), writtenAt: at(14) } } : {}), lost: [], ...more,
 });
 /** Each row in a few words: `state[!trouble] name[ @worker][ +helpers]`. */
 const shown = ({ rows }: Pick<CoordinatorOverview, "rows">) => rows.map(({ state, trouble, name, worker: on, helpers }) =>
@@ -63,16 +61,6 @@ it("shows a thing that was handed out once, under what its worker is doing, what
   const list = ["# 目标", "- [排队] 计算进度右侧栏 · 等你点头开工", "- [排队] 加 AIMD 模块 · 等你点头开工"];
   expect(shown(overview(list, [worker("t1", "计算进度右侧栏")]))).toEqual(["doing 计算进度右侧栏 @t1", "queued 加 AIMD 模块"]);
   expect(overview(list).rows.map(({ note }) => note), "what a queued line waits for is not said: it was true when written").toEqual([undefined, undefined]);
-});
-
-it("takes the queue of a list for what stood before, once a worker it does not name was started after it was written", () => {
-  const list = ["- [排队] Agent 出图直接用模板", "- [排队] 锆声子内存估算调高", "- [排队] 加 AIMD 模块"];
-  const merged = worker("t1", "出图用模板与锆遗留"), exact = worker("t2", "加 AIMD 模块");
-  expect(shown(overview(list, [merged, exact]))).toEqual(["doing 出图用模板与锆遗留 @t1", "doing 加 AIMD 模块 @t2", "before Agent 出图直接用模板", "before 锆声子内存估算调高"]);
-  expect(shown(overview(list, [exact])), "every worker started since is one the list names").toEqual(["doing 加 AIMD 模块 @t2", "queued Agent 出图直接用模板", "queued 锆声子内存估算调高"]);
-  expect(shown(overview(list, [merged], { list: { text: list.join("\n"), writtenAt: at(23) } })), "written again since: it stands")
-    .toEqual(["doing 出图用模板与锆遗留 @t1", "queued Agent 出图直接用模板", "queued 锆声子内存估算调高", "queued 加 AIMD 模块"]);
-  expect(shown(overview(list, [worker("t3", "", { named: false, title: "claude (wsl/t3)" })])), "a worker nobody named").toContain("before 加 AIMD 模块");
 });
 
 it("says what a worker is up to from the worker alone: at work, stopped, waiting for the person, failed, or only a shell", () => {
@@ -126,7 +114,7 @@ it("knows a worker whose coordinator is gone by the space it was started for", (
 it("says a worker was stopped by a restart until the list accounts for it, and never beside a result or a new worker of that name", () => {
   const lost = [ended("t8", "清理旧工作树和 todo", 24)];
   expect(shown(overview(["- [排队] 清理旧工作树和 todo", "- [排队] 加 AIMD 模块"], [], { lost }))).toEqual(["stopped!restart 清理旧工作树和 todo", "queued 加 AIMD 模块"]);
-  expect(overview(null, [], { lost }).rows, "with no list at all").toEqual([{ key: "lost:t8", name: "清理旧工作树和 todo", state: "stopped", trouble: "restart", gone: ["t8"], resumable: true }]);
+  expect(overview(null, [], { lost }).rows, "with no list at all").toEqual([{ key: "lost:t8", name: "清理旧工作树和 todo", state: "stopped", trouble: "restart", gone: ["t8"], resumable: ["t8"] }]);
   expect(overview(null, [], { lost: [ended("t8", "查日志", 24, { cause: "crash", resumable: false })] }).rows).toEqual([{ key: "lost:t8", name: "查日志", state: "stopped", trouble: "crash", gone: ["t8"] }]);
   const later = (text: string) => ({ lost, list: { text, writtenAt: at(24, 30) } });
   expect(shown(overview(null, [], later("- [排队] 别的"))), "a list written since that says nothing of it does not make it go away").toEqual(["stopped!restart 清理旧工作树和 todo", "queued 别的"]);
@@ -141,7 +129,8 @@ it("puts what a review or a survey is for in place of a row of its own", () => {
   expect(shown(overview(null, [{ ...review, attention: "done" }, main]))).toEqual(["review 换图 @t1 +1"]);
   expect(overview(["- [待安装] 换图 · #官网改版 · 桌面"], [review]).rows.map(({ name, topic }) => [name, topic]), "its thing has no terminal any more").toEqual([["评审：换图", "官网改版"], ["换图", "官网改版"]]);
   expect(overview(null, [], { lost: [ended("t1", "换图", 24, { topic: "官网改版" }), ended("t2", "评审：换图", 24, { helps: "t1" })] }).rows)
-    .toEqual([{ key: "lost:t1", name: "换图", state: "stopped", trouble: "restart", topic: "官网改版", gone: ["t1", "t2"], resumable: true, helpers: 1 }]);
+    .toEqual([{ key: "lost:t1", name: "换图", state: "stopped", trouble: "restart", topic: "官网改版", gone: ["t1", "t2"], resumable: ["t1", "t2"], helpers: 1 }]);
+  expect(overview(null, [], { lost: [ended("t1", "换图", 24, { resumable: false }), ended("t2", "评审：换图", 24, { helps: "t1" })] }).rows[0], "only what is on record can go on").toMatchObject({ gone: ["t1", "t2"], resumable: ["t2"] });
   expect(shown(overview(null, [worker("t1", "甲", { helps: "t2" }), worker("t2", "乙", { helps: "t1" })])), "two that name each other").toEqual(["doing 甲 @t1", "doing 乙 @t2"]);
 });
 
@@ -161,7 +150,7 @@ it("reads what a line belongs to and the day it was done, and counts a thing don
   ]);
   expect(parseCoordinatorList("- [已完成 12-30] 去年的", Date.UTC(2027, 0, 5)).tasks[0]!.at).toBe("2026-12-30");
   const list = ["- [已完成 12-24] 换图 · 头一版", "- [已完成] 没写日子", "- [已完成 12-27] 登录页 · #官网改版", "- [已完成 12-26] 换图 · 返工后", "- [已完成 12-25] 选域名 · #官网改版"];
-  expect(overview(list, [], { seen: new Set(["登录页|2026-12-27"]) }).rows.map(({ name, at: day, fresh, note, details }) => [name, day, fresh, note, details])).toEqual([
+  expect(overview(list, [], { seen: new Set([overview(list).rows[0]!.key]) }).rows.map(({ name, at: day, fresh, note, details }) => [name, day, fresh, note, details])).toEqual([
     ["登录页", "2026-12-27", undefined, undefined, undefined], ["选域名", "2026-12-25", true, undefined, undefined],
     ["换图", "2026-12-26", true, "返工后", "12-24 头一版"], ["没写日子", undefined, undefined, undefined, undefined],
   ]);
@@ -175,16 +164,16 @@ it("asks what can wait after what cannot", () => {
 it("keeps what an earlier coordinator left apart until the new one has written the list, and only then asks again", () => {
   const list = ["# 旧目标", "- [等你定] 端口放开吗？", "- [排队] 换图标", "- [已完成] 选域名", "## 决定", "- 先不推送"];
   const fresh = agent("lead", { coordinator: true, startedAt: new Date(at(20)).toISOString() });
-  const lost = [ended("t8", "迁移镜像", 16), ended("t9", "它自己的", 23)];
+  const lost = [ended("t8", "迁移镜像", 16), ended("t9", "它自己的", 23), ended("t7", "上一个派的", 23, { former: true })];
   const left = overview(list, [worker("t1", "还在跑的")], { coordinator: fresh, lost });
   expect(shown(left), "what runs, and what stopped since, is its own").toEqual(["stopped!restart 它自己的", "doing 还在跑的 @t1"]);
   expect(left).toMatchObject({ goal: "", decisions: [], leftover: { goal: "旧目标", decisions: ["先不推送"], writtenAt: new Date(at(14)).toISOString() } });
   expect(left).not.toHaveProperty("writtenAt");
-  expect(shown(left.leftover!)).toEqual(["decide 端口放开吗？", "stopped!restart 迁移镜像", "queued 换图标", "done 选域名"]);
+  expect(shown(left.leftover!)).toEqual(["decide 端口放开吗？", "stopped!restart 迁移镜像", "stopped!restart 上一个派的", "queued 换图标", "done 选域名"]);
   expect(left.leftover).not.toHaveProperty("carriedOn");
   expect(overview(list, [], { coordinator: fresh, carriedOn: at(21) }).leftover).toMatchObject({ carriedOn: true });
   const rewritten = overview(null, [], { coordinator: fresh, lost, list: { text: "- [等你定] 端口放开吗？", writtenAt: at(24) } });
-  expect(shown(rewritten)).toEqual(["decide 端口放开吗？", "stopped!restart 它自己的"]);
+  expect(shown(rewritten)).toEqual(["decide 端口放开吗？", "stopped!restart 它自己的", "stopped!restart 上一个派的"]);
   expect(rewritten.leftover).toBeUndefined();
   expect(overview(list, [], { coordinator: fresh, carriedOn: at(10) }).leftover, "asked of one before it").not.toHaveProperty("carriedOn");
   expect(shown(overview(list, [], { coordinator: { ...lead, startedAt: undefined } })), "nothing says when it took the job").toContain("decide 端口放开吗？");
@@ -192,30 +181,16 @@ it("keeps what an earlier coordinator left apart until the new one has written t
   expect(overview(["- [已完成] 选域名"], [], { coordinator: fresh }).leftover, "nothing was left to do").toBeUndefined();
 });
 
-it("no longer asks what the person has spoken after, until the list is written again", () => {
-  const list = ["- [等你定] 两个 agy 用什么模型？ · agy 里可能没有 Fable", "  - agy 用 Neon medium", "- [等你定] todo 删之前要不要先给你看？"];
-  const asks = (more: Partial<OverviewFacts>) => shown(overview(list, [], more));
-  expect(asks({})).toEqual(["decide 两个 agy 用什么模型？", "decide todo 删之前要不要先给你看？"]);
-  expect(asks({ steps: [says(21, "agy 用 Neon medium，其余用 Fable；直接删")] })).toEqual(["answered 两个 agy 用什么模型？", "answered todo 删之前要不要先给你看？"]);
-  expect(overview(list, [], { steps: [says(21, "都行")] }).rows[0]).toMatchObject({ asks: true, note: "agy 里可能没有 Fable", options: ["agy 用 Neon medium"] });
-  expect(asks({ steps: [says(10, "先这样")] }), "said before the list asked").toEqual(["decide 两个 agy 用什么模型？", "decide todo 删之前要不要先给你看？"]);
-  expect(asks({ steps: [says(21, "<hc from=\"t43c\">清理做完了</hc>"), says(22, "定时检查", { origin: "program" }), says(23, "没有时间的话", { timestamp: undefined })] }), "not the person's words")
-    .toEqual(["decide 两个 agy 用什么模型？", "decide todo 删之前要不要先给你看？"]);
-  expect(asks({ steps: [says(21, "直接删")], list: { text: list.join("\n"), writtenAt: at(22) } }), "asked again by writing the list").toEqual(["decide 两个 agy 用什么模型？", "decide todo 删之前要不要先给你看？"]);
-});
-
-it("lets go of a question the person answered on its row, by what the app sent for it, and of that one alone", () => {
-  const list = ["- [等你定] 现在装？", "- [等你定] 手机现在装？", "- [等你定] 叫什么？"], answer = { question: "手机现在装？", text: "答“手机现在装？”：今晚", at: at(21) };
-  expect(shown(overview(list, [], { answers: [answer], steps: [says(21, "<pasted_content id=\"a1\">\n答“手机现在装？”：今晚\n</pasted_content id=\"a1\">")] }))).toEqual(["decide 现在装？", "decide 叫什么？"]);
-  expect(shown(overview(list, [], { answers: [answer] })), "before its conversation shows it").toEqual(["decide 现在装？", "decide 叫什么？"]);
+it("lets go of a question the person answered on its row, and of that one alone, until the list asks it again", () => {
+  const list = ["- [等你定] 现在装？", "- [等你定] 手机现在装？", "- [等你定] 叫什么？"], answer = { question: "手机现在装？", at: at(21) };
+  expect(shown(overview(list, [], { answers: [answer] }))).toEqual(["decide 现在装？", "decide 叫什么？"]);
   expect(shown(overview(list, [], { answers: [{ ...answer, at: at(10) }] })), "asked again since").toHaveLength(3);
-  expect(shown(overview(list, [], { steps: [says(21, "答“手机现在装？”：今晚")] })), "words that only look like one").toEqual(["answered 现在装？", "answered 手机现在装？", "answered 叫什么？"]);
 });
 
 it("takes a plain command the coordinator runs without a name for no task of its own, whatever its program is called", () => {
   const server = agent("srv", { parent: "lead", program: "python3", attention: "working", startedAt: new Date(at(22)).toISOString() });
   expect(shown(overview(["- [排队] 换图标"], [server]))).toEqual(["queued 换图标", "other  @srv"]);
-  expect(shown(overview(["- [排队] 换图标"], [{ ...server, title: "本地预览", named: true }])), "one it gave a name is a thing in hand").toEqual(["doing 本地预览 @srv", "before 换图标"]);
+  expect(shown(overview(["- [排队] 换图标"], [{ ...server, title: "本地预览", named: true }])), "one it gave a name is a thing in hand").toEqual(["doing 本地预览 @srv", "queued 换图标"]);
   expect(shown(overview(null, [agent("t7", { parent: "lead", program: "codex", attention: "working" })])), "an AI is on something, named or not").toEqual(["doing  @t7"]);
 });
 
@@ -227,7 +202,7 @@ it("gives each worker's row the first sentence of what it last said, without fol
   expect(overview(null, [worker("t1", "查原因")]).rows[0]).not.toHaveProperty("progress");
 });
 
-it("shows the morning of 27 December as it was: six at work once each, three questions spoken to, and a queue from before", () => {
+it("shows the morning of 27 December as it was: six at work once each, three questions, and what is still queued", () => {
   const list = [
     "# 接手 12-27 交接、加 AIMD 模块、增强 ML RSI、清理旧目录",
     "- [等你定] 两个 agy 用什么模型？ · agy 里可能没有 Fable", "  你说所有工人都用 Fable。Claude 工人照办。", "  - agy 用 Neon medium，其余用 Fable（推荐）", "  - agy 也指定 Fable，起不来再告诉我",
@@ -237,11 +212,17 @@ it("shows the morning of 27 December as it was: six at work once each, three que
     "- [排队] materials-ml 并进 ML RSI · 等模型定下来", "- [排队] ML RSI 交接未完项 · 等模型定下来", "", "## 决定", "- 协调者只看不动手，所有活派工人",
   ];
   const names = ["看护两个远端计算", "加 AIMD 模块", "出图用模板与锆遗留", "画图模板换数据不崩", "计算进度右侧栏", "清理旧工作树和 todo"];
-  const morning = overview(list, names.map((name, index) => worker(`t${index}`, name)), { steps: [says(21, "算力：本机只有 1 张 16G 卡……agy 用 Neon medium，其余用 Fable……直接删……放宽")] });
+  const morning = overview(list, names.map((name, index) => worker(`t${index}`, name)));
   expect(shown(morning)).toEqual([
-    ...names.map((name, index) => `doing ${name} @t${index}`),
-    "answered 两个 agy 用什么模型？", "answered todo 删之前要不要先给你看？", "answered 金属声子“未定”要放宽吗？",
-    "before Agent 出图直接用模板", "before 锆声子内存估算调高", "before 训练页 Parity 图小修", "before materials-ml 并进 ML RSI", "before ML RSI 交接未完项",
+    "decide 两个 agy 用什么模型？", "decide todo 删之前要不要先给你看？", "decide 金属声子“未定”要放宽吗？", ...names.map((name, index) => `doing ${name} @t${index}`),
+    "queued Agent 出图直接用模板", "queued 锆声子内存估算调高", "queued 训练页 Parity 图小修", "queued materials-ml 并进 ML RSI", "queued ML RSI 交接未完项",
   ]);
   expect(morning).toMatchObject({ goal: "接手 12-27 交接、加 AIMD 模块、增强 ML RSI、清理旧目录", decisions: ["协调者只看不动手，所有活派工人"], writtenAt: new Date(at(14)).toISOString() });
+});
+
+it("keeps two things of one name apart when they are part of different big things", () => {
+  const list = ["- [已完成 12-27] 登录 · #手机 · 手机的", "- [已完成 12-27] 登录 · #桌面 · 桌面的"], lost = [ended("t1", "登录", 24, { topic: "官网" }), ended("t2", "登录", 24, { topic: "手机" })];
+  const read = overview(list, [worker("t3", "登录", { topic: "后台" })], { lost });
+  expect(read.rows.map(({ state, name, topic, note }) => [state, name, topic, note])).toEqual([["stopped", "登录", "官网", undefined], ["doing", "登录", "后台", undefined], ["done", "登录", "手机", "手机的"], ["done", "登录", "桌面", "桌面的"]]);
+  expect(new Set(read.rows.map(({ key }) => key)).size).toBe(4);
 });

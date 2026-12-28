@@ -124,14 +124,14 @@ class ExternalAgentsClientTest {
         client.sendToExternal("a-1", "A", question = "Which?")
         client.sendToExternal("a-1", "go on", leftover = true)
         assertEquals(OverviewActionResult(CoordinatorOverview(), listOf(OverviewFailure("w1", "open")), untold = true), client.actOnOverview("a-1", "resume", listOf("w1")))
-        client.actOnOverview("a-1", "seen")
+        client.actOnOverview("a-1", "seen", keys = listOf("done:x"))
         assertEquals(listOf("no push"), client.coordinatorArchive("a-1").decisions)
         assertEquals(
             listOf(
                 "/api/external-agents/a-1/send" to """{"text":"A","about":{"question":"Which?"}}""",
                 "/api/external-agents/a-1/send" to """{"text":"go on","about":{"leftover":true}}""",
                 "/api/external-agents/a-1/overview" to """{"action":"resume","gone":["w1"]}""",
-                "/api/external-agents/a-1/overview" to """{"action":"seen"}""",
+                "/api/external-agents/a-1/overview" to """{"action":"seen","keys":["done:x"]}""",
                 "/api/external-agents/a-1/overview?archived=1" to "",
             ),
             List(5) { server.takeRequest().let { it.path to it.body.readUtf8() } },

@@ -401,7 +401,7 @@ async function openOverview(list: string, started: Partial<ExternalAgentRecord>[
   space.tabs[0]!.root = leaf("left");
   let writtenAt = Date.parse("2026-12-27T03:14:00Z");
   api.mockImplementation(async (path: string) => path.endsWith("/overview") ? coordinatorOverview({
-    coordinator: agents.find(({ id }) => id === "left")!, terminals: agents.filter(({ id }) => id !== "left"), list: { text: list, writtenAt }, steps: [], lost: [], now: Date.now(), ...facts,
+    coordinator: agents.find(({ id }) => id === "left")!, terminals: agents.filter(({ id }) => id !== "left"), list: { text: list, writtenAt }, lost: [], now: Date.now(), ...facts,
   }) : null);
   await render("left");
   const panel = host.querySelector("[data-coordinator-page] aside")!;
@@ -605,7 +605,7 @@ it("says once why many things stopped, takes them all up again or one by one, an
   api.mockImplementation(async (path: string, init?: { method?: string }) => init?.method === "POST" && path.endsWith("/overview") ? { overview: await reads(path), failed: [{ id: "w1", reason: "It is open elsewhere." }] } : reads(path));
   const one = [...detail()!.querySelectorAll("li")].find((each) => words(each) === "Thing 1")!;
   await pressIn(one, "Resume");
-  expect(one.querySelector('[role="alert"]')!.textContent).toBe("1 did not resume. It is open elsewhere.");
+  expect(panel.querySelector('[role="alert"]')!.textContent, "said where it stays once the thing itself is gone").toBe("1 did not resume. It is open elsewhere.");
   await pressIn(card, "Resume all 42");
   await pressIn(card, "Not needed");
   const all = lost.map(({ id }) => id);
@@ -633,7 +633,7 @@ it("points out what is newly done, once, and finds the rest by topic, by day and
       : init?.method === "POST" && path.endsWith("/overview") ? { overview: { ...(await reads(path) as CoordinatorOverview), archived: 7 } } : reads(path));
     await look("Done");
     const headings = () => [...detail()!.querySelectorAll("h4")].map((each) => each.textContent);
-    expect([acts(), headings()]).toEqual([[{ action: "seen" }], ["1 new to you", "Site · 1", "Shop · 1", "Not sorted · 1"]]);
+    expect([acts(), headings()]).toEqual([[{ action: "seen", keys: ['done:["New","Site","2026-12-27"]'] }], ["1 new to you", "Site · 1", "Shop · 1", "Not sorted · 1"]]);
     await pressIn(detail()!, "By day");
     expect(headings()).toEqual(["1 new to you", "Dec 11 · 1", "Dec 10 · 1", "No date noted · 1"]);
     await pressIn(detail()!, "7 put away earlier");
@@ -1206,15 +1206,18 @@ it("shows what it read while the terminals kept changing, and reads once more fo
   expect(held, "what changed meanwhile is read once").toHaveLength(2);
 });
 
-it("puts aside the questions the person has spoken after and a queue from before a worker was started", async () => {
-  const { panel, strip, detail, look } = await openOverview(`${ASKED}\n- [排队] Icons · waiting for your nod\n- [排队] Later`, [
-    { id: "t1", title: "Pages and icons", attention: "working", startedAt: "2026-12-27T03:22:00Z" },
-  ], { steps: [{ index: 1, role: "user", summary: "All of them, and call it Atlas", timestamp: "2026-12-27T03:21:00Z" }] });
-  expect(groups(panel)).toEqual({ "Working 1": ["Pages and icons"] });
-  expect(strip.textContent).toBe("1 in progress");
-  expect(lines(panel)).toEqual(["Answered, to be confirmed 2", "Queued, noted before the last handout 2"]);
-  await look("Queued, noted");
-  expect([...detail()!.querySelectorAll("li")].map(words)).toEqual(["Icons", "Later"]);
+it("goes back to the list in a narrow window when what was opened is there no more, and to what was put away earlier with nothing done", async () => {
+  const { panel, strip, reread } = await openOverview("- [待安装] Ship"), reads = api.getMockImplementation()!;
+  act(() => strip.click());
+  const popover = () => host.querySelector("[data-coordinator-page] .popover-surface")!;
+  await act(async () => popover().querySelector<HTMLButtonElement>('button[data-opener="state:install"]')!.click());
+  expect(popover().querySelector("[data-overview-detail]")).not.toBeNull();
+  api.mockImplementation(async (path: string) => path.endsWith("/overview") ? { goal: "Goal", rows: [], decisions: [], archived: 7 } : reads(path));
+  agents = agents.map((agent) => agent.id === "left" ? { ...agent, turn: 9 } : agent);
+  await reread();
+  expect([popover().querySelector("[data-overview-detail]"), popover().querySelector("h2")!.closest("[hidden]")]).toEqual([null, null]);
+  await act(async () => panel.querySelector<HTMLButtonElement>('button[data-opener="state:done"]')!.click());
+  expect(panel.querySelector("[data-overview-detail]")!.textContent).toContain("7 put away earlier");
 });
 
 it("tells the coordinator at work from its workers at work, and stops only what is its own", async () => {

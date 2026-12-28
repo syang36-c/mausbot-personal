@@ -478,11 +478,12 @@ class CompanionClient(
     suspend fun coordinatorArchive(agentId: String): ArchivedOverview =
         send(makeRequest("GET", "/api/external-agents/${segment(agentId)}/overview", listOf("archived" to "1")))
 
-    /** [action] is one of `OverviewAction` in `shared/coordinator-overview.ts`; [gone] are the ended terminals it is about. */
-    suspend fun actOnOverview(agentId: String, action: String, gone: List<String>? = null): OverviewActionResult {
+    /** [action] is one of `OverviewAction` in `shared/coordinator-overview.ts`; [gone] are the ended terminals it is about, [keys] the rows. */
+    suspend fun actOnOverview(agentId: String, action: String, gone: List<String>? = null, keys: List<String>? = null): OverviewActionResult {
         val body = buildJsonObject {
             put("action", action)
             if (gone != null) put("gone", JsonArray(gone.map(::JsonPrimitive)))
+            if (keys != null) put("keys", JsonArray(keys.map(::JsonPrimitive)))
         }
         return send(makeRequest("POST", "/api/external-agents/${segment(agentId)}/overview", body = body), uploadClient)
     }

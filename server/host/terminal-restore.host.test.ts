@@ -235,7 +235,7 @@ it("tells workers a restart stopped or that crashed from those someone closed, b
   end("t7", "killed", { signal: 1 }); end("t8", "exited", { exit_code: 1 }); end("t9", "exited", { exit_code: 0 });
   end("t5", "stopped_by_restart"); end("t6", "stopped_by_restart");
   const questions = [["decide", "端口放开吗？"], ["decide", "出英文名？"]], done = ["done", "选域名"];
-  expect(await rows()).toEqual([...questions, ["stopped", "restart", "换图", [at("t5"), at("t6")], true], ["stopped", "crash", "自己崩掉的", [at("t8")], true], done]);
+  expect(await rows()).toEqual([...questions, ["stopped", "restart", "换图", [at("t5"), at("t6")], [at("t5"), at("t6")]], ["stopped", "crash", "自己崩掉的", [at("t8")], [at("t8")]], done]);
   await running.close();
   const again = await start(core), result = (await again.actOnOverview!(at("t1"), { action: "resume", gone: [at("t5"), at("t6")] }))!;
   expect(result).not.toHaveProperty("failed");
@@ -262,6 +262,32 @@ it("opens a stopped worker's conversation on the model it was on, not the one it
   const runs = core.calls.filter(([method]) => method === "terminal.run").map(([, params]) => params as { argv: string[]; labels: Record<string, string> });
   expect(runs.map(({ argv }) => argv.slice(6, -2))).toEqual([["--model", "claude-opus-5-6", "--effort", "high"], ["--model", "claude-fable-5-2", "--effort", "medium"]]);
   expect(runs[0]!.labels, "what was picked for the old terminal is in how the new one is started").not.toHaveProperty("herdr.model");
+});
+
+it("opens a conversation once though the computer and the phone ask at the same time, and types nothing into a coordinator's empty shell", async () => {
+  const { core, running, end } = await withWorkers();
+  end("t5", "stopped_by_restart"); end("t6", "stopped_by_restart");
+  Object.assign(core.find({ terminal: "wsl/t1" }), { status: null });
+  core.event("status", "wsl/t1", { status: null });
+  await vi.advanceTimersByTimeAsync(10);
+  const before = typed(core).length, ask = () => running.actOnOverview!(at("t1"), { action: "resume", gone: [at("t5"), at("t6")] });
+  const [first, second] = await Promise.all([ask(), ask()]);
+  expect(core.calls.filter(([method]) => method === "terminal.run")).toHaveLength(2);
+  expect([first!.untold, second!.untold, first!.failed, second!.failed]).toEqual([true, undefined, undefined, undefined]);
+  expect(typed(core)).toHaveLength(before);
+});
+
+it("puts what a stopped worker had started under it, and leaves alone what an open one did", async () => {
+  const { core, running, end } = await withWorkers();
+  Object.assign(core.find({ terminal: "wsl/t6" }), { parent: "wsl/t5", labels: { "herdr.space": "s", "herdr.title": "自己开的" } });
+  Object.assign(core.find({ terminal: "wsl/t8" }), { parent: "wsl/t7" });
+  core.event("labels", "wsl/t6", { record: core.find({ terminal: "wsl/t6" }) }); core.event("labels", "wsl/t8", { record: core.find({ terminal: "wsl/t8" }) });
+  end("t5", "stopped_by_restart"); end("t6", "stopped_by_restart"); end("t8", "exited", { exit_code: 1 });
+  const stopped = (await running.readOverview!(at("t1")))!.rows.filter(({ state }) => state === "stopped");
+  expect(stopped.map(({ name, gone, helpers }) => [name, gone, helpers])).toEqual([["换图", [at("t5"), at("t6")], 1]]);
+  await running.actOnOverview!(at("t1"), { action: "resume", gone: stopped[0]!.resumable! });
+  const [main, own] = core.terminals.filter(({ address }) => address.startsWith("wsl/n"));
+  expect([main!.labels!["herdr.lead"], own!.labels!["herdr.lead"]]).toEqual(["wsl/t1", main!.address]);
 });
 
 it("does not open a conversation that is open elsewhere, nor one it has no record of, and says so", async () => {
@@ -302,6 +328,7 @@ it("goes by what the app sent for a question, keeps what was looked at, and read
   await vi.advanceTimersByTimeAsync(1_000);
   expect([await refused, (await overview())!.rows[0]!.name]).toEqual(["refused", "出英文名？"]);
   expect((await overview())!.rows.at(-1)).toMatchObject({ name: "选域名", at: "2026-12-26", fresh: true });
-  expect((await running.actOnOverview!(at("t1"), { action: "seen" }))!.overview.rows.at(-1)).not.toHaveProperty("fresh");
+  expect((await running.actOnOverview!(at("t1"), { action: "seen", keys: ["done:unheard of"] }))!.overview.rows.at(-1), "it came after the person looked").toHaveProperty("fresh");
+  expect((await running.actOnOverview!(at("t1"), { action: "seen", keys: [(await overview())!.rows.at(-1)!.key] }))!.overview.rows.at(-1)).not.toHaveProperty("fresh");
   expect(await running.readArchivedOverview!(at("t1"))).toEqual({ rows: [{ key: "archived:0", name: "老早的事", state: "done", at: "2026-12-20", topic: "官网" }], decisions: [] });
 });

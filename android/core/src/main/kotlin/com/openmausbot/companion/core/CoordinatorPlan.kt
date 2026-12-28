@@ -16,8 +16,6 @@ enum class OverviewState {
     @SerialName("install") INSTALL,
     @SerialName("unclear") UNCLEAR,
     @SerialName("queued") QUEUED,
-    @SerialName("answered") ANSWERED,
-    @SerialName("before") BEFORE,
     @SerialName("done") DONE,
     @SerialName("other") OTHER,
 }
@@ -50,7 +48,7 @@ data class OverviewRow(
     val helpers: Int = 0,
     val progress: String? = null,
     val gone: List<String> = emptyList(),
-    val resumable: Boolean = false,
+    val resumable: List<String> = emptyList(),
     val at: String? = null,
     val fresh: Boolean = false,
 )

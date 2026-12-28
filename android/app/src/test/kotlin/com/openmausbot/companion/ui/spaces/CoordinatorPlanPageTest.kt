@@ -286,7 +286,7 @@ class CoordinatorPlanPageTest {
 
     /** 10 questions, 42 things a restart stopped and 44 done, 5 of them today. */
     private val crowd = List(10) { row("list:问题 ${it + 1}：选哪一种？", "问题 ${it + 1}：选哪一种？", "decide", ""","asks":true${if (it > 7) ""","later":true""" else ""},"options":["甲","乙"]""") } +
-        List(42) { row("lost:w$it", "停了的事 ${it + 1}", "stopped", ""","trouble":"restart","gone":["w$it"],"resumable":true,"topic":"大事 ${it % 6 + 1}"""") } +
+        List(42) { row("lost:w$it", "停了的事 ${it + 1}", "stopped", ""","trouble":"restart","gone":["w$it"],"resumable":["w$it"],"topic":"大事 ${it % 6 + 1}"""") } +
         listOf(row("worker:herdr:wsl:t2", "手机页", "doing", ""","worker":"herdr:wsl:t2","progress":"正在写页面。""""), row("list:发布说明", "发布说明", "install"), row("list:清理", "清理", "queued")) +
         List(44) { row("list:做完的事 ${it + 1}", "做完的事 ${it + 1}", "done", ""","topic":"大事 ${it % 6 + 1}"${if (it < 5) ""","at":"2026-12-27","fresh":true""" else ""","at":"2026-12-${10 + it % 9}""""}""") }
 
@@ -299,7 +299,7 @@ class CoordinatorPlanPageTest {
 
         open("已完成 44")
         waitForText("5 件没看过")
-        compose.waitUntil(5_000) { """overview {"action":"seen"}""" in posted }
+        compose.waitUntil(5_000) { """overview {"action":"seen","keys":[${(1..5).joinToString(",") { "\"list:做完的事 $it\"" }}]}""" in posted }
         compose.onNodeWithText("按日期").performClick()
         waitForText("2026-12-18")
         shoot("coordinator-done-$theme")
@@ -402,6 +402,18 @@ class CoordinatorPlanPageTest {
     }
 
     @Test
+    fun whatWasPutAwayCanBeReachedWithNothingElseOpen() {
+        overview = """{"goal":"","rows":[],"decisions":[],"archived":12,"putAway":"2026-12-27T08:10:00.000Z"}"""
+        open()
+        waitForText("任务")
+        compose.onNodeWithText("任务").performClick()
+        waitForText("放回")
+        open("已完成 0")
+        open("更早收走的 12 条")
+        waitForText("十月的老事")
+    }
+
+    @Test
     fun eachGroupSaysWhatStandsInItsWayAndNeverAProgramsOwnWord() {
         agents = listOf(lead, agent("t2", "手机页", "working", extra = ""","parent":"herdr:wsl:t0","statusMessage":"compacting"""")) + agents.drop(2)
         overview = overview(
@@ -411,14 +423,13 @@ class CoordinatorPlanPageTest {
                 row("worker:herdr:wsl:t2", "手机上回答问题", "doing", ""","worker":"herdr:wsl:t2","progress":"正在写页面。""""),
                 row("worker:herdr:wsl:t3", "收消息", "review", ""","worker":"herdr:wsl:t3","helpers":2,"progress":"做完了。""""),
                 row("list:看不懂的", "看不懂的", "unclear", ""","note":"写了一半""""),
-                row("list:还要不要旧数据？", "还要不要旧数据？", "answered", ""","asks":true,"note":"你上面说过一句","options":["先不动","删掉"]"""),
-                row("list:写发布说明", "写发布说明", "before"),
+                row("list:写发布说明", "写发布说明", "queued"),
             ),
             written,
         )
         open(at = Destination.CoordinatorPlan("herdr:wsl:t0"))
         waitForText("等你定 1")
-        for (text in listOf("评审", "工人在等你处理", "停了 1", "搬镜像", "AI 出错退出了 · 没有记下对话，恢复不了", "正在写页面。", "等总协调者看 1", "状态不明 1", "已回话，待确认 1", "排队，派新活之前记的 1", "正在做是实时的；其余由总协调者记，上次更新")) {
+        for (text in listOf("评审", "工人在等你处理", "停了 1", "搬镜像", "AI 出错退出了 · 没有记下对话，恢复不了", "正在写页面。", "等总协调者看 1", "状态不明 1", "排队 1", "正在做是实时的；其余由总协调者记，上次更新")) {
             compose.onAllNodesWithText(text, substring = true).onFirst().assertIsDisplayed()
         }
         for (text in listOf("compacting", "要不要删旧数据？", "做完了。")) compose.onNodeWithText(text, substring = true).assertDoesNotExist()

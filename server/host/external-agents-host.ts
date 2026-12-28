@@ -172,7 +172,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     const agent = herdr.getAgent(id);
     if (agent) emit({ type: "external_agent.updated", agent: withAdoptionAndSeen(agent), at: new Date().toISOString() });
   } });
-  const desk = createCoordinatorDesk({ dataDir, herdr, conversationOf: restore.conversationOf, runsOn: lostRunsOn, moveList: workspace.moveCoordinatorList });
+  const desk = createCoordinatorDesk({ dataDir, herdr, conversationOf: restore.conversationOf, runsOn: lostRunsOn, moveList: workspace.moveCoordinatorList, tell: (id, text) => deliver(id, { text }) });
   const listeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
   const seenTurns = new Map<string, number>();
   const previouslyWorkingIds = new Set<string>();
@@ -616,14 +616,13 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     const at = coordinatorAt(id);
     if (!at) return null;
     const { coordinator, space, place } = at;
-    const [terminals, list, detail] = await Promise.all([
+    const [terminals, list] = await Promise.all([
       Promise.all(herdr.getAgents().filter((each) => each.id !== id).map((each) => enrichHerdrSummary(each))),
       place ? workspace.readCoordinatorList(place).catch(() => "unread" as const) : null,
-      readOwnDetail(id, true),
     ]);
     const read = list === "unread" ? undefined : list ?? undefined, putAway = desk.putAway(space, read?.writtenAt);
     return {
-      ...coordinatorOverview({ coordinator, terminals, list: read, steps: detail?.steps ?? [], ...desk.facts(space, read) }),
+      ...coordinatorOverview({ coordinator, terminals, list: read, ...desk.facts(coordinator, read) }),
       ...(read?.archived ? { archived: read.archived } : {}), ...(putAway ? { putAway } : {}), ...(list === "unread" ? { unread: true as const } : {}),
     };
   };
@@ -635,13 +634,14 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return at && archivedOverview(at.place ? await workspace.readCoordinatorArchive(at.place) : "");
   };
 
-  const actOnOverview = async (id: string, request: OverviewAction): Promise<OverviewActionResult | null> => {
+  /** One after another: the computer and the phone may ask for the same at once. */
+  const actOnOverview = (id: string, request: OverviewAction): Promise<OverviewActionResult | null> => inOrder(`overview:${id}`, async () => {
     const before = await readOverview(id), at = coordinatorAt(id);
     if (!before || !at) return null;
     if (before.unread) throw conflict("现在读不到总协调者记的任务，稍后再试。");
     const done = await desk.act(at.coordinator, request, before);
     return { ...done, overview: (await readOverview(id)) ?? before };
-  };
+  });
 
   const readImage = async (id: string, ref: string, subagentId?: string) => {
     const agent = (await readOwnDetail(id, true))?.agent;
@@ -755,7 +755,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const send = async (id: string, { about, ...req }: ExternalAgentSendRequest): Promise<ExternalAgentSendResult> => {
     const at = about && coordinatorAt(id);
     if (!at) return deliver(id, req);
-    const takeBack = desk.noteSent(at.space, about, req.text);
+    const takeBack = desk.noteSent(at.space, about);
     try {
       const result = await deliver(id, req);
       if (!result.ok) takeBack();

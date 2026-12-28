@@ -13,7 +13,7 @@ import { foldCoordinatorDoing, useCoordinatorFolds } from "@/lib/coordinator-fol
 import { compactSidebarRowTitle } from "@/lib/external-agents-store";
 import { intlLocale, t } from "@/lib/i18n";
 import { api } from "@/state/api";
-import { doneKey, plainSaid, type ArchivedOverview, type CoordinatorOverview, type OverviewAction, type OverviewActionResult, type OverviewRow, type OverviewState, type OverviewTopic, type OverviewTrouble } from "../../../shared/coordinator-overview";
+import { plainSaid, type ArchivedOverview, type CoordinatorOverview, type OverviewAction, type OverviewActionResult, type OverviewRow, type OverviewState, type OverviewTopic, type OverviewTrouble } from "../../../shared/coordinator-overview";
 import type { ExternalAgentRecord, FormerCoordinator } from "../../../shared/external-agents";
 
 /** A row of the server's with what the person is writing to it, or a question they were answering that is no longer asked. */
@@ -51,8 +51,6 @@ function stateWord(state: OverviewState): string {
   if (state === "install") return t("externalAgents.coordinator.state.install");
   if (state === "queued") return t("externalAgents.coordinator.state.queued");
   if (state === "unclear") return t("externalAgents.coordinator.state.unclear");
-  if (state === "answered") return t("externalAgents.coordinator.state.answered");
-  if (state === "before") return t("externalAgents.coordinator.state.before");
   return state === "done" ? t("externalAgents.coordinator.done") : t("externalAgents.coordinator.others");
 }
 
@@ -71,8 +69,8 @@ function StateIcon({ row, working }: { row: OverviewRow; working: boolean }) {
   if (row.state === "install") return <CircleDot size={14} className="text-ink-secondary" aria-hidden="true" />;
   if (row.state === "doing") return working ? <StatusMark mark="working" size={14} label="" /> : <CircleDashed {...quiet} />;
   if (row.state === "review") return <CircleDashed {...quiet} />;
-  if (row.state === "queued" || row.state === "before") return <Circle {...quiet} />;
-  if (row.state === "unclear" || row.state === "answered") return <CircleHelp {...quiet} />;
+  if (row.state === "queued") return <Circle {...quiet} />;
+  if (row.state === "unclear") return <CircleHelp {...quiet} />;
   return row.state === "done" ? <Check size={14} className="text-success" aria-hidden="true" /> : <Terminal {...quiet} />;
 }
 
@@ -85,7 +83,7 @@ const SMALL_BUTTON = "ui-button ui-button-sm shrink-0 touch:min-h-11!";
 type Opened = { kind: "question"; key: string } | { kind: "said"; key: string } | { kind: "topic"; name: string } | { kind: "stopped"; trouble: OverviewTrouble } | { kind: "state"; state: OverviewState } | { kind: "decisions" } | { kind: "formers" } | { kind: "leftover" };
 const idOf = (opened: Opened): string => Object.values(opened).join(":");
 
-interface Actions {
+interface Asked {
   space: string;
   /** Stands for a worker nobody named, with its terminal's title. */
   spaceName: string;
@@ -97,6 +95,8 @@ interface Actions {
   /** Says something to the coordinator as the person; false when it did not go. */
   onSay: (text: string, about?: { leftover: true }) => Promise<boolean>;
 }
+/** `stopped` outlives the row it is used from, which is gone once that is done. */
+type Actions = Asked & { stopped: ReturnType<typeof useStopped> };
 
 const workerOf = (row: OverviewRow, agents: readonly ExternalAgentRecord[]) => agents.find(({ id }) => id === row.worker);
 const nameOf = (row: OverviewRow, { agents, spaceName }: Actions) => { const worker = workerOf(row, agents); return row.name || (worker ? compactSidebarRowTitle(worker, spaceName) : ""); };
@@ -109,7 +109,7 @@ const WorkerMarks = ({ worker }: { worker: ExternalAgentRecord }) => (
 );
 
 /** Resuming, putting away and handing out again, with what came of the last of them. */
-function useStopped({ onAct, onSay }: Actions) {
+function useStopped({ onAct, onSay }: Pick<Asked, "onAct" | "onSay">) {
   const [busy, setBusy] = useState(false), [failure, setFailure] = useState<string>();
   const run = async (act: () => Promise<string | undefined>) => {
     setBusy(true);
@@ -128,14 +128,15 @@ function useStopped({ onAct, onSay }: Actions) {
 }
 
 const goneOf = (rows: readonly OverviewRow[]) => rows.flatMap(({ gone = [] }) => gone);
+const resumableOf = (rows: readonly OverviewRow[]) => rows.flatMap(({ resumable = [] }) => resumable);
 
 /** What can be done next about things that stopped for one reason. */
-function StoppedButtons({ rows, actions, stopped, onLook }: { rows: readonly OverviewRow[]; actions: Actions; stopped: ReturnType<typeof useStopped>; onLook?: () => void }) {
-  const { busy, act, say } = stopped, resumable = rows.filter((row) => row.resumable), worker = rows.length === 1 ? workerOf(rows[0]!, actions.agents) : undefined;
+function StoppedButtons({ rows, actions, onLook }: { rows: readonly OverviewRow[]; actions: Actions; onLook?: () => void }) {
+  const { busy, act, say } = actions.stopped, resumable = rows.filter((row) => row.resumable), worker = rows.length === 1 ? workerOf(rows[0]!, actions.agents) : undefined;
   const lost = rows.filter((row) => !row.resumable && !row.worker), gone = goneOf(rows);
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-      {resumable.length > 0 && <button type="button" disabled={busy} title={t("externalAgents.coordinator.resume.hint")} onClick={() => void act({ action: "resume", gone: goneOf(resumable) })} className={SMALL_BUTTON}>
+      {resumable.length > 0 && <button type="button" disabled={busy} title={t("externalAgents.coordinator.resume.hint")} onClick={() => void act({ action: "resume", gone: resumableOf(resumable) })} className={SMALL_BUTTON}>
         {busy ? t("externalAgents.coordinator.working") : rows.length > 1 ? t("externalAgents.coordinator.resume.all", { count: resumable.length }) : t("externalAgents.coordinator.resume")}
       </button>}
       {resumable.length === 0 && lost.length > 0 && <button type="button" disabled={busy} onClick={() => void say(t("externalAgents.coordinator.handOut.message", { names: namesOf(lost) }))} className={SMALL_BUTTON}>{t("externalAgents.coordinator.handOut")}</button>}
@@ -148,8 +149,8 @@ function StoppedButtons({ rows, actions, stopped, onLook }: { rows: readonly Ove
 
 /** Things that stopped for one reason, said once, with what can be done about them. */
 function StoppedCard({ trouble, rows, actions, onLook, open }: { trouble: OverviewTrouble; rows: readonly OverviewRow[]; actions: Actions; onLook: () => void; open: boolean }) {
-  const stopped = useStopped(actions), only = rows.length === 1 ? rows[0] : undefined, worker = only && workerOf(only, actions.agents);
-  const recorded = rows.filter(({ resumable }) => resumable).length, isGone = goneOf(rows).length > 0;
+  const only = rows.length === 1 ? rows[0] : undefined, worker = only && workerOf(only, actions.agents);
+  const gone = goneOf(rows).length, unrecorded = gone - resumableOf(rows).length;
   return (
     <li data-stopped={trouble} data-opener={`stopped:${trouble}`} className={cn("rounded-xl bg-ink/[0.03] px-2.5 py-2", open && "ring-1 ring-inset ring-ink/[0.14]")}>
       <div className="flex items-start gap-2">
@@ -158,20 +159,19 @@ function StoppedCard({ trouble, rows, actions, onLook, open }: { trouble: Overvi
           {only && <p dir="auto" className="truncate font-medium" title={nameOf(only, actions)}>{nameOf(only, actions)}</p>}
           <p className={cn(only && "text-[12px] leading-4 text-ink-secondary")}>
             {only ? troubleWord(trouble) : t("externalAgents.coordinator.trouble.many", { count: rows.length, reason: troubleWord(trouble) })}
-            {isGone && <>{" · "}{recorded === rows.length ? t("externalAgents.coordinator.talks.all") : recorded === 0 ? t("externalAgents.coordinator.talks.none") : t("externalAgents.coordinator.talks.some", { count: rows.length - recorded })}</>}
+            {gone > 0 && <>{" · "}{unrecorded === 0 ? t("externalAgents.coordinator.talks.all") : unrecorded === gone ? t("externalAgents.coordinator.talks.none") : t("externalAgents.coordinator.talks.some", { count: unrecorded })}</>}
           </p>
           {worker?.statusMessage && trouble === "error" && <p dir="auto" className="line-clamp-2 break-words text-[12px] leading-4 text-ink-tertiary">{worker.statusMessage}</p>}
         </div>
       </div>
-      <StoppedButtons rows={rows} actions={actions} stopped={stopped} {...(only ? {} : { onLook })} />
-      {stopped.failure && <AskError>{stopped.failure}</AskError>}
+      <StoppedButtons rows={rows} actions={actions} {...(only ? {} : { onLook })} />
     </li>
   );
 }
 
 /** One thing in the opened part: its name, what is said of it, and what is written below it once asked for. */
 function DetailRow({ row, actions, day, said }: { row: OverviewRow; actions: Actions; day?: boolean; /** Why it stopped stands over it already. */ said?: boolean }) {
-  const [more, setMore] = useState(false), moreId = useId(), stopped = useStopped(actions);
+  const [more, setMore] = useState(false), moreId = useId(), { stopped } = actions;
   const worker = workerOf(row, actions.agents), name = nameOf(row, actions);
   const words = [!said && row.trouble && troubleWord(row.trouble), row.helpers && t("externalAgents.coordinator.worker.helpers", { count: row.helpers }), row.note ?? row.progress].filter(Boolean).join(" · ");
   const hidden = [row.details, ...(row.options ?? []).map((option) => `- ${option}`), worker?.said && plainSaid(worker.said)].filter(Boolean).join("\n");
@@ -194,7 +194,7 @@ function DetailRow({ row, actions, day, said }: { row: OverviewRow; actions: Act
       <div className={cn("flex", row.gone ? "items-center" : "items-start")}>
         {worker ? <button type="button" title={t("externalAgents.coordinator.openTerminal", { name })} onClick={() => actions.onOpen(worker)} className={cn(layout, PRESSABLE)}>{body}</button> : <div className={layout}>{body}</div>}
         {row.gone && <>
-          {row.resumable ? <button type="button" disabled={stopped.busy} onClick={() => void stopped.act({ action: "resume", gone: row.gone! })} className={QUIET_BUTTON}>{t("externalAgents.coordinator.resume")}</button>
+          {row.resumable ? <button type="button" disabled={stopped.busy} onClick={() => void stopped.act({ action: "resume", gone: row.resumable! })} className={QUIET_BUTTON}>{t("externalAgents.coordinator.resume")}</button>
             : <button type="button" disabled={stopped.busy} title={t("externalAgents.coordinator.handOut")} onClick={() => void stopped.say(t("externalAgents.coordinator.handOut.message", { names: name }))} className={QUIET_BUTTON}>{t("externalAgents.coordinator.handOut.short")}</button>}
           <button type="button" disabled={stopped.busy} aria-label={`${t("externalAgents.coordinator.putAway")}: ${name}`} title={t("externalAgents.coordinator.putAway")} onClick={() => void stopped.act({ action: "putAway", gone: row.gone! })} className="ui-icon-button ui-button-ghost size-7! touch:size-11!"><X size={14} aria-hidden="true" /></button>
         </>}
@@ -205,7 +205,6 @@ function DetailRow({ row, actions, day, said }: { row: OverviewRow; actions: Act
           </button>
         )}
       </div>
-      {stopped.failure && <div className="pb-1 ps-[30px]"><AskError>{stopped.failure}</AskError></div>}
       {more && <p id={moreId} dir="auto" className="whitespace-pre-line break-words pb-2 pe-2 ps-[30px] text-[13px] leading-[18px] text-ink-secondary">{hidden}</p>}
     </li>
   );
@@ -240,9 +239,9 @@ const Decisions = ({ decisions }: { decisions: readonly string[] }) => (
 /** What is done: what the person has not looked at yet, then the rest by what it is part of or by day, then what the coordinator has moved out of its list. */
 function Done({ rows, archived, lead, actions }: { rows: readonly OverviewRow[]; archived: number; lead: string; actions: Actions }) {
   const [by, setBy] = useState<"topic" | "day">("topic"), [old, setOld] = useState<ArchivedOverview | "failed">();
-  const fresh = useRef(new Set(rows.filter((row) => row.fresh).map(doneKey))).current, { onAct } = actions;
-  useEffect(() => { if (fresh.size) void onAct({ action: "seen" }).catch(() => { /* still told of next time */ }); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, for what was there when it was opened
-  const isFresh = (row: OverviewRow) => fresh.has(doneKey(row)), looked = rows.filter((row) => !isFresh(row));
+  const fresh = useRef(new Set(rows.filter((row) => row.fresh).map(({ key }) => key))).current, { onAct } = actions;
+  useEffect(() => { if (fresh.size) void onAct({ action: "seen", keys: [...fresh] }).catch(() => { /* still told of next time */ }); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, for what was there when it was opened
+  const isFresh = (row: OverviewRow) => fresh.has(row.key), looked = rows.filter((row) => !isFresh(row));
   const parted = (list: readonly OverviewRow[]) => by === "topic" ? <Parted rows={list} actions={actions} day {...byTopic} />
     : <Parted rows={list.toSorted((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))} actions={actions} {...byDay} />;
   const look = () => { api<ArchivedOverview>(`/api/external-agents/${encodeURIComponent(lead)}/overview?archived=1`).then(setOld, () => setOld("failed")); };
@@ -283,14 +282,14 @@ function Question({ row, actions, onReply }: { row: PageRow; actions: Actions; o
 const FEW = 6;
 const FIRST_CONTROL = "[data-ask-choice]:not(:disabled), textarea:not(:disabled), button:not(:disabled)";
 
-export function Overview({ overview, rows, formers, lead, within = false, className, ...actions }: {
+export function Overview({ overview, rows, formers, lead, within = false, className, ...asked }: {
   overview: CoordinatorOverview; rows: readonly PageRow[]; formers: readonly FormerCoordinator[]; lead: string; /** What is opened takes the list's place: there is no room beside it. */ within?: boolean; className?: string;
-} & Actions) {
-  const { space, agents, onOpen, onReply } = actions;
+} & Asked) {
+  const { space, agents, onOpen, onReply } = asked;
   const { doingFolded } = useCoordinatorFolds(space);
   const [opened, setOpened] = useState<Opened | null>(null);
   const root = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null), doingId = useId(), detailId = useId();
-  const main = useStopped(actions);
+  const main = useStopped(asked), actions: Actions = { ...asked, stopped: main };
   const of = (state: OverviewState) => rows.filter((row) => row.state === state);
   const decide = of("decide"), questions = decide.filter(({ asks }) => asks), stopped = of("stopped"), doing = of("doing"), done = of("done");
   const { topics, leftover, decisions, archived = 0 } = overview;
@@ -365,7 +364,7 @@ export function Overview({ overview, rows, formers, lead, within = false, classN
   );
 
   /** A group in one line: its name, how many, and a word of what is in it. */
-  const line = (next: Opened, label: string, count: number, hint?: ReactNode) => count > 0 && (
+  const line = (next: Opened, label: string, count: number, hint?: ReactNode, isThere = count > 0) => isThere && (
     <button key={idOf(next)} type="button" {...opens(next)} className={cn(LINE, isOpen(next))}>
       <span className="shrink-0 text-ink-secondary">{label} <span className="tabular-nums">{count}</span></span>
       <span dir="auto" className="min-w-0 flex-1 truncate text-[12px] text-ink-tertiary">{hint}</span>
@@ -388,8 +387,26 @@ export function Overview({ overview, rows, formers, lead, within = false, classN
     </div>
   );
 
+  const detail = ((): { title: string; content: ReactNode } | null => {
+    if (!shown) return null;
+    if (shown.kind === "question") return { title: `${stateWord("decide")} ${at + 1}/${questions.length}`, content: <Question key={questions[at]!.name} row={questions[at]!} actions={actions} onReply={(text) => reply(questions[at]!, text)} /> };
+    if (shown.kind === "said") {
+      const row = rows.find(({ key }) => key === shown.key), worker = row && workerOf(row, agents);
+      return row && worker?.said ? { title: t("externalAgents.coordinator.said"), content: <div className="px-1.5"><p dir="auto" className="break-words text-[15px] font-semibold leading-[22px] text-ink">{nameOf(row, actions)}</p><p data-worker-said="" dir="auto" className="mt-1 whitespace-pre-line break-words text-[13px] leading-[18px] text-ink">{plainSaid(worker.said)}</p></div> } : null;
+    }
+    if (shown.kind === "topic") return { title: topicWord(shown.name), content: <Parted rows={rows.filter((row) => (row.topic ?? "") === shown.name && (shown.name || row.state === "doing" || row.state === "stopped" || (row.state === "decide" && !row.asks)))} actions={actions} {...byState} /> };
+    if (shown.kind === "stopped") return { title: `${troubleWord(shown.trouble)} ${stopped.filter(({ trouble }) => trouble === shown.trouble).length}`, content: <Parted said rows={stopped.filter(({ trouble }) => trouble === shown.trouble)} actions={actions} {...byTopic} /> };
+    if (shown.kind === "decisions") return { title: `${t("externalAgents.coordinator.decisions")} ${decisions.length}`, content: <Decisions decisions={decisions.toReversed()} /> };
+    if (shown.kind === "formers") return { title: t("externalAgents.handover.formers"), content: <FormerCoordinators formers={formers} /> };
+    if (shown.kind === "leftover") return leftover ? { title: t("externalAgents.coordinator.leftover", { count: undone.length }), content: <>{leftButtons}<div className="mt-2"><Parted rows={leftover.rows} actions={actions} {...byState} /></div>{leftover.decisions.length > 0 && <Section title={t("externalAgents.coordinator.decisions")}><Decisions decisions={leftover.decisions} /></Section>}</> } : null;
+    const group = of(shown.state);
+    if (!group.length && !(shown.state === "done" && archived > 0)) return null;
+    return { title: `${stateWord(shown.state)} ${group.length}`, content: shown.state === "done" ? <Done key={lead} rows={group} archived={archived} lead={lead} actions={actions} /> : <Parted rows={group} actions={actions} {...byTopic} /> };
+  })();
+  const isEmpty = shown !== null && detail === null;
+  useEffect(() => { if (isEmpty) setOpened(null); }, [isEmpty]);
   const list = (
-    <div hidden={within && shown !== null} className="flex flex-col px-3 py-2">
+    <div hidden={within && detail !== null} className="flex flex-col px-3 py-2">
       {overview.goal && <h2 dir="auto" title={overview.goal} className="mb-1.5 line-clamp-2 break-words px-2.5 text-[15px] font-semibold leading-5 text-ink">{overview.goal}</h2>}
       {leftover && (
         <section data-leftover="" className="mb-2 rounded-xl bg-ink/[0.03] px-2.5 py-2">
@@ -434,8 +451,8 @@ export function Overview({ overview, rows, formers, lead, within = false, classN
           </ul>
         </section>
       )}
-      {(["review", "install", "unclear", "queued", "answered", "before"] as const).map(stateLine)}
-      {line({ kind: "state", state: "done" }, stateWord("done"), done.length, fresh > 0 && <span className="font-medium text-success">{t("externalAgents.coordinator.done.fresh", { count: fresh })}</span>)}
+      {(["review", "install", "unclear", "queued"] as const).map(stateLine)}
+      {line({ kind: "state", state: "done" }, stateWord("done"), done.length, fresh > 0 && <span className="font-medium text-success">{t("externalAgents.coordinator.done.fresh", { count: fresh })}</span>, done.length + archived > 0)}
       {line({ kind: "decisions" }, t("externalAgents.coordinator.decisions"), decisions.length, decisions.at(-1))}
       {stateLine("other")}
       {line({ kind: "formers" }, t("externalAgents.handover.formers"), formers.length)}
@@ -451,22 +468,6 @@ export function Overview({ overview, rows, formers, lead, within = false, classN
     </div>
   );
 
-  const detail = ((): { title: string; content: ReactNode } | null => {
-    if (!shown) return null;
-    if (shown.kind === "question") return { title: `${stateWord("decide")} ${at + 1}/${questions.length}`, content: <Question key={questions[at]!.name} row={questions[at]!} actions={actions} onReply={(text) => reply(questions[at]!, text)} /> };
-    if (shown.kind === "said") {
-      const row = rows.find(({ key }) => key === shown.key), worker = row && workerOf(row, agents);
-      return row && worker?.said ? { title: t("externalAgents.coordinator.said"), content: <div className="px-1.5"><p dir="auto" className="break-words text-[15px] font-semibold leading-[22px] text-ink">{nameOf(row, actions)}</p><p data-worker-said="" dir="auto" className="mt-1 whitespace-pre-line break-words text-[13px] leading-[18px] text-ink">{plainSaid(worker.said)}</p></div> } : null;
-    }
-    if (shown.kind === "topic") return { title: topicWord(shown.name), content: <Parted rows={rows.filter((row) => (row.topic ?? "") === shown.name && (shown.name || row.state === "doing" || row.state === "stopped" || (row.state === "decide" && !row.asks)))} actions={actions} {...byState} /> };
-    if (shown.kind === "stopped") return { title: `${troubleWord(shown.trouble)} ${stopped.filter(({ trouble }) => trouble === shown.trouble).length}`, content: <Parted said rows={stopped.filter(({ trouble }) => trouble === shown.trouble)} actions={actions} {...byTopic} /> };
-    if (shown.kind === "decisions") return { title: `${t("externalAgents.coordinator.decisions")} ${decisions.length}`, content: <Decisions decisions={decisions.toReversed()} /> };
-    if (shown.kind === "formers") return { title: t("externalAgents.handover.formers"), content: <FormerCoordinators formers={formers} /> };
-    if (shown.kind === "leftover") return leftover ? { title: t("externalAgents.coordinator.leftover", { count: undone.length }), content: <>{leftButtons}<div className="mt-2"><Parted rows={leftover.rows} actions={actions} {...byState} /></div>{leftover.decisions.length > 0 && <Section title={t("externalAgents.coordinator.decisions")}><Decisions decisions={leftover.decisions} /></Section>}</> } : null;
-    const group = of(shown.state);
-    if (!group.length) return null;
-    return { title: `${stateWord(shown.state)} ${group.length}`, content: shown.state === "done" ? <Done key={lead} rows={group} archived={archived} lead={lead} actions={actions} /> : <Parted rows={group} actions={actions} {...byTopic} /> };
-  })();
   const step = (by: 1 | -1) => { const next = questions[at + by]; if (next) setOpened({ kind: "question", key: next.key }); };
   const icon = "ui-icon-button ui-button-ghost size-7! touch:size-11!";
 
@@ -485,7 +486,7 @@ export function Overview({ overview, rows, formers, lead, within = false, classN
             </>}
             {!within && <button type="button" aria-label={t("common.close")} title={t("common.close")} onClick={close} className={icon}><X size={16} aria-hidden="true" /></button>}
           </div>
-          <div ref={body} tabIndex={-1} className="min-h-0 overflow-y-auto px-1.5 pb-3 outline-none!">{detail.content}</div>
+          <div ref={body} tabIndex={-1} className="min-h-0 overflow-y-auto px-1.5 pb-3 outline-none!">{within && main.failure && <AskError>{main.failure}</AskError>}{detail.content}</div>
         </div>
       )}
     </div>

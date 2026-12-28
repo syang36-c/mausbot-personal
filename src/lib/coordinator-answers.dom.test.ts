@@ -22,8 +22,6 @@ it("remembers what was answered through a restart, until the question is no long
   expect(after.read()).toMatchObject({ "Which?": { sent: "A" }, "Name?": { draft: "Atl" } });
   after.act(() => after.settleCoordinatorAnswers("wsl/a", { rows: [which], writtenAt: "03:14" }, "t1"));
   expect(Object.keys(after.read()), "a question that is gone keeps the words being written to it").toEqual(["Which?", "Name?"]);
-  after.act(() => after.settleCoordinatorAnswers("wsl/a", { rows: [{ ...which, state: "answered" }, name], writtenAt: "03:14" }, "t1"));
-  expect(Object.keys(after.read())).toEqual(["Which?", "Name?"]);
   after.act(() => after.settleCoordinatorAnswers("wsl/a", { rows: [which, name], writtenAt: "03:22" }, "t1"));
   expect(Object.keys(after.read()), "the list was written again with the question still on it").toEqual(["Name?"]);
   after.act(() => { after.updateCoordinatorAnswer("wsl/a", which, { sent: "B", to: "t1", listAt: "03:22" }); after.settleCoordinatorAnswers("wsl/a", { rows: [name], writtenAt: "03:22" }, "t1"); });

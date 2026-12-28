@@ -13001,8 +13001,6 @@
   "externalAgents.coordinator.count.doing": "{count} 项在做",
   "externalAgents.coordinator.count.unclear": "{count} 项状态不明",
   "externalAgents.coordinator.worker.waiting": "工人在等你处理",
-  "externalAgents.coordinator.state.answered": "已回话，待确认",
-  "externalAgents.coordinator.state.before": "排队，派新活之前记的",
   "externalAgents.coordinator.state.stopped": "停了",
   "externalAgents.coordinator.state.review": "等总协调者看",
   "externalAgents.coordinator.count.stopped": "{count} 项停了",

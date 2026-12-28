@@ -129,8 +129,8 @@ class CoordinatorDesk(
     }
 
     /** Does something about what stopped or was left; returns why it did not all go through. */
-    suspend fun act(agent: ExternalAgent, action: String, gone: List<String>? = null, lang: UiLanguage): String? =
-        session.withExternalAgents { actOnOverview(agent.id, action, gone) }.fold(
+    suspend fun act(agent: ExternalAgent, action: String, gone: List<String>? = null, keys: List<String>? = null, lang: UiLanguage): String? =
+        session.withExternalAgents { actOnOverview(agent.id, action, gone, keys) }.fold(
             onSuccess = { result ->
                 _overviews.update { it + (agent.id to result.overview) }
                 listOfNotNull(

@@ -14080,8 +14080,6 @@
   "externalAgents.coordinator.count.doing": "{count} in progress",
   "externalAgents.coordinator.count.unclear": "{count} unclear",
   "externalAgents.coordinator.worker.waiting": "A worker is waiting for you",
-  "externalAgents.coordinator.state.answered": "Answered, to be confirmed",
-  "externalAgents.coordinator.state.before": "Queued, noted before the last handout",
   "externalAgents.coordinator.state.stopped": "Stopped",
   "externalAgents.coordinator.state.review": "Waiting for the coordinator to look",
   "externalAgents.coordinator.count.stopped": "{count} stopped",

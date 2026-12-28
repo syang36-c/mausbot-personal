@@ -186,7 +186,7 @@ const overviewActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("resume"), gone: goneSchema }).strict(),
   z.object({ action: z.literal("putAway"), gone: goneSchema.optional() }).strict(),
   z.object({ action: z.literal("putBack") }).strict(),
-  z.object({ action: z.literal("seen") }).strict(),
+  z.object({ action: z.literal("seen"), keys: z.array(z.string().max(2_000)).max(2_000) }).strict(),
 ]);
 
 const keysSchema = z.object({

@@ -1,10 +1,9 @@
-import { isAiProgram, PASTE_WRAPPER, stepSpeaker, type ExternalAgentRecord, type ExternalAgentStep } from "./external-agents.ts";
+import { isAiProgram, type ExternalAgentRecord } from "./external-agents.ts";
 
 /** Where a row stands, in the order rows come. `stopped`: nobody is on it, `trouble` says why; `review`: its worker's turn is
- * over; `answered`: a question the person has spoken after; `before`: queued in a list written before a worker it does not name
- * was started; `other`: a terminal of the coordinator's that is no task. */
-export type OverviewState = "decide" | "stopped" | "doing" | "review" | "install" | "unclear" | "queued" | "answered" | "before" | "done" | "other";
-const ORDER: OverviewState[] = ["decide", "stopped", "doing", "review", "install", "unclear", "queued", "answered", "before", "done", "other"];
+ * over; `other`: a terminal of the coordinator's that is no task. */
+export type OverviewState = "decide" | "stopped" | "doing" | "review" | "install" | "unclear" | "queued" | "done" | "other";
+const ORDER: OverviewState[] = ["decide", "stopped", "doing", "review", "install", "unclear", "queued", "done", "other"];
 
 /** Why nobody is on a row. `error`: its worker failed; `restart`: the computer or herdr restarted; `crash`: its program ended with
  * an error; `ended`: its terminal ended and herdr says no more; `shell`: no AI runs in its terminal; `nobody`: the list says it
@@ -33,10 +32,10 @@ export interface OverviewRow {
   helpers?: number;
   /** The first sentence of what the worker last said. */
   progress?: string;
-  /** The ended terminals that were on it, for `resume` and `putAway`. */
+  /** The ended terminals that were on it, for `putAway`. */
   gone?: string[];
-  /** Their conversations are on record and can be taken up again. */
-  resumable?: true;
+  /** Those of `gone` whose conversations are on record, for `resume`. */
+  resumable?: string[];
   /** The day it was done, `YYYY-MM-DD`, where the list says. */
   at?: string;
   /** Done in the last days, and the person has not looked at what is done since. */
@@ -77,8 +76,8 @@ export interface ArchivedOverview { rows: OverviewRow[]; decisions: string[] }
 
 /** `POST /api/external-agents/:id/overview`. `resume` opens the conversations of these ended terminals again and tells the
  * coordinator; `putAway` takes them, or without `gone` all of `leftover`, out of sight; `putBack` undoes the last of that; `seen`
- * says the person has looked at what is done. */
-export type OverviewAction = { action: "resume"; gone: string[] } | { action: "putAway"; gone?: string[] } | { action: "putBack" } | { action: "seen" };
+ * says the person has looked at the `done` rows with these `keys`. */
+export type OverviewAction = { action: "resume"; gone: string[] } | { action: "putAway"; gone?: string[] } | { action: "putBack" } | { action: "seen"; keys: string[] };
 export interface OverviewActionResult {
   overview: CoordinatorOverview;
   /** Those that could not be opened again, by terminal `id`. */
@@ -194,6 +193,8 @@ export interface EndedWorker {
   at: number;
   /** Which conversation it was in is on record. */
   resumable: boolean;
+  /** Neither this coordinator nor a worker of its own started it. */
+  former?: true;
 }
 
 export interface OverviewFacts {
@@ -202,19 +203,20 @@ export interface OverviewFacts {
   terminals: readonly ExternalAgentRecord[];
   /** The coordinator's list and when it was written, in ms; absent when it has none. */
   list?: { text: string; writtenAt: number } | undefined;
-  /** The coordinator's conversation, or the end of it. */
-  steps: readonly ExternalAgentStep[];
   lost: readonly EndedWorker[];
-  /** The answers the person gave on the questions' own rows, as they were sent, and when, in ms. */
-  answers?: readonly { question: string; text: string; at: number }[];
+  /** The answers the person gave on the questions' own rows, and when, in ms. */
+  answers?: readonly { question: string; at: number }[];
   /** When this coordinator was told to go on with what an earlier one left, in ms. */
   carriedOn?: number | undefined;
-  /** What is done that the person has looked at, by `doneKey`. */
+  /** The keys of the `done` rows the person has looked at. */
   seen?: ReadonlySet<string>;
   now?: number;
 }
 
-export const doneKey = ({ name, at }: Pick<OverviewRow, "name" | "at">): string => `${name}|${at ?? ""}`;
+type Thing = Pick<OverviewRow, "name" | "topic">;
+/** A thing is told by its name; two of one name that are part of different big things are two things. */
+export const isSameThing = (a: Thing, b: Thing): boolean => a.name === b.name && (!a.topic || !b.topic || a.topic === b.topic);
+const doneKey = ({ name, topic = "", at = "" }: Pick<OverviewRow, "name" | "topic" | "at">): string => `done:${JSON.stringify([name, topic, at])}`;
 /** Up to this many things being done are read one by one. */
 const ONE_BY_ONE = 6;
 const FRESH_DAYS = 3;
@@ -233,15 +235,17 @@ function groupBy<K, T>(all: readonly T[], of: (each: T) => K): Map<K, T[]> {
   return groups;
 }
 
-/** What is done, one row a name, which is what tells one thing from another: what earlier rounds of it said stays in its details.
+/** What is done, one row a thing: what earlier rounds of it said stays in its details.
  * Those of one big thing stand together, the one done last first. */
 function doneRows(tasks: readonly ListTask[]): ListTask[] {
   const newest = (a: ListTask, b: ListTask) => (b.at ?? "").localeCompare(a.at ?? "");
-  const byName = groupBy(tasks, ({ name }) => name);
-  const once = [...byName.values()].map((rounds): ListTask => {
+  const things = [...groupBy(tasks, ({ name }) => name).values()].flatMap((rounds) => (
+    new Set(rounds.flatMap(({ topic }) => topic ?? [])).size > 1 ? [...groupBy(rounds, ({ topic }) => topic).values()] : [rounds]));
+  const once = things.map((rounds): ListTask => {
     const [last, ...before] = [...rounds].sort(newest) as [ListTask, ...ListTask[]];
     const details = [last.details, ...before.map(({ at, note, details: more }) => [[at?.slice(5), note].filter(Boolean).join(" "), more].filter(Boolean).join("\n"))].filter(Boolean).join("\n");
-    return { ...last, ...(details ? { details } : {}) };
+    const topic = last.topic ?? before.find((each) => each.topic)?.topic;
+    return { ...last, ...(topic ? { topic } : {}), ...(details ? { details } : {}) };
   }).sort(newest);
   return [...groupBy(once.filter(({ topic }) => topic), ({ topic }) => topic).values(), once.filter(({ topic }) => !topic)].flat();
 }
@@ -261,7 +265,7 @@ function topicsOf(rows: readonly OverviewRow[]): OverviewTopic[] | undefined {
     .sort((a, b) => Number(!a.name) - Number(!b.name) || Number(b.stuck > 0) - Number(a.stuck > 0) || b.doing - a.doing);
 }
 
-export function coordinatorOverview({ coordinator, terminals, list, steps, lost, answers = [], carriedOn, seen = new Set(), now = Date.now() }: OverviewFacts): CoordinatorOverview {
+export function coordinatorOverview({ coordinator, terminals, list, lost, answers = [], carriedOn, seen = new Set(), now = Date.now() }: OverviewFacts): CoordinatorOverview {
   const { goal, tasks, decisions } = parseCoordinatorList(list?.text ?? "", now);
   const since = list?.writtenAt ?? 0;
   const leadsSince = coordinator.tookOver ? 0 : Date.parse(coordinator.leadsSince ?? coordinator.startedAt ?? "") || 0;
@@ -269,19 +273,14 @@ export function coordinatorOverview({ coordinator, terminals, list, steps, lost,
   const isLeft = since < leadsSince;
   const workers = coordinatorWorkers(coordinator, terminals);
   const things = workers.filter(({ task }) => task);
-  const named = (name: string) => things.filter(({ worker }) => worker.named && worker.title.trim() === name);
-  const isListed = (name: string) => tasks.some((task) => task.state !== "decide" && task.name === name);
-  const missed = [...underWhatTheyHelp(lost.filter(({ at, name }) => named(name).length === 0 && (at > since || !isListed(name)) && (isLeft || at > since || at >= leadsSince)))];
-  const topicOf = (name: string, own?: string) => { const topic = own ?? tasks.find((task) => task.name === name && task.topic)?.topic; return topic ? { topic } : {}; };
+  const named = (thing: Thing) => things.filter(({ worker }) => worker.named && isSameThing({ name: worker.title.trim(), ...(worker.topic ? { topic: worker.topic } : {}) }, thing));
+  const isListed = (thing: Thing) => tasks.some((task) => task.state !== "decide" && isSameThing(task, thing));
+  const missed = [...underWhatTheyHelp(lost.filter((each) => named(each).length === 0 && (each.at > since || !isListed(each)) && (isLeft || each.at > since || each.at >= leadsSince)))];
+  const topicOf = (name: string, own?: string) => { const [topic, other] = own ? [own] : [...new Set(tasks.flatMap((task) => (task.name === name && task.topic) || []))]; return topic && !other ? { topic } : {}; };
   const isBusy = ({ attention }: ExternalAgentRecord) => attention === "working" || attention === "blocked" || attention === "error";
   const hasStopped = ({ attention, turn = 0 }: ExternalAgentRecord) => attention === "done" || (attention === "idle" && turn > 0);
 
-  // A worker started since the list was written that it does not name may be on anything the list still queues.
-  const queued = things.some(({ worker }) => Date.parse(worker.startedAt ?? "") > since && !(worker.named && isListed(worker.title.trim()))) ? "before" : "queued";
-
   const answered = answers.filter(({ at }) => at > since);
-  const spoken = steps.some((step) => step.role === "user" && Date.parse(step.timestamp ?? "") > since && stepSpeaker(step).by === "person"
-    && !answered.some(({ text }) => text === (step.content || step.summary).replace(PASTE_WRAPPER, "").trim()));
   const freshFrom = isoDay(new Date(now - FRESH_DAYS * 86_400_000));
 
   const own: OverviewRow[] = [], left: OverviewRow[] = [], shown = new Set<string>(), keys = new Map<string, number>();
@@ -289,26 +288,27 @@ export function coordinatorOverview({ coordinator, terminals, list, steps, lost,
   const keyOf = (name: string) => { const nth = keys.get(name) ?? 0; keys.set(name, nth + 1); return nth ? `list:${name}:${nth}` : `list:${name}`; };
   const on = ({ worker, helpers }: (typeof workers)[number]) => ({ worker: worker.id, ...(helpers.length ? { helpers: helpers.length } : {}), ...(worker.said ? { progress: firstSentence(worker.said) } : {}) });
 
-  for (const [{ id, name, topic, cause, at, resumable }, helpers] of missed) {
-    if (tasks.some((task) => (task.state === "install" || task.state === "done") && task.name === name)) continue;
-    (isLeft && at < leadsSince ? left : own).push({
-      key: `lost:${id}`, name, state: "stopped", trouble: cause, ...topicOf(name, topic), gone: [id, ...helpers.map((each) => each.id)],
-      ...(resumable ? { resumable } : {}), ...(helpers.length ? { helpers: helpers.length } : {}),
+  for (const [gone, helpers] of missed) {
+    const { id, name, topic, cause, at, former } = gone, all = [gone, ...helpers], resumable = all.flatMap((each) => (each.resumable ? [each.id] : []));
+    if (tasks.some((task) => (task.state === "install" || task.state === "done") && isSameThing(task, gone))) continue;
+    (isLeft && (former || at < leadsSince) ? left : own).push({
+      key: `lost:${id}`, name, state: "stopped", trouble: cause, ...topicOf(name, topic), gone: all.map((each) => each.id),
+      ...(resumable.length ? { resumable } : {}), ...(helpers.length ? { helpers: helpers.length } : {}),
     });
   }
   for (const { name, state, topic, later, at, note, details, options } of [...tasks.filter((task) => task.state !== "done"), ...doneRows(tasks.filter((task) => task.state === "done"))]) {
     const words = { ...(note ? { note } : {}), ...(details ? { details } : {}) }, part = topicOf(name, topic);
     if (state === "decide") {
-      if (!answered.some(({ question }) => question === name)) fromList.push({ key: keyOf(name), name, state: spoken && !isLeft ? "answered" : "decide", asks: true, ...part, ...(later ? { later } : {}), ...words, ...(options ? { options } : {}) });
+      if (!answered.some(({ question }) => question === name)) fromList.push({ key: keyOf(name), name, state: "decide", asks: true, ...part, ...(later ? { later } : {}), ...words, ...(options ? { options } : {}) });
     } else if (state === "install" || state === "done") {
-      const same = named(name);
+      const same = named({ name, ...part });
       if (same.some(({ worker, helpers }) => isBusy(worker) || helpers.some(({ attention }) => attention === "blocked"))) continue;
       const kept = same.find(({ worker }) => !shown.has(worker.id));
       if (kept) shown.add(kept.worker.id);
-      const fresh = at !== undefined && at >= freshFrom && !seen.has(doneKey({ name, at }));
-      fromList.push({ key: keyOf(name), name, state, ...part, ...words, ...(at ? { at } : {}), ...(fresh ? { fresh } : {}), ...(kept ? on(kept) : {}) });
-    } else if (named(name).length === 0 && !missed.some(([gone]) => gone.name === name)) {
-      fromList.push({ key: keyOf(name), name, ...part, ...(state === "queued" ? { state: isLeft ? "queued" : queued } : state === "doing" ? { state: "stopped", trouble: "nobody" } : { state, ...words }) });
+      const key = state === "done" ? doneKey({ name, ...part, ...(at ? { at } : {}) }) : keyOf(name), fresh = at !== undefined && at >= freshFrom && !seen.has(key);
+      fromList.push({ key, name, state, ...part, ...words, ...(at ? { at } : {}), ...(fresh ? { fresh } : {}), ...(kept ? on(kept) : {}) });
+    } else if (named({ name, ...part }).length === 0 && !missed.some(([gone]) => isSameThing(gone, { name, ...part }))) {
+      fromList.push({ key: keyOf(name), name, ...part, ...(state === "queued" ? { state } : state === "doing" ? { state: "stopped", trouble: "nobody" } : { state, ...words }) });
     }
   }
   for (const each of workers) {
