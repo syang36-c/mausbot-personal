@@ -438,6 +438,7 @@ describe("ACP turns (fake CLI)", () => {
       "content.delta",
       "item.completed",
       "item.started",
+      "item.updated", // ended without saying what it read
       "item.completed",
       "thread.token-usage.updated",
       "turn.completed",
@@ -445,6 +446,7 @@ describe("ACP turns (fake CLI)", () => {
     expect(recorder.events.every((e) => e.turnId === turnId && e.provider === "acmeAgent")).toBe(true);
     expect(recorder.events.filter((event) => event.itemId === "tc-1")).toMatchObject([
       { type: "item.started", input: expect.stringContaining("/fixture/readme.md") },
+      { type: "item.updated", input: expect.stringContaining("/fixture/readme.md"), reads: "outside" },
       { type: "item.completed", output: expect.stringContaining("fixture file content") },
     ]);
     expect(JSON.stringify(recorder.events)).not.toContain("acp-input-secret");
