@@ -163,8 +163,11 @@ describe("ACP retry preparation retains its logical turn", () => {
     expect(f.instance.adapter.hasSession("stale")).toBe(false);
   });
 
-  it("never starts again, here or on a backup, once the engine acted before it refused the model", async () => {
-    const f = await staleModel({ startupRecovery: true, env: { FAKE_ACP_WRITE_ON_MODEL: "written.txt" } });
+  it.each(["no", "Invalid value for 'tools': maximum number of items is 128."])("never starts again, here or on a backup, once the engine acted before it refused the model: %s", async (message) => {
+    const folder = mkdtempSync(join(tmpdir(), "acp-acted-")); folders.push(folder);
+    const failureFile = join(folder, "failure.json"); writeFileSync(failureFile, JSON.stringify({ code: -32602, message }));
+    const f = await staleModel({ startupRecovery: true, env: { FAKE_ACP_WRITE_ON_MODEL: "written.txt",
+      FAKE_ACP_RPC_FAILURE_FILE: failureFile, FAKE_ACP_RPC_FAILURE_METHOD: "session/set_config_option" } });
     expect(await f.record.until((event) => event.type === "turn.completed")).toMatchObject({ ok: false, turnId: f.answer.turnId });
     expect(f.sets()).toHaveLength(1);
   });

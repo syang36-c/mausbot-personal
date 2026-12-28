@@ -1210,8 +1210,8 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                 cancelPrompt();
                 if (!await endBackground(threadId, session, true)) return settle(threadId, session, false, "stop_failed");
               }
-              const untouched = retryOf === undefined && !state.producedItem && !state.text && !current.runningTools.size && !asks.size && !state.stopped && !session.closing;
-              if (untouched && standIn && state.choosingModel && !state.startupActivity) { // the saved list was stale: read it, then once more
+              const untouched = retryOf === undefined && !state.startupActivity && !state.producedItem && !state.text && !current.runningTools.size && !asks.size && !state.stopped && !session.closing;
+              if (untouched && standIn && state.choosingModel) { // the saved list was stale: read it, then once more
                 return void retryTurn(turn, startup.done(), "stale-models");
               }
               if (untouched && retryUnderToolLimit(e, { key: toolLimitKey, model: resolvedModel, engine: DRIVER_KIND,
@@ -1224,7 +1224,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
               const needsAuth = code === "invalid_credentials" || code === "inactive_subscription"
                 || code === "insufficient_funds" || message === support.loginNote;
               const accountError = isAccountError(code);
-              const transientBackoff = state.promptSent && untouched && !state.startupActivity && !current.steering?.steered && !needsAuth && !accountError ? transientEntityNotFoundBackoff(e, message) : null;
+              const transientBackoff = state.promptSent && untouched && !current.steering?.steered && !needsAuth && !accountError ? transientEntityNotFoundBackoff(e, message) : null;
               if (transientBackoff) return void retryTurn({ ...turn, startupRecovery: undefined, sessionReset: undefined, resumeCursor: turn.sessionReset ? undefined : turn.resumeCursor }, transientBackoff.promise.then(() => undefined), "rpc-failure", transientBackoff.cancel);
               if (turn.startupRecovery && (state.choosingModel || startupFailureRecoverable(e, message, code, { approvalUnconfirmed, promptSent: state.promptSent, promptUnreachedModel: support.promptUnreachedModel?.(e) === true }))
                   && !needsAuth && !accountError && !state.startupActivity && !state.producedItem && !state.text
