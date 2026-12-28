@@ -105,6 +105,8 @@ export interface FlowItem {
   /** `decided`: what the worker settled for the person without asking, at most three, and only of interface work. */
   report?: { summary: string; checks: string[]; decided: string[]; at: number } | undefined;
   reviews: { verdict: "pass" | "fail"; findings: string; round: number; engine: "claude" | "agy"; sameEngine?: boolean | undefined; at: number }[];
+  /** What its writer and reviewers came upon that is no part of it. */
+  outside?: string[] | undefined;
   installNote?: string | undefined;
   history: { at: number; state: string; note?: string | undefined }[];
   createdAt: number;

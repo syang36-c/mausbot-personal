@@ -865,7 +865,7 @@ describe("a coordinator's list", () => {
       asked: { answers: [{ question: "哪个颜色？", answer: "蓝色" }] }, approved: "就照第二张图", textOnly: false, skills: ["impeccable"], docs: ["DESIGN.md"],
       writer: "claude", reviewer: "claude", sameEngine: true, round: 1, cap: 2, branch: "flow/w1", worktree: "/repo/.worktrees/w1", commit: "abc",
       runs: [{ n: 1, role: "write", engine: "claude", terminal: "t1", state: "reported", at: 1, endedAt: 2 }], report: { summary: "换好了", checks: ["看了 → 是新的"], decided: ["用了圆角"], at: 2 },
-      reviews: [{ verdict: "fail", findings: "太小", round: 0, engine: "claude", sameEngine: true, at: 3 }], history: [{ at: 1, state: "writing" }], createdAt: 1, updatedAt: 3,
+      reviews: [{ verdict: "fail", findings: "太小", round: 0, engine: "claude", sameEngine: true, at: 3 }], outside: ["登录页的图标也旧了"], history: [{ at: 1, state: "writing" }], createdAt: 1, updatedAt: 3,
     };
     writeFileSync(join(folder, "sp1.items.json"), JSON.stringify({ repo: "/repo", base: "main", items: [{ ...item, cause: "cap", out: [], runs: [{ ...item.runs[0], sent: true, name: "w1-write-1" }] }] }));
     expect(await host.readFlowItems(at)).toEqual([item]);
