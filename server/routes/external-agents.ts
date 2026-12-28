@@ -81,6 +81,8 @@ export interface ExternalAgentsRouteHost {
   readArchivedOverview?(id: string): Promise<ArchivedOverview | null>;
   actOnOverview?(id: string, request: OverviewAction): Promise<OverviewActionResult | null>;
   readImage?(id: string, ref: string, subagentId?: string): Promise<{ bytes: Buffer; mimeType: string } | undefined>;
+  /** A picture that a job of the space `id` coordinates names, at `path` on its machine. */
+  readShot?(id: string, path: string): Promise<{ bytes: Buffer; mimeType: string } | undefined>;
   readSwarm?(id: string): Promise<AgySwarmSnapshot | null>;
   /** What the program in a terminal takes from its command list; null when `id` is no terminal that takes keys. */
   /** `now`: what is known already, with `asking` while there may be more. */
@@ -645,7 +647,8 @@ export function createExternalAgentsRoutes(
           return result ? json(res, 200, result) : json(res, 404, { error: "This terminal is not a coordinator." });
         }
         if (action === "image" && method === "GET") {
-          const image = await host.readImage?.(agentId, url.searchParams.get("ref") ?? "", url.searchParams.get("subagent") ?? undefined);
+          const shot = url.searchParams.get("shot");
+          const image = shot !== null ? await host.readShot?.(agentId, shot) : await host.readImage?.(agentId, url.searchParams.get("ref") ?? "", url.searchParams.get("subagent") ?? undefined);
           if (!image) return json(res, 404, { error: "Image not found." });
           res.writeHead(200, {
             "content-type": image.mimeType, "content-length": String(image.bytes.length),

@@ -1,8 +1,5 @@
 package com.openmausbot.companion.core
 
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -29,6 +26,17 @@ enum class OverviewTrouble {
     @SerialName("ended") ENDED,
     @SerialName("shell") SHELL,
     @SerialName("nobody") NOBODY,
+    @SerialName("held") HELD,
+}
+
+/** `OverviewStep` of `shared/coordinator-overview.ts`, in order. */
+@Serializable
+enum class OverviewStep {
+    @SerialName("ask") ASK,
+    @SerialName("do") DO,
+    @SerialName("review") REVIEW,
+    @SerialName("install") INSTALL,
+    @SerialName("done") DONE,
 }
 
 /** `OverviewRow` of `shared/coordinator-overview.ts`. [name] is empty for a worker nobody named; [worker] is an [ExternalAgent.id]. */
@@ -38,6 +46,8 @@ data class OverviewRow(
     val name: String = "",
     val state: OverviewState = OverviewState.UNCLEAR,
     val trouble: OverviewTrouble? = null,
+    val step: OverviewStep? = null,
+    val item: String? = null,
     val topic: String? = null,
     val asks: Boolean = false,
     val undelivered: Boolean = false,
@@ -54,9 +64,56 @@ data class OverviewRow(
     val fresh: Boolean = false,
 )
 
-/** `OverviewTopic` of `shared/coordinator-overview.ts`. [name] is empty for what is part of none. */
 @Serializable
-data class OverviewTopic(val name: String, val doing: Int = 0, val stuck: Int = 0, val done: Int = 0)
+data class FlowRun(val role: String = "", val engine: String = "")
+
+@Serializable
+data class FlowReview(val verdict: String = "")
+
+/** [shots] are paths on the coordinator's machine, for [CompanionClient.externalShot]. */
+@Serializable
+data class FlowReport(val summary: String = "", val decided: List<String> = emptyList(), val shots: List<String> = emptyList())
+
+@Serializable
+data class FlowAnswer(val question: String = "", val answer: String = "")
+
+@Serializable
+data class FlowAsked(val answers: List<FlowAnswer> = emptyList())
+
+/** What a [FlowEvent] tells. A word a newer computer adds reads as none, and its event is not drawn. */
+@Serializable
+enum class FlowWhat {
+    @SerialName("handed") HANDED,
+    @SerialName("fixed") FIXED,
+    @SerialName("found") FOUND,
+    @SerialName("back") BACK,
+    @SerialName("passed") PASSED,
+    @SerialName("installed") INSTALLED,
+    @SerialName("stopped") STOPPED,
+    @SerialName("resumed") RESUMED,
+    @SerialName("reviewing") REVIEWING,
+    @SerialName("reviewingAgain") REVIEWING_AGAIN,
+    @SerialName("installing") INSTALLING,
+}
+
+/** `FlowEvent` of `shared/coordinator-overview.ts`; [at] in ms. */
+@Serializable
+data class FlowEvent(val at: Long = 0, val what: FlowWhat? = null, val engine: String? = null, val note: String? = null, val sameEngine: Boolean = false)
+
+/** What the phone draws of `OverviewItem` of `shared/coordinator-overview.ts`: a job, the steps it goes through and what happened to it. */
+@Serializable
+data class OverviewItem(
+    val id: String,
+    val steps: List<OverviewStep> = emptyList(),
+    val log: List<FlowEvent> = emptyList(),
+    val runs: List<FlowRun> = emptyList(),
+    val reviews: List<FlowReview> = emptyList(),
+    val report: FlowReport? = null,
+    val asked: FlowAsked? = null,
+) {
+    /** How often a review sent it back. */
+    val timesBack: Int get() = reviews.count { it.verdict == "fail" }
+}
 
 /** `OverviewAnswer` of `shared/coordinator-overview.ts`: an answer that counts for a question. [text] is the message it went as; [read] once the coordinator has taken it in. */
 @Serializable
@@ -91,14 +148,18 @@ data class CoordinatorOverview(
     val goal: String = "",
     val rows: List<OverviewRow> = emptyList(),
     val answered: List<OverviewAnswer> = emptyList(),
-    val topics: List<OverviewTopic> = emptyList(),
     val decisions: List<String> = emptyList(),
     val writtenAt: String? = null,
     val unread: Boolean = false,
     val leftover: OverviewLeftover? = null,
     val archived: Int = 0,
     val putAway: String? = null,
-)
+    val items: List<OverviewItem> = emptyList(),
+    val itemsUnread: Boolean = false,
+) {
+    /** Nothing was ever handed out. */
+    val isBare: Boolean get() = rows.isEmpty() && answered.isEmpty() && leftover == null
+}
 
 /** A question as the coordinator asked it; [options] are its choices. */
 @Serializable
@@ -160,17 +221,12 @@ fun troubleWord(trouble: OverviewTrouble, lang: UiLanguage): String = when (trou
     OverviewTrouble.ENDED -> lang.pick(en = "Ended, and nobody recorded why", zh = "停了，没有记录原因")
     OverviewTrouble.SHELL -> lang.pick(en = "Nobody is on it: no AI is running in its terminal", zh = "没人在做：终端里没有 AI 在跑")
     OverviewTrouble.NOBODY -> lang.pick(en = "Nobody is on it yet", zh = "还没有人在做")
+    OverviewTrouble.HELD -> lang.pick(en = "Stopped; the coordinator is dealing with it", zh = "停下来了，总协调者在处理")
 }
 
-/** The one line under a row's name. It never carries a program's own status word. */
-fun coordinatorLine(row: OverviewRow, lang: UiLanguage): String? = when {
-    row.state == OverviewState.DECIDE && !row.asks -> lang.pick(en = "Its worker is waiting for you", zh = "工人在等你处理")
-    else -> listOfNotNull(
-        row.trouble?.let { troubleWord(it, lang) },
-        row.helpers.takeIf { it > 0 }?.let { lang.pick(en = if (it == 1) "1 more terminal" else "$it more terminals", zh = "另开了 $it 个终端") },
-        row.note ?: row.progress,
-    ).joinToString(" · ").ifEmpty { null }
-}
+/** Why nobody is on [row]: over what its job stopped, or else [troubleWord]. */
+fun whyStopped(row: OverviewRow, lang: UiLanguage): String =
+    row.note?.takeIf { row.trouble == OverviewTrouble.HELD } ?: troubleWord(row.trouble ?: OverviewTrouble.ENDED, lang)
 
 /** What is in hand in one line, such as "2 项等你定 · 1 项在做"; empty when nothing of it is worth a count. */
 fun coordinatorCounts(rows: List<CoordinatorRow>, overview: CoordinatorOverview, lang: UiLanguage): String {
@@ -188,10 +244,32 @@ fun coordinatorCounts(rows: List<CoordinatorRow>, overview: CoordinatorOverview,
 fun leftoverWord(leftover: OverviewLeftover, lang: UiLanguage): String =
     lang.pick(en = "${leftover.undone.size} left from last time", zh = "上次留下 ${leftover.undone.size} 件没做完")
 
-/** The quiet line under the groups: how fresh the rows are, in the phone's own time. */
-fun coordinatorFootnote(overview: CoordinatorOverview, lang: UiLanguage, zone: ZoneId = ZoneId.systemDefault()): String? {
-    if (overview.unread) return lang.pick(en = "The coordinator's notes could not be read; only what is in progress is shown", zh = "读不到总协调者记的任务，这里只有正在做的")
-    val at = overview.writtenAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
-    val time = DateTimeFormatter.ofPattern("HH:mm").withZone(zone).format(at)
-    return lang.pick(en = "In progress is live; the rest is what the coordinator noted, last at $time", zh = "正在做是实时的；其余由总协调者记，上次更新 $time")
+/** Whether the person is needed, in the sentence over the page. */
+fun coordinatorVerdict(rows: List<CoordinatorRow>, overview: CoordinatorOverview, lang: UiLanguage): String {
+    val waiting = rows.count { it.task.state == OverviewState.DECIDE }
+    val stopped = rows.count { it.task.state == OverviewState.STOPPED }
+    return when {
+        waiting > 0 && stopped > 0 -> lang.pick(en = "$waiting need you, $stopped stuck", zh = "$waiting 件要你定，$stopped 件卡住了")
+        waiting > 0 -> lang.pick(en = if (waiting == 1) "1 needs you" else "$waiting need you", zh = "$waiting 件要你定")
+        stopped > 0 -> lang.pick(en = "Nothing to answer, $stopped stuck", zh = "没有要你答的，$stopped 件卡住了")
+        overview.isBare -> lang.pick(en = "No tasks yet", zh = "还没有任务")
+        else -> lang.pick(en = "Nothing needs you", zh = "现在没有要你管的")
+    }
+}
+
+/** What of the overview could not be read just now. */
+fun coordinatorUnread(overview: CoordinatorOverview, lang: UiLanguage): List<String> = listOfNotNull(
+    lang.pick(en = "The coordinator's notes could not be read; only what is in progress is shown", zh = "读不到总协调者记的任务，这里只有正在做的").takeIf { overview.unread },
+    lang.pick(en = "The record of the jobs could not be read; only the notes and the terminals are shown", zh = "读不到活的记录，这里只有清单和终端").takeIf { overview.itemsUnread },
+)
+
+/** A choice as it is shown. What is sent is the choice as written. */
+data class CoordinatorChoice(val written: String, val label: String, val recommended: Boolean)
+
+private val RECOMMENDED = Regex("""^(.*\S)\s*[（(](?:推荐|recommended)[)）]\s*$""", RegexOption.IGNORE_CASE)
+
+/** `choiceOf` of `shared/coordinator-overview.ts`. */
+fun coordinatorChoice(written: String): CoordinatorChoice {
+    val label = RECOMMENDED.find(written)?.groupValues?.get(1)
+    return CoordinatorChoice(written, label ?: written, label != null)
 }

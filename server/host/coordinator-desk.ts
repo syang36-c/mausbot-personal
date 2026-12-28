@@ -111,9 +111,20 @@ export function createCoordinatorDesk({ dataDir, herdr, conversationOf, stepsOf,
       if (!cause || terminal.labels?.["herdr.role"]) return [];
       return [{
         id: agent.id, name: agent.title.trim(), cause, at: terminal.finished_ms ?? 0, resumable: conversationOf(agent.id) !== undefined,
-        ...(agent.topic ? { topic: agent.topic } : {}), ...(agent.helps ? { helps: agent.helps } : starter ? { helps: starter.id } : {}), ...(isFrom(parent) ? {} : { former: true as const }),
+        ...(agent.topic ? { topic: agent.topic } : {}), ...(agent.tickets ? { tickets: agent.tickets } : {}), ...(agent.helps ? { helps: agent.helps } : starter ? { helps: starter.id } : {}), ...(isFrom(parent) ? {} : { former: true as const }),
       }];
     });
+  };
+
+  /** The tickets of the flow whose last worker has ended and was put away. */
+  const ticketsAway = (space: string): Set<string> => {
+    const { settled } = deskOf(space), last = new Map<string, { id: string; at: number }>();
+    for (const { id, tickets = [], space: in_, attention } of herdr.getAgents({ includeFinished: true })) {
+      if (in_ !== space || attention !== "finished") continue;
+      const at = herdr.getTerminal(id)?.finished_ms ?? 0;
+      for (const ticket of tickets) if (at >= (last.get(ticket)?.at ?? 0)) last.set(ticket, { id, at });
+    }
+    return new Set([...last].flatMap(([ticket, { id }]) => (settled.includes(id) ? [ticket] : [])));
   };
 
   /** Opens an ended worker's conversation in a new terminal that stands in its place. */
@@ -157,7 +168,7 @@ export function createCoordinatorDesk({ dataDir, herdr, conversationOf, stepsOf,
 
   return {
     /** What a coordinator's overview is made of, besides its terminals. `list`: its list as it is now. */
-    async facts(lead: ExternalAgentRecord, list: OverviewFacts["list"]): Promise<Pick<OverviewFacts, "lost" | "answers" | "carriedOn" | "seen">> {
+    async facts(lead: ExternalAgentRecord, list: OverviewFacts["list"]): Promise<Pick<OverviewFacts, "lost" | "answers" | "carriedOn" | "seen" | "away">> {
       const { space } = lead;
       if (!space) return { lost: [] };
       const { tasks } = parseCoordinatorList(list?.text ?? "");
@@ -165,11 +176,11 @@ export function createCoordinatorDesk({ dataDir, herdr, conversationOf, stepsOf,
       const lost = ended(lead);
       if (list) {
         const isSame = sameThingIn([...tasks, ...lost]);
-        try { settle(space, lost.filter((each) => each.at <= list.writtenAt && tasks.some((task) => task.state !== "decide" && isSame(task, each))).map(({ id }) => id)); }
+        try { settle(space, lost.filter((each) => !each.tickets && each.at <= list.writtenAt && tasks.some((task) => task.state !== "decide" && isSame(task, each))).map(({ id }) => id)); }
         catch (error) { console.warn(`coordinator desk: could not save ${file}: ${String(error)}`); }
       }
       const { carriedOn, seen, settled } = deskOf(space);
-      return { lost: lost.filter(({ id }) => !settled.includes(id)), answers, carriedOn, seen: new Set(seen) };
+      return { lost: lost.filter(({ id }) => !settled.includes(id)), answers, carriedOn, seen: new Set(seen), away: ticketsAway(space) };
     },
     /** When the person last put something away, while that can be undone: a list written since stands. */
     putAway(space: string, writtenAt = 0): string | undefined {

@@ -23,6 +23,7 @@ import { createAgyModel } from "./agy-model.ts";
 import { createAgentCommands } from "./agent-commands.ts";
 import { keptArgs, RESUMABLE, type Conversation, type ResumableProgram } from "./agent-resume.ts";
 import { formatAgyConversationTitle, newestMessage, stoppedOnScreen } from "./adapters/agy-transcript.ts";
+import { imageFile, MAX_IMAGE_BYTES } from "./adapters/transcript-images.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import type { TerminalTalk } from "./machine-facts.ts";
 import { changeable, modelInUse, switchModel, type RunsOn } from "./terminal-model.ts";
@@ -632,9 +633,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     ]);
     const read = list === "unread" ? undefined : list ?? undefined, putAway = desk.putAway(space, read?.writtenAt);
     return {
-      ...coordinatorOverview({ coordinator, terminals, list: read, ...await desk.facts(coordinator, read) }),
+      ...coordinatorOverview({ coordinator, terminals, list: read, items: items === "unread" ? undefined : items, ...await desk.facts(coordinator, read) }),
       ...(read?.archived ? { archived: read.archived } : {}), ...(putAway ? { putAway } : {}), ...(list === "unread" ? { unread: true as const } : {}),
-      ...(items === "unread" ? { itemsUnread: true as const } : items ? { items } : {}),
+      ...(items === "unread" ? { itemsUnread: true as const } : {}),
     };
   };
 
@@ -659,6 +660,21 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     if (!agent?.sessionId) return undefined;
     if (agent.program === "claude" || agent.program === "codex") return sessions.readImage(agent, ref, subagentId);
     return subagentId === undefined ? agy.readImage(agent.sessionId, ref, agent.source === "agy-desktop" ? "desktop" : "wsl-cli") : undefined;
+  };
+
+  /** Security: only a picture the record of one of the space's jobs names is read, whatever `path` says. */
+  const readShot = async (id: string, path: string) => {
+    if (!enabled) return undefined;
+    await ensureStarted();
+    const place = coordinatorAt(id)?.place;
+    const items = place && await workspace.readFlowItems(place).catch(() => undefined);
+    if (!items?.some(({ report }) => report?.shots.includes(path))) return undefined;
+    try {
+      const { size, stream } = await workspace.readRawFile({ machine: place!.machine, path }), chunks: Uint8Array[] = [];
+      if (size > MAX_IMAGE_BYTES) return undefined;
+      if (size > 0) for await (const chunk of stream(0, size - 1)) chunks.push(chunk);
+      return imageFile(Buffer.concat(chunks));
+    } catch { return undefined; }
   };
 
   const readOwnDetail = async (id: string, quick = false): Promise<ExternalAgentDetail | null> => {
@@ -1049,6 +1065,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     readArchivedOverview,
     actOnOverview,
     readImage,
+    readShot,
     readSwarm,
     readCommands,
     getProviders,

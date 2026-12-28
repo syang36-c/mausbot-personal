@@ -491,13 +491,15 @@ class CompanionClient(
     suspend fun externalCommands(agentId: String): List<ExternalAgentCommand> =
         send<ExternalAgentCommands>(makeRequest("GET", "/api/external-agents/${segment(agentId)}/commands")).commands
 
-    suspend fun externalImage(agentId: String, ref: String, subagent: String? = null): DownloadedFile {
+    suspend fun externalImage(agentId: String, ref: String, subagent: String? = null): DownloadedFile =
+        externalPicture(agentId, listOfNotNull("ref" to ref, subagent?.let { "subagent" to it }))
+
+    /** A picture a worker handed in with its job; [path] as `report.shots` has it, 404 for any other. */
+    suspend fun externalShot(agentId: String, path: String): DownloadedFile = externalPicture(agentId, listOf("shot" to path))
+
+    private suspend fun externalPicture(agentId: String, query: List<Pair<String, String>>): DownloadedFile {
         val raw = performBounded(
-            makeRequest(
-                "GET",
-                "/api/external-agents/${segment(agentId)}/image",
-                listOfNotNull("ref" to ref, subagent?.let { "subagent" to it }),
-            ),
+            makeRequest("GET", "/api/external-agents/${segment(agentId)}/image", query),
             maxBytes = MAXIMUM_FILE_DOWNLOAD_BYTES,
             tooLargeMessage = "That image is larger than 25 MB.",
         )

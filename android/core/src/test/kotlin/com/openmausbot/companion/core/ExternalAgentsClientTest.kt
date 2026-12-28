@@ -102,6 +102,14 @@ class ExternalAgentsClientTest {
     }
 
     @Test
+    fun `a picture handed in with a job is asked for by its path`() = runBlocking {
+        server.enqueue(MockResponse().setHeader("Content-Type", "image/png").setBody("bytes"))
+
+        assertEquals("bytes", client.externalShot("a", "/s/1 a.png").data.decodeToString())
+        assertEquals("/s/1 a.png", server.takeRequest().requestUrl?.queryParameter("shot"))
+    }
+
+    @Test
     fun `sendToExternal omits force when false and includes it when true`() = runBlocking {
         repeat(3) { server.enqueue(MockResponse().setBody("""{"ok":true}""")) }
         client.sendToExternal("a-1", "hello", force = false)

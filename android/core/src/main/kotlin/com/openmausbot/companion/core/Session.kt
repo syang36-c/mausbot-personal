@@ -1695,6 +1695,9 @@ class Session(
             externalImage(agent.id, ref, subagent)
         }
 
+    suspend fun externalShot(agent: ExternalAgent, path: String): Result<DownloadedFile> =
+        download("external:${agent.id}", "shot", path, cacheResult = true) { externalShot(agent.id, path) }
+
     /** One file of a folder being looked at; [visit] keeps a picture only while its page is open. */
     suspend fun folderFile(visit: String, cwd: String, path: String, machine: String?): Result<DownloadedFile> =
         download("folder:$visit", cwd, path, cacheResult = true) { fsRaw(path, cwd, machine) }

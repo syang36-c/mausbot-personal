@@ -7,8 +7,12 @@ const ORDER: OverviewState[] = ["decide", "stopped", "doing", "review", "install
 
 /** Why nobody is on a row. `error`: its worker failed; `restart`: the computer or herdr restarted; `crash`: its program ended with
  * an error; `ended`: its terminal ended and herdr says no more; `shell`: no AI runs in its terminal; `nobody`: the list says it
- * is being done and no terminal is. */
-export type OverviewTrouble = "error" | "restart" | "crash" | "ended" | "shell" | "nobody";
+ * is being done and no terminal is; `held`: a job of the flow stopped, and `note` says over what. */
+export type OverviewTrouble = "error" | "restart" | "crash" | "ended" | "shell" | "nobody" | "held";
+
+/** The steps things go through, in order. `ask`: what the person is asked before it begins. */
+export const OVERVIEW_STEPS = ["ask", "do", "review", "install", "done"] as const;
+export type OverviewStep = (typeof OVERVIEW_STEPS)[number];
 
 export interface OverviewRow {
   /** No two rows of an overview have the same. */
@@ -17,6 +21,10 @@ export interface OverviewRow {
   name: string;
   state: OverviewState;
   trouble?: OverviewTrouble;
+  /** The step it is at, also while it waits there or has stopped; absent where that is not known. */
+  step?: OverviewStep;
+  /** The `id` of the job in `items` that it is. */
+  item?: string;
   /** The big thing it is part of, as the coordinator wrote it. */
   topic?: string;
   /** A question of the list's, answered on its row: the answer is sent with `about`. */
@@ -116,6 +124,21 @@ export interface FlowItem {
   updatedAt: number;
 }
 
+/** Something that happened to a job. `handed`: its writer was done with it; `fixed`: again, after it came back; `back`: a review
+ * sent it back over `note`; `found`: a look into something is over; `installed`: its installer had `note` to say; `stopped`: over `note`. `reviewing`, `reviewingAgain` and
+ * `installing` are told only of what goes on now. */
+export interface FlowEvent {
+  at: number;
+  what: "handed" | "fixed" | "found" | "back" | "passed" | "installed" | "stopped" | "resumed" | "reviewing" | "reviewingAgain" | "installing";
+  engine?: "claude" | "agy";
+  note?: string;
+  /** Reviewed by the writer's own AI, as the other's quota was used up. */
+  sameEngine?: true;
+}
+
+/** A job with what its page draws worked out: the steps it goes through, and what happened to it, oldest first. */
+export interface OverviewItem extends FlowItem { steps: OverviewStep[]; log: FlowEvent[] }
+
 /** `GET /api/external-agents/:id/overview`: what a space's coordinator has in hand. What is being done is read off the
  * terminals; the rest is the list the coordinator keeps, which anything that happened after it was written overrules. */
 export interface CoordinatorOverview {
@@ -133,7 +156,7 @@ export interface CoordinatorOverview {
   /** What an earlier coordinator left and this one has not taken up: nothing of it waits for the person. `carriedOn`: it was told to. */
   leftover?: { goal: string; rows: OverviewRow[]; decisions: string[]; writtenAt?: string; carriedOn?: true };
   /** The jobs of a space registered for them, oldest first; absent for any other. */
-  items?: FlowItem[];
+  items?: OverviewItem[];
   /** There are such jobs, but they could not be read just now. */
   itemsUnread?: true;
   /** How many old lines the coordinator has moved out of its list, read with `?archived=1`. */
@@ -266,6 +289,8 @@ export interface EndedWorker {
   resumable: boolean;
   /** Neither this coordinator nor a worker of its own started it. */
   former?: true;
+  /** `tickets` of its record. */
+  tickets?: string[];
 }
 
 /** An answer the person gave on a question's own row. */
@@ -296,6 +321,10 @@ export interface OverviewFacts {
   carriedOn?: number | undefined;
   /** The keys of the `done` rows the person has looked at. */
   seen?: ReadonlySet<string>;
+  /** The jobs of the space, where it is registered for them and they could be read. */
+  items?: readonly FlowItem[] | undefined;
+  /** The tickets whose worker ended and was put away by the person. */
+  away?: ReadonlySet<string>;
   now?: number;
 }
 
@@ -310,6 +339,7 @@ export function sameThingIn(all: readonly Thing[]): (a: Thing, b: Thing) => bool
   const topicOf = topicsIn(all);
   return (a, b) => a.name === b.name && topicOf(a) === topicOf(b);
 }
+const jobThing = ({ title, topic }: FlowItem): Thing => ({ name: title, ...(topic ? { topic } : {}) });
 const doneKey = ({ name, topic = "", at = "" }: Pick<OverviewRow, "name" | "topic" | "at">): string => `done:${JSON.stringify([name, topic, at])}`;
 /** Up to this many things being done are read one by one. */
 const ONE_BY_ONE = 6;
@@ -348,6 +378,40 @@ function doneRows(tasks: readonly ListTask[]): ListTask[] {
   return [...groupBy(once.filter(({ topic }) => topic), ({ topic }) => topic).values(), once.filter(({ topic }) => !topic)].flat();
 }
 
+/** A choice of a question without the word that marks the one its coordinator would take; the answer is the choice as it was written. */
+export function choiceOf(written: string): { label: string; recommended: boolean } {
+  const label = /^(.*\S)\s*[（(](?:推荐|recommended)[)）]\s*$/i.exec(written)?.[1];
+  return { label: label ?? written, recommended: label !== undefined };
+}
+
+const STEP_OF: Record<OverviewState, OverviewStep | undefined> = { decide: "do", stopped: "do", doing: "do", review: "review", install: "install", queued: "do", done: "done", unclear: undefined, other: undefined };
+const FLOW_STEP: Record<string, OverviewStep> = { writing: "do", to_review: "review", reviewing: "review", to_install: "install", installing: "install", done: "done" };
+const FLOW_ROW: Record<FlowItem["state"], OverviewState> = { writing: "doing", to_review: "review", reviewing: "doing", to_install: "install", installing: "doing", done: "done", stopped: "stopped", cancelled: "other" };
+/** Where a job was last at work by its history. */
+const lastAtWork = (history: FlowItem["history"]) => history.findLast(({ state }) => state !== "stopped")?.state;
+
+function stepsOf({ asked, kind, textOnly }: FlowItem): OverviewStep[] {
+  const isAsked = asked !== undefined && "answers" in asked;
+  return OVERVIEW_STEPS.filter((step) => (step === "ask" ? isAsked : step === "review" ? !textOnly && kind !== "unclear" : step !== "install" || kind !== "unclear"));
+}
+
+function logOf({ history, reviews, runs, writer, installNote }: FlowItem): FlowEvent[] {
+  const doing = (role: FlowItem["runs"][number]["role"]) => { const engine = runs.findLast((run) => run.role === role)?.engine; return engine ? { engine } : {}; };
+  let handed = 0;
+  const moves = history.flatMap(({ at, state, note }, index): FlowEvent[] => {
+    const before = lastAtWork(history.slice(0, index)), isLast = index === history.length - 1;
+    if (state === "stopped" || (state === "to_review" && note)) return [{ at, what: "stopped", ...(note ? { note } : {}) }];
+    if (history[index - 1]?.state === "stopped") return [{ at, what: "resumed" }];
+    if (state === "done" && before === "installing") return [{ at, what: "installed", ...doing("install"), ...(installNote ? { note: installNote } : {}) }];
+    if (before === "writing" && state !== "writing" && state !== "cancelled") return [{ at, what: state === "done" ? "found" : handed++ ? "fixed" : "handed", engine: writer }];
+    if (state === "reviewing" && isLast) return [{ at, what: reviews.length ? "reviewingAgain" : "reviewing", ...doing("review") }];
+    return state === "installing" && isLast ? [{ at, what: "installing", ...doing("install") }] : [];
+  });
+  const verdicts = reviews.map(({ at, verdict, findings, engine, sameEngine }): FlowEvent =>
+    ({ at, engine, ...(verdict === "pass" ? { what: "passed", ...(sameEngine ? { sameEngine } : {}) } : { what: "back", note: findings }) }));
+  return [...verdicts, ...moves].sort((a, b) => a.at - b.at);
+}
+
 /** The lines a coordinator moved out of its list. */
 export function archivedOverview(markdown: string, now = Date.now()): ArchivedOverview {
   const { tasks, decisions } = parseCoordinatorList(markdown, now);
@@ -363,14 +427,18 @@ function topicsOf(rows: readonly OverviewRow[]): OverviewTopic[] | undefined {
     .sort((a, b) => Number(!a.name) - Number(!b.name) || Number(b.stuck > 0) - Number(a.stuck > 0) || b.doing - a.doing);
 }
 
-export function coordinatorOverview({ coordinator, terminals, list, lost, answers = [], carriedOn, seen = new Set(), now = Date.now() }: OverviewFacts): CoordinatorOverview {
+export function coordinatorOverview({ coordinator, terminals, list, lost: ended, answers = [], carriedOn, seen = new Set(), items, away = new Set(), now = Date.now() }: OverviewFacts): CoordinatorOverview {
   const { goal, tasks, decisions } = parseCoordinatorList(list?.text ?? "", now);
   const since = list?.writtenAt ?? 0;
   const leadsSince = coordinator.tookOver ? 0 : Date.parse(coordinator.leadsSince ?? coordinator.startedAt ?? "") || 0;
   // A list written before this coordinator took the job is another's.
   const isLeft = since < leadsSince;
-  const workers = coordinatorWorkers(coordinator, terminals);
-  const things = workers.filter(({ task }) => task);
+  // A job is known by its number within its space only.
+  const jobsOf = ({ tickets = [], space }: Pick<ExternalAgentRecord, "tickets" | "space">) => (space === coordinator.space ? items?.filter(({ id }) => tickets.some((ticket) => ticket.split(".")[0] === id)) ?? [] : []);
+  const isOver = ({ state }: FlowItem) => state === "done" || state === "cancelled";
+  const inFlow = coordinatorWorkers(coordinator, terminals).map((each) => ({ ...each, jobs: [each.worker, ...each.helpers].flatMap(jobsOf) }));
+  const workers = inFlow.filter(({ jobs }) => !jobs.length), things = workers.filter(({ task }) => task);
+  const lost = ended.filter(({ tickets }) => !jobsOf({ tickets, space: coordinator.space }).length);
   const thingOf = ({ named: isNamed, title, topic }: ExternalAgentRecord): Thing => ({ name: isNamed ? title.trim() : "", ...(topic ? { topic } : {}) });
   const all = [...tasks, ...lost, ...things.map(({ worker }) => thingOf(worker)).filter(({ name }) => name)], isSameThing = sameThingIn(all), topicFor = topicsIn(all);
   const named = (thing: Thing) => things.filter(({ worker }) => worker.named && isSameThing(thingOf(worker), thing));
@@ -389,6 +457,8 @@ export function coordinatorOverview({ coordinator, terminals, list, lost, answer
   const answered = new Map([...lastAnswers].filter(([question, answer]) => counts(answer) && tasks.some(({ state, name }) => state === "decide" && name === question)));
   const freshFrom = isoDay(new Date(now - FRESH_DAYS * 86_400_000));
 
+  const jobs = items?.filter(({ state }) => state !== "cancelled") ?? [], isSameJob = sameThingIn([...all, ...jobs.map(jobThing)]);
+  const isInFlow = (task: ListTask) => task.state !== "decide" && jobs.some((job) => isSameJob(jobThing(job), task) && (!isOver(job) || task.state !== "queued" || job.updatedAt > since));
   const own: OverviewRow[] = [], left: OverviewRow[] = [], shown = new Set<string>(), keys = new Map<string, number>();
   const fromList = isLeft ? left : own;
   const keyOf = (name: string) => { const nth = keys.get(name) ?? 0; keys.set(name, nth + 1); return nth ? `list:${name}:${nth}` : `list:${name}`; };
@@ -402,7 +472,9 @@ export function coordinatorOverview({ coordinator, terminals, list, lost, answer
       ...(resumable.length ? { resumable } : {}), ...(helpers.length ? { helpers: helpers.length } : {}),
     });
   }
-  for (const { name, state, topic, later, at, note, details, options } of [...tasks.filter((task) => task.state !== "done"), ...doneRows(tasks.filter((task) => task.state === "done"))]) {
+  for (const task of [...tasks.filter(({ state }) => state !== "done"), ...doneRows(tasks.filter(({ state }) => state === "done"))]) {
+    if (isInFlow(task)) continue;
+    const { name, state, topic, later, at, note, details, options } = task;
     const words = { ...(note ? { note } : {}), ...(details ? { details } : {}) }, part = topicOf(name, topic);
     if (state === "decide") {
       if (!answered.has(name)) fromList.push({ key: keyOf(name), name, state: "decide", asks: true, ...(lastAnswers.get(name)?.lost ? { undelivered: true } : {}), ...part, ...(later ? { later } : {}), ...words, ...(options ? { options } : {}) });
@@ -429,12 +501,40 @@ export function coordinatorOverview({ coordinator, terminals, list, lost, answer
     else if (worker.attention !== "working" && worker.program === "shell") own.push({ ...row, state: "stopped", trouble: "shell" });
     else own.push({ ...row, state: hasStopped(worker) && !helpers.some(({ attention }) => attention === "working") ? "review" : "doing" });
   }
+  const asking = new Map<string, string>();
+  for (const { worker, helpers, jobs: on } of inFlow) {
+    if (!on.length) continue;
+    const row = { key: `worker:${worker.id}`, name: worker.named ? worker.title.trim() : "", ...(worker.topic ? { topic: worker.topic } : {}) };
+    for (const each of [worker, ...helpers].filter(({ attention }) => attention === "blocked")) {
+      const job = [...jobsOf(each), ...on].find((job) => !isOver(job));
+      if (!job) own.push({ ...row, key: `worker:${each.id}`, state: "decide", worker: each.id });
+      else if (!asking.has(job.id)) asking.set(job.id, each.id);
+    }
+    if (on.every(({ state }) => state === "cancelled") && worker.attention !== "blocked") own.push({ ...row, state: "other", worker: worker.id });
+  }
+  for (const job of jobs) {
+    const { id, title, topic, why, waiting } = job, last = job.runs.at(-1), ticket = `${id}.${last?.n}`, isOpen = !isOver(job);
+    const holds = ({ tickets, space }: Pick<ExternalAgentRecord, "tickets" | "space">) => space === coordinator.space && Boolean(tickets?.includes(ticket));
+    const holder = terminals.find(holds), asks = asking.get(id), gone = holder || last?.state !== "running" ? undefined : ended.find(({ tickets }) => tickets?.includes(ticket));
+    if (isOpen && !holder && last?.state === "running" && away.has(ticket)) continue;
+    const key = `item:${id}`, day = job.history.findLast(({ state }) => state === "done")?.at, at = job.state === "done" && day !== undefined ? isoDay(new Date(day)) : undefined;
+    const state = isOpen && asks ? "decide" : isOpen && (gone || waiting) ? "stopped" : FLOW_ROW[job.state], step = FLOW_STEP[lastAtWork(job.history) ?? ""] ?? FLOW_STEP[job.state], worker = (isOpen && asks) || holder?.id;
+    own.push({
+      key, item: id, name: title, state, ...(state === "stopped" ? { trouble: gone?.cause ?? "held" } : {}), ...(step ? { step } : {}), ...(topic ? { topic } : {}), ...(why ? { note: why } : {}), ...(worker ? { worker } : {}),
+      ...(gone ? { gone: [gone.id], ...(gone.resumable ? { resumable: [gone.id] } : {}) } : {}), ...(at ? { at } : {}), ...(at && at >= freshFrom && !seen.has(key) ? { fresh: true } : {}),
+    });
+  }
+  for (const row of [...own, ...left]) {
+    const step = row.step ?? (row.asks ? "ask" : STEP_OF[row.state]);
+    if (step) row.step = step;
+  }
   const rank = ({ state, trouble, asks, later }: OverviewRow) => ORDER.indexOf(state) * 3 + (later ? 2 : Number(state === "stopped" ? trouble !== "error" : Boolean(asks)));
   const sorted = (rows: OverviewRow[]) => rows.sort((a, b) => rank(a) - rank(b));
   const topics = topicsOf(sorted(own));
   const given = [...answered.values()].map(({ question, text, readAt }): OverviewAnswer => ({ question, text, ...(readAt !== undefined ? { read: true } : {}) }));
+  const withJobs = items && { items: items.map((job): OverviewItem => ({ ...job, steps: stepsOf(job), log: logOf(job) })) };
   const words = { goal, decisions, ...(list ? { writtenAt: new Date(since).toISOString() } : {}) };
-  if (!isLeft) return { ...words, rows: own, ...(given.length ? { answered: given } : {}), ...(topics ? { topics } : {}) };
+  if (!isLeft) return { ...words, rows: own, ...(given.length ? { answered: given } : {}), ...(topics ? { topics } : {}), ...withJobs };
   const isOpen = left.some(({ state }) => state !== "done");
-  return { goal: "", decisions: [], rows: own, ...(topics ? { topics } : {}), ...(isOpen ? { leftover: { ...words, rows: sorted(left), ...(carriedOn !== undefined && carriedOn >= leadsSince ? { carriedOn: true } : {}) } } : {}) };
+  return { goal: "", decisions: [], rows: own, ...(topics ? { topics } : {}), ...withJobs, ...(isOpen ? { leftover: { ...words, rows: sorted(left), ...(carriedOn !== undefined && carriedOn >= leadsSince ? { carriedOn: true } : {}) } } : {}) };
 }

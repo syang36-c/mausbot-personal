@@ -70,6 +70,8 @@ export interface ExternalAgentRecord {
   topic?: string;
   /** The `id` of the terminal whose work it reviews or looks into. */
   helps?: string;
+  /** The steps of the space's flow it was given last, each the number of a job and that of one of its `runs`, such as `W3.2`. */
+  tickets?: string[];
   /** `attention` is `working` only because terminals it started are; its own turn is over. */
   helping?: boolean;
   blockedKind?: string;

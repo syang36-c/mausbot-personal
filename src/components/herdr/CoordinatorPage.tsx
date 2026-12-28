@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { ChevronDown, Cpu, ScrollText } from "lucide-react";
+import { LazyAttachmentPreviewDialog, type PreviewImage } from "@/components/AttachmentPreview";
 import { agentBrandLabel, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { HandoverBar } from "@/components/herdr/ChangeCoordinator";
 import { CoordinatorRules } from "@/components/herdr/CoordinatorRules";
@@ -42,7 +43,8 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   const panelId = useId();
   const stripRef = useRef<HTMLDivElement>(null);
   const pointerUse = usePointerUse();
-  usePopoverDismiss(open, stripRef, () => setOpen(false));
+  const [pictures, setPictures] = useState<{ all: PreviewImage[]; at: number }>();
+  usePopoverDismiss(open && !pictures, stripRef, () => setOpen(false));
   const home = space ?? resolveSpaceForAgent(agent, spaces) ?? null;
   const spaceName = home?.name ?? "";
   const rows = pageRows(inHand, answers);
@@ -83,7 +85,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
     return true;
   };
   const inOverview = {
-    overview: inHand, rows, formers, lead: agent.id, agents, space: listOf, spaceName, onReply: reply, onAct: act,
+    overview: inHand, rows, formers, lead: agent.id, agents, space: listOf, spaceName, onReply: reply, onAct: act, looking: pictures !== undefined, onPicture: (all: PreviewImage[], at: number) => setPictures({ all, at }),
     onSay: async (text: string, about?: { leftover: true }) => {
       const failed = await tell(text, about);
       reread();
@@ -95,7 +97,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   return (
     <div data-coordinator-page="" className="flex min-h-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header ref={header} {...drag} className="flex h-12 shrink-0 select-none items-center justify-between gap-3 border-b border-hairline px-4 @container @[860px]:h-14">
+        <header ref={header} {...drag} className="flex h-12 shrink-0 select-none items-center justify-between gap-3 border-b border-hairline px-4 @container @[920px]:h-14">
           <div className="flex min-w-0 items-center gap-3">
             {home && <SpaceBadge name={home.name} color={home.color} size="md" className="size-7 text-[14px]" />}
             <div className="min-w-0">
@@ -122,7 +124,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
         {modelOpen && <ModelMenu {...anchors} agent={agent} now={model.now} next={model.next} switching={model.switching} onPick={(choice, name) => void model.change(choice, name)} onClose={() => setModelOpen(false)} />}
         {!modelOpen && (model.failed || (model.switching && !modelButton.current?.offsetWidth)) && <ModelNote key={model.failed ?? ""} {...anchors} failed={Boolean(model.failed)} onClose={model.forget}>{model.failed ?? t("externalAgents.model.switching", { name: modelName })}{model.held && <button type="button" onClick={model.held} className="ui-button ui-button-sm mt-2 block">{t("externalAgents.model.changeAnyway")}</button>}</ModelNote>}
         {rulesOpen && <CoordinatorRules machine={externalAgentMachineName(agent)} onTell={tell} onClose={() => setRulesOpen(false)} />}
-        {started && <div ref={stripRef} {...pointerUse} className="relative shrink-0 border-b border-hairline @[860px]:hidden">
+        {started && <div ref={stripRef} {...pointerUse} className="relative shrink-0 border-b border-hairline @[920px]:hidden">
           <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)}
             className="flex h-9 w-full items-center gap-2 px-4 text-start text-[13px] leading-[18px] text-ink-secondary transition-colors hover:bg-ink/[0.06] focus-visible:-outline-offset-2! motion-reduce:transition-none touch:h-11">
             <span dir="auto" className="min-w-0 flex-1 truncate tabular-nums">{(!open && (countsOf(rows, inHand) || inHand.goal)) || t("externalAgents.coordinator.overview")}</span>
@@ -135,9 +137,10 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
 
         {children}
       </div>
-      {started && <aside {...pointerUse} aria-label={t("externalAgents.coordinator.overview")} className="hidden w-[312px] shrink-0 border-s border-hairline bg-panel @[860px]:block">
+      {started && <aside {...pointerUse} aria-label={t("externalAgents.coordinator.overview")} className="hidden w-[480px] shrink-0 border-s border-hairline bg-panel @[920px]:block">
         <Overview className="h-full" {...inOverview} />
       </aside>}
+      {pictures && <LazyAttachmentPreviewDialog image={pictures.all[pictures.at]!} images={pictures.all} initialIndex={pictures.at} onClose={() => setPictures(undefined)} />}
     </div>
   );
 }

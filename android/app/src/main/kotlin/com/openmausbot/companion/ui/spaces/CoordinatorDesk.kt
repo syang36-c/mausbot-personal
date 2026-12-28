@@ -33,7 +33,7 @@ import kotlinx.serialization.SerializationException
 /** The answers of one coordinator, by question. */
 typealias Answers = Map<String, CoordinatorAnswer>
 
-/** What the coordinators of a computer have in hand, as it reports it, and what the person answered and folded away on that, which outlives the app. */
+/** What the coordinators of a computer have in hand, as it reports it, and what the person answered and unfolded on that, which outlives the app. */
 class CoordinatorDesk(
     private val scope: CoroutineScope,
     private val session: Session,
@@ -50,10 +50,10 @@ class CoordinatorDesk(
     /** By [spaceKey]. */
     val answers: StateFlow<Map<String, Answers>> = _answers.asStateFlow()
 
-    private val _folded = MutableStateFlow(storedFolds())
+    private val _unfolded = MutableStateFlow(storedUnfolded())
 
-    /** The groups of a list the person turned from how they first come, folding one or opening one that comes folded, by [spaceKey] and then by the group's name. */
-    val folded: StateFlow<Map<String, Set<String>>> = _folded.asStateFlow()
+    /** The big things the person has open, by [spaceKey]. */
+    val unfolded: StateFlow<Map<String, Set<String>>> = _unfolded.asStateFlow()
 
     private val sending = Mutex()
     private val readFrom = HashMap<String, Long>()
@@ -166,14 +166,14 @@ class CoordinatorDesk(
 
     private fun words(error: Throwable, lang: UiLanguage) = (error as? APIError)?.message(lang) ?: error.message ?: error.toString()
 
-    fun fold(agent: ExternalAgent, group: String, turned: Boolean) {
+    fun unfold(agent: ExternalAgent, topics: Set<String>) {
         val key = spaceKey(agent)
-        _folded.update { all -> all[key].orEmpty().let { if (turned) it + group else it - group }.let { if (it.isEmpty()) all - key else all + (key to it) } }
-        storage?.edit()?.putString(FOLDED, CompanionJson.encodeToString(_folded.value))?.apply()
+        _unfolded.update { all -> if (topics.isEmpty()) all - key else all + (key to topics) }
+        storage?.edit()?.putString(UNFOLDED, CompanionJson.encodeToString(_unfolded.value))?.apply()
     }
 
-    private fun storedFolds(): Map<String, Set<String>> = try {
-        storage?.getString(FOLDED, null)?.let { CompanionJson.decodeFromString<Map<String, Set<String>>>(it) }.orEmpty()
+    private fun storedUnfolded(): Map<String, Set<String>> = try {
+        storage?.getString(UNFOLDED, null)?.let { CompanionJson.decodeFromString<Map<String, Set<String>>>(it) }.orEmpty()
     } catch (_: SerializationException) {
         emptyMap()
     }
@@ -196,7 +196,7 @@ class CoordinatorDesk(
     companion object {
         const val STORAGE_NAME = "coordinator-answers"
         private const val STORED = "answers"
-        private const val FOLDED = "folded"
+        private const val UNFOLDED = "unfolded"
         private const val READ_GAP_MS = 3_000L
         private const val WORKING_POLL_MS = 15_000L
     }

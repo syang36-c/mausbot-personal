@@ -513,7 +513,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
 
     const customLabelTitle = terminal.labels?.["herdr.title"]?.trim() || "";
     const cleanedTitle = cleanTerminalTitle(terminal.title);
-    const topic = terminal.labels?.["herdr.topic"]?.trim(), helps = terminal.labels?.["herdr.for"]?.trim();
+    const topic = terminal.labels?.["herdr.topic"]?.trim(), helps = terminal.labels?.["herdr.for"]?.trim(), tickets = terminal.labels?.["herdr.tickets"]?.split(",").filter(Boolean) ?? [];
     const usableScreenTitle = isGenericShellTitle(cleanedTitle, terminal.address) ? "" : cleanedTitle;
     const statusTitle = terminal.status?.title?.trim() || "";
     const why = terminal.labels?.["herdr.compacting"];
@@ -537,7 +537,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const canonicalTerminalId = machinePrefix ? `${machinePrefix}/${localTerminalId}` : (machine === "wsl" ? `${wslMachineName ?? "wsl"}/${localTerminalId}` : localTerminalId);
 
     return {
-      id: idFromAddress(terminal.address), source: "herdr", machine, program, title, ...(customLabelTitle ? { named: true } : {}), ...(topic ? { topic } : {}), ...(helps ? { helps: idFromAddress(resolveTerminalAddress(qualifyWithMachine(helps, machinePrefix)!)) } : {}), attention, ...(helping ? { helping: true } : {}),
+      id: idFromAddress(terminal.address), source: "herdr", machine, program, title, ...(customLabelTitle ? { named: true } : {}), ...(topic ? { topic } : {}), ...(helps ? { helps: idFromAddress(resolveTerminalAddress(qualifyWithMachine(helps, machinePrefix)!)) } : {}), ...(tickets.length ? { tickets } : {}), attention, ...(helping ? { helping: true } : {}),
       ...(blockedKind ? { blockedKind } : {}), ...(statusMessage ? { statusMessage } : {}),
       ...(cwd ? { cwd } : {}), ...(workspace ? { workspace } : {}), ...(typeof pid === "number" ? { pid } : {}),
       ...(terminal.created_ms ? { startedAt: new Date(terminal.created_ms).toISOString() } : {}),

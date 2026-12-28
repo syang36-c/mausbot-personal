@@ -8,6 +8,12 @@ export interface TranscriptImageFile { bytes: Buffer; mimeType: string }
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 const MIME_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 
+/** Nothing for bytes that are no picture, or too many. */
+export function imageFile(bytes: Buffer): TranscriptImageFile | undefined {
+  const mimeType = bytes.length <= MAX_IMAGE_BYTES ? MIME_TYPES[pictureKind(bytes) ?? ""] : undefined;
+  return mimeType ? { bytes, mimeType } : undefined;
+}
+
 /** The images in one part of a session row, in reading order. */
 function imagesIn(part: unknown): TranscriptImage[] {
   if (Array.isArray(part)) return part.flatMap(imagesIn);
@@ -49,7 +55,6 @@ export async function readTranscriptImage(path: string, ref: string, readUri?: (
     const image = imagesIn(row.attachment?.prompt ?? row.message?.content ?? row.payload?.content ?? row.payload?.output ?? row.media)[nth!];
     if (!image) return undefined;
     const bytes = "base64" in image ? Buffer.from(image.base64, "base64") : await readUri?.(image.uri);
-    const mimeType = bytes && bytes.length <= MAX_IMAGE_BYTES ? MIME_TYPES[pictureKind(bytes) ?? ""] : undefined;
-    return mimeType ? { bytes: bytes!, mimeType } : undefined;
+    return bytes && imageFile(bytes);
   } catch { return undefined; }
 }

@@ -114,8 +114,8 @@ it("knows a worker whose coordinator is gone by the space it was started for", (
 it("says a worker was stopped by a restart until the list accounts for it, and never beside a result or a new worker of that name", () => {
   const lost = [ended("t8", "清理旧工作树和 todo", 24)];
   expect(shown(overview(["- [排队] 清理旧工作树和 todo", "- [排队] 加 AIMD 模块"], [], { lost }))).toEqual(["stopped!restart 清理旧工作树和 todo", "queued 加 AIMD 模块"]);
-  expect(overview(null, [], { lost }).rows, "with no list at all").toEqual([{ key: "lost:t8", name: "清理旧工作树和 todo", state: "stopped", trouble: "restart", gone: ["t8"], resumable: ["t8"] }]);
-  expect(overview(null, [], { lost: [ended("t8", "查日志", 24, { cause: "crash", resumable: false })] }).rows).toEqual([{ key: "lost:t8", name: "查日志", state: "stopped", trouble: "crash", gone: ["t8"] }]);
+  expect(overview(null, [], { lost }).rows, "with no list at all").toEqual([{ key: "lost:t8", name: "清理旧工作树和 todo", state: "stopped", trouble: "restart", step: "do", gone: ["t8"], resumable: ["t8"] }]);
+  expect(overview(null, [], { lost: [ended("t8", "查日志", 24, { cause: "crash", resumable: false })] }).rows).toEqual([{ key: "lost:t8", name: "查日志", state: "stopped", trouble: "crash", step: "do", gone: ["t8"] }]);
   const later = (text: string) => ({ lost, list: { text, writtenAt: at(24, 30) } });
   expect(shown(overview(null, [], later("- [排队] 别的"))), "a list written since that says nothing of it does not make it go away").toEqual(["stopped!restart 清理旧工作树和 todo", "queued 别的"]);
   expect(shown(overview(null, [], later("- [排队] 清理旧工作树和 todo"))), "queued again").toEqual(["queued 清理旧工作树和 todo"]);
@@ -129,7 +129,7 @@ it("puts what a review or a survey is for in place of a row of its own", () => {
   expect(shown(overview(null, [{ ...review, attention: "done" }, main]))).toEqual(["review 换图 @t1 +1"]);
   expect(overview(["- [待安装] 换图 · #官网改版 · 桌面"], [review]).rows.map(({ name, topic }) => [name, topic]), "its thing has no terminal any more").toEqual([["评审：换图", "官网改版"], ["换图", "官网改版"]]);
   expect(overview(null, [], { lost: [ended("t1", "换图", 24, { topic: "官网改版" }), ended("t2", "评审：换图", 24, { helps: "t1" })] }).rows)
-    .toEqual([{ key: "lost:t1", name: "换图", state: "stopped", trouble: "restart", topic: "官网改版", gone: ["t1", "t2"], resumable: ["t1", "t2"], helpers: 1 }]);
+    .toEqual([{ key: "lost:t1", name: "换图", state: "stopped", trouble: "restart", step: "do", topic: "官网改版", gone: ["t1", "t2"], resumable: ["t1", "t2"], helpers: 1 }]);
   expect(overview(null, [], { lost: [ended("t1", "换图", 24, { resumable: false }), ended("t2", "评审：换图", 24, { helps: "t1" })] }).rows[0], "only what is on record can go on").toMatchObject({ gone: ["t1", "t2"], resumable: ["t2"] });
   expect(shown(overview(null, [worker("t1", "甲", { helps: "t2" }), worker("t2", "乙", { helps: "t1" })])), "two that name each other").toEqual(["doing 甲 @t1", "doing 乙 @t2"]);
 });

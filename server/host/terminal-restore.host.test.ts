@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -370,6 +371,65 @@ it("shows the jobs of a space registered for them, and says so when they cannot 
   expect(unread).not.toHaveProperty("items");
   expect(unread, "questions can still be answered").not.toHaveProperty("unread");
   expect(unread.rows.length, "the list still stands").toBeGreaterThan(0);
+});
+
+/** A job of the flow at its first step, which the worker t5 has. */
+const JOB = {
+  id: "W1", title: "换图", topic: "官网", kind: "ui", state: "writing", goal: "换", dirs: ["src/"], keep: "别的", accept: "换了", textOnly: false, skills: [], docs: [], writer: "claude", round: 0, cap: 2,
+  runs: [{ n: 1, role: "write", engine: "claude", terminal: "t5", state: "running", at: 1 }], reviews: [], history: [{ at: 1, state: "writing" }], createdAt: 1, updatedAt: 1,
+};
+async function withJob(more: object = {}) {
+  const setup = await withWorkers(), { core, shell, running } = setup;
+  shell.items = JSON.stringify({ items: [{ ...JOB, ...more }] });
+  for (const [id, ticket] of [["t5", "W1.1"], ["t6", "W1.0"]] as const) { Object.assign(core.find({ terminal: `wsl/${id}` }).labels!, { "herdr.tickets": ticket }); core.event("labels", `wsl/${id}`, { record: core.find({ terminal: `wsl/${id}` }) }); }
+  await vi.advanceTimersByTimeAsync(10);
+  const job = async () => { const row = (await running.readOverview!(at("t1")))!.rows.find(({ item }) => item === "W1"); return row && [row.state, row.trouble, row.step, row.worker].filter(Boolean); };
+  return { ...setup, job };
+}
+
+it("puts a job's worker that ended away and back, and takes the job up in the terminal that carries on with it", async () => {
+  const { core, running, end, job } = await withJob();
+  expect(await job()).toEqual(["doing", "do", at("t5")]);
+  end("t5", "stopped_by_restart");
+  expect(await job()).toEqual(["stopped", "restart", "do"]);
+  await running.actOnOverview!(at("t1"), { action: "putAway", gone: [at("t5")] });
+  expect(await job()).toBeUndefined();
+  await running.actOnOverview!(at("t1"), { action: "putBack" });
+  expect(await job()).toEqual(["stopped", "restart", "do"]);
+  await running.actOnOverview!(at("t1"), { action: "resume", gone: [at("t5")] });
+  const [opened] = core.terminals.filter(({ address }) => address.startsWith("wsl/n"));
+  expect(await job()).toEqual(["doing", "do", at(opened!.address.slice(4))]);
+});
+
+it("keeps a stopped job in sight though the coordinator has written its list since", async () => {
+  const { shell, end, job } = await withJob();
+  end("t5", "stopped_by_restart");
+  await vi.advanceTimersByTimeAsync(1_000);
+  Object.assign(shell, { list: "- [排队] 换图 · #官网\n", writtenAt: Date.now() });
+  expect(await job()).toEqual(["stopped", "restart", "do"]);
+});
+
+it("gives out only pictures that a job of the space names", async () => {
+  const folder = join(dataDir, "shots"), at_ = (name: string) => join(folder, name), PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2]);
+  mkdirSync(folder);
+  for (const [name, bytes] of [["named.png", PNG], ["other.png", PNG], ["secret.png", Buffer.from("password")]] as const) writeFileSync(at_(name), bytes);
+  const { shell, core, running } = await withJob({ report: { summary: "换好了", checks: [], decided: [], shots: [at_("named.png"), at_("secret.png"), at_("gone.png")], at: 1 } });
+  const exec = core.answer["machine.exec"]!;
+  core.answer["machine.exec"] = (params) => {
+    const argv = params.argv as string[];
+    if (argv[0] !== "stat" && !argv.includes(at_("named.png")) && !argv.includes(at_("secret.png"))) return exec(params);
+    const { status, stdout } = spawnSync(argv[0]!, argv.slice(1));
+    return { code: status, stdout: stdout.toString("base64") };
+  };
+  const read = (path: string, id = "t1") => running.readShot!(at(id), path);
+  expect(await read(at_("named.png"))).toEqual({ bytes: PNG, mimeType: "image/png" });
+  expect(await read(at_("other.png")), "a picture no job names").toBeUndefined();
+  expect(await read(`${folder}/../shots/named.png`), "the same file by another path").toBeUndefined();
+  expect(await read(at_("secret.png")), "named, and no picture").toBeUndefined();
+  expect(await read(at_("gone.png")), "named, and no longer there").toBeUndefined();
+  expect(await read(at_("named.png"), "t5"), "asked of a terminal that is no coordinator").toBeUndefined();
+  shell.items = "{";
+  expect(await read(at_("named.png")), "the jobs cannot be read").toBeUndefined();
 });
 
 it("goes by what the app sent for a question, keeps what was looked at, and reads what the list no longer holds", async () => {

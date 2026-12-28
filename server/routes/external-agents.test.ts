@@ -342,6 +342,11 @@ describe("external-agents routes", () => {
     expect(host.readImage).toHaveBeenLastCalledWith(sampleAgent.id, "12-0", "a1");
     expect((await get("ref=9-9")).status).toBe(404);
     expect((await get("")).status).toBe(404);
+    host.readShot = vi.fn(async (_id: string, path: string) => path === "/shots/W1.1-1.png" ? { bytes: Buffer.from([3]), mimeType: "image/jpeg" } : undefined);
+    const shot = await get(`shot=${encodeURIComponent("/shots/W1.1-1.png")}`);
+    expect([shot.status, shot.headers.get("content-type"), Buffer.from(await shot.arrayBuffer())]).toEqual([200, "image/jpeg", Buffer.from([3])]);
+    expect((await get("shot=/etc/passwd")).status).toBe(404);
+    expect((await get("shot=&ref=12-0")).status, "asked for a shot, it gives no other picture").toBe(404);
   });
 
   it("preserves recent user/assistant conversation messages on initial /screen when >200 trailing tool steps follow", async () => {
