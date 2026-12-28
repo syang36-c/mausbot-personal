@@ -128,7 +128,7 @@ describe("Claude and Codex JSONL parsers", () => {
   it("shows a command Claude Code runs itself as the person's, and what it printed as the reply", () => {
     const local = (content: string) => ({ type: "system", subtype: "local_command", content, level: "info", isMeta: false });
     const named = (name: string, args = "") => local(`<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args>${args}</command-args>`);
-    const { steps, model } = parseClaudeTranscriptJsonl([
+    const { steps } = parseClaudeTranscriptJsonl([
       named("context"), local("<local-command-stdout> \u001b[1mContext usage\u001b[22m\n\u001b[38;2;1;1;1m⛁ \u001b[39m  Haiku 5.5</local-command-stdout>"),
       named("model", "haiku"), local("<local-command-stdout>Set model to `Haiku 5.5`</local-command-stdout>"),
       named("effort"), local("<local-command-stdout></local-command-stdout>"),
@@ -139,7 +139,6 @@ describe("Claude and Codex JSONL parsers", () => {
       ["user", "/model haiku"], ["assistant", "Set model to `Haiku 5.5`"],
       ["user", "/effort"],
     ]);
-    expect(model).toBe("Haiku 5.5");
   });
 
   it("shows what the person sends while Claude works, and neither task notices nor harness rows as theirs", () => {
@@ -343,27 +342,38 @@ describe("Claude and Codex JSONL parsers", () => {
     expect(parsed.steps[2]).toMatchObject({ toolName: "exec_command", toolCalls: [{ name: "exec_command", detail: "pnpm build" }] });
   });
 
-  it("tells a Claude session's model and context from its last answer, a switch and a compaction", () => {
+  it("tells a Claude session's model and context from its last answer and a compaction", () => {
     const answer = (model: string, input: number, extra = {}) => ({ type: "assistant", message: { model, content: [], usage: { input_tokens: input, cache_read_input_tokens: 1000, cache_creation_input_tokens: 100, output_tokens: 9999 } }, ...extra });
     const of = (...rows: object[]) => {
       const { model, contextUsed } = parseClaudeTranscriptJsonl(rows.map((row) => JSON.stringify(row)).join("\n"));
       return [model, contextUsed];
     };
-    const switched = { type: "user", rowSource: "local", message: { content: "<local-command-stdout>Set model to `Fable 5.2 (default)` for this session only</local-command-stdout>" } };
     expect(of({ type: "user", message: { content: "hi" } })).toEqual([undefined, undefined]);
     expect(of(answer("claude-opus-5-6", 5), answer("claude-haiku-5-5", 7, { isSidechain: true }), answer("<synthetic>", 0))).toEqual(["Opus 5.6", 1105]);
-    expect(of(answer("claude-opus-5-6", 5), switched)).toEqual(["Fable 5.2", 1105]);
-    expect(of(switched, answer("claude-opus-5-6", 5), { type: "system", subtype: "compact_boundary" })).toEqual(["Opus 5.6", undefined]);
+    expect(of(answer("claude-opus-5-6", 5), { type: "system", subtype: "compact_boundary" })).toEqual(["Opus 5.6", undefined]);
   });
 
-  it("tells the thinking level a session last answered with, and none after a switch that names none", () => {
+  it("tells the model a request went out on, also one refused for its limit, and that a change made since is not on file", () => {
+    const at = (second: number) => ({ timestamp: new Date(second * 1000).toISOString() });
+    const request = (model: string, second: number, querySource = "repl_main_thread") => ({ type: "api-request", ...at(second), querySource, params: { model, output_config: { effort: "high" } } });
+    const ran = (name: string, second: number) => ({ type: "user", rowSource: "local", ...at(second), message: { content: `<command-name>${name}</command-name>\n<command-message>x</command-message>\n<command-args></command-args>` } });
+    const refused = { type: "assistant", ...at(12), apiError: "usage_limit_reached", apiErrorParams: { limit_kind: "model", limit_model: "Fable", rate_limit_info: { resetsAt: 1_798_880_400 } }, message: { role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "Refused" }] } };
+    const of = (...rows: object[]) => parseClaudeTranscriptJsonl(rows.map((row) => JSON.stringify(row)).join("\n"));
+    const used = { model: "claude-fable-5-2", name: "Fable 5.2", effort: "high", at: 11_000 };
+    expect(of(ran("/model", 10), request("claude-fable-5-2", 11), refused, request("claude-haiku-5-5", 13, "agent"))).toMatchObject({ model: "Fable 5.2", effort: "high", used });
+    expect(of(ran("/model", 10), request("claude-fable-5-2", 11)).changed).toBeUndefined();
+    expect(of(request("claude-fable-5-2", 11), ran("/model", 12), ran("/effort", 13))).toMatchObject({ used, changed: { model: 12_000, effort: 13_000 } });
+    expect(of(refused).steps[0]!.limit).toEqual({ model: "Fable", resetsAt: 1_798_880_400_000 });
+    expect(of({ ...refused, apiErrorParams: undefined }).steps[0]!.limit).toEqual({});
+    const fallback = { type: "assistant", ...at(14), requestedModel: "claude-opus-5-6", message: { model: "claude-sonnet-5-6", content: [] } };
+    expect(of(fallback).model).toBe("Opus 5.6");
+  });
+
+  it("tells the thinking level a session last answered with", () => {
     const claude = (...rows: object[]) => parseClaudeTranscriptJsonl(rows.map((row) => JSON.stringify(row)).join("\n")).effort;
     const answer = { type: "assistant", effort: "high", message: { model: "claude-opus-5-6", content: [] } };
-    const switched = (words: string) => ({ type: "user", rowSource: "local", message: { content: `<local-command-stdout>Set model to \`Sonnet 5.6\` for this session only${words}</local-command-stdout>` } });
     expect(claude(answer)).toBe("high");
     expect(claude(answer, { ...answer, effort: "low", isSidechain: true })).toBe("high");
-    expect(claude(answer, switched(""))).toBeUndefined();
-    expect(claude(answer, switched(" with `medium` effort"))).toBe("medium");
     const codex = (...rows: object[]) => parseCodexRolloutJsonl(rows.map((row) => JSON.stringify(row)).join("\n")).effort;
     const turn = { type: "turn_context", payload: { model: "gpt-6.3-astra", effort: "high" } };
     expect(codex(turn)).toBe("high");

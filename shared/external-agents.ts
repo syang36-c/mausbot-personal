@@ -51,6 +51,8 @@ export interface ExternalAgentStep {
   origin?: "program";
   /** Set on an `assistant` step its program marks as said before the turn is over. */
   interim?: true;
+  /** Set on an `assistant` step that says a usage limit was reached: the model it is on, as its program calls it, absent for the whole account, and when it ends, in ms. */
+  limit?: { model?: string; resetsAt?: number };
   /** The turn was stopped at this step. A `system` step with nothing in it only says so. */
   stopped?: true;
 }
@@ -101,8 +103,8 @@ export interface ExternalAgentRecord {
   takesOverAtOnce?: true;
   /** Its AI takes no messages yet: it is still loading, or asks something first, and then `attention` is `blocked`. */
   starting?: true;
-  /** What was picked in the app for the AI here, at `turn`; its session file knows better once a later turn has run. */
-  chosenModel?: TerminalModelChoice & { turn: number; /** `model` as its program words it. */ name?: string };
+  /** What was last picked in the app for the AI here, at `turn` and, in ms, `at`; what it runs on now is `model` of its detail. */
+  chosenModel?: TerminalModelChoice & { turn: number; at?: number; /** `model` as its program words it. */ name?: string };
   cols?: number;
   rows?: number;
   keep?: boolean;
@@ -131,9 +133,11 @@ export interface ExternalAgentDetail {
   screenComplete?: boolean;
   /** What a prompt or an open menu offers, as the screen words it; `send` with `force` and one of these picks it. */
   choices?: string[];
-  /** The model a terminal's session file last names, short: "Opus 5.6", "GPT-6.3 Astra". */
+  /** The model the next message runs on, short: "Opus 5.6", "GPT-6.3 Astra"; absent when it is the default of new conversations. */
   model?: string;
-  /** The thinking level that file last names, as its program words it. */
+  /** Nothing on record says what the next message runs on, so there is no `model`. */
+  modelUnknown?: true;
+  /** The thinking level it runs on, as its program words it; absent when that cannot be told. */
   effort?: string;
   /** Percent of the context still free, 0-100, as the terminal's program shows it; absent when its window is not on file, and after a compaction until the next answer. */
   contextLeft?: number;

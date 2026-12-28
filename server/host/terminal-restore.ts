@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 
-import type { ExternalAgentRecord } from "../../shared/external-agents.ts";
+import type { ExternalAgentRecord, TerminalModelChoice } from "../../shared/external-agents.ts";
 import { writeFileAtomic } from "../atomic.ts";
-import { RESUMABLE, resumeLine } from "./agent-resume.ts";
+import { RESUMABLE, resumeLine, withModel, type Conversation } from "./agent-resume.ts";
 import type { HerdrChangeEvent, HerdrClient } from "./herdr-client.ts";
 import { readMachineFacts, type MachineFacts } from "./machine-facts.ts";
 
@@ -48,11 +48,13 @@ export function guessPrompt(screen: string): "none" | "empty" | "used" {
   return lines.some((line) => line.startsWith(last) || `${line} `.includes(`${mark} `)) ? "used" : "empty";
 }
 
-export function createTerminalRestore({ dataDir, herdr, isInSplit, changed: tell }: {
+export function createTerminalRestore({ dataDir, herdr, isInSplit, runsOn, changed: tell }: {
   dataDir: string;
   herdr: Pick<HerdrClient, "isConnected" | "getAgents" | "getTerminal" | "resolveTerminalAddress" | "readScreen" | "send" | "closeAgent" | "rpcCall">;
   /** Whether the person put the terminal in a split, which only they take apart. */
   isInSplit(agentId: string): Promise<boolean>;
+  /** What a conversation that was lost ran on, as far as that can be told. */
+  runsOn(agent: ExternalAgentRecord, talk: Conversation): Promise<TerminalModelChoice>;
   /** A terminal's failure came or went. */
   changed(agentId: string): void;
 }) {
@@ -148,8 +150,9 @@ export function createTerminalRestore({ dataDir, herdr, isInSplit, changed: tell
   };
 
   /** Settles one replaced shell, on what is read of it alone just before. */
-  const settle = async ({ agent: { id }, pid }: Shown) => {
-    const [facts, inSplit] = await Promise.all([read(id, [pid]), isInSplit(id)]);
+  const settle = async ({ agent: lost, pid }: Shown) => {
+    const { id } = lost, was = kept.get(id)?.conversation;
+    const [facts, inSplit, model] = await Promise.all([read(id, [pid]), isInSplit(id), was?.id ? runsOn(lost, { ...was, id: was.id }) : {}]);
     const screen = guessPrompt((await herdr.readScreen(id, { lines: HISTORY_LINES })).text);
     // Nothing is waited for from here until it is typed into or closed.
     const agent = shown().find((terminal) => terminal.agent.id === id && terminal.pid === pid)?.agent;
@@ -164,6 +167,7 @@ export function createTerminalRestore({ dataDir, herdr, isInSplit, changed: tell
     const open = talk && (facts.isOpen(talk.program, talk.id!) || [...kept].some(([other, held]) =>
       other !== id && isBeingResumed(held) && held.conversation?.program === talk.program && held.conversation.id === talk.id));
     if (talk && !open) {
+      talk.args = withModel(talk.program, talk.args, model);
       const line = resumeLine({ ...talk, id: talk.id! });
       if (!line) { watch(record, { ...talk, id: undefined }); fail(record, facts, pid); return; }
       Object.assign(record, { step: "sent", sentAt: Date.now() });

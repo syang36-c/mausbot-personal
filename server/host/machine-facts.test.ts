@@ -61,6 +61,12 @@ onLinux("gives each terminal its own conversation though all run in one folder, 
   expect(agy.map((pid) => facts.talkUnder(pid, "antigravity")?.id)).toEqual(["agy-one", "agy-two"]);
   expect(codex.map((pid) => facts.talkUnder(pid, "codex")?.id)).toEqual(["codex-one", "codex-two"]);
   expect(facts.talkUnder(agy[0]!, "codex")).toBeUndefined();
+  const child = spawn("sh", ["-c", `exec 9>>"${join(presence, "agy-three.lock")}"; echo up; read x`, "agy", "--model", "gemini-helium"], { cwd: home, stdio: ["pipe", "pipe", "ignore"] });
+  children.push(child);
+  await new Promise((resolve) => child.stdout.once("data", resolve));
+  const talk = read("under", child.pid!).talkUnder(child.pid!, "antigravity")!;
+  expect(talk.args).toEqual(["--model", "gemini-helium"]);
+  expect(Math.abs(talk.startedAt! - Date.now())).toBeLessThan(10_000);
   expect(facts.process(process.pid)).toBeUndefined();
 });
 
@@ -81,7 +87,7 @@ onLinux("follows Claude into a new conversation, before and after something is s
   const claude = await run([]), projects = folder(".claude", "projects", "-a-repo"), OLD = CLAUDE.replace(/1$/, "9");
   writeFileSync(join(projects, `${OLD}.jsonl`), "{}\n");
   writeFileSync(join(folder(".claude", "sessions"), `${claude}.json`), JSON.stringify({ pid: claude, sessionId: CLAUDE, cwd: "/a repo", startedAt: 7, procStart: startOf(claude), kind: "interactive", formerNames: [{ name: "x", sessionId: OLD }] }));
-  expect(read("under", claude).talkUnder(claude, "claude")).toEqual({ program: "claude", id: CLAUDE, cwd: "/a repo", startedAt: 7, said: false });
+  expect(read("under", claude).talkUnder(claude, "claude")).toEqual({ program: "claude", id: CLAUDE, cwd: "/a repo", startedAt: 7, said: false, args: [] });
   expect(read().conversationUnder(claude)).toBeUndefined();
   writeFileSync(join(projects, `${CLAUDE}.jsonl`), "{}\n");
   expect(read("under", claude).talkUnder(claude, "claude")).toMatchObject({ id: CLAUDE, said: true });

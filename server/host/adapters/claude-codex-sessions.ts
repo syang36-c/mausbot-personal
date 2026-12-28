@@ -13,11 +13,11 @@ import type {
 } from "../../../shared/external-agents.ts";
 import { windowsToWslPath, wslToWindowsPath } from "../../harness/wsl-launch.ts";
 import { cleanHarnessStepText } from "./agy-desktop.ts";
-import { newestMessage, oneLine, shortModelName } from "./agy-transcript.ts";
+import { modelSeen, newestMessage, oneLine, type ModelSeen } from "./agy-transcript.ts";
 import { appendedJsonl, jsonlRows, type JsonlParse } from "./appended-jsonl.ts";
 import { claudeAnswers } from "./question-answers.ts";
 import { imageRefs, readTranscriptImage, type TranscriptImageFile } from "./transcript-images.ts";
-import { claudeLocalCommand, claudeLocalContent, claudeLocalStep, claudeStopped, claudeSwitchedModel, codexAdded, STOPPED } from "./program-rows.ts";
+import { claudeCommandName, claudeLimit, claudeLocalCommand, claudeLocalContent, claudeLocalStep, claudeStopped, codexAdded, STOPPED } from "./program-rows.ts";
 import { detectWindowsHomeOnWsl, wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
 
 const execFileAsync = promisify(execFileCb);
@@ -36,9 +36,12 @@ const DEFAULT_STALE_SESSION_MS = 90_000;
  * `quick`: of a long Claude transcript not read yet, only the end.
  * `ended`: the terminal's program has exited, so nothing it started still runs. */
 export interface TerminalCorrelationInput { machine: ExternalAgentMachine; program: "claude" | "codex"; sessionId: string; cwd?: string; startedAt?: number; steps?: boolean; quick?: boolean; ended?: boolean; }
+/** When the person last ran `/model` or `/effort` in Claude Code itself with no request since: what they picked is on file in
+ * no field, so until the next request it is unknown. */
+export interface ChangedThere { model?: number; effort?: number }
 export interface TerminalCorrelationMatch {
   program: "claude" | "codex"; sessionId: string; cwd?: string;
-  costUsd?: number; tokensUsed?: number; model?: string; effort?: string; contextLeft?: number; steps: ExternalAgentStep[]; subagents?: ExternalSubagent[];
+  costUsd?: number; tokensUsed?: number; model?: string; effort?: string; used?: ModelSeen; switched?: ModelSeen; changed?: ChangedThere; contextLeft?: number; steps: ExternalAgentStep[]; subagents?: ExternalSubagent[];
   recentOnly?: true; stepsUnread?: true;
   /** The last thing said by either side. */
   newest?: ExternalAgentStep;
@@ -60,8 +63,8 @@ export interface ListStandaloneOptions {
 }
 export interface ClaudeStepsResult {
   steps: ExternalAgentStep[]; costUsd?: number; tokensUsed?: number; cwd?: string; mtimeMs?: number; subagentEvents?: SubagentEvent[];
-  /** The last model named, and the tokens the last answer read; none after a compaction. */
-  model?: string; effort?: string; contextUsed?: number;
+  /** The model of the last request, and the tokens the last answer read; none after a compaction. */
+  model?: string; effort?: string; used?: ModelSeen; changed?: ChangedThere; contextUsed?: number;
   recentOnly?: true; stepsUnread?: true;
 }
 
@@ -260,7 +263,7 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
   const metrics = { ...(previous?.value.costUsd !== undefined ? { costUsd: previous.value.costUsd } : {}), ...(previous?.value.tokensUsed !== undefined ? { tokensUsed: previous.value.tokensUsed } : {}), ...parseClaudeCostMetrics(raw) };
   const subagentEvents: SubagentEvent[] = [...(previous?.value.subagentEvents ?? [])];
-  let { cwd, model, effort, contextUsed } = previous?.value ?? {} as Partial<ClaudeStepsResult>;
+  let { cwd, used, changed, contextUsed } = previous?.value ?? {} as Partial<ClaudeStepsResult>;
 
   for (const { entry, offset } of jsonlRows(raw, previous)) {
     let stepIndex = offset;
@@ -268,16 +271,23 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
     if (subagentEvent) subagentEvents.push(subagentEvent);
     if (!cwd && typeof entry.cwd === "string" && entry.cwd) cwd = entry.cwd;
     if (entry.subtype === "compact_boundary") contextUsed = undefined;
+    // Claude Code 2.1 notes each request before it is answered, and an answer refused for a limit names no model.
+    const request = entry.type === "api-request" && entry.querySource === "repl_main_thread" ? entry.params as { model?: unknown; output_config?: { effort?: unknown } } | undefined : undefined;
+    if (typeof request?.model === "string") {
+      used = modelSeen(request.model, request.output_config?.effort, entry.timestamp);
+      changed = undefined;
+    }
     const answer = entry.type === "assistant" && entry.isSidechain !== true ? entry.message as { model?: unknown; stop_reason?: unknown; usage?: Record<string, unknown> } | undefined : undefined;
     if (typeof answer?.model === "string" && answer.model !== "<synthetic>") {
-      model = shortModelName(answer.model);
-      if (typeof entry.effort === "string") effort = entry.effort;
+      used = modelSeen(typeof entry.requestedModel === "string" ? entry.requestedModel : answer.model, entry.effort ?? used?.effort, entry.timestamp);
+      changed = undefined;
       contextUsed = contextOf(answer.usage);
     }
     const local = claudeLocalContent(entry);
     const localStep = local && claudeLocalStep(local);
-    const switched = local && claudeSwitchedModel(local);
-    if (switched) { model = shortModelName(switched.model); effort = switched.effort; }
+    const command = claudeCommandName(entry), ranAt = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : 0;
+    if (command === "/model") changed = { model: ranAt, effort: ranAt };
+    else if (command === "/effort") changed = { ...changed, effort: ranAt };
     if (localStep) steps.push({ index: stepIndex++, ...localStep, summary: summarizeLine(localStep.content, ""), ...(typeof entry.timestamp === "string" ? { timestamp: entry.timestamp } : {}) });
     // What the person sends while Claude works is recorded only as this attachment.
     const queued = entry.type === "attachment" ? entry.attachment as { type?: unknown; commandMode?: unknown; isMeta?: unknown; prompt?: unknown } | undefined : undefined;
@@ -334,12 +344,12 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
     const summary = toolName && !content ? `Tool call: ${toolName}` : summarizeLine(content ?? thinking, "");
     steps.push({
       index: stepIndex++, role: type, summary, content, thinking, toolName,
-      ...(toolCalls.length ? { toolCalls } : {}), ...(images.length ? { images } : {}), timestamp, ...(content && answer?.stop_reason === "tool_use" ? { interim: true } : {}),
+      ...(toolCalls.length ? { toolCalls } : {}), ...(images.length ? { images } : {}), timestamp, ...(content && answer?.stop_reason === "tool_use" ? { interim: true } : {}), ...claudeLimit(entry),
     });
   }
   return {
     steps, ...metrics, ...(cwd ? { cwd } : {}), ...(subagentEvents.length ? { subagentEvents } : {}),
-    ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(contextUsed !== undefined ? { contextUsed } : {}),
+    ...(used ? { used, model: used.name } : {}), ...(used?.effort ? { effort: used.effort } : {}), ...(changed ? { changed } : {}), ...(contextUsed !== undefined ? { contextUsed } : {}),
   };
 }
 
@@ -396,7 +406,7 @@ function codexContextLeft(info: { last_token_usage?: { total_tokens?: unknown };
 
 export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexRollout>): CodexRollout {
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
-  let { tokensUsed, cwd, model, effort, contextLeft } = previous?.value ?? {} as Partial<CodexRollout>;
+  let { tokensUsed, cwd, model, effort, used, switched, contextLeft } = previous?.value ?? {} as Partial<CodexRollout>;
   let stepIndex = steps.length;
 
   for (const { entry, offset } of jsonlRows(raw, previous)) {
@@ -414,9 +424,9 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
     const settings = payload.type === "thread_settings_applied" ? payload.thread_settings as { model?: unknown; reasoning_effort?: unknown } | undefined : undefined;
     const named = entry.type === "turn_context" ? payload.model : settings?.model;
     if (typeof named === "string" && named) {
-      model = shortModelName(named);
-      const level = settings ? settings.reasoning_effort : payload.effort;
-      effort = typeof level === "string" ? level : undefined;
+      const seen = modelSeen(named, settings ? settings.reasoning_effort : payload.effort, timestamp);
+      if (settings) switched = seen; else used = seen;
+      ({ name: model, effort } = seen);
     }
     if (payload.type === "turn_aborted" && payload.reason === "interrupted") steps.push({ index: stepIndex++, ...STOPPED, timestamp });
     if (entry.type !== "response_item") continue;
@@ -442,11 +452,11 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
   }
   return {
     steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(cwd ? { cwd } : {}),
-    ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(contextLeft !== undefined ? { contextLeft } : {}),
+    ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(used ? { used } : {}), ...(switched ? { switched } : {}), ...(contextLeft !== undefined ? { contextLeft } : {}),
   };
 }
 
-interface CodexRollout { steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string; model?: string; effort?: string; contextLeft?: number }
+interface CodexRollout { steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string; model?: string; effort?: string; used?: ModelSeen; switched?: ModelSeen; contextLeft?: number }
 
 export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps = {}): ClaudeCodexSessionsAdapter {
   const platform = deps.platform ?? process.platform;

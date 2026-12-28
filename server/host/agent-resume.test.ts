@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { keptArgs, resumeLine } from "./agent-resume.ts";
+import { argsModel, keptArgs, resumeLine, withModel } from "./agent-resume.ts";
 
 const ID = "fe55fecb-d77e-4a3d-8e41-d6d09dd2c1c2";
 
@@ -35,4 +35,15 @@ it("quotes what a shell would read, and types nothing it cannot quote", () => {
   expect(resumeLine({ ...talk, args: ["--model", "a\u001bb"] })).toBeNull();
   expect(resumeLine({ ...talk, id: "x; rm -rf ~" })).toBeNull();
   expect(resumeLine({ ...talk, cwd: "repo" })).toBeNull();
+});
+
+it.each([
+  ["claude", ["--model", "claude-fable-5-2", "--effort=high", "--add-dir", "/x"], ["--add-dir", "/x", "--model", "claude-opus-5-6", "--effort", "low"]],
+  ["claude", [], ["--model", "claude-opus-5-6", "--effort", "low"]],
+  ["codex", ["-m", "a", "-c", 'model_reasoning_effort="high"', "-c", 'service_tier="default"'], ["-c", 'service_tier="default"', "--model", "claude-opus-5-6", "-c", 'model_reasoning_effort="low"']],
+  ["antigravity", ["--mode", "plan", "--model=a", "--effort", "high"], ["--mode", "plan", "--model", "claude-opus-5-6", "--effort", "low"]],
+] as const)("takes %s up again on the model it was changed to, not the one it was started with: %j", (program, args, resumed) => {
+  expect(withModel(program, [...args], { model: "claude-opus-5-6", effort: "low" })).toEqual(resumed);
+  expect(argsModel(program, resumed)).toEqual({ model: "claude-opus-5-6", effort: "low" });
+  expect(withModel(program, [...args], {})).toEqual(args);
 });

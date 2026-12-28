@@ -13,24 +13,22 @@ import { useTerminalModels } from "@/lib/use-terminal-models";
 import { api } from "@/state/api";
 import { externalAgentMachineName, type ExternalAgentRecord, type TerminalModel, type TerminalModelChoice } from "../../../shared/external-agents";
 
-/** What a terminal's AI runs on now: the last pick until a turn has passed, then what its session file says; the default before any of that. */
-export interface ModelInUse { name?: string; effort?: string }
+/** What a terminal's AI runs on, as the server tells it: `unknown` when nothing on record does. */
+export interface ModelInUse { name?: string; effort?: string; unknown?: boolean }
 
-/** Changes what an open terminal's AI runs on. The pick shows at once, and is taken back when the change fails. */
-export function useModelSwitch(agent: ExternalAgentRecord, read: ModelInUse) {
-  const [picked, setPicked] = useState<ExternalAgentRecord["chosenModel"]>();
+/** Changes what an open terminal's AI runs on. The pick shows at once, until the server tells what it runs on, and is taken back
+ * when the change fails. `read` is undefined until the server has told once. */
+export function useModelSwitch(agent: ExternalAgentRecord, read: ModelInUse | undefined) {
+  const [picked, setPicked] = useState<ModelInUse>();
   const [switching, setSwitching] = useState(false);
   const [failed, setFailed] = useState<string>();
-  const turn = agent.turn ?? 0, kept = agent.chosenModel;
-  useEffect(() => setPicked(undefined), [kept?.model, kept?.effort, kept?.turn]);
-  const chosen = picked ?? kept, fresh = chosen && turn <= chosen.turn ? chosen : undefined;
-  const standard = useTerminalModels(externalAgentMachineName(agent), !turn && !chosen && !read.name ? agent.program : undefined)?.default;
-  const now: ModelInUse = standard ? { name: standard.label, effort: standard.effort } : {
-    name: fresh?.name ?? read.name ?? chosen?.name,
-    effort: fresh ? fresh.effort ?? (fresh.model ? undefined : read.effort) : read.effort ?? (read.name ? undefined : chosen?.effort),
-  };
-  const change = async (choice: TerminalModelChoice, name = now.name) => {
-    setPicked({ ...choice, name, turn });
+  useEffect(() => setPicked(undefined), [read?.name, read?.effort, read?.unknown, agent.turn]);
+  const told = picked ?? read;
+  const standard = useTerminalModels(externalAgentMachineName(agent), told && !told.name && !told.unknown ? agent.program : undefined)?.default;
+  const now: ModelInUse = { ...told, ...(standard ? { name: standard.label, effort: told?.effort ?? standard.effort } : {}) };
+  const label = now.name ?? t(!told ? "externalAgents.model.reading" : told.unknown ? "externalAgents.model.unknown" : "externalAgents.model.default");
+  const change = async (choice: TerminalModelChoice, name?: string) => {
+    setPicked({ ...(name ? { name } : now), effort: choice.effort });
     setFailed(undefined);
     setSwitching(true);
     try {
@@ -41,7 +39,7 @@ export function useModelSwitch(agent: ExternalAgentRecord, read: ModelInUse) {
     }
     setSwitching(false);
   };
-  return { now, switching, failed, change, forget: () => setFailed(undefined) };
+  return { now, label, switching, failed, change, forget: () => setFailed(undefined) };
 }
 
 export function ModelButton({ name, switching, open, onToggle, ref, className }: {
@@ -111,7 +109,7 @@ export function ModelMenu({ agent, now, switching, button, header, onPick, onClo
       <span dir="auto" className="min-w-0 truncate">{label}</span>
     </button>
   );
-  const modelRow = ({ id, label }: TerminalModel) => row(id, label, label === now.name, { model: id }, label);
+  const modelRow = ({ id, label, efforts }: TerminalModel) => row(id, label, label === now.name, { model: id, ...(now.effort && efforts.includes(now.effort) ? { effort: now.effort } : {}) }, label);
 
   return createPortal(
     <div ref={ref} className={cn(MENU_SHEET, "fixed z-50 w-60 overflow-y-auto overscroll-contain")}>

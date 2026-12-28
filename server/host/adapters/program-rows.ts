@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from "node:util";
+import type { ExternalAgentStep } from "../../../shared/external-agents.ts";
 
 const PRINTED = "<local-command-stdout>";
 
@@ -7,6 +8,22 @@ export function claudeLocalCommand(content: string): string {
   const name = /^<command-name>(\/[^\s<]+)<\/command-name>/.exec(content)?.[1];
   const args = /<command-args>([\s\S]*)<\/command-args>$/.exec(content)?.[1];
   return name && args !== undefined ? [name, args.trim()].filter(Boolean).join(" ") : content;
+}
+
+/** The command a row of Claude Code records that the person ran in it. */
+export const claudeCommandName = (row: Record<string, unknown>): string | undefined => {
+  const content = row.subtype === "local_command" ? row.content : row.rowSource === "local" ? (row.message as { content?: unknown } | undefined)?.content : undefined;
+  return typeof content === "string" && content.startsWith("<command-name>") ? claudeLocalCommand(content).split(" ", 1)[0] : undefined;
+};
+
+/** The limit an answer of Claude Code 2.1 was refused for, from its own fields. */
+export function claudeLimit(row: Record<string, unknown>): Pick<ExternalAgentStep, "limit"> {
+  if (row.apiError !== "usage_limit_reached") return {};
+  const { limit_kind, limit_model, rate_limit_info } = (row.apiErrorParams ?? {}) as { limit_kind?: unknown; limit_model?: unknown; rate_limit_info?: { resetsAt?: unknown } };
+  return { limit: {
+    ...(limit_kind === "model" && typeof limit_model === "string" ? { model: limit_model } : {}),
+    ...(typeof rate_limit_info?.resetsAt === "number" ? { resetsAt: rate_limit_info.resetsAt * 1000 } : {}),
+  } };
 }
 
 /** What a row says of a command Claude Code 2.1 runs itself: it records the command and what it printed as `system` rows of
@@ -25,12 +42,6 @@ export function claudeLocalStep(content: string): { role: "user" | "assistant"; 
   const text = stripVTControlCharacters(printed ?? "").trimEnd();
   return text.trim() ? { role: "assistant", content: text.includes("\n") ? `\`\`\`\n${text}\n\`\`\`` : text.trim() } : undefined;
 }
-
-/** The model a `/model` answer says it switched to. */
-export const claudeSwitchedModel = (content: string): { model: string; effort?: string } | undefined => {
-  const [, model, effort] = /^<local-command-stdout>Set model to `([^`]+?)(?: \(default\))?`(?:.*? with `?(\w+)`? effort)?/.exec(content) ?? [];
-  return model ? { model, ...(effort ? { effort: effort.toLowerCase() } : {}) } : undefined;
-};
 
 /** Codex 0.180 records its own instructions to the model as the person's messages, and names what each is made of. */
 export function codexAdded(payload: Record<string, unknown>): boolean {

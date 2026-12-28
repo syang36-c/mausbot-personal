@@ -7,6 +7,7 @@ import { HandoverBar } from "@/components/herdr/ChangeCoordinator";
 import { CoordinatorRules } from "@/components/herdr/CoordinatorRules";
 import { FormerCoordinators } from "@/components/herdr/FormerCoordinators";
 import { ModelButton, ModelMenu, ModelNote, useModelSwitch, type ModelInUse } from "@/components/herdr/ModelMenu";
+import { LimitBar } from "@/components/herdr/LimitBar";
 import type { SidebarMenuItem } from "@/components/SidebarPopoverMenu";
 import { StatusMark } from "@/components/StatusMark";
 import { usePointerUse } from "@/hooks/use-pointer-use";
@@ -224,7 +225,7 @@ function Overview({ overview, formers, rows, agents, space, spaceName, onOpen, o
 
 /** A space's coordinator: the conversation with it, beside its task list and the terminals it started. */
 export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, nameField, onSendMessage, children }: {
-  agent: ExternalAgentRecord; /** What its session file last names. */ runsOn: ModelInUse; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: (lead: SidebarMenuItem[]) => ReactNode; /** Stands in for its name while that is changed. */ nameField?: ReactNode;
+  agent: ExternalAgentRecord; /** Undefined until the server has told. */ runsOn: ModelInUse | undefined; space: HerdrSpace | null; steps: readonly ExternalAgentStep[]; drag: HTMLAttributes<HTMLElement>; controls: (lead: SidebarMenuItem[]) => ReactNode; /** Stands in for its name while that is changed. */ nameField?: ReactNode;
   onSendMessage: SendsMessage; children: ReactNode;
 }) {
   const { agents, spaces } = useExternalAgentsStore();
@@ -237,7 +238,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   const [rulesOpen, setRulesOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const model = useModelSwitch(agent, runsOn);
-  const modelName = model.now.name ?? t("externalAgents.model.default");
+  const modelName = model.label, limit = steps.at(-1)?.limit;
   const modelButton = useRef<HTMLButtonElement>(null), header = useRef<HTMLElement>(null);
   const anchors = { button: modelButton, header };
   const panelId = useId();
@@ -310,6 +311,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
           <div id={panelId} hidden={!open} className="popover-surface absolute inset-x-2 top-full z-20 mt-1 max-h-[60vh] overflow-y-auto rounded-xl border border-hairline/50 bg-menu">{overview}</div>
         </div>}
         <HandoverBar key={agent.id} lead={agent} />
+        {limit && !isCoordinatorDown(agent) && <LimitBar limit={limit} onChange={() => { model.forget(); setModelOpen(true); }} />}
 
         {children}
       </div>

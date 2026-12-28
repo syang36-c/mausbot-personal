@@ -1,4 +1,6 @@
 // How Claude Code, Codex and Antigravity take up a conversation again in a terminal, with the options they ran with.
+import type { TerminalModelChoice } from "../../shared/external-agents.ts";
+
 const quote = (word: string) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
 
 export type ResumableProgram = "claude" | "codex" | "antigravity";
@@ -72,6 +74,41 @@ export function keptArgs(program: ResumableProgram, argv: readonly string[]): st
     while (i + 1 < args.length && !args[i + 1]!.startsWith("-")) kept.push(args[++i]!);
   }
   return kept;
+}
+
+const CODEX_SETTING = /^(model|model_reasoning_effort)\s*=\s*"?([^"]*)"?$/;
+
+/** A program's own options without those that say what it runs on, and what they say. */
+function splitModel(program: ResumableProgram, args: readonly string[]): { rest: string[] } & TerminalModelChoice {
+  const rest: string[] = [], said: TerminalModelChoice = {};
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!, at = arg.startsWith("--") ? arg.indexOf("=") : -1, flag = at < 0 ? arg : arg.slice(0, at);
+    const value = at < 0 ? args[i + 1] : arg.slice(at + 1);
+    const setting = program === "codex" && (flag === "-c" || flag === "--config") ? CODEX_SETTING.exec(value ?? "") : null;
+    const part = flag === "--model" || (program === "codex" && (flag === "-m" || setting?.[1] === "model")) ? "model"
+      : (program !== "codex" && flag === "--effort") || setting ? "effort" : undefined;
+    if (!part) { rest.push(arg); continue; }
+    said[part] = setting?.[2] ?? value;
+    if (at < 0) i++;
+  }
+  return { rest, ...said };
+}
+
+/** What a program was told to run on when it was started. */
+export function argsModel(program: ResumableProgram, args: readonly string[]): TerminalModelChoice {
+  const { model, effort } = splitModel(program, args);
+  return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+}
+
+/** The options with the model a conversation is on now. Without one Claude Code 2.1 goes back to what it last answered with,
+ * Codex 0.180 forgets the thinking level, and agy 1.6 takes the default of new conversations. */
+export function withModel(program: ResumableProgram, args: string[], { model, effort }: TerminalModelChoice): string[] {
+  if (!model && !effort) return args;
+  const own = splitModel(program, args), runsOn = model ?? own.model;
+  return [
+    ...own.rest, ...(runsOn ? ["--model", runsOn] : []),
+    ...(effort ? program === "codex" ? ["-c", `model_reasoning_effort="${effort}"`] : ["--effort", effort] : []),
+  ];
 }
 
 /** The line that takes the conversation up again, or null when it cannot be typed safely. `command` keeps the shell's

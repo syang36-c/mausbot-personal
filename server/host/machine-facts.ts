@@ -6,7 +6,7 @@ import type { HerdrClient } from "./herdr-client.ts";
 import type { HerdrLane } from "./herdr-connections.ts";
 
 /** Prints the facts, one a line; its arguments are the process ids of the terminals' own processes. After `under` it
- * looks at those and what runs below them alone, and leaves out command lines and typing.
+ * looks at those and what runs below them alone, and leaves out typing.
  * Claude Code keeps `sessions/<pid>.json` while it runs. Codex holds `thread-writer-locks/<id>.lock` open and
  * Antigravity `presence/<id>.lock` (codex-cli 0.180, agy 1.6). A tty's access time moves past its creation when
  * something reads what was typed, in steps of 8 seconds. */
@@ -44,10 +44,10 @@ if [ -n "$open" ]; then
     head -n 1 "$file" | grep -q '"source":{"subagent"' && echo "U $file"
   done 2>/dev/null
 fi
-[ -n "$under" ] && exit 0
 for p in $pids $(printf '%s\n' "$open" | cut -d/ -f3 | sort -u); do
   echo "A $p $(base64 -w0 <"/proc/$p/cmdline") $(readlink "/proc/$p/cwd")"
 done 2>/dev/null
+[ -n "$under" ] && exit 0
 for p in "$@"; do echo "T $p $(stat -c '%X %Z' "$(readlink "/proc/$p/fd/0")")"; done 2>/dev/null
 exit 0
 `;
@@ -64,8 +64,8 @@ const TICKS_A_SECOND = 100;
 const claudeSchema = z.object({ pid: z.number(), sessionId: z.string(), cwd: z.string(), procStart: z.string(), startedAt: z.number().optional(), kind: z.literal("interactive") });
 
 export interface HeldConversation extends Conversation { process: string }
-/** The conversation a program is in. `said`: its log is on file; Codex and Antigravity do not tell. */
-export interface TerminalTalk { program: ResumableProgram; id: string; cwd?: string; startedAt?: number; said?: boolean }
+/** The conversation a program is in. `said`: its log is on file; Codex and Antigravity do not tell. `startedAt`: when the program itself was started, with the options `args`. */
+export interface TerminalTalk { program: ResumableProgram; id: string; cwd?: string; startedAt?: number; said?: boolean; args?: string[] }
 
 export function parseMachineFacts(text: string) {
   const lines = (kind: string) => text.split("\n").flatMap((line) => (line.startsWith(`${kind} `) ? [line.slice(2)] : []));
@@ -126,11 +126,12 @@ export function parseMachineFacts(text: string) {
   };
   const typed = new Map(lines("T").map((line) => line.split(" ").map(Number)).map(([pid, read, made]) => [pid, read! > made! ? read : undefined]));
 
+  const startedMs = (start: number) => (now - uptime + start / TICKS_A_SECOND) * 1000;
   return {
     /** The process with this id, by a key no other process on the machine ever has. */
     process(pid: number): { key: string; startedMs: number } | undefined {
       const process = processes.get(pid);
-      return process && { key: keyOf(pid), startedMs: (now - uptime + process.start / TICKS_A_SECOND) * 1000 };
+      return process && { key: keyOf(pid), startedMs: startedMs(process.start) };
     },
     alive: (key: string): boolean => alive.has(key),
     hasChildren: (pid: number): boolean => children(pid).length > 0,
@@ -142,7 +143,8 @@ export function parseMachineFacts(text: string) {
       return args ? { program, id, process: keyOf(pid), cwd: cwd ?? command.cwd, args } : undefined;
     }),
     /** The conversation the `program` a terminal runs is in. */
-    talkUnder: (root: number, program: string): TerminalTalk | undefined => nearest(root, (talk) => (talk.program === program ? talk : undefined)),
+    talkUnder: (root: number, program: string): TerminalTalk | undefined => nearest(root, (talk, pid) => (talk.program === program
+      ? { ...talk, startedAt: talk.startedAt ?? startedMs(processes.get(pid)!.start), args: keptArgs(talk.program, commands.get(pid)?.argv ?? []) ?? [] } : undefined)),
     /** When what was typed in a terminal was last read, or undefined when nothing was. */
     typedAt: (pid: number): number | undefined => typed.get(pid),
   };

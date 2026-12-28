@@ -1,6 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { ExternalAgentRecord, TerminalModelChoice } from "../../shared/external-agents.ts";
-import { shortModelName } from "./adapters/agy-transcript.ts";
+import { argsModel, type ResumableProgram } from "./agent-resume.ts";
+import { shortModelName, type ModelSeen } from "./adapters/agy-transcript.ts";
+import type { ChangedThere } from "./adapters/claude-codex-sessions.ts";
 import type { HerdrClient } from "./herdr-client.ts";
 import { conflict } from "./terminal-panel.ts";
 
@@ -29,7 +31,7 @@ const bestEffortAsksAgain = (screen: string) => /^\s*1\.\s+Yes, switch to /.test
 
 /** Claude Code's `/model NAME` and Enter in its picker make the model the default of every new session; `s` there does not.
  * So the picker is worked key by key, each step read off the screen: a sent `/model` can get an Enter too many. */
-async function switchClaude(herdr: HerdrClient, id: string, { model, effort }: TerminalModelChoice): Promise<string | undefined> {
+async function switchClaude(herdr: HerdrClient, id: string, { model, effort }: TerminalModelChoice): Promise<void> {
   const screen = async () => (await herdr.getDetail(id, { lines: 0 }))?.screenText ?? "";
   const press = (...keys: string[]) => herdr.sendKeys(id, keys);
   const until = async <T>(read: (screen: string) => T | null | undefined | false): Promise<T | undefined> => {
@@ -80,37 +82,60 @@ async function switchClaude(herdr: HerdrClient, id: string, { model, effort }: T
     await press("Right");
     await until((text) => bestEffortPicker(text)?.effort !== now);
   }
-  const level = bestEffortPicker(await screen())?.effort;
   await press("s");
   let closed = 0;
   const next = await until((text) => bestEffortAsksAgain(text) ? "asks" : !bestEffortPicker(text) && ++closed > 1 && "done");
   if (next === "asks") await press("Enter");
   if (!next || !await until((text) => !bestEffortAsksAgain(text))) throw await leave("Claude Code 没有接受这个选择，没有换。");
-  return level;
 }
 
 /** Changes what a terminal's AI runs on, at work or not: the turn it is in goes on. Codex and Claude Code keep it to this
  * session; Antigravity 1.6 has no such command, and makes it the default of its new conversations. */
-export async function switchModel(herdr: HerdrClient, id: string, { model, effort }: TerminalModelChoice): Promise<void> {
+export async function switchModel(herdr: HerdrClient, id: string, { model, effort }: TerminalModelChoice, now: RunsOn): Promise<void> {
   const agent = herdr.getAgent(id);
   if (agent?.attention === "blocked") throw conflict("它正停下来等你回答，先回答它再换模型。");
   if (!agent || agent.attention === "finished") throw conflict("这个终端已经退出，没有换模型。");
-  let level = effort;
-  if (agent.program === "claude") level = await switchClaude(herdr, id, { model, effort });
+  if (agent.program === "claude") await switchClaude(herdr, id, { model, effort });
   else if (agent.program === "codex") await herdr.send(id, { text: ["/model", model, effort && `--reasoning=${effort}`].filter(Boolean).join(" ") });
   else if (agent.program === "antigravity") {
     if (model) await herdr.send(id, { text: `/model ${model}` });
     if (effort) await herdr.send(id, { text: `/effort ${effort}` });
   } else throw conflict("这个终端换不了模型。");
-  const turn = agent.turn ?? 0, before = agent.chosenModel && turn <= agent.chosenModel.turn ? agent.chosenModel : undefined;
-  await herdr.labelAgent(id, { labels: { "herdr.model": modelLabel({ model: model ?? before?.model, effort: level ?? (model ? undefined : before?.effort) }, agent.attention === "working" && !agent.helping ? turn + 1 : turn) } });
+  const turn = agent.turn ?? 0;
+  await herdr.labelAgent(id, { labels: { "herdr.model": modelLabel({ model: model ?? now.model, effort }, agent.attention === "working" && !agent.helping ? turn + 1 : turn) } });
 }
 
-/** `herdr.model`: the model, the thinking level and the turn they were picked at; `-` for a part left to the engine. */
-export const modelLabel = ({ model, effort }: TerminalModelChoice, turn: number): string => `${model ?? "-"} ${effort ?? "-"} ${turn}`;
+/** What a terminal's AI runs on; `unknown` when nothing on record tells its model. */
+export interface RunsOn extends TerminalModelChoice { name?: string; unknown?: true }
+
+/** `herdr.model`: the model, the thinking level, the turn they were picked at and when, in ms; `-` for a part left to the engine. */
+export const modelLabel = ({ model, effort }: TerminalModelChoice, turn: number): string => `${model ?? "-"} ${effort ?? "-"} ${turn} ${Date.now()}`;
 
 export function pickedModel(label: string | undefined): ExternalAgentRecord["chosenModel"] {
-  const [model, effort, turn] = label?.split(" ") ?? [];
+  const [model, effort, turn, at] = label?.split(" ") ?? [];
   if (!model || !effort || !turn) return undefined;
-  return { ...(model === "-" ? {} : { model, name: shortModelName(model) }), ...(effort === "-" ? {} : { effort }), turn: Number(turn) };
+  return { ...(model === "-" ? {} : { model, name: shortModelName(model) }), ...(effort === "-" ? {} : { effort }), turn: Number(turn), ...(at ? { at: Number(at) } : {}) };
+}
+
+/** What the next message to a terminal's AI runs on, by whatever is on record last: its program's start, its session file, or a
+ * pick in the app, which stands until a later turn has run. `unknown` when what is on record is older than what may have changed
+ * it, and nothing at all when the program was left to the default of new conversations. */
+export function modelInUse({ program, turn = 0, picked, args = [], startedAt = 0, used, switched, changed }: {
+  program: ResumableProgram; turn?: number; picked?: ExternalAgentRecord["chosenModel"];
+  /** How its program was started, and when. */
+  args?: readonly string[]; startedAt?: number;
+  /** The model of its last request, the one Codex says it was set to, and a change made there that nothing names. */
+  used?: ModelSeen; switched?: ModelSeen; changed?: ChangedThere;
+}): RunsOn {
+  const at = (each: { at?: number } | undefined) => each?.at ?? 0;
+  const since = <T extends { at?: number }>(each?: T) => (each && at(each) >= startedAt ? each : undefined);
+  const own = argsModel(program, args);
+  const seen = [since(used), since(switched)].reduce((a, b) => (a && b ? (at(a) > at(b) ? a : b) : a ?? b))
+    ?? (own.model ? { ...own, model: own.model, name: shortModelName(own.model) } : undefined);
+  const pick = since(picked) && turn <= picked!.turn && at(switched) <= at(picked) ? picked : undefined;
+  const changedSince = (when: number | undefined, told: boolean) => when !== undefined && when >= startedAt && !(told && at(pick) >= when);
+  const effort = changedSince(changed?.effort, Boolean(pick)) ? undefined : pick?.effort ?? (pick?.model ? undefined : seen ? seen.effort : own.effort);
+  const on = pick?.model ? { model: pick.model, name: pick.name } : seen && { model: seen.model, name: seen.name };
+  if (changedSince(changed?.model, Boolean(pick?.model)) || (!on && (used || switched))) return { unknown: true, ...(effort ? { effort } : {}) };
+  return { ...on, ...(effort ? { effort } : {}) };
 }

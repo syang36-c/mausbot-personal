@@ -131,6 +131,20 @@ export function oneLine(value: unknown, maxLen = 90): string | undefined {
 
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
+/** A model a session file names by its id; `at` in ms. */
+export interface ModelSeen { model: string; name: string; effort?: string; at?: number }
+export const modelSeen = (model: string, effort: unknown, timestamp: unknown): ModelSeen => {
+  const at = typeof timestamp === "string" ? Date.parse(timestamp) : NaN;
+  return { model, name: shortModelName(model), ...(typeof effort === "string" ? { effort } : {}), ...(at ? { at } : {}) };
+};
+
+const AGY_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+/** agy 1.6 ends a model's id with its thinking level, where it has levels: `gemini-helium-low`. */
+export function agyModel(id: string): { model: string; effort?: string } {
+  const at = id.lastIndexOf("-"), effort = id.slice(at + 1);
+  return AGY_EFFORTS.includes(effort) ? { model: id.slice(0, at), effort } : { model: id };
+}
+
 /** A model id as its program words it: `claude-opus-5-6` is "Opus 5.6". One of another shape stays as it is. */
 export function shortModelName(id: string): string {
   const claude = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(id);
@@ -253,13 +267,13 @@ function summarizeStepText(text: string | undefined, fallback: string): string {
   return firstLine.length > 160 ? `${firstLine.slice(0, 157)}...` : firstLine;
 }
 
-export interface AgyTranscript { steps: ExternalAgentStep[]; tokensUsed?: number; model?: string; effort?: string }
+export interface AgyTranscript { steps: ExternalAgentStep[]; tokensUsed?: number; model?: string; effort?: string; used?: ModelSeen }
 
 export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTranscript>): AgyTranscript {
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
   let totalTokens = previous?.value.tokensUsed ?? 0;
   let hasTokens = previous?.value.tokensUsed !== undefined;
-  let model = previous?.value.model, effort = previous?.value.effort;
+  let used = previous?.value.used;
 
   for (const row of jsonlRows(raw, previous)) {
     const entry = row.entry as RawTranscriptLine;
@@ -269,7 +283,10 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
       hasTokens = true;
     }
 
-    if (typeof entry.model === "string" && entry.model) { model = shortModelName(entry.model); effort = /-(low|medium|high|xhigh|max)$/.exec(entry.model)?.[1]; }
+    if (typeof entry.model === "string" && entry.model) {
+      const { model, effort } = agyModel(entry.model);
+      used = modelSeen(model, effort, entry.created_at);
+    }
 
     const stepIndex = typeof entry.step_index === "number" ? entry.step_index : row.line;
     const toolCalls: ExternalAgentToolCall[] = [];
@@ -336,7 +353,7 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
     });
   }
 
-  return { steps, ...(hasTokens ? { tokensUsed: totalTokens } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+  return { steps, ...(hasTokens ? { tokensUsed: totalTokens } : {}), ...(used ? { used, model: used.name } : {}), ...(used?.effort ? { effort: used.effort } : {}) };
 }
 
 /** Antigravity 1.6 records nothing of a turn stopped before its first step; only its screen says so, under the message. */

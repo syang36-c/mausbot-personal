@@ -1,7 +1,7 @@
 /** The models and thinking levels an AI's program offers on a machine, as that program itself lists them there. */
 import { z } from "zod";
 import type { TerminalModel, TerminalModels } from "../../shared/external-agents.ts";
-import { shortModelName } from "./adapters/agy-transcript.ts";
+import { agyModel, shortModelName } from "./adapters/agy-transcript.ts";
 import { ASK, WITH_PATH, type AgentCommandsExec } from "./agent-commands.ts";
 
 const KEPT_MS = 10 * 60_000;
@@ -66,8 +66,7 @@ const ASKED: Readonly<Record<string, { argv: string[]; input?: string; read(answ
     read: (answer) => {
       const models = new Map<string, TerminalModel>(), labels = new Map<string, string>();
       for (const [, row, name] of answer.matchAll(/^(\S+)\t(.+)$/gm)) {
-        const effort = /-(low|medium|high|xhigh|max)$/.exec(row!)?.[1];
-        const id = effort ? row!.slice(0, -effort.length - 1) : row!, own = effort ? name!.trim().replace(AGY_LEVEL, "") : name!.trim(), label = labelOf(id, own);
+        const { model: id, effort } = agyModel(row!), own = effort ? name!.trim().replace(AGY_LEVEL, "") : name!.trim(), label = labelOf(id, own);
         labels.set(own, label);
         const model = models.get(id) ?? { id, label, efforts: [] };
         models.set(id, { ...model, efforts: effort ? [...model.efforts, effort] : model.efforts });

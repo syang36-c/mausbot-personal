@@ -20,11 +20,11 @@ import { coordinatorOverview, type CoordinatorOverview } from "../../shared/coor
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
 import { createAgentCommands } from "./agent-commands.ts";
-import { RESUMABLE } from "./agent-resume.ts";
+import { keptArgs, RESUMABLE, type ResumableProgram } from "./agent-resume.ts";
 import { formatAgyConversationTitle, newestMessage, stoppedOnScreen } from "./adapters/agy-transcript.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import type { TerminalTalk } from "./machine-facts.ts";
-import { switchModel } from "./terminal-model.ts";
+import { modelInUse, switchModel, type RunsOn } from "./terminal-model.ts";
 import { bestEffortClaudeCompaction } from "../../shared/claude-compaction.ts";
 import { closeOpenPanel, conflict, inOrder, offeredChoices, pickPromptOption, pressPanelKeys, readTerminal, refusedCommand, sendCommand, sendNow, staysBlocked, stopTerminal, typedText } from "./terminal-panel.ts";
 import { createTerminalRestore } from "./terminal-restore.ts";
@@ -168,7 +168,10 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const waits = createTerminalWaits({ dataDir, connected: () => herdr.isConnected(), send: (frame) => deps.onWait?.(frame) });
   const titles = createTerminalTitles({ dataDir, herdr });
   const lostWorkers = createLostWorkers({ dataDir, herdr });
-  const restore = createTerminalRestore({ dataDir, herdr, isInSplit: (id) => workspace.isInSplit(herdr.resolveTerminalAddress(id)), changed: (id) => {
+  const restore = createTerminalRestore({ dataDir, herdr, isInSplit: (id) => workspace.isInSplit(herdr.resolveTerminalAddress(id)), runsOn: async (agent, talk) => {
+    const match = await readTalk(agent, talk, { steps: true }), now = runsOn({ ...agent, program: talk.program }, talk, match);
+    return now.unknown ? { ...now, model: match.used?.model } : now;
+  }, changed: (id) => {
     const agent = herdr.getAgent(id);
     if (agent) emit({ type: "external_agent.updated", agent: withAdoptionAndSeen(agent), at: new Date().toISOString() });
   } });
@@ -335,11 +338,21 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const readTalk = async (agent: ExternalAgentRecord, { program, id: sessionId, cwd, startedAt, said }: TerminalTalk, how: Pick<TerminalCorrelationInput, "steps" | "quick"> = {}): Promise<Omit<TerminalCorrelationMatch, "program">> => {
     if (said === false) return { sessionId, steps: [] };
     if (program === "antigravity") {
-      const { steps, tokensUsed, model, effort } = await agy.readSteps(sessionId, "wsl-cli");
-      return { sessionId, steps, tokensUsed, model, effort, newest: newestMessage(steps) };
+      const { steps, tokensUsed, used } = await agy.readSteps(sessionId, "wsl-cli");
+      return { sessionId, steps, tokensUsed, used, newest: newestMessage(steps) };
     }
     return await sessions.correlateTerminal({ machine: agent.machine, program, sessionId, cwd: cwd ?? agent.cwd, startedAt, ended: agent.attention === "finished", ...how }).catch(() => null) ?? { sessionId, steps: [] };
   };
+  /** What the next message to a terminal runs on. Before anything is said in it, only how its program was started tells. */
+  const runsOn = (agent: ExternalAgentRecord, talk: Pick<TerminalTalk, "args" | "startedAt"> | null | undefined, { used, switched, changed }: Partial<TerminalCorrelationMatch> = {}): RunsOn => {
+    const program = agent.program as ResumableProgram;
+    const now = modelInUse({
+      program, turn: agent.turn, picked: agent.chosenModel, used, switched, changed,
+      ...(talk ? { args: talk.args, startedAt: talk.startedAt } : { args: keptArgs(program, herdr.getTerminal(agent.id)?.foreground?.argv ?? []) ?? [] }),
+    });
+    return talk === undefined && !now.model ? { ...now, unknown: true } : now;
+  };
+  const modelShown = ({ name, effort, unknown }: RunsOn) => ({ ...(name ? { model: name } : {}), ...(effort ? { effort } : {}), ...(unknown ? { modelUnknown: true as const } : {}) });
   const foundIn = (agent: ExternalAgentRecord, { sessionId, costUsd, tokensUsed, newest }: Omit<TerminalCorrelationMatch, "program">): CorrelationCacheEntry["found"] =>
     ({ sessionId, ...(costUsd !== undefined ? { costUsd } : {}), ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...saidOf(agent, newest) });
 
@@ -638,7 +651,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     let agent = withAdoptionAndSeen(herdrDetail.agent);
     let steps = herdrDetail.steps;
     let subagents: ExternalAgentDetail["subagents"];
-    let context: Pick<ExternalAgentDetail, "model" | "effort" | "contextLeft"> = {};
+    let context: Pick<ExternalAgentDetail, "model" | "modelUnknown" | "effort" | "contextLeft"> = {};
     let read: Pick<ExternalAgentDetail, "recentOnly" | "stepsUnread" | "conversationUnknown"> = {};
 
     if (agent.program === "claude" && (agent.attention === "idle" || agent.attention === "done" || agent.attention === "working")
@@ -654,8 +667,11 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         if (match.recentOnly) read = { recentOnly: true };
         if (match.stepsUnread) read = { stepsUnread: true };
         subagents = match.subagents;
-        context = { model: match.model, effort: match.effort, contextLeft: match.contextLeft };
-      } else if (talk === undefined) read = { conversationUnknown: true };
+        context = { ...modelShown(runsOn(agent, talk, match)), contextLeft: match.contextLeft };
+      } else {
+        context = modelShown(runsOn(agent, talk));
+        if (talk === undefined) read = { conversationUnknown: true };
+      }
     }
 
     const choices = offeredChoices(agent, herdrDetail.screenText);
@@ -753,7 +769,10 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const switchTerminalModel = async (id: string, choice: TerminalModelChoice): Promise<void> => {
     if (!enabled) throw conflict("External agents bridge is disabled.");
     await ensureStarted();
-    await inOrder(id, () => switchModel(herdr, id, choice));
+    await inOrder(id, async () => {
+      const agent = herdr.getAgent(id), talk = agent && await talks.of(agent);
+      await switchModel(herdr, id, choice, agent ? runsOn(agent, talk, talk ? await readTalk(agent, talk, { steps: true, quick: true }) : undefined) : {});
+    });
     void notifyAgentChanged(id);
   };
 

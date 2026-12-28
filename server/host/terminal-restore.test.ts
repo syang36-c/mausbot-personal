@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import type { ExternalAgentRecord } from "../../shared/external-agents.ts";
+import type { ExternalAgentRecord, TerminalModelChoice } from "../../shared/external-agents.ts";
 import type { HerdrChangeEvent, HerdrTerminal } from "./herdr-client.ts";
 import { createTerminalRestore, guessPrompt } from "./terminal-restore.ts";
 
@@ -115,9 +115,11 @@ class Machine {
   close(id: string) { this.tell({ closingId: id }); this.terminals.delete(id); this.closed.push(id); this.tell({ removedId: id }); }
 }
 
+/** What each conversation ran on when it was lost. */
+let models: Record<string, TerminalModelChoice> = {};
 let dataDir = "", machine: Machine, running: Array<ReturnType<typeof createTerminalRestore>> = [];
 const start = () => {
-  const restore = createTerminalRestore({ dataDir, herdr: machine.herdr as never, isInSplit: async (id) => machine.split.includes(id), changed: () => {} });
+  const restore = createTerminalRestore({ dataDir, herdr: machine.herdr as never, isInSplit: async (id) => machine.split.includes(id), runsOn: async (_agent, { id }) => models[id] ?? {}, changed: () => {} });
   running.push(restore);
   machine.connected = true;
   machine.listener = restore.changed;
@@ -128,7 +130,7 @@ const quit = () => { machine.connected = false; running.splice(0).forEach((resto
 const settle = (seconds = 60) => vi.advanceTimersByTimeAsync(seconds * 1000);
 const line = (id: string, args = `claude ${YOLO} --resume`) => `cd /repo && command ${args} ${id}`;
 
-beforeEach(() => { vi.useFakeTimers({ now: Date.UTC(2026, 11, 26) }); dataDir = mkdtempSync(join(tmpdir(), "omb-terminal-restore-")); machine = new Machine(); });
+beforeEach(() => { vi.useFakeTimers({ now: Date.UTC(2026, 11, 26) }); dataDir = mkdtempSync(join(tmpdir(), "omb-terminal-restore-")); machine = new Machine(); models = {}; });
 afterEach(() => { quit(); vi.useRealTimers(); rmSync(dataDir, { recursive: true, force: true }); });
 
 it.each([["herdr", false], ["WSL", true]])("takes the conversations up again after %s restarts, and closes the empty shells", async (_what, boot) => {
@@ -146,6 +148,20 @@ it.each([["herdr", false], ["WSL", true]])("takes the conversations up again aft
   expect(machine.closed).toEqual(["empty"]);
   await settle(600);
   expect(machine.typed).toHaveLength(3);
+});
+
+it("takes each conversation up on the model it was changed to, and offers the same line when it cannot", async () => {
+  models = { [A]: { model: "claude-opus-5-6", effort: "high" } };
+  machine.open("t1");
+  machine.agent("t1", "claude", A, ["claude", YOLO, "--model", "claude-fable-5-2"]);
+  const restore = start();
+  await settle();
+  machine.runs = () => {};
+  machine.restarts();
+  await settle();
+  const resumed = line(A, `claude ${YOLO} --model claude-opus-5-6 --effort high --resume`);
+  expect(machine.typed).toEqual([["t1", resumed]]);
+  expect(restore.failure("t1")).toContain(resumed);
 });
 
 it("adds no permission the conversation did not have", async () => {

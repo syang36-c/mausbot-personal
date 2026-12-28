@@ -968,7 +968,7 @@ it("keeps the coordinator's name in a narrow header, with its rules and model in
   expect(items().map((item) => item.textContent)).not.toContain("Rules");
   await act(async () => middle!.click());
   await act(async () => narrow!.click());
-  expect(items().slice(0, 2).map((item) => item.textContent)).toEqual(["Rules", "ModelDefault model"]);
+  expect(items().slice(0, 2).map((item) => item.textContent)).toEqual(["Rules", "ModelReading…"]);
   expect(items().map((item) => item.textContent)).toContain("Close terminal");
   await act(async () => items()[1]!.click());
   expect(document.querySelector('[role="menu"][aria-label="Model"]')).not.toBeNull();
@@ -993,7 +993,7 @@ const openModels = async (lead: Partial<ExternalAgentRecord>, detail: object = {
 };
 
 it("lists the models under the coordinator's own, the one in use ticked, and changes it with one click", async () => {
-  const page = await openModels({ chosenModel: { model: "claude-opus-5-6", name: "Opus 5.6", effort: "high", turn: 2 } }, {}, [
+  const page = await openModels({}, { model: "Opus 5.6", effort: "high" }, [
     { id: "claude-opus-5-6", label: "Opus 5.6", efforts: ["low", "high"] }, { id: "claude-fable-5-2", label: "Fable 5.2", efforts: ["low"] }, { id: "claude-opus-5-5", label: "Opus 5.5", efforts: ["low"], older: true },
   ]);
   await page.open();
@@ -1017,7 +1017,7 @@ it("lists the models under the coordinator's own, the one in use ticked, and cha
 });
 
 it("goes back to the model it had when a change fails, and says why there", async () => {
-  const page = await openModels({ chosenModel: { model: "claude-opus-5-6", name: "Opus 5.6", turn: 2 } });
+  const page = await openModels({}, { model: "Opus 5.6" });
   await page.open();
   page.answers(() => { throw new ApiError("Not on this account", 409, {}); });
   await page.choose("Fable 5.2");
@@ -1027,8 +1027,38 @@ it("goes back to the model it had when a change fails, and says why there", asyn
   expect(document.querySelector('[role="alert"]')).toBeNull();
 });
 
+it.each([[{ model: "Fable 5.2" }, "Fable 5.2"], [{ modelUnknown: true }, "Model unknown"], [{}, "Sonnet 5.6"]])("names the model the server tells, not one picked before: %j", async (detail, name) => {
+  const page = await openModels({ chosenModel: { model: "claude-opus-5-6", name: "Opus 5.6", turn: 2 } }, detail, MODELS.claude, { label: "Sonnet 5.6" });
+  expect(page.button().textContent).toBe(name);
+});
+
+it("keeps the thinking level when another model takes it", async () => {
+  const page = await openModels({}, { model: "Opus 5.6", effort: "low" });
+  await page.open();
+  await page.choose("Fable 5.2");
+  expect(page.sent()).toEqual([{ model: "claude-fable-5-2", effort: "low" }]);
+});
+
+const refused = (limit: object) => ({ model: "Fable 5.2", steps: [{ index: 0, role: "user", summary: "hi", content: "hi" }, { index: 1, role: "assistant", summary: "refused", content: "refused", limit }] });
+const bar = () => host.querySelector<HTMLElement>("[data-limit]");
+
+it("offers no other model when the limit is the whole account's", async () => {
+  await openModels({ attention: "error" }, refused({}));
+  expect([bar()!.textContent, bar()!.querySelector("button")]).toEqual([expect.stringContaining("The usage limit is reached"), null]);
+});
+
+it("says whose limit a message was refused for and until when, and changes the model right there", async () => {
+  const resetsAt = Date.UTC(2027, 0, 2, 9);
+  const page = await openModels({ attention: "error" }, refused({ model: "Fable", resetsAt }));
+  expect(bar()!.textContent).toContain("The Fable limit is used up");
+  expect(bar()!.textContent).toContain(new Date(resetsAt).toLocaleString("en", { month: "short", day: "numeric" }));
+  await act(async () => bar()!.querySelector("button")!.click());
+  await page.choose("Opus 5.6");
+  expect(page.sent()).toEqual([{ model: "claude-opus-5-6" }]);
+});
+
 it("walks the models by the keyboard, and gives the focus back", async () => {
-  const page = await openModels({ chosenModel: { model: "claude-opus-5-6", name: "Opus 5.6", turn: 2 } });
+  const page = await openModels({}, { model: "Opus 5.6" });
   await page.open();
   await page.key("ArrowDown");
   expect(document.activeElement!.textContent).toBe("Fable 5.2");
@@ -1037,7 +1067,7 @@ it("walks the models by the keyboard, and gives the focus back", async () => {
   expect(page.sent()).toEqual([]);
 });
 
-it.each([[{ model: "Fable 5.2", effort: "low" }, ["Opus 5.6", "✓ Fable 5.2", "✓ Low"]], [{}, ["Opus 5.6", "Fable 5.2", "Low"]]])("ticks what the conversation last ran on, and nothing when that cannot be told: %j", async (detail, rows) => {
+it.each([[{ model: "Fable 5.2", effort: "low" }, ["Opus 5.6", "✓ Fable 5.2", "✓ Low"]], [{ modelUnknown: true }, ["Opus 5.6", "Fable 5.2", "Low"]]])("ticks what the conversation runs on, and nothing when that cannot be told: %j", async (detail, rows) => {
   const page = await openModels({}, detail);
   await page.open();
   expect(page.rows()).toEqual(rows);
@@ -1051,13 +1081,12 @@ it("shows the default a coordinator runs on before its first turn, when none was
 });
 
 it("changes the model of a coordinator that is at work, and not of one that waits for an answer", async () => {
-  const chosenModel = { model: "claude-opus-5-6", name: "Opus 5.6", turn: 2 };
-  const page = await openModels({ attention: "working", chosenModel });
+  const page = await openModels({ attention: "working" }, { model: "Opus 5.6" });
   await page.open();
   await page.choose("Fable 5.2");
   expect(page.sent()).toEqual([{ model: "claude-fable-5-2" }]);
   api.mockClear();
-  const waiting = await openModels({ attention: "blocked", chosenModel });
+  const waiting = await openModels({ attention: "blocked" }, { model: "Opus 5.6" });
   await waiting.open();
   expect(waiting.menu()!.textContent).toContain("It is waiting for your answer");
   await waiting.choose("Fable 5.2");

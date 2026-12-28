@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { stepSpeaker, type ExternalAgentStep } from "../../shared/external-agents.ts";
 import { collectHerdrLeafPanes } from "../../shared/herdr-workspace-types.ts";
 import type { AgyDesktopAdapter } from "./adapters/agy-desktop.ts";
+import type { ModelSeen } from "./adapters/agy-transcript.ts";
 import type { ClaudeCodexSessionsAdapter } from "./adapters/claude-codex-sessions.ts";
 import { createExternalAgentsHost, type ExternalAgentsHost } from "./external-agents-host.ts";
 import { createHerdrClient, HerdrRpcError, type HerdrTerminal, type HerdrTransport } from "./herdr-client.ts";
@@ -21,7 +22,7 @@ function herdr() {
   const created = Date.now() - 3_600_000;
   const pane = (terminal: string) => ({ id: `pane-${terminal}`, type: "block", content: { terminal } });
   const core = {
-    boot: 1, seq: 1, resumes: true, calls: [] as Array<[string, Record<string, unknown>]>, push: (_message: object) => {},
+    boot: 1, seq: 1, resumes: true, claude: { argv: ["claude", "--dangerously-skip-permissions"], startedAt: created }, calls: [] as Array<[string, Record<string, unknown>]>, push: (_message: object) => {},
     terminals: ["t1", "t2", "t3"].map((id, i) => ({
       address: `wsl/${id}`, state: "live", keep: true, created_ms: created, pid: 10 + i, foreground: { pid: 10 + i }, argv: ["/bin/bash"], title: id, turn: i ? 0 : 3,
       labels: { "herdr.space": "s", ...(i ? {} : { "herdr.role": "coordinator" }) } as Record<string, string>,
@@ -45,8 +46,8 @@ function herdr() {
       `B ${core.boot}`, `N ${Date.now() / 1000} 1000`,
       ...core.terminals.flatMap(({ pid, status }) => {
         const stat = `S ${pid} (x) S 1 ${"0 ".repeat(17)}${core.boot} 0`;
-        return status ? [stat, `J ${JSON.stringify({ pid, sessionId: TALK, cwd: "/repo", procStart: String(core.boot), kind: "interactive" })}`, `X ${TALK}`,
-          `A ${pid} ${Buffer.from("claude\0--dangerously-skip-permissions\0").toString("base64")} /repo`] : [stat, `T ${pid} 5 5`];
+        return status ? [stat, `J ${JSON.stringify({ pid, sessionId: TALK, cwd: "/repo", procStart: String(core.boot), kind: "interactive", startedAt: core.claude.startedAt })}`, `X ${TALK}`,
+          `A ${pid} ${Buffer.from(core.claude.argv.map((word) => `${word}\0`).join("")).toString("base64")} /repo`] : [stat, `T ${pid} 5 5`];
       }),
     ].join("\n"),
     answer: {} as Record<string, (params: Record<string, unknown>) => unknown>,
@@ -72,7 +73,7 @@ function herdr() {
     "terminal.read": () => ({ text: "me@pc:~/repo$", complete: true, how: "screen" }),
     "machine.exec": () => ({ code: 0, stdout: Buffer.from(core.facts()).toString("base64") }),
     "terminal.send": (params: Record<string, unknown>) => {
-      if (core.resumes) { core.find(params).status = { state: "idle", app: "claude-code" }; core.event("status", String(params.terminal), { status: core.find(params).status }); }
+      if (core.resumes) { core.claude = { argv: String(params.text).split("command ")[1]!.split(" "), startedAt: Date.now() }; core.find(params).status = { state: "idle", app: "claude-code" }; core.event("status", String(params.terminal), { status: core.find(params).status }); }
       return { turn: 3 };
     },
     "terminal.get": (params: Record<string, unknown>) => core.find(params),
@@ -85,12 +86,12 @@ function herdr() {
   return core;
 }
 
-async function start(core: ReturnType<typeof herdr>, steps: ExternalAgentStep[] = []) {
+async function start(core: ReturnType<typeof herdr>, steps: ExternalAgentStep[] = [], used?: ModelSeen) {
   const client = createHerdrClient({ endpoint: { kind: "socket", path: "x", hostKind: "win32-bridge" }, openTransport: core.openTransport });
   host = createExternalAgentsHost({
     herdr: client, dataDir, pollMs: 0, platform: "linux",
     agy: { close: async () => {}, listAgents: async () => ({ connected: false, agents: [], projects: [] }) } as unknown as AgyDesktopAdapter,
-    sessions: { correlateTerminal: async () => (steps.length ? { program: "claude", sessionId: TALK, steps } : null), listAgents: async () => [] } as unknown as ClaudeCodexSessionsAdapter,
+    sessions: { correlateTerminal: async () => (steps.length || used ? { program: "claude", sessionId: TALK, steps, used } : null), listAgents: async () => [] } as unknown as ClaudeCodexSessionsAdapter,
   });
   await host.start();
   await vi.advanceTimersByTimeAsync(5_000);
@@ -109,6 +110,22 @@ it("takes the conversation up in its own terminal, clears an empty one that had 
   ]);
   const [space] = (await running.listSpaces()).spaces;
   expect(space!.tabs.map((tab) => collectHerdrLeafPanes(tab.root).map(({ terminalId }) => terminalId))).toEqual([["wsl/t1", "wsl/t2"]]);
+});
+
+it("takes a conversation up on the model picked on its page though nothing was answered on it yet, and shows that one before and after", async () => {
+  const core = herdr(), used = { model: "claude-fable-5-2", name: "Fable 5.2", effort: "medium", at: Date.now() - 60_000 };
+  core.terminals[0]!.labels!["herdr.model"] = `claude-opus-5-6 high 3 ${Date.now()}`;
+  const running = await start(core, [], used);
+  const shown = async () => { const { model, effort, modelUnknown } = (await running.readDetail("herdr:wsl:t1"))!; return { model, effort, modelUnknown }; };
+  expect(await shown()).toEqual({ model: "Opus 5.6", effort: "high" });
+  core.restart();
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(typed(core)).toEqual([["wsl/t1", RESUME.replace("--resume", "--model claude-opus-5-6 --effort high --resume")]]);
+  expect(await shown()).toEqual({ model: "Opus 5.6", effort: "high" });
+
+  core.claude = { argv: ["claude", "--resume", TALK], startedAt: Date.now() };
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(await shown()).toEqual({ modelUnknown: true });
 });
 
 it("shows on the terminal why its conversation did not come back", async () => {
