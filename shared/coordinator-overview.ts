@@ -62,6 +62,55 @@ export interface OverviewAnswer {
   read?: true;
 }
 
+/** Where a job is. `to_review`, `to_install`: it waits for its next step; `stopped`: for the coordinator, `why` says over what. */
+export const FLOW_STATES = ["writing", "to_review", "reviewing", "to_install", "installing", "done", "stopped", "cancelled"] as const;
+
+/** A job of a space whose jobs go from writer to reviewer to installer by themselves, as `coord item` in ~/.config/herdr-core keeps it. */
+export interface FlowItem {
+  /** `W` and a number, never used twice in a space; the terminals on it have it as their label `herdr.item`. */
+  id: string;
+  title: string;
+  topic?: string | undefined;
+  /** One of the `kinds` of the repository's docs/agents/flow.json. */
+  kind: string;
+  state: (typeof FLOW_STATES)[number];
+  /** Why it is stopped or waits, as a sentence for the person. */
+  why?: string | undefined;
+  /** It waits for an AI's quota to come back. */
+  waiting?: "quota" | undefined;
+  goal: string;
+  dirs: string[];
+  keep: string;
+  accept: string;
+  /** What the person was asked before it began, or why nothing was. */
+  asked?: { answers: { question: string; answer: string }[] } | { why: string } | undefined;
+  /** The words the person agreed with. */
+  approved?: string | undefined;
+  /** Only words, colours or spacing change: nobody reviews it. */
+  textOnly: boolean;
+  skills: string[];
+  docs: string[];
+  writer: "claude" | "agy";
+  reviewer?: "claude" | "agy" | undefined;
+  /** The review under way is by the writer's own AI, as the other's quota is used up. */
+  sameEngine?: boolean | undefined;
+  /** How often it was sent back, and how often reviews may do so. */
+  round: number;
+  cap: number;
+  branch?: string | undefined;
+  worktree?: string | undefined;
+  commit?: string | undefined;
+  /** Whom each step was given to, oldest first; `terminal` as `hc` calls it. */
+  runs: { n: number; role: "write" | "review" | "install"; engine: "claude" | "agy"; terminal?: string | undefined; state: "running" | "reported" | "gone"; at: number; endedAt?: number | undefined }[];
+  /** `decided`: what the worker settled for the person without asking, at most three, and only of interface work. */
+  report?: { summary: string; checks: string[]; decided: string[]; at: number } | undefined;
+  reviews: { verdict: "pass" | "fail"; findings: string; round: number; engine: "claude" | "agy"; sameEngine?: boolean | undefined; at: number }[];
+  installNote?: string | undefined;
+  history: { at: number; state: string; note?: string | undefined }[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 /** `GET /api/external-agents/:id/overview`: what a space's coordinator has in hand. What is being done is read off the
  * terminals; the rest is the list the coordinator keeps, which anything that happened after it was written overrules. */
 export interface CoordinatorOverview {
@@ -78,6 +127,10 @@ export interface CoordinatorOverview {
   unread?: true;
   /** What an earlier coordinator left and this one has not taken up: nothing of it waits for the person. `carriedOn`: it was told to. */
   leftover?: { goal: string; rows: OverviewRow[]; decisions: string[]; writtenAt?: string; carriedOn?: true };
+  /** The jobs of a space registered for them, oldest first; absent for any other. */
+  items?: FlowItem[];
+  /** There are such jobs, but they could not be read just now. */
+  itemsUnread?: true;
   /** How many old lines the coordinator has moved out of its list, read with `?archived=1`. */
   archived?: number;
   /** When the person last put something away here, while `putBack` can still undo it. */

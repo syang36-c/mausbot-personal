@@ -852,6 +852,28 @@ describe("a coordinator's list", () => {
     expect(await listHost({ code: 0, stdout: "1798370040.132\n\n- [排队] 换图\n" }).host.readCoordinatorList({ machine: "wsl", space: "sp1" }), "with nothing moved out of it").toMatchObject({ text: "- [排队] 换图\n", archived: 0 });
   });
 
+  it("has the jobs of a registered space beside it, without what is only between the program and its workers", async () => {
+    const home = mkdtempSync(join(tmpdir(), "omb-items-")), folder = join(home, ".local/share/herdr-coordinator"), at = { machine: "wsl", space: "sp1" };
+    mkdirSync(folder, { recursive: true });
+    const { host } = listHost(({ argv }) => {
+      const { status, stdout, stderr } = spawnSync(argv[0]!, argv.slice(1), { env: { ...process.env, HOME: home }, encoding: "utf8" });
+      return { code: status!, stdout, stderr };
+    });
+    expect(await host.readFlowItems(at), "a space that is not registered").toBeUndefined();
+    const item = {
+      id: "W1", title: "换图标", topic: "页面", kind: "ui", state: "reviewing", goal: "把图标换成新的", dirs: ["src/"], keep: "别的页面不变", accept: "图标是新的",
+      asked: { answers: [{ question: "哪个颜色？", answer: "蓝色" }] }, approved: "就照第二张图", textOnly: false, skills: ["impeccable"], docs: ["DESIGN.md"],
+      writer: "claude", reviewer: "claude", sameEngine: true, round: 1, cap: 2, branch: "flow/w1", worktree: "/repo/.worktrees/w1", commit: "abc",
+      runs: [{ n: 1, role: "write", engine: "claude", terminal: "t1", state: "reported", at: 1, endedAt: 2 }], report: { summary: "换好了", checks: ["看了 → 是新的"], decided: ["用了圆角"], at: 2 },
+      reviews: [{ verdict: "fail", findings: "太小", round: 0, engine: "claude", sameEngine: true, at: 3 }], history: [{ at: 1, state: "writing" }], createdAt: 1, updatedAt: 3,
+    };
+    writeFileSync(join(folder, "sp1.items.json"), JSON.stringify({ repo: "/repo", base: "main", items: [{ ...item, cause: "cap", out: [], runs: [{ ...item.runs[0], sent: true, name: "w1-write-1" }] }] }));
+    expect(await host.readFlowItems(at)).toEqual([item]);
+    writeFileSync(join(folder, "sp1.items.json"), "{");
+    await expect(host.readFlowItems(at)).rejects.toThrow();
+    rmSync(home, { recursive: true, force: true });
+  });
+
   it("is set aside and taken back by the shell that really runs, and never over a list written since", async () => {
     const home = mkdtempSync(join(tmpdir(), "omb-list-")), folder = join(home, ".local/share/herdr-coordinator");
     mkdirSync(folder, { recursive: true });

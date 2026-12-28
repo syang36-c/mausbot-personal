@@ -1,0 +1,21 @@
+{
+  "kinds": {
+    "small": { "name": "小修", "cap": 1, "skills": ["systematic-debugging", "tdd"], "steps": "先重现，再修。" },
+    "normal": { "name": "普通", "cap": 2, "skills": ["tdd"], "steps": "先写下“什么不能变”，再做。" },
+    "ui": { "name": "大改界面", "cap": 2, "skills": ["impeccable"], "steps": "照用户看过的样图做。交活前用满数据（空的、40 多条、窄屏）边点边看。" },
+    "unclear": { "name": "查不清", "cap": 2, "skills": ["systematic-debugging"], "steps": "只查，不改任何文件。最多查 2 轮。" },
+    "risky": { "name": "高风险", "cap": 1, "skills": ["tdd"], "steps": "先用隔离的测试数据演练一遍恢复，再做。", "review": "这是高风险的活：除了挑错，还要逐项核对数据、权限和恢复结果，每项写明看到了什么。", "docs": ["docs/approval-levels.md"] }
+  },
+  "logic": ["tdd"],
+  "worktree": "新 worktree 里没有依赖，要跑检查先运行 `pnpm install --frozen-lockfile --prefer-offline`。检查按 docs/agents/checks.md，只跑改动碰到的。",
+  "conflict": "resolving-merge-conflicts",
+  "dirs": [
+    { "path": "src/", "docs": ["DESIGN.md"], "careful": "空的、40 多条、窄屏都要看" },
+    { "path": "server/", "docs": ["docs/verification/README.md"], "careful": "断线、重启、重复操作都要试" },
+    { "path": "shared/", "docs": ["docs/verification/README.md"], "careful": "断线、重启、重复操作都要试" },
+    { "path": "electron/", "docs": ["electron/bridge-contract.json"], "careful": "真窗口里能用" },
+    { "path": "android/", "docs": ["docs/phone-app.md", "android/AGENTS.md"], "careful": "两端一致" },
+    { "path": "packages/phone-protocol/", "docs": ["docs/phone-app.md", "android/AGENTS.md"], "careful": "两端一致" }
+  ],
+  "install": "合并完，在仓库根目录跑一次 `pnpm typecheck`，过了再跑 `scripts/win-install.sh`（按 AGENTS.md 的 Windows install）；动了 `android/` 的，另按 `android/AGENTS.md` 打包、用数据线装到手机。装不上的那一件报 failed，不要影响别的件。"
+}

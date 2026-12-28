@@ -20,6 +20,8 @@ import {
   type HerdrResolveFileRequest, type HerdrResolveFileResponse,
   type HerdrRevealResponse, type HerdrSpace, type HerdrTab, type HerdrUpdateSpaceRequest, type HerdrWorkspaceSnapshot,
 } from "../../shared/herdr-workspace-types.ts";
+import type { FlowItem } from "../../shared/coordinator-overview.ts";
+import { parseFlowItems } from "./flow-items.ts";
 import { parseGitPorcelainZ, treeStatusForChanges } from "./git-porcelain.ts";
 import type { HerdrClient } from "./herdr-client.ts";
 import type { HerdrCallOptions } from "./herdr-connections.ts";
@@ -83,6 +85,8 @@ export interface HerdrWorkspaceHost {
   /** The list the coordinator of `space` keeps on its own machine, and when it was written, in ms; null when it keeps none. */
   /** `archived`: how many lines the coordinator moved from it to the `.done.md` beside it. */
   readCoordinatorList(options: { machine: string; space: string }): Promise<{ text: string; writtenAt: number; archived: number } | null>;
+  /** The jobs of a space registered for them; undefined for any other. */
+  readFlowItems(options: { machine: string; space: string }): Promise<FlowItem[] | undefined>;
   readCoordinatorArchive(options: { machine: string; space: string }): Promise<string>;
   /** Sets the list aside under `stamp`, or takes that one `back` where no other has been written. */
   moveCoordinatorList(options: { machine: string; space: string; stamp: number; back?: boolean }): Promise<void>;
@@ -785,6 +789,13 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const [written = "", archived = "", ...lines] = stdout.split("\n"), writtenAt = Math.round(Number(written) * 1000);
       if (code !== 0 || !lines.length || !Number.isFinite(writtenAt)) throw new Error(stderr.trim() || "The coordinator's list could not be read.");
       return { text: lines.join("\n"), writtenAt, archived: Number(archived) };
+    },
+
+    async readFlowItems({ machine, space }) {
+      const { code, stdout, stderr } = await execCmd(fsMachine(machine), "sh", ["-c", `${COORDINATOR_LIST}; [ -f "$f.items.json" ] || exit 44; cat "$f.items.json"`, "sh", space], undefined, 10);
+      if (code === 44) return undefined;
+      if (code !== 0) throw new Error(stderr.trim() || "The jobs of this space could not be read.");
+      return parseFlowItems(stdout);
     },
 
     async readCoordinatorArchive({ machine, space }) {

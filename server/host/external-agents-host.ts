@@ -625,14 +625,16 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     const at = coordinatorAt(id);
     if (!at) return null;
     const { coordinator, space, place } = at;
-    const [terminals, list] = await Promise.all([
+    const [terminals, list, items] = await Promise.all([
       Promise.all(herdr.getAgents().filter((each) => each.id !== id).map((each) => enrichHerdrSummary(each))),
       place ? workspace.readCoordinatorList(place).catch(() => "unread" as const) : null,
+      place ? workspace.readFlowItems(place).catch(() => "unread" as const) : undefined,
     ]);
     const read = list === "unread" ? undefined : list ?? undefined, putAway = desk.putAway(space, read?.writtenAt);
     return {
       ...coordinatorOverview({ coordinator, terminals, list: read, ...await desk.facts(coordinator, read) }),
       ...(read?.archived ? { archived: read.archived } : {}), ...(putAway ? { putAway } : {}), ...(list === "unread" ? { unread: true as const } : {}),
+      ...(items === "unread" ? { itemsUnread: true as const } : items ? { items } : {}),
     };
   };
 

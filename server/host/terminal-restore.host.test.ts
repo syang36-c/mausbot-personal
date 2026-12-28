@@ -236,7 +236,7 @@ it("keeps the task name on a worker's letter once the worker is gone, also after
 const LIST = "- [等你定] 端口放开吗？ · #官网\n- [等你定] 出英文名？\n- [已完成 12-26] 选域名 · #官网\n";
 /** A coordinator with four workers, one of which reviews another, and the list it keeps. */
 async function withWorkers() {
-  const core = herdr(), shell = { list: LIST as string | null, writtenAt: Date.UTC(2026, 11, 26) - 60_000, moved: [] as string[], steps: [] as ExternalAgentStep[], unreadable: false }, created = Date.now() - 600_000;
+  const core = herdr(), shell = { list: LIST as string | null, writtenAt: Date.UTC(2026, 11, 26) - 60_000, moved: [] as string[], steps: [] as ExternalAgentStep[], unreadable: false, items: undefined as string | undefined }, created = Date.now() - 600_000;
   core.terminals.splice(1);
   const add = (id: string, pid: number, title: string, labels: Record<string, string> = {}, more: object = {}) => {
     core.talks[pid] = `aaaaaaaa-0000-4000-8000-0000000000${pid}`;
@@ -253,6 +253,7 @@ async function withWorkers() {
     const [, , script = "", , ...args] = params.argv as string[], reply = (code: number, stdout = "") => ({ code, stdout: Buffer.from(stdout).toString("base64") });
     if (!script.includes("herdr-coordinator")) return facts(params);
     if (script.includes("ln ")) { shell.moved.push(args.join("|")); shell.list = args[1] ? LIST : null; return reply(0); }
+    if (script.includes(".items.json")) return shell.items === undefined ? reply(44) : reply(0, shell.items);
     if (script.includes("stat -c")) return shell.list === null ? reply(44) : reply(0, `${shell.writtenAt / 1000}\n\n${shell.list}`);
     return reply(0, "- [已完成 12-20] 老早的事 · #官网\n");
   };
@@ -356,6 +357,19 @@ it("puts stopped workers and an earlier coordinator's list out of sight, and bac
   expect(shell.moved).toEqual([`s||.${Date.parse(away.putAway!)}`]);
   expect((await act({ action: "putBack" })).leftover!.rows).toHaveLength(5);
   expect(shell.moved.at(-1)).toBe(`s|.${Date.parse(away.putAway!)}|`);
+});
+
+it("shows the jobs of a space registered for them, and says so when they cannot be read", async () => {
+  const { shell, running } = await withWorkers(), overview = () => running.readOverview!(at("t1"));
+  expect(await overview()).not.toHaveProperty("items");
+  shell.items = JSON.stringify({ items: [] });
+  expect(await overview()).toMatchObject({ items: [] });
+  shell.items = "{";
+  const unread = (await overview())!;
+  expect(unread).toMatchObject({ itemsUnread: true });
+  expect(unread).not.toHaveProperty("items");
+  expect(unread, "questions can still be answered").not.toHaveProperty("unread");
+  expect(unread.rows.length, "the list still stands").toBeGreaterThan(0);
 });
 
 it("goes by what the app sent for a question, keeps what was looked at, and reads what the list no longer holds", async () => {
