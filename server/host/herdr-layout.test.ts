@@ -15,7 +15,7 @@ function layout(tabs: Record<string, string[]>) {
   const workspace = createHerdrWorkspaceHost({
     herdrClient: {
       wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }),
-      listAgents: async () => agents, listMachines: async () => [], spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent,
+      getAgents: () => agents, listAgents: async () => agents, listMachines: async () => [], spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent,
     },
     rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
       if (method === "doc.get") return { version, value: structuredClone(value) } as T;
@@ -83,4 +83,11 @@ it("collapses removed panes inside a nested split", async () => {
   } }] });
   await workspace.removeTerminal("t2");
   expect(await terminals()).toEqual(["t1", "t3"]);
+});
+
+it("gives a terminal of a space that is no more a tab where its folder is, unless a coordinator had it opened", async () => {
+  const { agents, spaces } = layout({ a: ["t1"] });
+  const at = (terminalId: string, more: Partial<ExternalAgentRecord>) => ({ source: "herdr", machine: "win32", cwd: "C:\\repo", terminalId, title: terminalId, space: "gone", ...more }) as ExternalAgentRecord;
+  agents.push(at("t1", { space: "a" }), at("t2", {}), at("t3", { dispatched: true }));
+  expect((await spaces())[0]!.tabs.map(({ root }) => collectHerdrLeafPanes(root).map(({ terminalId }) => terminalId))).toEqual([["t1"], ["t2"]]);
 });

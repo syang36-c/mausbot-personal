@@ -71,7 +71,7 @@ describe("createHerdrWorkspaceHost", () => {
     const host = createHerdrWorkspaceHost({
       herdrClient: {
         wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "wsl-local" }),
-        listAgents: async () => agents, listMachines: async () => [],
+        getAgents: () => agents, listAgents: async () => agents, listMachines: async () => [],
         spawn: async request => {
           expect(request).toMatchObject({ space: "sp1", machine: "wsl", cwd, program: "codex" });
           return { ok: true, terminalId: "wsl/t4" };
@@ -118,7 +118,7 @@ describe("createHerdrWorkspaceHost", () => {
     const host = createHerdrWorkspaceHost({
       herdrClient: {
         wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "wsl-local" }),
-        listAgents: async () => agents, listMachines: async () => [], spawn, announceClosing: vi.fn(), closeAgent: vi.fn(), labelAgent: vi.fn(),
+        getAgents: () => agents, listAgents: async () => agents, listMachines: async () => [], spawn, announceClosing: vi.fn(), closeAgent: vi.fn(), labelAgent: vi.fn(),
       },
       rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
         if (method === "doc.get") return { version, value: structuredClone(value) } as T;
@@ -142,7 +142,7 @@ describe("createHerdrWorkspaceHost", () => {
   it.each([["t1", "wsl/t9"], ["wsl/t1", "t9"]])("puts one terminal in another's pane whichever way the layout wrote them down: %s, %s", async (old, next) => {
     let value: unknown = { spaces: [{ id: "sp1", folder: "/work", tabs: [old, next].map((terminal, i) => ({ id: `tab${i}`, root: { type: "block", content: { terminal } } })) }] };
     const host = createHerdrWorkspaceHost({
-      herdrClient: { listAgents: async () => [], endpoint: () => ({ kind: "command", command: "x", args: [], hostKind: "win32-bridge" }), wslMachineName: "wsl" } as never,
+      herdrClient: { getAgents: () => [], listAgents: async () => [], endpoint: () => ({ kind: "command", command: "x", args: [], hostKind: "win32-bridge" }), wslMachineName: "wsl" } as never,
       rpcCall: async <T,>(method: string, params: Record<string, unknown>) => {
         if (method === "doc.set") value = structuredClone(params.value);
         return { version: 1, value: structuredClone(value) } as T;
@@ -173,7 +173,7 @@ describe("createHerdrWorkspaceHost", () => {
     const host = createHerdrWorkspaceHost({
       herdrClient: {
         wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "wsl-local" }),
-        listAgents: async () => agents, listMachines: async () => [], spawn: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn(), labelAgent,
+        getAgents: () => agents, listAgents: async () => agents, listMachines: async () => [], spawn: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn(), labelAgent,
       },
       rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
         if (method === "doc.get") return { version, value: structuredClone(value) } as T;
@@ -201,7 +201,7 @@ describe("createHerdrWorkspaceHost", () => {
       const host = createHerdrWorkspaceHost({
         herdrClient: {
           wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "wsl-local" }),
-          listAgents: async () => agents, listMachines: async () => [], announceClosing: vi.fn(), closeAgent: vi.fn(async () => ({ ok: true })),
+          getAgents: () => agents, listAgents: async () => agents, listMachines: async () => [], announceClosing: vi.fn(), closeAgent: vi.fn(async () => ({ ok: true })),
           spawn: vi.fn(async () => ({ ok: true, terminalId: "wsl/t9" })), labelAgent: vi.fn(),
         },
         rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
@@ -280,7 +280,7 @@ describe("createHerdrWorkspaceHost", () => {
     const host = createHerdrWorkspaceHost({
       herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }),
-        listAgents: async () => [], listMachines: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent,
+        getAgents: () => [], listAgents: async () => [], listMachines: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent,
         spawn: async () => ({ ok: true, terminalId: "wsl/t" + ++attempts }),
       },
       rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
@@ -310,7 +310,7 @@ describe("createHerdrWorkspaceHost", () => {
     const heads: Record<string, { code: number; stdout?: string }> = { "/main": { code: 0, stdout: "main\n" }, "/loose": { code: 1 }, "/plain": { code: 128 } };
     const host = createHerdrWorkspaceHost({
       herdrClient: { wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "wsl-local" }),
-        listAgents: async () => [], listMachines: async () => [], spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn() },
+        getAgents: () => [], listAgents: async () => [], listMachines: async () => [], spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn() },
       rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
         if (method === "doc.get") return { value: { spaces: Object.keys(heads).map((folder, i) => ({ id: `sp${i}`, name: folder.slice(1), folder, tabs: [] })) }, version: 1 } as T;
         git.push(params.argv as string[]);
@@ -327,7 +327,7 @@ describe("createHerdrWorkspaceHost", () => {
     const cwd = await mkdtemp(join(tmpdir(), "herdr-remote-"));
     const path = "src.ts";
     const host = createHerdrWorkspaceHost({
-      herdrClient: { wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn() },
+      herdrClient: { wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }), getAgents: vi.fn(), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn() },
       rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
         expect(method).toBe("file.read");
         expect(params).toMatchObject({ on: "gpu-box", cwd, path });
@@ -349,7 +349,7 @@ describe("createHerdrWorkspaceHost", () => {
   it("reads and saves files on this computer's WSL when herdr gives it its own name", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "herdr-wsl-named-"));
     const host = createHerdrWorkspaceHost({
-      herdrClient: { wslMachineName: "ubuntu", endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn() },
+      herdrClient: { wslMachineName: "ubuntu", endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }), getAgents: vi.fn(), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn() },
       rpcCall: async (method: string) => { throw new Error(`unexpected ${method}`); },
     });
     try {
@@ -367,7 +367,7 @@ describe("createHerdrWorkspaceHost", () => {
     const home = await mkdtemp(join(tmpdir(), "herdr-rules-"));
     const rules = join(home, ".config", "herdr-core", "coordinator.md");
     const host = createHerdrWorkspaceHost({
-      herdrClient: { wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn() },
+      herdrClient: { wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }), getAgents: vi.fn(), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn() },
       rpcCall: async <T>() => ({ code: 0, stdout: Buffer.from(home).toString("base64"), stderr: "" }) as T,
     });
     try {
@@ -389,7 +389,7 @@ describe("createHerdrWorkspaceHost", () => {
     const host = createHerdrWorkspaceHost({
       herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
-        listAgents: async () => [],
+        getAgents: () => [], listAgents: async () => [],
         listMachines: async () => {
           if (failMachines) throw new Error("machine.list timed out");
           return removed ? [] : [{ name: "wsl", target: "wsl.exe", state: wslState, via: true }];
@@ -432,7 +432,7 @@ describe("createHerdrWorkspaceHost", () => {
     ] }] } };
     const host = createHerdrWorkspaceHost({
       herdrClient: { wslMachineName: "wsl", endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
-        listAgents: async () => [], listMachines: async () => [{ name: "wsl", target: "wsl.exe", state, via: true }],
+        getAgents: () => [], listAgents: async () => [], listMachines: async () => [{ name: "wsl", target: "wsl.exe", state, via: true }],
         spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn(),
       },
       rpcCall: async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
@@ -536,7 +536,7 @@ describe("createHerdrWorkspaceHost", () => {
     const host = createHerdrWorkspaceHost({
       herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
-        listAgents: async () => agents,
+        getAgents: () => agents, listAgents: async () => agents,
         listMachines: async () => [
           { name: "wsl", target: "wsl.exe", state: "connected", via: true },
         ],
@@ -624,7 +624,7 @@ describe("createHerdrWorkspaceHost", () => {
     const host = createHerdrWorkspaceHost({
       herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
-        listAgents: async () => [],
+        getAgents: () => [], listAgents: async () => [],
         listMachines: async () => [],
         spawn: vi.fn(),
         labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn(),
@@ -709,7 +709,7 @@ describe("createHerdrWorkspaceHost", () => {
     const host = createHerdrWorkspaceHost({
       herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
-        listAgents: async () => [],
+        getAgents: () => [], listAgents: async () => [],
         listMachines: async () => [],
         spawn: vi.fn(),
         labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn(),
@@ -792,7 +792,7 @@ describe("a Git read that failed or was clipped", () => {
   const gitHost = (git: (argv: string[]) => { code: number; stdout?: string; stderr?: string }) => createHerdrWorkspaceHost({
     herdrClient: { wslMachineName: "wsl",
       endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
-      listAgents: async () => [], listMachines: async () => [], spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn(),
+      getAgents: () => [], listAgents: async () => [], listMachines: async () => [], spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn(),
     },
     rpcCall: async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
       const argv = params.argv as string[];
@@ -832,7 +832,7 @@ describe("a coordinator's list", () => {
     const host = createHerdrWorkspaceHost({
       herdrClient: { wslMachineName: "Ubuntu",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
-        listAgents: async () => [], listMachines: async () => [], spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn(),
+        getAgents: () => [], listAgents: async () => [], listMachines: async () => [], spawn: vi.fn(), labelAgent: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn(),
       },
       rpcCall: async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
         if (method !== "machine.exec") throw new Error(`Unexpected RPC ${method}`);

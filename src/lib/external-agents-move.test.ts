@@ -49,6 +49,14 @@ describe("moveAgentToSpace", () => {
     expect(second!.tabs.map((t) => collectHerdrLeafPanes(t.root).map((l) => l.id))).toEqual([["p2"]]);
   });
 
+  it("gives a terminal a coordinator had opened to the target without a pane there", async () => {
+    const to = space("wsl/spB", "wsl", [single]);
+    upsertWorkspaceSpace(to);
+    await moveAgentToSpace({ ...agent("a9"), space: "wsl/spA", dispatched: true }, to);
+    expect(puts()).toEqual([]);
+    expect(vi.mocked(api).mock.calls).toContainEqual(["/api/external-agents/a9/label", { method: "POST", body: JSON.stringify({ space: to.id }) }]);
+  });
+
   it("leaves a pane where it is when the target is on another machine or already holds it", async () => {
     const from = space("wsl/spA", "wsl", [split]);
     upsertWorkspaceSpace(from);

@@ -86,6 +86,8 @@ export interface ExternalAgentRecord {
   parent?: string;
   /** It is stopped when that terminal ends. */
   endsWithParent?: boolean;
+  /** A coordinator, whether or not it still leads, opened it or had it opened: a space's layout never holds it. */
+  dispatched?: true;
   sessionId?: string;
   space?: string;
   /** Antigravity project the conversation belongs to. */
