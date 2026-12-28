@@ -508,6 +508,26 @@ describe("createClaudeCodexSessionsAdapter", () => {
     expect(opened()).toEqual([join(project, "s1", "subagents", "agent-n3.jsonl")]);
   });
 
+  it.each([["Compacted (ctrl+o to see full summary)\u001b[22m\n\u001b[2m"], ["Compacted "]])("shows what came of a compaction without the hooks Claude lists after it: %j", (said) => {
+    const local = (promptId: string, content: string) => ({ type: "user", rowSource: "local", promptId, message: { content } });
+    const command = (name: string) => `<command-name>${name}</command-name>\n<command-message>${name.slice(1)}</command-message>\n<command-args></command-args>`;
+    const raw = (...rows: object[]) => rows.map((row) => JSON.stringify(row) + "\n").join("");
+    const compacted = raw(
+      { type: "system", subtype: "compact_boundary", content: "Conversation compacted", compactMetadata: { trigger: "manual" } },
+      { type: "user", isCompactSummary: true, promptId: "p1", message: { content: "internal context" } },
+    );
+    const printed = raw(
+      local("p1", command("/compact")),
+      local("p1", `<local-command-stdout>\u001b[2m${said}PreCompact [hc label] completed successfully\u001b[22m\n\u001b[2mPostCompact [hc label] completed successfully\u001b[22m</local-command-stdout>`),
+      local("p2", command("/usage")), local("p2", "<local-command-stdout>PreCompact [mine]</local-command-stdout>"),
+    );
+    const shown = [["user", "/compact"], ["assistant", "Conversation compacted"], ["user", "/usage"], ["assistant", "PreCompact [mine]"]];
+    const told = ({ steps }: ReturnType<typeof parseClaudeTranscriptJsonl>) => steps.map((step) => [step.role, step.content]);
+    expect(told(parseClaudeTranscriptJsonl(compacted + printed))).toEqual(shown);
+    // The two were written, and read, one after the other.
+    expect(told(parseClaudeTranscriptJsonl(printed, { value: parseClaudeTranscriptJsonl(compacted), offset: compacted.length } as never))).toEqual(shown);
+  });
+
   it("keeps the compact command and queued turn across incremental Claude reads", async () => {
     const wslClaudeDir = makeTempDir("omb-compact-");
     const cwd = "/work";

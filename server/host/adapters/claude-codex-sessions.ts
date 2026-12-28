@@ -65,6 +65,8 @@ export interface ClaudeStepsResult {
   steps: ExternalAgentStep[]; costUsd?: number; tokensUsed?: number; cwd?: string; mtimeMs?: number; subagentEvents?: SubagentEvent[];
   /** The model of the last request, and the tokens the last answer read; none after a compaction. */
   model?: string; effort?: string; used?: ModelSeen; changed?: ChangedThere; contextUsed?: number;
+  /** What came of the last compaction, and the prompt that asked for it. */
+  compacted?: { said?: string; promptId?: string };
   recentOnly?: true; stepsUnread?: true;
 }
 
@@ -263,14 +265,18 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
   const metrics = { ...(previous?.value.costUsd !== undefined ? { costUsd: previous.value.costUsd } : {}), ...(previous?.value.tokensUsed !== undefined ? { tokensUsed: previous.value.tokensUsed } : {}), ...parseClaudeCostMetrics(raw) };
   const subagentEvents: SubagentEvent[] = [...(previous?.value.subagentEvents ?? [])];
-  let { cwd, used, changed, contextUsed } = previous?.value ?? {} as Partial<ClaudeStepsResult>;
+  let { cwd, used, changed, contextUsed, compacted } = previous?.value ?? {} as Partial<ClaudeStepsResult>;
 
   for (const { entry, offset } of jsonlRows(raw, previous)) {
     let stepIndex = offset;
     const subagentEvent = subagentEventOf(entry);
     if (subagentEvent) subagentEvents.push(subagentEvent);
     if (!cwd && typeof entry.cwd === "string" && entry.cwd) cwd = entry.cwd;
-    if (entry.subtype === "compact_boundary") contextUsed = undefined;
+    if (entry.subtype === "compact_boundary") {
+      contextUsed = undefined;
+      compacted = typeof entry.content === "string" ? { said: entry.content } : undefined;
+    }
+    if (entry.isCompactSummary === true && typeof entry.promptId === "string") compacted = { ...compacted, promptId: entry.promptId };
     // Claude Code 2.1 notes each request before it is answered, and an answer refused for a limit names no model.
     const request = entry.type === "api-request" && entry.querySource === "repl_main_thread" ? entry.params as { model?: unknown; output_config?: { effort?: unknown } } | undefined : undefined;
     if (typeof request?.model === "string") {
@@ -283,7 +289,9 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
       contextUsed = contextOf(answer.usage);
     }
     const local = claudeLocalContent(entry);
-    const localStep = local && claudeLocalStep(local);
+    // What `/compact` prints runs on into every hook that ran (Claude Code 2.1): what came of it is on file by itself too.
+    const ofCompaction = compacted?.said && compacted.promptId && compacted.promptId === entry.promptId && !claudeCommandName(entry) ? compacted.said : undefined;
+    const localStep = local && (ofCompaction ? { role: "assistant" as const, content: ofCompaction } : claudeLocalStep(local));
     const command = claudeCommandName(entry), ranAt = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : 0;
     if (command === "/model") changed = { model: ranAt, effort: ranAt };
     else if (command === "/effort") changed = { ...changed, effort: ranAt };
@@ -348,7 +356,7 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
   }
   return {
     steps, ...metrics, ...(cwd ? { cwd } : {}), ...(subagentEvents.length ? { subagentEvents } : {}),
-    ...(used ? { used, model: used.name } : {}), ...(used?.effort ? { effort: used.effort } : {}), ...(changed ? { changed } : {}), ...(contextUsed !== undefined ? { contextUsed } : {}),
+    ...(used ? { used, model: used.name } : {}), ...(used?.effort ? { effort: used.effort } : {}), ...(changed ? { changed } : {}), ...(contextUsed !== undefined ? { contextUsed } : {}), ...(compacted ? { compacted } : {}),
   };
 }
 
