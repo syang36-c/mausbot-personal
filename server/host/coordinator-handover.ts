@@ -31,12 +31,12 @@ const prepare = (old: string, ended: boolean) => `<hc>你要接替这个 Space �
 
 const takeOver = (old: string, busy: string[], unheard: string[]) => `<hc>从现在起你是这个 Space 的总协调者。原来的 ${old} 已经停下，清单和工人都归你，工人现在也算你开的。这一轮不派活、不催工人、不改任务：
 1. 清单可能刚变过，再读一遍。
-2. ${busy.length ? `还在干活的工人：${busy.join("、")}。给它们各开一个叫醒闹钟。` : "现在没有工人在干活。"}${unheard.length ? `其中 ${unheard.join("、")} 没收到换人的通知，等它停下你再告诉它以后找你。` : ""}
+2. ${busy.length ? `还在干活的工人：${busy.join("、")}，它们有事会叫醒你。` : "现在没有工人在干活。"}${unheard.length ? `其中 ${unheard.join("、")} 没收到换人的通知，等它停下你再告诉它以后找你。` : ""}
 3. 用几句话直接告诉用户：现在有什么在做，有什么等他定；他最后说的话要是还没人处理，也提一句。说任务名，不说终端号。这一轮不要只写“已处理”。
 等用户开口，再接着派活。</hc>`;
 
 const changedHands = (old: string, next: string) =>
-  `<hc from="${next}" reach="hc send ${next} when done or stuck">总协调者换人了：${old} 已经停下，现在是我（${next}）。手上的活照旧；做完或卡住就用 hc send ${next} 告诉我，不要再发给 ${old}。这条不用回。</hc>`;
+  `<hc from="${next}" reach="hc send ${next} when done or stuck">总协调者换人了：${old} 已经停下，现在是我（${next}）。手上的活和汇报的办法照旧，收汇报的换成 ${next}，不要再发给 ${old}。这条不用回。</hc>`;
 
 const isTurnOver = ({ attention, helping }: ExternalAgentRecord) => attention === "idle" || attention === "done" || Boolean(helping);
 const isAtWork = ({ attention }: ExternalAgentRecord) => attention === "working" || attention === "blocked";
