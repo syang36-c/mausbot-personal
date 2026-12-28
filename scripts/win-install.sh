@@ -22,10 +22,23 @@ if [ "${1:-}" = --install ]; then
   # Every exit leaves a result line for the caller, which waits for one.
   trap 'rc=$?; grep -qE "^=== INSTALL (OK|FAILED)" "$LOG" || echo "=== INSTALL FAILED: the installer stopped (exit $rc)"' EXIT
   taskkill.exe /IM OpenMausBot.exe /F /T || true
-  # Killing the app can take the WSL link this call runs over with it: it then ends with 1 while the setup goes on.
-  # What was installed is judged below, once no setup runs.
-  cmd.exe /c "$(wslpath -w "$setup")" /S || true
-  while tasklist.exe /FO CSV /FI "IMAGENAME eq ${setup##*/}" | grep -qF "${setup##*/}"; do sleep 2; done
+  # Killing the app can take the WSL link a call runs over with it: the call then ends with 1, or never returns, while
+  # the setup goes on. So only the setup's own process tells when it has ended (one takes about a minute), and what it
+  # installed is judged below. One not seen within a minute is not coming.
+  cmd.exe /c "$(wslpath -w "$setup")" /S &
+  call=$!
+  seen='' ended='' polls=0
+  until [ -n "$ended" ]; do
+    # This stage holds the install lock, so it stays until the setup has ended even after it has reported.
+    [ "$polls" != 300 ] || echo "=== INSTALL FAILED: the setup still runs after 10 minutes"
+    polls=$((polls + 1))
+    sleep 2
+    tasks=$(timeout 10 tasklist.exe /FO CSV /FI "IMAGENAME eq ${setup##*/}") || continue
+    if [[ $tasks == *"${setup##*/}"* ]]; then seen=1; elif [ -n "$seen" ] || [ "$polls" -ge 30 ]; then ended=1; fi
+  done
+  # A call left hanging would keep the lock after this stage.
+  kill "$call" 2>/dev/null || true
+  [ "$polls" -le 300 ] || exit 1
   if ! cmp -s "$UNPACKED/server/index.js" "$APP/resources/server/index.js"; then
     echo "=== INSTALL FAILED: the installed server/index.js is not this build's"; exit 1
   fi
