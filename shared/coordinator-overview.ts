@@ -102,8 +102,9 @@ export interface FlowItem {
   commit?: string | undefined;
   /** Whom each step was given to, oldest first; `terminal` as `hc` calls it. */
   runs: { n: number; role: "write" | "review" | "install"; engine: "claude" | "agy"; terminal?: string | undefined; state: "running" | "reported" | "gone"; at: number; endedAt?: number | undefined }[];
-  /** `decided`: what the worker settled for the person without asking, at most three, and only of interface work. */
-  report?: { summary: string; checks: string[]; decided: string[]; at: number } | undefined;
+  /** `decided`: what the worker settled for the person without asking, at most three, and only of interface work. `shots`: absolute paths
+   * of pictures on the coordinator's machine. */
+  report?: { summary: string; checks: string[]; decided: string[]; shots: string[]; at: number } | undefined;
   reviews: { verdict: "pass" | "fail"; findings: string; round: number; engine: "claude" | "agy"; sameEngine?: boolean | undefined; at: number }[];
   /** What its writer and reviewers came upon that is no part of it. */
   outside?: string[] | undefined;
