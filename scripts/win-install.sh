@@ -39,9 +39,14 @@ if [ "${1:-}" = --install ]; then
   # A call left hanging would keep the lock after this stage.
   kill "$call" 2>/dev/null || true
   [ "$polls" -le 300 ] || exit 1
-  if ! cmp -s "$UNPACKED/server/index.js" "$APP/resources/server/index.js"; then
-    echo "=== INSTALL FAILED: the installed server/index.js is not this build's"; exit 1
-  fi
+  for file in "$UNPACKED"/server/index.js "$UNPACKED"/app.asar "$UNPACKED"/ui/*.*; do
+    file=${file#"$UNPACKED/"}
+    cmp -s "$UNPACKED/$file" "$APP/resources/$file" || { echo "=== INSTALL FAILED: the installed $file is not this build's"; exit 1; }
+  done
+  # Vite puts a hash of the content in these 1900 names, so the names tell; reading the files takes half a minute.
+  # The setup writes a dot at the end of a name as an underscore.
+  missing=$(comm -23 <(ls "$UNPACKED/ui/assets" | sed 's/\.$/_/' | sort) <(ls "$APP/resources/ui/assets" | sort))
+  [ -z "$missing" ] || { echo "=== INSTALL FAILED: the installed ui/assets lacks ${missing%%$'\n'*} of this build"; exit 1; }
   # A program started from WSL misses the Windows user's environment (OMB_COMPANION_HOSTED_URL opens the phone
   # gateway on 8812); Explorer starts it as a double-click does. Explorer always exits 1.
   explorer.exe 'C:\Users\admin\AppData\Local\Programs\openmausbot\OpenMausBot.exe' || true
