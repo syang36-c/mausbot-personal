@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -113,20 +113,32 @@ describe("scripts/win-install.sh install log synchronization", () => {
  */
 type Poll = "absent" | "running" | "running-until-reported" | "ended" | "fails" | "hangs";
 
-/** Runs the detached stage of a copy of the script whose folders are in a temp dir and whose Windows programs are fakes. */
-function runInstallStage(options: { polls: Poll[]; call: "hangs" | "fails"; installs?: string }) {
+/** What the build has under resources; Vite puts a hash of the content in the names under ui/assets. */
+const BUILD_FILES = ["server/index.js", "app.asar", "ui/index.html", "ui/rail.html", "ui/assets/index-NewBuild.js", "ui/assets/LICENSE-B2iKf1gn."];
+
+/**
+ * Runs the detached stage of a copy of the script whose folders are in a temp dir and whose Windows programs are fakes.
+ * The fake setup replaces every file of the build except those in `leaves`.
+ */
+function runInstallStage(options: { polls: Poll[]; call: "hangs" | "fails"; leaves?: string[] }) {
   const dir = mkdtempSync(join(tmpdir(), "omb-win-install-stage-"));
   tempDirs.push(dir);
   const at = (path: string) => join(dir, path);
   const build = at("mausbot-build");
-  const server = "resources/server";
-  const app = at("AppData/Local/Programs/openmausbot");
-  for (const path of [join(build, "src/release/win-unpacked", server), join(app, server), at("bin")]) mkdirSync(path, { recursive: true });
-  writeFileSync(join(build, "src/release/win-unpacked", server, "index.js"), "new build");
-  writeFileSync(join(app, server, "index.js"), "old build");
+  const app = at("AppData/Local/Programs/openmausbot/resources");
+  const put = (root: string, file: string, content: string) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), content);
+  };
+  mkdirSync(at("bin"));
+  for (const file of BUILD_FILES) {
+    put(join(build, "src/release/win-unpacked/resources"), file, "new build");
+    // The real setup writes a dot at the end of a name as an underscore.
+    if (!options.leaves?.includes(file)) put(at("installs"), file.replace(/\.$/, "_"), "new build");
+  }
+  for (const file of ["server/index.js", "app.asar", "ui/index.html", "ui/rail.html", "ui/assets/index-OldBuild.js"]) put(app, file, "old build");
   writeFileSync(join(build, "ports.before"), "127.0.0.1:8799\n");
   writeFileSync(at("polls"), `${options.polls.join("\n")}\n`);
-  writeFileSync(at("installs"), options.installs ?? "new build");
 
   const fake = (name: string, body: string) => {
     writeFileSync(at(`bin/${name}`), `#!/bin/bash\nD=${JSON.stringify(dir)}\n${body}\n`);
@@ -151,7 +163,7 @@ case $poll in
   fails) exit 1 ;;
   hangs) exec /bin/sleep 60 ;;
   running) printf '"Image Name","PID"\\r\\n"OpenMausBot-9.9.9-setup.exe","4242"\\r\\n' ;;
-  ended) cp "$D/installs" "${app}/${server}/index.js" ;;&
+  ended) cp -r "$D/installs/." "${app}" ;;&
   *) printf 'INFO: No tasks are running which match the specified criteria.\\r\\n' ;;
 esac`);
   fake("explorer.exe", 'touch "$D/opened"; exit 1');
@@ -197,9 +209,14 @@ describe.skipIf(process.platform !== "linux")("scripts/win-install.sh --install 
       .toMatchObject({ status: 1, results: ["=== INSTALL FAILED: the installed server/index.js is not this build's"], opened: false, callAlive: false });
   }, 30_000);
 
-  it("reports a setup that ended without installing this build, and leaves the app closed", () => {
-    expect(runInstallStage({ polls: ["running", "ended"], call: "hangs", installs: "old build" }))
-      .toMatchObject({ status: 1, results: ["=== INSTALL FAILED: the installed server/index.js is not this build's"], opened: false });
+  it.each(["server/index.js", "app.asar", "ui/index.html", "ui/rail.html"])("reports a setup that ended without replacing %s, and leaves the app closed", (file) => {
+    expect(runInstallStage({ polls: ["running", "ended"], call: "hangs", leaves: [file] }))
+      .toMatchObject({ status: 1, results: [`=== INSTALL FAILED: the installed ${file} is not this build's`], opened: false });
+  }, 30_000);
+
+  it("reports a setup that ended without installing one of the UI's assets, and leaves the app closed", () => {
+    expect(runInstallStage({ polls: ["running", "ended"], call: "hangs", leaves: ["ui/assets/index-NewBuild.js"] }))
+      .toMatchObject({ status: 1, results: ["=== INSTALL FAILED: the installed ui/assets lacks index-NewBuild.js of this build"], opened: false });
   }, 30_000);
 
   it("reports a setup that does not end, and keeps the install lock until it has", () => {
