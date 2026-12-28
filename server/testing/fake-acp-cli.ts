@@ -55,7 +55,7 @@
 //   FAKE_ACP_RPC_DUMP  this process's method list, rewritten after every request
 //   FAKE_ACP_RPC_APPEND_FILE  one {"pid","method","cwd"} line appended per request
 //   FAKE_ACP_RPC_FAILURE_FILE  JSON-RPC error for session/prompt; once read the process stays poisoned
-//   FAKE_ACP_RPC_FAILURE_METHOD  initialize, authenticate, session/new or session/prompt (default)
+//   FAKE_ACP_RPC_FAILURE_METHOD  initialize, authenticate, session/new, session/set_config_option or session/prompt (default)
 //   FAKE_ACP_RPC_FAILURE_GATE  hold the error until this file exists
 //   FAKE_ACP_RPC_FAILURE_ONCE  fail once, then answer as usual (the failure file is removed)
 //   FAKE_ACP_RPC_FAILURE_AFTER_OUTPUT  emit text and a tool result before failing
@@ -1390,6 +1390,7 @@ function handle(msg: any) {
       break;
     }
     case "session/set_config_option": {
+      if (failRpc(msg)) break;
       const { configId, value } = msg.params ?? {};
       const variant = variantConfigs[currentModel ?? ""];
       if (variant && configId === (variant.id ?? "effort") && variantValues(variant.options).includes(value)) {

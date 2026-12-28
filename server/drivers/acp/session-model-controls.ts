@@ -26,6 +26,10 @@ interface ModelControlsInput {
   report(model: string, variants: { options: ModelVariantOption[]; currentValue?: string }): void;
 }
 
+/** The requests that change a session's model, for a driver that sends them itself (AcpSupport.configureSession). */
+export const setsSessionModel = (method: string, params: unknown): boolean => method === "session/set_model"
+  || (method === "session/set_config_option" && (params as { configId?: unknown } | null)?.configId === "model");
+
 type Request = (method: string, params: unknown, timeoutMs: number, receive?: (result: any) => void) => Promise<any>;
 
 export function receiveConfigOptionUpdate(

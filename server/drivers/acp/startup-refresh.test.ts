@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ModelCatalog, SendTurnInput } from "../../contracts.ts";
-import { modelRefused, startupRefresh } from "./startup-refresh.ts";
+import { startupRefresh } from "./startup-refresh.ts";
 
 const catalog: ModelCatalog = { default: "gemini-3.8-flash", options: [{ id: "gemini-3.8-flash", label: "Flash" }] };
 const turn = (model?: string) => ({ threadId: "t", text: "hello", ...(model ? { model } : {}) }) as SendTurnInput;
@@ -35,12 +35,5 @@ describe("whether a saved model list stands in for the startup read", () => {
     await refresh.done();
     expect(refresh.pending).toBe(false);
     expect(refresh.standsIn(turn("gemini-3.8-flash"))).toBe(false);
-  });
-
-  it("reads a refusal of the model a turn asked for", () => {
-    expect(modelRefused({ code: -32602, message: "Invalid params: model not found: gemini-old" })).toBe(true);
-    expect(modelRefused(new Error("Google Gemini (Antigravity) did not switch to gemini-old (still gemini-3.8-flash)"))).toBe(true);
-    expect(modelRefused({ code: -32602, message: "Invalid params: sessionId" })).toBe(false);
-    expect(modelRefused(new Error("session/new timed out"))).toBe(false);
   });
 });

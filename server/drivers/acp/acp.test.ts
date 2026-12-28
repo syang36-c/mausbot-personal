@@ -15,6 +15,7 @@ import { publishedMessages } from "../../harness/text-items.testkit.ts";
 import { promptSplitFingerprints, writePromptSplitReceipt } from "../prompt-split.ts";
 import { classifyError } from "../retry.ts";
 import { createAcpDriver, skipSubscriptionAuthForLocalInject } from "./core.ts";
+import { LiveSwitchRefused } from "./driver-hooks.ts";
 import type { AcpSupport } from "./support.ts";
 import { CustomAcpDriver } from "./custom.ts";
 import { acpMediaUri } from "./media-links.ts";
@@ -2841,6 +2842,49 @@ describe("ACP turns (fake CLI)", () => {
       const ack = await instance.adapter.sendTurn({ threadId: "startup-terminal", text: "go", startupRecovery: true });
       expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === ack.turnId)).toMatchObject({ ok: false });
       expect(recorder.events.some((event) => event.type === "runtime.error")).toBe(true);
+    });
+
+    afterEach(() => { vi.unstubAllEnvs(); });
+    const switchDriver = createAcpDriver({ ...SELECT_MODEL_SUPPORT, driverKind: "liveSwitchTest", selectModel: undefined,
+      configureSession: async ({ request, sessionId, turn }) => {
+        try { await request("session/set_config_option", { sessionId, configId: "model", value: turn.model }); } catch { throw new LiveSwitchRefused("refused"); }
+      } });
+    // The refusal's words say nothing of a model: only the step it answers does.
+    it.each([
+      ["the engine refuses it", SelectModelDriver, { FAKE_ACP_RPC_FAILURE_METHOD: "session/set_config_option" }],
+      ["the session keeps another", SelectModelDriver, { FAKE_ACP_MODEL_STICKS: "1" }],
+      ["a driver that sets it itself is refused", switchDriver, { FAKE_ACP_RPC_FAILURE_METHOD: "session/set_config_option" }],
+    ])("offers startup recovery when the turn's model could not be set: %s", async (_name, driver, env) => {
+      const failureFile = join(scratch, "model-refused.json"), rpcFile = join(scratch, "model-refused-rpc.json");
+      writeFileSync(failureFile, JSON.stringify({ code: -32602, message: "no" }));
+      for (const [name, value] of Object.entries({ FAKE_ACP_MODELS: "m-one,m-two", FAKE_ACP_RPC_FAILURE_FILE: failureFile, FAKE_ACP_RPC_DUMP: rpcFile, ...env })) vi.stubEnv(name, value);
+      await create(driver);
+      const failed = await instance.adapter.sendTurn({ threadId: "model-refused", text: "go", model: "m-two", startupRecovery: true }).catch((error) => error);
+      expect(failed).toBeInstanceOf(TurnNotStartedError);
+      expect(recorder.events.some((event) => event.type === "runtime.error" || event.type === "turn.completed")).toBe(false);
+      expect(JSON.parse(readFileSync(rpcFile, "utf8"))).not.toContain("session/prompt");
+      expect(instance.adapter.hasSession("model-refused")).toBe(false);
+    });
+
+    it("offers startup recovery when a live session refuses the model and a new process does too", async () => {
+      vi.stubEnv("FAKE_ACP_MODELS", "m-one,m-two");
+      await create(switchDriver);
+      const turn = { threadId: "live-switch", text: "go", startupRecovery: true };
+      const first = await instance.adapter.sendTurn({ ...turn, model: "m-one" });
+      await recorder.until((event) => event.type === "turn.completed" && event.turnId === first.turnId);
+      await expect(instance.adapter.sendTurn({ ...turn, model: "m-gone" })).rejects.toBeInstanceOf(TurnNotStartedError);
+      expect(recorder.events.filter((event) => event.type === "turn.completed")).toHaveLength(1);
+      expect(instance.adapter.hasSession("live-switch")).toBe(false);
+    });
+
+    it("keeps normal completion when another setting is refused", async () => {
+      const failureFile = join(scratch, "mode-refused.json");
+      writeFileSync(failureFile, JSON.stringify({ code: -32602, message: "no" }));
+      vi.stubEnv("FAKE_ACP_RPC_FAILURE_FILE", failureFile); vi.stubEnv("FAKE_ACP_RPC_FAILURE_METHOD", "session/set_config_option");
+      await create(createAcpDriver({ ...SELECT_MODEL_SUPPORT, driverKind: "modeRefusedTest", selectModel: undefined,
+        configureSession: async ({ request, sessionId }) => { await request("session/set_config_option", { sessionId, configId: "mode", value: "plan" }); } }));
+      const ack = await instance.adapter.sendTurn({ threadId: "mode-refused", text: "go", startupRecovery: true });
+      expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === ack.turnId)).toMatchObject({ ok: false });
     });
 
     it("acknowledges before a prompt timeout and never offers startup recovery afterward", async () => {

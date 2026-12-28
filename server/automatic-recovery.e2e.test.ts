@@ -1,11 +1,13 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, sep } from "node:path";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { launchVerificationServer, runControlOmb } from "../scripts/control-omb.ts";
+import { antigravityTokenPath } from "./drivers/antigravity-acp.ts";
 import { readHandoffs } from "./testing/handoff-rows.ts";
 
 const primary = { instanceId: "opencodeGo", model: "fixture/recovery" };
+const agy = { instanceId: "agy", model: "gemini-4-neon" };
 const backup = { instanceId: "claude", model: "claude-sonnet-5" };
 const transient = { code: -32603, message: "Internal error", data: { details: "Upstream connection timed out" } };
 const jsonLines = (path: string): any[] => existsSync(path)
@@ -16,7 +18,7 @@ const CATALOG_PROBE_FOLDER = ["", "providers", "opencode", "discovery"].join(sep
 const turnCalls = (path: string) => jsonLines(path).filter((call) => !String(call.cwd ?? "").endsWith(CATALOG_PROBE_FOLDER));
 
 async function withRecoveryFixture(
-  options: { enabled?: boolean; method?: string; error?: unknown; afterOutput?: boolean; backupFails?: boolean; gated?: boolean; scripted?: boolean; codexBackup?: boolean },
+  options: { enabled?: boolean; method?: string; error?: unknown; afterOutput?: boolean; backupFails?: boolean; gated?: boolean; scripted?: boolean; codexBackup?: boolean; agy?: boolean },
   check: (fixture: {
     api: (method: string, path: string, body?: unknown, expectedStatus?: number) => Promise<any>;
     control: (...args: string[]) => Promise<any>;
@@ -44,6 +46,21 @@ async function withRecoveryFixture(
         },
       };
       config.instances.antigravity = { driver: "antigravityAgent", displayName: "Not started fixture", config: { cli: join(dataDir, "no-such-agy") } };
+      if (options.agy) {
+        const runtime = join(dataDir, "fake-antigravity"), token = antigravityTokenPath(agy.instanceId, dataDir);
+        for (const folder of [runtime, dirname(token)]) mkdirSync(folder, { recursive: true });
+        for (const name of ["agy.ts", process.platform === "win32" ? "localharness_external.exe" : "localharness_external"]) {
+          copyFileSync(cli, join(runtime, name));
+          chmodSync(join(runtime, name), 0o755);
+        }
+        writeFileSync(token, "{}", { mode: 0o600 });
+        writeFileSync(join(dataDir, "agy-models"), agy.model);
+        config.instances[agy.instanceId] = {
+          driver: "antigravityAgent", config: { cli: join(runtime, "agy.ts") },
+          environment: { FAKE_ACP_AUTH_METHOD: "oauth-personal", FAKE_ACP_MODELS_FILE: join(dataDir, "agy-models"),
+            FAKE_ACP_MODES: "default,auto_edit,yolo", FAKE_ACP_RPC_APPEND_FILE: join(dataDir, "primary-rpc.jsonl") },
+        };
+      }
       config.instances.secondary = { ...config.instances.opencodeGo, displayName: "Second startup fixture" };
       if (options.codexBackup) config.instances.codex = {
         driver: "codex", config: { cli: fileURLToPath(new URL("./testing/fake-codex-app-server.ts", import.meta.url)) },
@@ -309,6 +326,44 @@ it("hands the work to the backup when the engine's own program does not start", 
     expect(messages.filter((message: any) => message.tool?.name?.startsWith("recovery:"))).toHaveLength(1);
   });
 }, 90_000);
+
+// Antigravity opened a session without its model list and refused the bot's model with -32602 before any prompt (2026-12-28).
+it.each([
+  { name: "the backup finishes the run", asked: 1 },
+  // Signed out, the backup did nothing: the run's one automatic second start asks it again.
+  { name: "the backup fails too, and the run says why", backupFails: true, asked: 2 },
+  { name: "without a backup the run says why", enabled: false, asked: 0 },
+])("a scheduled run whose AI cannot take its model: $name", async ({ name: _name, asked, ...options }) => {
+  await withRecoveryFixture({ ...options, agy: true }, async ({ api, control, calls, backupPrompts, dataDir, evidence }) => {
+    await expect.poll(async () => ((await api("GET", "/api/instances")).instances as any[]).find((entry) => entry.instanceId === agy.instanceId)
+      ?.models.options.some((option: any) => option.id === agy.model), { timeout: 20_000 }).toBe(true);
+    const { bot } = await control("new-bot", "--name", "Night backup");
+    await api("PATCH", `/api/bots/${bot.id}/tasks/${bot.activeTaskId}`, { modelSelection: agy, updateBotDefault: true });
+    const { routine } = await api("POST", "/api/routines", { name: "Nightly copy", prompt: "NIGHTLY_COPY_6J", botId: bot.id, enabled: false,
+      sourceThreadId: bot.activeTaskId, schedule: { type: "cron", expression: "30 3 * * *", timeZone: "Asia/Hong_Kong" } });
+    writeFileSync(join(dataDir, "agy-models"), "");
+    const { run: { id } } = await api("POST", `/api/routines/${routine.id}/run`);
+    const run = async () => ((await api("GET", "/api/routines")).runs as any[]).find((entry) => entry.id === id);
+    await expect.poll(async () => (await run())?.status, { timeout: 60_000 }).toMatch(/^(completed|failed)$/);
+    const ended = await run(), { messages } = await api("GET", `/api/threads/${ended.threadId}/messages?limit=100`);
+    const { notifications } = await api("GET", "/api/notifications");
+    evidence.push({ ended, messages, notifications });
+    expect(calls().filter((call) => call.method === "session/prompt")).toHaveLength(0);
+    expect(backupPrompts()).toHaveLength(asked);
+    expect(messages.filter((message: any) => message.tool?.name?.startsWith("recovery:"))).toHaveLength(Math.min(asked, 1));
+    const failures = (notifications as any[]).filter((entry) => entry.kind === "routine-failed");
+    const after = (await api("GET", "/api/bots")).bots.find((entry: any) => entry.id === bot.id);
+    expect(after.modelSelection).toMatchObject(agy);
+    if (options.backupFails || options.enabled === false) {
+      expect(ended).toMatchObject({ status: "failed", error: expect.stringContaining(options.backupFails ? "Not logged in" : agy.model) });
+      expect(failures).toHaveLength(1);
+      expect(ended.report).toMatchObject({ state: "posted", threadId: bot.activeTaskId });
+    } else {
+      expect(ended).toMatchObject({ status: "completed", output: "hello from fake claude" });
+      expect(failures).toHaveLength(0);
+    }
+  });
+}, 120_000);
 
 it.each([
   { name: "disabled and the bot has no backups of its own", enabled: false, ownBackups: false },

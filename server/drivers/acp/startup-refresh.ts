@@ -51,12 +51,3 @@ export function startupRefresh(input: {
     },
   };
 }
-
-/** An agent's refusal of the model a turn asked for: the setter's invalid-params answer, or the driver's own check that
- * the session did not switch or does not list it. */
-export function modelRefused(error: unknown): boolean {
-  const value = error as { code?: unknown; message?: unknown } | null;
-  const message = typeof value?.message === "string" ? value.message : "";
-  return /\bdid not switch to\b|\bdoes not advertise model\b|\bmodel not found\b|\bchanged model before the prompt\b/iu.test(message)
-    || (value?.code === -32602 && /\bmodel\b/iu.test(message));
-}

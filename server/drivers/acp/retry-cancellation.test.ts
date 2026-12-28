@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { setImmediate as nextTick } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DATA_DIR, ensureDirs } from "../../config.ts";
-import type { ProviderInstance, SendTurnInput } from "../../contracts.ts";
+import { TurnNotStartedError, type ProviderInstance, type SendTurnInput } from "../../contracts.ts";
 import { EngineMemory, withEngineMemory } from "../../engine-memory.ts";
 import { writeStartupModelCache } from "../../startup-model-catalog.ts";
 import { removeTempDir } from "../../testing/cleanup.ts";
@@ -55,10 +55,10 @@ async function fixture(kind: "tools" | "switch" | "models", boundary: "command" 
     },
     processStarted: () => { starts++; },
     ...(kind === "models" ? { resolveModels: () => models.promise, modelListStandsIn: true } : {}),
-    configureSession: async () => {
+    configureSession: async ({ request, sessionId }) => {
       configurations++;
       if (kind === "switch" && configurations === 2) throw new LiveSwitchRefused("switch refused");
-      if (kind === "models" && configurations === 1) throw new Error("model not found");
+      if (kind === "models" && configurations === 1) await request("session/set_config_option", { sessionId, configId: "model", value: "gone" });
     },
   });
   const instance = await driver.create({ instanceId, displayName: "Retry fixture", enabled: true,
@@ -118,6 +118,28 @@ describe("ACP retry preparation retains its logical turn", () => {
     f.gate.resolve(); await f.advanced.promise; await nextTick();
     expect(f.methods().filter((method) => method === "session/prompt")).toHaveLength(0);
     expect(f.starts()).toBe(1);
+  });
+
+  it("hands the turn back unstarted when the model is refused again after the catalog was read", async () => {
+    ensureDirs();
+    const folder = mkdtempSync(join(tmpdir(), "acp-stale-model-")); folders.push(folder);
+    const instanceId = randomUUID(), rpcFile = join(folder, "rpc.jsonl"), models = deferred<typeof SUPPORT.models>();
+    releases.push(() => models.resolve(SUPPORT.models));
+    writeFileSync(join(DATA_DIR, "bots.json"), JSON.stringify([{ id: "fixture" }]));
+    writeStartupModelCache(instanceId, SUPPORT.models, { checkedAt: 0 });
+    const driver = createAcpDriver({ ...SUPPORT, selectModel: { configId: "model" }, resolveModels: () => models.promise, modelListStandsIn: true });
+    const instance = await driver.create({ instanceId, displayName: "Retry fixture", enabled: true, config: driver.defaultConfig(),
+      environment: { FAKE_ACP_RPC_APPEND_FILE: rpcFile } });
+    instances.push(instance);
+    const record = recordEvents(instance.adapter), methods = () => readFileSync(rpcFile, "utf8").trim().split("\n").map((row) => JSON.parse(row).method as string);
+    const sent = instance.adapter.sendTurn({ threadId: "stale", text: "go", model: "fixture", cwd: folder, startupRecovery: true }).catch((error) => error);
+    await vi.waitFor(() => expect(methods()).toContain("session/set_config_option"));
+    models.resolve(SUPPORT.models);
+    expect(await sent).toBeInstanceOf(TurnNotStartedError);
+    expect(methods().filter((method) => method === "session/set_config_option")).toHaveLength(2);
+    expect(methods()).not.toContain("session/prompt");
+    expect(record.events.filter((event) => event.type === "turn.completed" || event.type === "runtime.error")).toEqual([]);
+    expect(instance.adapter.hasSession("stale")).toBe(false);
   });
 
   it("reports retry authentication refusal with one logical start and completion", async () => {
