@@ -66,6 +66,10 @@ export interface ExternalAgentRecord {
   /** `title` was given to the terminal, not taken from its program. */
   named?: boolean;
   attention: ExternalAgentAttention;
+  /** The big thing the person knows its work as part of, as whoever started it said. */
+  topic?: string;
+  /** The `id` of the terminal whose work it reviews or looks into. */
+  helps?: string;
   /** `attention` is `working` only because terminals it started are; its own turn is over. */
   helping?: boolean;
   blockedKind?: string;
@@ -91,6 +95,10 @@ export interface ExternalAgentRecord {
   tab?: string;
   /** The terminal that talks requirements with the person and hands the space's work to the others. */
   coordinator?: boolean;
+  /** A coordinator another one handed its space to, with its list. */
+  tookOver?: true;
+  /** When it became coordinator, where that was after `startedAt`. */
+  leadsSince?: string;
   /** The AI it was started on as coordinator, or to become one, kept when only a shell is left of it; absent when it was made one later. */
   coordinatorEngine?: CoordinatorEngine;
   /** Coordinators this one took over from, the latest first; `/api/external-agents/:id/screen` still has what each said. */
@@ -257,6 +265,9 @@ export interface ExternalAgentSendRequest {
   /** Has a working AI read the message at once: a `new` one, or one sent before that is still `waiting` in its queue.
    * Codex is interrupted for it, Claude Code moves a running command to the background, and Antigravity ends its step first. */
   now?: "new" | "waiting";
+  /** What the message is to a coordinator: the answer to this question of its overview, or the word to go on with what an
+   * earlier one left. The overview goes by this and never by the words. */
+  about?: { question: string } | { leftover: true };
 }
 
 export interface ExternalAgentSendResult {

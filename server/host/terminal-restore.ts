@@ -70,6 +70,8 @@ export function createTerminalRestore({ dataDir, herdr, isInSplit, runsOn, chang
     saved = next;
   };
 
+  /** A worker's terminal is not kept: it ends with its machine, and its conversation is noted for the person to take up. */
+  const isWatched = ({ machine, keep, named, parent }: ExternalAgentRecord) => machine === "wsl" && Boolean(keep || (named && parent));
   const leftAt = new Map<string, number>();
   /** Terminals being closed: what still runs there is not to come back. */
   const closing = new Set<string>();
@@ -87,7 +89,7 @@ export function createTerminalRestore({ dataDir, herdr, isInSplit, runsOn, chang
   };
 
   const shown = (): Shown[] => herdr.getAgents().flatMap((agent) => {
-    if (agent.machine !== "wsl" || !agent.keep || !agent.canKeys) return [];
+    if (!isWatched(agent) || !agent.canKeys) return [];
     const terminal = herdr.getTerminal(agent.id);
     return terminal?.pid && terminal.created_ms ? [{ agent, pid: terminal.pid, created: terminal.created_ms }] : [];
   });
@@ -237,11 +239,16 @@ export function createTerminalRestore({ dataDir, herdr, isInSplit, runsOn, chang
         unwanted.delete(removedId);
         if (kept.delete(removedId)) trySave();
       }
-      const key = agents.filter(({ machine, keep }) => machine === "wsl" && keep)
+      const key = agents.filter(isWatched)
         .map(({ id, program, turn, attention }) => [id, herdr.getTerminal(id)?.foreground?.pid, herdr.getTerminal(id)?.pid, program, turn, attention].join()).join(" ");
       if (key === lastKey && !resynced) return;
       lastKey = key;
       lookIn(SETTLE_MS);
+    },
+    /** The conversation a terminal was last seen in, also once it ended. */
+    conversationOf(agentId: string): Conversation | undefined {
+      const talk = kept.get(agentId)?.conversation;
+      return talk?.id ? { ...talk, id: talk.id } : undefined;
     },
     /** Why a terminal's conversation did not come back, until the person uses the terminal. */
     failure: (agentId: string): string | undefined => kept.get(agentId)?.failure,

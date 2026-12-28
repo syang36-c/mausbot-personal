@@ -379,7 +379,7 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "DELETE", path: /^\/api\/external-agents\/spaces\/(?!\.+(?:\/|$))(?!.*\/\.\.(?:\/|$))(?!.*%(?:2[Ee]|5[Cc]|00))[\w.%:/-]+$/ },
   { method: "GET", path: /^\/api\/external-agents\/(?!events$|spawn$|machines$|templates$|prune$|spaces$|project-context$|fs$|git$)(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+$/ },
   { method: "GET", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/(?:screen|overview|image|commands)$/ },
-  { method: "POST", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/(?:send|keys|interrupt|seen|adopt|close|resize|label|paste-image)$/ },
+  { method: "POST", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/(?:send|keys|interrupt|seen|adopt|close|resize|label|paste-image|overview)$/ },
 ];
 
 /** Sent by the companion itself, never a device: not in ALLOWED, so a phone is

@@ -125,7 +125,7 @@ export function createCoordinatorHandover({ herdr, replacePane, talkOf, lastWord
     if (!now && lead && isMidTurn(lead)) return;
     if (asked) {
       const title: Record<string, string> = lead?.named ? { "herdr.title": lead.title } : {};
-      return finish((await label(next.id, { "herdr.role": "coordinator", "herdr.handover": "", ...title }))!);
+      return finish((await label(next.id, { "herdr.role": "coordinator", "herdr.took-over": "1", "herdr.handover": "", ...title }))!);
     }
     try { await tell(next.id, prepare(hcName(labelsOf(next.id)["herdr.replaces"]!, next.terminalId!), !lead || isCoordinatorDown(lead))); }
     catch (error) { return fail(next, (error as Error).message); }

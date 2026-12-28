@@ -700,8 +700,8 @@ export function ExternalAgentCenterView({
     [fetchAgentDetail, refresh],
   );
   const handleSendMessage = useCallback(
-    (targetAgentId: string, text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now">) =>
-      runAgentAction(targetAgentId, "send", { text, ...(options?.force ? { force: true } : {}), ...(options?.now ? { now: options.now } : {}) }),
+    (targetAgentId: string, text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now" | "about">) =>
+      runAgentAction(targetAgentId, "send", { text, ...(options?.force ? { force: true } : {}), ...(options?.now ? { now: options.now } : {}), ...(options?.about ? { about: options.about } : {}) }),
     [runAgentAction],
   );
   const handleSendKeys = useCallback(async (targetAgentId: string, keys: string[], panel?: boolean) => { await runAgentAction(targetAgentId, "keys", { keys, ...(panel ? { panel } : {}) }); }, [runAgentAction]);

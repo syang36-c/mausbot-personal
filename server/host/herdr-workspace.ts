@@ -81,7 +81,11 @@ export interface HerdrWorkspaceHost {
   listModels(at: { machine?: string; program: string }): Promise<TerminalModels>;
   writeCoordinatorRules(options: { machine: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   /** The list the coordinator of `space` keeps on its own machine, and when it was written, in ms; null when it keeps none. */
-  readCoordinatorList(options: { machine: string; space: string }): Promise<{ text: string; writtenAt: number } | null>;
+  /** `archived`: how many lines the coordinator moved from it to the `.done.md` beside it. */
+  readCoordinatorList(options: { machine: string; space: string }): Promise<{ text: string; writtenAt: number; archived: number } | null>;
+  readCoordinatorArchive(options: { machine: string; space: string }): Promise<string>;
+  /** Sets the list aside under `stamp`, or takes that one `back` where no other has been written. */
+  moveCoordinatorList(options: { machine: string; space: string; stamp: number; back?: boolean }): Promise<void>;
   revealInExplorer(options: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext(options: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges(options: { machine?: string; cwd: string; signal?: AbortSignal }): Promise<HerdrGitStatusResponse>;
@@ -89,6 +93,7 @@ export interface HerdrWorkspaceHost {
   getGitDiff(options: { machine?: string; cwd: string; path: string; group?: HerdrGitChangeGroup; signal?: AbortSignal }): Promise<HerdrGitDiffResponse>;
 }
 
+const COORDINATOR_LIST = 'f="$HOME/.local/share/herdr-coordinator/$1"';
 const GIT_READ_FLAGS = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 const MAX_PREVIEW_BYTES = 262_144;
 const randomHexId = (prefix: string) => `${prefix}${randomBytes(16).toString("hex")}`;
@@ -774,12 +779,25 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
 
     async readCoordinatorList({ machine, space }) {
       // GNU stat, then BSD's.
-      const read = 'f="$HOME/.local/share/herdr-coordinator/$1.md"; [ -f "$f" ] || exit 44; { stat -c %.3Y "$f" 2>/dev/null || stat -f %m "$f"; } && cat "$f"';
+      const read = `${COORDINATOR_LIST}; [ -f "$f.md" ] || exit 44; { stat -c %.3Y "$f.md" 2>/dev/null || stat -f %m "$f.md"; } && echo "$(grep -cs '^- ' "$f.done.md")" && cat "$f.md"`;
       const { code, stdout, stderr } = await execCmd(fsMachine(machine), "sh", ["-c", read, "sh", space], undefined, 10);
       if (code === 44) return null;
-      const cut = stdout.indexOf("\n"), writtenAt = Math.round(Number(stdout.slice(0, cut)) * 1000);
-      if (code !== 0 || cut < 0 || !Number.isFinite(writtenAt)) throw new Error(stderr.trim() || "The coordinator's list could not be read.");
-      return { text: stdout.slice(cut + 1), writtenAt };
+      const [written = "", archived = "", ...lines] = stdout.split("\n"), writtenAt = Math.round(Number(written) * 1000);
+      if (code !== 0 || !lines.length || !Number.isFinite(writtenAt)) throw new Error(stderr.trim() || "The coordinator's list could not be read.");
+      return { text: lines.join("\n"), writtenAt, archived: Number(archived) };
+    },
+
+    async readCoordinatorArchive({ machine, space }) {
+      const { code, stdout, stderr } = await execCmd(fsMachine(machine), "sh", ["-c", `${COORDINATOR_LIST}; [ ! -f "$f.done.md" ] || cat "$f.done.md"`, "sh", space], undefined, 10);
+      if (code !== 0) throw new Error(stderr.trim() || "The coordinator's old lines could not be read.");
+      return stdout;
+    },
+
+    async moveCoordinatorList({ machine, space, stamp, back = false }) {
+      // `ln` refuses a name that is taken, where `mv -n` says nothing.
+      const move = `${COORDINATOR_LIST}; from="$f$2.md"; ln "$from" "$f$3.md" && rm "$from"`, aside = `.${stamp}`;
+      const { code, stderr } = await execCmd(fsMachine(machine), "sh", ["-c", move, "sh", space, back ? aside : "", back ? "" : aside], undefined, 10);
+      if (code !== 0) throw new Error(stderr.trim() || "The coordinator's list could not be moved.");
     },
 
     async revealInExplorer(options): Promise<HerdrRevealResponse> {

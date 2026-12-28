@@ -9,7 +9,7 @@ import { MODEL_PROGRAMS } from "../host/terminal-models.ts";
 import { fromPairedDevice, isLoopbackHost, isProxied, isSameOrigin, ownerOrAdmin } from "../request-auth.ts";
 import { deliverSseFrame, openSseHeartbeat, type SseFanoutClient } from "../sse-fanout.ts";
 import { PASS, type RouteHandler } from "./table.ts";
-import type { CoordinatorOverview } from "../../shared/coordinator-overview.ts";
+import type { ArchivedOverview, CoordinatorOverview, OverviewAction, OverviewActionResult } from "../../shared/coordinator-overview.ts";
 import type { Upgrades } from "./upgrades.ts";
 import {
   DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
@@ -75,6 +75,8 @@ export interface ExternalAgentsRouteHost {
   readDetail(id: string, subagentId?: string, quick?: boolean): Promise<ExternalAgentDetail | null>;
   /** Null when `id` is no coordinator. */
   readOverview?(id: string): Promise<CoordinatorOverview | null>;
+  readArchivedOverview?(id: string): Promise<ArchivedOverview | null>;
+  actOnOverview?(id: string, request: OverviewAction): Promise<OverviewActionResult | null>;
   readImage?(id: string, ref: string, subagentId?: string): Promise<{ bytes: Buffer; mimeType: string } | undefined>;
   readSwarm?(id: string): Promise<AgySwarmSnapshot | null>;
   /** What the program in a terminal takes from its command list; null when `id` is no terminal that takes keys. */
@@ -176,7 +178,16 @@ const sendSchema = z.object({
   force: z.boolean().optional(),
   wait: z.boolean().optional(),
   now: z.enum(["new", "waiting"]).optional(),
+  about: z.union([z.object({ question: z.string().min(1).max(2_000) }).strict(), z.object({ leftover: z.literal(true) }).strict()]).optional(),
 }).strict();
+
+const goneSchema = z.array(z.string().min(1).max(512)).min(1).max(500);
+const overviewActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("resume"), gone: goneSchema }).strict(),
+  z.object({ action: z.literal("putAway"), gone: goneSchema.optional() }).strict(),
+  z.object({ action: z.literal("putBack") }).strict(),
+  z.object({ action: z.literal("seen") }).strict(),
+]);
 
 const keysSchema = z.object({
   keys: z.array(z.string().min(1).max(16_384)).min(1).max(64),
@@ -621,8 +632,14 @@ export function createExternalAgentsRoutes(
           return json(res, 200, { ...detail, steps: selectScreenSteps(detail.steps, after, limit, url.searchParams.get("before")) });
         }
         if (action === "overview" && method === "GET") {
-          const overview = await host.readOverview?.(agentId);
+          const overview = await (url.searchParams.get("archived") === "1" ? host.readArchivedOverview?.(agentId) : host.readOverview?.(agentId));
           return overview ? json(res, 200, overview) : json(res, 404, { error: "This terminal is not a coordinator." });
+        }
+        if (action === "overview" && method === "POST") {
+          const parsed = overviewActionSchema.safeParse(await readBody(req));
+          if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid overview action." });
+          const result = await host.actOnOverview?.(agentId, parsed.data);
+          return result ? json(res, 200, result) : json(res, 404, { error: "This terminal is not a coordinator." });
         }
         if (action === "image" && method === "GET") {
           const image = await host.readImage?.(agentId, url.searchParams.get("ref") ?? "", url.searchParams.get("subagent") ?? undefined);

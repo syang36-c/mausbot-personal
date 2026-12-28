@@ -27,7 +27,7 @@ export function workersLeft(lead: ExternalAgentRecord, agents: readonly External
 /** What closing a coordinator does to the terminals it started, and what its list still holds. */
 function CoordinatorLoss({ lead, closing }: { lead: ExternalAgentRecord; closing: readonly ExternalAgentRecord[] }) {
   const { agents } = useExternalAgentsStore();
-  const left = [...new Set(useCoordinatorOverview(lead).rows.filter(({ state, name, worker }) => state !== "done" && state !== "other" && name && !worker).map(({ name }) => name))];
+  const left = [...new Set(useCoordinatorOverview(lead).overview.rows.filter(({ state, name, worker }) => state !== "done" && state !== "other" && name && !worker).map(({ name }) => name))];
   const { stops, keeps } = workersLeft(lead, agents, closing);
   return (
     <>

@@ -3,6 +3,7 @@ package com.openmausbot.companion.ui.spaces
 import android.content.SharedPreferences
 import androidx.compose.foundation.lazy.LazyListState
 import com.openmausbot.companion.core.APIError
+import com.openmausbot.companion.core.ArchivedOverview
 import com.openmausbot.companion.core.CompanionJson
 import com.openmausbot.companion.core.CoordinatorAnswer
 import com.openmausbot.companion.core.CoordinatorOverview
@@ -119,13 +120,43 @@ class CoordinatorDesk(
                     )
                 } else {
                     session.withExternalAgents {
-                        sendToExternal(agent.id, lang.pick(en = "On “${question.name}”: $answer", zh = "答“${question.name}”：$answer"))
-                    }.exceptionOrNull()?.let { (it as? APIError)?.message(lang) ?: it.message ?: it.toString() }
+                        sendToExternal(agent.id, lang.pick(en = "On “${question.name}”: $answer", zh = "答“${question.name}”：$answer"), question = question.name)
+                    }.exceptionOrNull()?.let { words(it, lang) }
                 }
             }
             if (failed != null) changeAnswer(key, question) { it.copy(sent = null, draft = draft, failed = failed) }
         }
     }
+
+    /** Does something about what stopped or was left; returns why it did not all go through. */
+    suspend fun act(agent: ExternalAgent, action: String, gone: List<String>? = null, lang: UiLanguage): String? =
+        session.withExternalAgents { actOnOverview(agent.id, action, gone) }.fold(
+            onSuccess = { result ->
+                _overviews.update { it + (agent.id to result.overview) }
+                listOfNotNull(
+                    result.failed.takeIf { it.isNotEmpty() }?.let { failed ->
+                        val why = failed.map { it.reason }.distinct().joinToString(" ")
+                        lang.pick(en = "${failed.size} did not resume. $why", zh = "${failed.size} 件没有恢复：$why")
+                    },
+                    lang.pick(en = "The coordinator could not be told. Tell it in the conversation.", zh = "没能通知总协调者，请在对话里告诉它。").takeIf { result.untold },
+                ).joinToString(" ").ifEmpty { null }
+            },
+            onFailure = { words(it, lang) },
+        )
+
+    /** Says something to a coordinator as the person; returns why it did not go. */
+    suspend fun say(agent: ExternalAgent, text: String, leftover: Boolean = false, lang: UiLanguage): String? =
+        session.withExternalAgents { sendToExternal(agent.id, text, leftover = leftover) }.fold(
+            onSuccess = {
+                read(agent)
+                null
+            },
+            onFailure = { words(it, lang) },
+        )
+
+    suspend fun archive(agent: ExternalAgent): Result<ArchivedOverview> = session.withExternalAgents { coordinatorArchive(agent.id) }
+
+    private fun words(error: Throwable, lang: UiLanguage) = (error as? APIError)?.message(lang) ?: error.message ?: error.toString()
 
     fun fold(agent: ExternalAgent, group: String, turned: Boolean) {
         val key = spaceKey(agent)

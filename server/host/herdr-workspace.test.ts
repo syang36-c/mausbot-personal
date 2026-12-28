@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -824,7 +826,8 @@ describe("a Git read that failed or was clipped", () => {
 });
 
 describe("a coordinator's list", () => {
-  const listHost = (read: { code: number; stdout?: string; stderr?: string }) => {
+  type Ran = { code: number; stdout?: string; stderr?: string };
+  const listHost = (answer: Ran | ((params: { argv: string[] }) => Ran)) => {
     const calls: Record<string, unknown>[] = [];
     const host = createHerdrWorkspaceHost({
       herdrClient: { wslMachineName: "Ubuntu",
@@ -834,6 +837,7 @@ describe("a coordinator's list", () => {
       rpcCall: async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
         if (method !== "machine.exec") throw new Error(`Unexpected RPC ${method}`);
         calls.push(params);
+        const read = typeof answer === "function" ? answer(params as { argv: string[] }) : answer;
         return { code: read.code, stdout: b64(read.stdout ?? ""), stderr: b64(read.stderr ?? "") } as T;
       },
     });
@@ -841,10 +845,35 @@ describe("a coordinator's list", () => {
   };
 
   it("is read on the coordinator's own machine with the moment it was written, to the millisecond", async () => {
-    const { host, calls } = listHost({ code: 0, stdout: "1798370040.132\n# 目标\n- [排队] 换图\n" });
-    expect(await host.readCoordinatorList({ machine: "Ubuntu", space: "sp1" })).toEqual({ text: "# 目标\n- [排队] 换图\n", writtenAt: 1798370040132 });
+    const { host, calls } = listHost({ code: 0, stdout: "1798370040.132\n37\n# 目标\n- [排队] 换图\n" });
+    expect(await host.readCoordinatorList({ machine: "Ubuntu", space: "sp1" })).toEqual({ text: "# 目标\n- [排队] 换图\n", writtenAt: 1798370040132, archived: 37 });
     expect(calls[0]).toMatchObject({ on: "Ubuntu" });
     expect((calls[0]!.argv as string[]).slice(-2)).toEqual(["sh", "sp1"]);
+    expect(await listHost({ code: 0, stdout: "1798370040.132\n\n- [排队] 换图\n" }).host.readCoordinatorList({ machine: "wsl", space: "sp1" }), "with nothing moved out of it").toMatchObject({ text: "- [排队] 换图\n", archived: 0 });
+  });
+
+  it("is set aside and taken back by the shell that really runs, and never over a list written since", async () => {
+    const home = mkdtempSync(join(tmpdir(), "omb-list-")), folder = join(home, ".local/share/herdr-coordinator");
+    mkdirSync(folder, { recursive: true });
+    const { host } = listHost(({ argv }) => {
+      const { status, stdout, stderr } = spawnSync(argv[0]!, argv.slice(1), { env: { ...process.env, HOME: home }, encoding: "utf8" });
+      return { code: status!, stdout, stderr };
+    });
+    const at = { machine: "wsl", space: "sp1" };
+    writeFileSync(join(folder, "sp1.md"), "- [排队] 换图\n");
+    writeFileSync(join(folder, "sp1.done.md"), "- [已完成 12-20] 选域名\n## 决定\n- 先不推送\n");
+    expect(await host.readCoordinatorList(at)).toMatchObject({ text: "- [排队] 换图\n", archived: 2 });
+    expect(await host.readCoordinatorArchive(at)).toContain("选域名");
+    await host.moveCoordinatorList({ ...at, stamp: 5 });
+    expect(await host.readCoordinatorList(at)).toBeNull();
+    expect(readdirSync(folder).toSorted()).toEqual(["sp1.5.md", "sp1.done.md"]);
+    await host.moveCoordinatorList({ ...at, stamp: 5, back: true });
+    expect(await host.readCoordinatorList(at)).toMatchObject({ text: "- [排队] 换图\n" });
+    await host.moveCoordinatorList({ ...at, stamp: 6 });
+    writeFileSync(join(folder, "sp1.md"), "- [排队] 新的\n");
+    await expect(host.moveCoordinatorList({ ...at, stamp: 6, back: true })).rejects.toThrow();
+    expect(await host.readCoordinatorList(at)).toMatchObject({ text: "- [排队] 新的\n" });
+    rmSync(home, { recursive: true, force: true });
   });
 
   it("is none where the coordinator keeps none, and an error when it cannot be read", async () => {

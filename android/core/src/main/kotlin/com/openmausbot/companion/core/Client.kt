@@ -36,6 +36,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Dns
@@ -474,6 +475,18 @@ class CompanionClient(
     suspend fun coordinatorOverview(agentId: String): CoordinatorOverview =
         send(makeRequest("GET", "/api/external-agents/${segment(agentId)}/overview"))
 
+    suspend fun coordinatorArchive(agentId: String): ArchivedOverview =
+        send(makeRequest("GET", "/api/external-agents/${segment(agentId)}/overview", listOf("archived" to "1")))
+
+    /** [action] is one of `OverviewAction` in `shared/coordinator-overview.ts`; [gone] are the ended terminals it is about. */
+    suspend fun actOnOverview(agentId: String, action: String, gone: List<String>? = null): OverviewActionResult {
+        val body = buildJsonObject {
+            put("action", action)
+            if (gone != null) put("gone", JsonArray(gone.map(::JsonPrimitive)))
+        }
+        return send(makeRequest("POST", "/api/external-agents/${segment(agentId)}/overview", body = body), uploadClient)
+    }
+
     suspend fun externalCommands(agentId: String): List<ExternalAgentCommand> =
         send<ExternalAgentCommands>(makeRequest("GET", "/api/external-agents/${segment(agentId)}/commands")).commands
 
@@ -518,12 +531,14 @@ class CompanionClient(
         awaitClose { call.cancel() }
     }
 
-    /** [force]: the text answers what the terminal asks. [readWaiting]: it was sent before, and is to be read at once. */
-    suspend fun sendToExternal(agentId: String, text: String, force: Boolean = false, readWaiting: Boolean = false) {
+    /** [force]: the text answers what the terminal asks. [readWaiting]: it was sent before, and is to be read at once. [question]: the one of a coordinator's overview it answers. [leftover]: it tells a coordinator to go on with what an earlier one left. */
+    suspend fun sendToExternal(agentId: String, text: String, force: Boolean = false, readWaiting: Boolean = false, question: String? = null, leftover: Boolean = false) {
         val body = buildJsonObject {
             put("text", text)
             if (force) put("force", true)
             if (readWaiting) put("now", "waiting")
+            if (question != null) putJsonObject("about") { put("question", question) }
+            if (leftover) putJsonObject("about") { put("leftover", true) }
         }
         sendUnit(makeRequest("POST", "/api/external-agents/${segment(agentId)}/send", body = body))
     }

@@ -1,9 +1,15 @@
 import { isAiProgram, PASTE_WRAPPER, stepSpeaker, type ExternalAgentRecord, type ExternalAgentStep } from "./external-agents.ts";
 
-/** Where a row stands, in the order rows come. `answered`: a question the person has spoken after; `before`: queued in a list
- * written before a worker it does not name was started; `other`: a terminal of the coordinator's that is no task. */
-export type OverviewState = "decide" | "doing" | "install" | "unclear" | "queued" | "answered" | "before" | "done" | "other";
-const ORDER: OverviewState[] = ["decide", "doing", "install", "unclear", "queued", "answered", "before", "done", "other"];
+/** Where a row stands, in the order rows come. `stopped`: nobody is on it, `trouble` says why; `review`: its worker's turn is
+ * over; `answered`: a question the person has spoken after; `before`: queued in a list written before a worker it does not name
+ * was started; `other`: a terminal of the coordinator's that is no task. */
+export type OverviewState = "decide" | "stopped" | "doing" | "review" | "install" | "unclear" | "queued" | "answered" | "before" | "done" | "other";
+const ORDER: OverviewState[] = ["decide", "stopped", "doing", "review", "install", "unclear", "queued", "answered", "before", "done", "other"];
+
+/** Why nobody is on a row. `error`: its worker failed; `restart`: the computer or herdr restarted; `crash`: its program ended with
+ * an error; `ended`: its terminal ended and herdr says no more; `shell`: no AI runs in its terminal; `nobody`: the list says it
+ * is being done and no terminal is. */
+export type OverviewTrouble = "error" | "restart" | "crash" | "ended" | "shell" | "nobody";
 
 export interface OverviewRow {
   /** No two rows of an overview have the same. */
@@ -11,21 +17,39 @@ export interface OverviewRow {
   /** Empty for a worker nobody named: its terminal's own title stands for it. */
   name: string;
   state: OverviewState;
-  /** Why nobody is on it: its worker failed, is gone, or left a shell; or the list says it is being done and no terminal is. */
-  trouble?: "error" | "lost" | "shell" | "nobody";
-  /** Its worker's turn is over. */
-  stopped?: true;
-  /** A question of the list's, answered on its row in the words of `externalAgents.coordinator.answer`. */
+  trouble?: OverviewTrouble;
+  /** The big thing it is part of, as the coordinator wrote it. */
+  topic?: string;
+  /** A question of the list's, answered on its row: the answer is sent with `about`. */
   asks?: true;
+  /** A question the coordinator marked as one that can wait. */
+  later?: true;
   note?: string;
   details?: string;
   options?: string[];
   /** The `id` of the terminal on it. */
   worker?: string;
-  /** How many terminals that one started are open. */
+  /** How many terminals that one started, or that review its work, are open; of a stopped one, how many stopped with it. */
   helpers?: number;
   /** The first sentence of what the worker last said. */
   progress?: string;
+  /** The ended terminals that were on it, for `resume` and `putAway`. */
+  gone?: string[];
+  /** Their conversations are on record and can be taken up again. */
+  resumable?: true;
+  /** The day it was done, `YYYY-MM-DD`, where the list says. */
+  at?: string;
+  /** Done in the last days, and the person has not looked at what is done since. */
+  fresh?: true;
+}
+
+/** What is in hand of one big thing. `stuck`: stopped, or waiting for the person. */
+export interface OverviewTopic {
+  /** Empty for what the coordinator put under none; always the last. */
+  name: string;
+  doing: number;
+  stuck: number;
+  done: number;
 }
 
 /** `GET /api/external-agents/:id/overview`: what a space's coordinator has in hand. What is being done is read off the
@@ -33,26 +57,68 @@ export interface OverviewRow {
 export interface CoordinatorOverview {
   goal: string;
   rows: OverviewRow[];
+  /** Only when much is being done at once: the lines to show in place of the `doing` rows, those that need someone first. */
+  topics?: OverviewTopic[];
   decisions: string[];
   /** When the coordinator last wrote its list; absent when it has none. */
   writtenAt?: string;
   /** The list could not be read just now, so the rows are only what the terminals say. */
   unread?: true;
+  /** What an earlier coordinator left and this one has not taken up: nothing of it waits for the person. `carriedOn`: it was told to. */
+  leftover?: { goal: string; rows: OverviewRow[]; decisions: string[]; writtenAt?: string; carriedOn?: true };
+  /** How many old lines the coordinator has moved out of its list, read with `?archived=1`. */
+  archived?: number;
+  /** When the person last put something away here, while `putBack` can still undo it. */
+  putAway?: string;
+}
+
+/** `GET /api/external-agents/:id/overview?archived=1`: what the coordinator moved out of its list. */
+export interface ArchivedOverview { rows: OverviewRow[]; decisions: string[] }
+
+/** `POST /api/external-agents/:id/overview`. `resume` opens the conversations of these ended terminals again and tells the
+ * coordinator; `putAway` takes them, or without `gone` all of `leftover`, out of sight; `putBack` undoes the last of that; `seen`
+ * says the person has looked at what is done. */
+export type OverviewAction = { action: "resume"; gone: string[] } | { action: "putAway"; gone?: string[] } | { action: "putBack" } | { action: "seen" };
+export interface OverviewActionResult {
+  overview: CoordinatorOverview;
+  /** Those that could not be opened again, by terminal `id`. */
+  failed?: { id: string; reason: string }[];
+  /** The coordinator could not be told. */
+  untold?: true;
 }
 
 type ListState = "decide" | "install" | "doing" | "unclear" | "queued" | "done";
-interface ListTask { name: string; state: ListState; note?: string; details?: string; options?: string[] }
+interface ListTask { name: string; state: ListState; topic?: string; later?: true; at?: string; note?: string; details?: string; options?: string[] }
 
-const STATES = new Map<string, ListState>([
-  ["等你定", "decide"], ["待安装", "install"], ["排队", "queued"], ["已完成", "done"],
-  // Ways a coordinator writes them that its rules do not name.
-  ["正在做", "doing"], ["需要你定", "decide"], ["待定", "decide"], ["进行中", "doing"], ["在做", "doing"], ["待办", "queued"], ["", "queued"],
-  ["完成", "done"], ["已安装", "done"], ["已装好", "done"], ["x", "done"], ["X", "done"], ["✓", "done"], ["√", "done"], ["✅", "done"],
-]);
+/** The words the coordinator's rules name; any other is shown as unclear. */
+const STATES = new Map<string, ListState>([["等你定", "decide"], ["待安装", "install"], ["排队", "queued"], ["已完成", "done"], ["正在做", "doing"]]);
+const CAN_WAIT = "不急";
+const DAY = /^(?:(\d{4})-)?(\d{1,2})-(\d{1,2})$/;
 const ITEM = /^(?:[-*+]\s+|\d+[.)]\s+|\d+、\s*)(.+)$/;
 
+const isoDay = (day: Date): string => `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+/** A day written without its year is the last such day there was. */
+function dayOf(written: string, now: number): string | undefined {
+  const [, year, month, date] = DAY.exec(written) ?? [];
+  if (!month) return undefined;
+  const on = (inYear: number) => { const day = new Date(inYear, Number(month) - 1, Number(date)); return day.getMonth() === Number(month) - 1 ? day : undefined; };
+  const tomorrow = now + 86_400_000, thisYear = new Date(tomorrow).getFullYear();
+  const day = year ? on(Number(year)) : [on(thisYear), on(thisYear - 1)].find((each) => each && each.getTime() <= tomorrow);
+  return day && isoDay(day);
+}
+
+/** What stands in a line's brackets: a state, and after a space the one thing that state takes. */
+function readTag(tag: string, now: number): Pick<ListTask, "state" | "later" | "at"> | undefined {
+  const [word = "", more, ...rest] = tag.trim().split(/\s+/), state = STATES.get(word);
+  if (!state || rest.length) return undefined;
+  if (more === undefined) return { state };
+  if (state === "decide") return more === CAN_WAIT ? { state, later: true } : undefined;
+  const at = state === "done" ? dayOf(more, now) : undefined;
+  return at ? { state, at } : undefined;
+}
+
 /** Reads the list a space's coordinator keeps (its format is set in ~/.config/herdr-core/coordinator.md). */
-export function parseCoordinatorList(markdown: string): { goal: string; tasks: ListTask[]; decisions: string[] } {
+export function parseCoordinatorList(markdown: string, now = Date.now()): { goal: string; tasks: ListTask[]; decisions: string[] } {
   const list: ReturnType<typeof parseCoordinatorList> = { goal: "", tasks: [], decisions: [] };
   let deciding = false;
   let above: ListTask | undefined;
@@ -61,18 +127,19 @@ export function parseCoordinatorList(markdown: string): { goal: string; tasks: L
     const item = ITEM.exec(line)?.[1];
     if (item) {
       const tagged = /^\[([^\]]*)\]\s*(.+)$/.exec(item);
-      const state = tagged ? STATES.get(tagged[1]!.trim()) : undefined;
-      if (above && !state && /^\s/.test(raw)) {
+      const tag = tagged ? readTag(tagged[1]!, now) : undefined;
+      if (above && !tag && /^\s/.test(raw)) {
         if (above.state !== "decide") above.details = [above.details, item].filter(Boolean).join("\n");
         else if (!above.options?.includes(item)) above.options = [...above.options ?? [], item];
         continue;
       }
-      if (deciding && !state) {
+      if (deciding && !tag) {
         list.decisions.push(item);
         continue;
       }
-      const [name = "", ...rest] = (state ? tagged![2]! : item).split(" · ").map((part) => part.trim()).filter(Boolean);
-      above = { name, state: state ?? "unclear", ...(rest.length ? { note: rest.join(" · ") } : {}) };
+      const [name = "", ...parts] = (tag ? tagged![2]! : item).split(" · ").map((part) => part.trim()).filter(Boolean);
+      const topic = parts.find((part) => /^#\S/.test(part)), rest = parts.filter((part) => part !== topic);
+      above = { name, ...(tag ?? { state: "unclear" }), ...(topic ? { topic: topic.slice(1).trim() } : {}), ...(rest.length ? { note: rest.join(" · ") } : {}) };
       list.tasks.push(above);
     } else if (line.startsWith("# ")) {
       list.goal ||= line.slice(2).trim();
@@ -86,16 +153,47 @@ export function parseCoordinatorList(markdown: string): { goal: string; tasks: L
   return list;
 }
 
+/** Puts each that helps another under it, as far down as that goes; two that help each other stand for themselves. */
+function underWhatTheyHelp<T extends { id: string; helps?: string | undefined }>(all: readonly T[]): Map<T, T[]> {
+  const byId = new Map(all.map((each) => [each.id, each]));
+  const under = (each: T): T => {
+    const seen = new Set([each]);
+    for (let at = each; ;) {
+      const next = at.helps === undefined ? undefined : byId.get(at.helps);
+      if (!next) return at;
+      if (seen.has(next)) return each;
+      seen.add(at = next);
+    }
+  };
+  const groups = new Map(all.filter((each) => under(each) === each).map((each) => [each, [] as T[]]));
+  for (const each of all) if (under(each) !== each) groups.get(under(each))!.push(each);
+  return groups;
+}
+
 /** The terminals a coordinator started, or that were started for its space by one that is gone, each with the terminals it
- * started in turn. `task`: it is an AI or was given a name, so it is on something; a plain command without a name is not. */
+ * started in turn and those that help with its work. `task`: it is an AI or was given a name, so it is on something; a plain
+ * command without a name is not. */
 export function coordinatorWorkers(lead: ExternalAgentRecord, terminals: readonly ExternalAgentRecord[]): { worker: ExternalAgentRecord; helpers: ExternalAgentRecord[]; task: boolean }[] {
   const open = new Set(terminals.map(({ id }) => id));
-  const helpersOf = (id: string, seen = new Set([id])): ExternalAgentRecord[] => terminals.flatMap((each) =>
-    (each.parent !== id || seen.has(each.id) ? [] : [each, ...helpersOf(each.id, seen.add(each.id))]));
-  return terminals
-    .filter(({ id, source, coordinator, parent, space }) => source === "herdr" && !coordinator && id !== lead.id && parent !== undefined
-      && (parent === lead.id || (space !== undefined && space === lead.space && !open.has(parent))))
-    .map((worker) => ({ worker, helpers: helpersOf(worker.id), task: Boolean(worker.named) || isAiProgram(worker.program) }));
+  const startedBy = (id: string, seen = new Set([id])): ExternalAgentRecord[] => terminals.flatMap((each) =>
+    (each.parent !== id || seen.has(each.id) ? [] : [each, ...startedBy(each.id, seen.add(each.id))]));
+  const workers = terminals.filter(({ id, source, coordinator, parent, space }) => source === "herdr" && !coordinator && id !== lead.id && parent !== undefined
+    && (parent === lead.id || (space !== undefined && space === lead.space && !open.has(parent))));
+  return [...underWhatTheyHelp(workers)].map(([worker, helping]) =>
+    ({ worker, helpers: [worker, ...helping].flatMap((each) => [...(each === worker ? [] : [each]), ...startedBy(each.id)]), task: Boolean(worker.named) || isAiProgram(worker.program) }));
+}
+
+/** A named worker whose terminal ended, and not because anyone closed it. */
+export interface EndedWorker {
+  id: string;
+  name: string;
+  topic?: string;
+  helps?: string;
+  cause: "restart" | "crash" | "ended";
+  /** In ms. */
+  at: number;
+  /** Which conversation it was in is on record. */
+  resumable: boolean;
 }
 
 export interface OverviewFacts {
@@ -106,16 +204,20 @@ export interface OverviewFacts {
   list?: { text: string; writtenAt: number } | undefined;
   /** The coordinator's conversation, or the end of it. */
   steps: readonly ExternalAgentStep[];
-  /** Workers that are no longer open, by the name they had, and when each was first missed, in ms. */
-  lost: readonly { name: string; at: number }[];
-  now: number;
+  lost: readonly EndedWorker[];
+  /** The answers the person gave on the questions' own rows, as they were sent, and when, in ms. */
+  answers?: readonly { question: string; text: string; at: number }[];
+  /** When this coordinator was told to go on with what an earlier one left, in ms. */
+  carriedOn?: number | undefined;
+  /** What is done that the person has looked at, by `doneKey`. */
+  seen?: ReadonlySet<string>;
+  now?: number;
 }
 
-/** A terminal shows a shell while the AI in it starts. */
-const STARTING_MS = 60_000;
-/** What an answer given on a question's own row begins with, around the question's name, in each language the desktop and the
- * phone send it in (`externalAgents.coordinator.answer`). */
-const ANSWER_FORMS = [["答“", "”："], ["答「", "」："], ["On “", "”: "]] as const;
+export const doneKey = ({ name, at }: Pick<OverviewRow, "name" | "at">): string => `${name}|${at ?? ""}`;
+/** Up to this many things being done are read one by one. */
+const ONE_BY_ONE = 6;
+const FRESH_DAYS = 3;
 const FOLDERS = /(?<![\w:/\\.])(?:~|[A-Za-z]:)?[\\/](?:[\w.@%+-]+[\\/])+(?=[\w.@%+-])/g;
 const TERMINAL_COMMAND = /`hc [^`]*`|\bhc send \S+(?: "[^"]*")?/g;
 const SENTENCE = /^.+?(?:[。！？!?]|\.(?=\s|$))/;
@@ -125,57 +227,107 @@ export const plainSaid = (said: string): string => said.replace(TERMINAL_COMMAND
 
 const firstSentence = (said: string): string => { const plain = plainSaid(said).replace(/\s+/g, " "); return SENTENCE.exec(plain)?.[0] ?? plain; };
 
-export function coordinatorOverview({ coordinator, terminals, list, steps, lost, now }: OverviewFacts): CoordinatorOverview {
-  const { goal, tasks, decisions } = parseCoordinatorList(list?.text ?? "");
+function groupBy<K, T>(all: readonly T[], of: (each: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
+  for (const each of all) groups.set(of(each), [...groups.get(of(each)) ?? [], each]);
+  return groups;
+}
+
+/** What is done, one row a name, which is what tells one thing from another: what earlier rounds of it said stays in its details.
+ * Those of one big thing stand together, the one done last first. */
+function doneRows(tasks: readonly ListTask[]): ListTask[] {
+  const newest = (a: ListTask, b: ListTask) => (b.at ?? "").localeCompare(a.at ?? "");
+  const byName = groupBy(tasks, ({ name }) => name);
+  const once = [...byName.values()].map((rounds): ListTask => {
+    const [last, ...before] = [...rounds].sort(newest) as [ListTask, ...ListTask[]];
+    const details = [last.details, ...before.map(({ at, note, details: more }) => [[at?.slice(5), note].filter(Boolean).join(" "), more].filter(Boolean).join("\n"))].filter(Boolean).join("\n");
+    return { ...last, ...(details ? { details } : {}) };
+  }).sort(newest);
+  return [...groupBy(once.filter(({ topic }) => topic), ({ topic }) => topic).values(), once.filter(({ topic }) => !topic)].flat();
+}
+
+/** The lines a coordinator moved out of its list. */
+export function archivedOverview(markdown: string, now = Date.now()): ArchivedOverview {
+  const { tasks, decisions } = parseCoordinatorList(markdown, now);
+  return { rows: doneRows(tasks).map((task, index) => ({ key: `archived:${index}`, ...task })), decisions };
+}
+
+function topicsOf(rows: readonly OverviewRow[]): OverviewTopic[] | undefined {
+  const inHand = rows.filter(({ state, asks }) => state === "doing" || state === "stopped" || (state === "decide" && !asks));
+  if (rows.filter(({ state }) => state === "doing").length <= ONE_BY_ONE || !inHand.some(({ topic }) => topic)) return undefined;
+  const count = (name: string, states: OverviewState[], from = inHand) => from.filter((row) => (row.topic ?? "") === name && states.includes(row.state)).length;
+  return [...new Set(inHand.map(({ topic = "" }) => topic))]
+    .map((name) => ({ name, doing: count(name, ["doing"]), stuck: count(name, ["stopped", "decide"]), done: name ? count(name, ["done"], [...rows]) : 0 }))
+    .sort((a, b) => Number(!a.name) - Number(!b.name) || Number(b.stuck > 0) - Number(a.stuck > 0) || b.doing - a.doing);
+}
+
+export function coordinatorOverview({ coordinator, terminals, list, steps, lost, answers = [], carriedOn, seen = new Set(), now = Date.now() }: OverviewFacts): CoordinatorOverview {
+  const { goal, tasks, decisions } = parseCoordinatorList(list?.text ?? "", now);
   const since = list?.writtenAt ?? 0;
+  const leadsSince = coordinator.tookOver ? 0 : Date.parse(coordinator.leadsSince ?? coordinator.startedAt ?? "") || 0;
+  // A list written before this coordinator took the job is another's.
+  const isLeft = since < leadsSince;
   const workers = coordinatorWorkers(coordinator, terminals);
   const things = workers.filter(({ task }) => task);
   const named = (name: string) => things.filter(({ worker }) => worker.named && worker.title.trim() === name);
-  const missed = new Set(lost.filter(({ at, name }) => at > since && named(name).length === 0).map(({ name }) => name));
   const isListed = (name: string) => tasks.some((task) => task.state !== "decide" && task.name === name);
+  const missed = [...underWhatTheyHelp(lost.filter(({ at, name }) => named(name).length === 0 && (at > since || !isListed(name)) && (isLeft || at > since || at >= leadsSince)))];
+  const topicOf = (name: string, own?: string) => { const topic = own ?? tasks.find((task) => task.name === name && task.topic)?.topic; return topic ? { topic } : {}; };
   const isBusy = ({ attention }: ExternalAgentRecord) => attention === "working" || attention === "blocked" || attention === "error";
   const hasStopped = ({ attention, turn = 0 }: ExternalAgentRecord) => attention === "done" || (attention === "idle" && turn > 0);
 
   // A worker started since the list was written that it does not name may be on anything the list still queues.
   const queued = things.some(({ worker }) => Date.parse(worker.startedAt ?? "") > since && !(worker.named && isListed(worker.title.trim()))) ? "before" : "queued";
 
-  const said = steps.flatMap((step) => (step.role === "user" && Date.parse(step.timestamp ?? "") > since && stepSpeaker(step).by === "person"
-    ? [(step.content || step.summary).replace(PASTE_WRAPPER, "").trim()] : []));
-  const answers = (text: string, name: string) => ANSWER_FORMS.some(([before, after]) => text.startsWith(`${before}${name}${after}`));
-  const questions = tasks.filter((task) => task.state === "decide");
-  const spoken = said.some((text) => !questions.some(({ name }) => answers(text, name)));
+  const answered = answers.filter(({ at }) => at > since);
+  const spoken = steps.some((step) => step.role === "user" && Date.parse(step.timestamp ?? "") > since && stepSpeaker(step).by === "person"
+    && !answered.some(({ text }) => text === (step.content || step.summary).replace(PASTE_WRAPPER, "").trim()));
+  const freshFrom = isoDay(new Date(now - FRESH_DAYS * 86_400_000));
 
-  const rows: OverviewRow[] = [], shown = new Set<string>(), keys = new Map<string, number>();
+  const own: OverviewRow[] = [], left: OverviewRow[] = [], shown = new Set<string>(), keys = new Map<string, number>();
+  const fromList = isLeft ? left : own;
   const keyOf = (name: string) => { const nth = keys.get(name) ?? 0; keys.set(name, nth + 1); return nth ? `list:${name}:${nth}` : `list:${name}`; };
   const on = ({ worker, helpers }: (typeof workers)[number]) => ({ worker: worker.id, ...(helpers.length ? { helpers: helpers.length } : {}), ...(worker.said ? { progress: firstSentence(worker.said) } : {}) });
 
-  for (const name of missed) if (!tasks.some((task) => (task.state === "install" || task.state === "done") && task.name === name)) rows.push({ key: `lost:${name}`, name, state: "doing", trouble: "lost" });
-  for (const { name, state, note, details, options } of tasks) {
-    const words = { ...(note ? { note } : {}), ...(details ? { details } : {}) };
+  for (const [{ id, name, topic, cause, at, resumable }, helpers] of missed) {
+    if (tasks.some((task) => (task.state === "install" || task.state === "done") && task.name === name)) continue;
+    (isLeft && at < leadsSince ? left : own).push({
+      key: `lost:${id}`, name, state: "stopped", trouble: cause, ...topicOf(name, topic), gone: [id, ...helpers.map((each) => each.id)],
+      ...(resumable ? { resumable } : {}), ...(helpers.length ? { helpers: helpers.length } : {}),
+    });
+  }
+  for (const { name, state, topic, later, at, note, details, options } of [...tasks.filter((task) => task.state !== "done"), ...doneRows(tasks.filter((task) => task.state === "done"))]) {
+    const words = { ...(note ? { note } : {}), ...(details ? { details } : {}) }, part = topicOf(name, topic);
     if (state === "decide") {
-      if (!said.some((text) => answers(text, name))) rows.push({ key: keyOf(name), name, state: spoken ? "answered" : "decide", asks: true, ...words, ...(options ? { options } : {}) });
+      if (!answered.some(({ question }) => question === name)) fromList.push({ key: keyOf(name), name, state: spoken && !isLeft ? "answered" : "decide", asks: true, ...part, ...(later ? { later } : {}), ...words, ...(options ? { options } : {}) });
     } else if (state === "install" || state === "done") {
       const same = named(name);
       if (same.some(({ worker, helpers }) => isBusy(worker) || helpers.some(({ attention }) => attention === "blocked"))) continue;
       const kept = same.find(({ worker }) => !shown.has(worker.id));
       if (kept) shown.add(kept.worker.id);
-      rows.push({ key: keyOf(name), name, state, ...words, ...(kept ? on(kept) : {}) });
-    } else if (named(name).length === 0 && !missed.has(name)) {
-      rows.push(state === "queued" ? { key: keyOf(name), name, state: queued } : state === "doing" ? { key: keyOf(name), name, state, trouble: "nobody" } : { key: keyOf(name), name, state, ...words });
+      const fresh = at !== undefined && at >= freshFrom && !seen.has(doneKey({ name, at }));
+      fromList.push({ key: keyOf(name), name, state, ...part, ...words, ...(at ? { at } : {}), ...(fresh ? { fresh } : {}), ...(kept ? on(kept) : {}) });
+    } else if (named(name).length === 0 && !missed.some(([gone]) => gone.name === name)) {
+      fromList.push({ key: keyOf(name), name, ...part, ...(state === "queued" ? { state: isLeft ? "queued" : queued } : state === "doing" ? { state: "stopped", trouble: "nobody" } : { state, ...words }) });
     }
   }
   for (const each of workers) {
-    const { worker, task } = each;
+    const { worker, helpers, task } = each;
     if (shown.has(worker.id)) continue;
-    const row = { key: `worker:${worker.id}`, name: worker.named ? worker.title.trim() : "", ...on(each) };
+    const name = worker.named ? worker.title.trim() : "", row = { key: `worker:${worker.id}`, name, ...topicOf(name, worker.topic), ...on(each) };
     // The one that asks is the one to open.
-    const asking = [worker, ...each.helpers].find(({ attention }) => attention === "blocked");
-    if (asking) rows.push({ ...row, state: "decide", worker: asking.id });
-    else if (!task) rows.push({ ...row, state: "other" });
-    else if (worker.attention === "error") rows.push({ ...row, state: "doing", trouble: "error" });
-    else if (worker.attention !== "working" && worker.program === "shell" && now - Date.parse(worker.startedAt ?? "") > STARTING_MS) rows.push({ ...row, state: "doing", trouble: "shell" });
-    else rows.push({ ...row, state: "doing", ...(hasStopped(worker) ? { stopped: true as const } : {}) });
+    const asking = [worker, ...helpers].find(({ attention }) => attention === "blocked");
+    if (asking) own.push({ ...row, state: "decide", worker: asking.id });
+    else if (!task) own.push({ ...row, state: "other" });
+    else if (worker.attention === "error") own.push({ ...row, state: "stopped", trouble: "error" });
+    else if (worker.attention !== "working" && worker.program === "shell") own.push({ ...row, state: "stopped", trouble: "shell" });
+    else own.push({ ...row, state: hasStopped(worker) && !helpers.some(({ attention }) => attention === "working") ? "review" : "doing" });
   }
-  const rank = ({ state, trouble }: OverviewRow) => ORDER.indexOf(state) * 2 + Number(!trouble);
-  return { goal, rows: rows.sort((a, b) => rank(a) - rank(b)), decisions, ...(list ? { writtenAt: new Date(list.writtenAt).toISOString() } : {}) };
+  const rank = ({ state, trouble, asks, later }: OverviewRow) => ORDER.indexOf(state) * 3 + (later ? 2 : Number(state === "stopped" ? trouble !== "error" : Boolean(asks)));
+  const sorted = (rows: OverviewRow[]) => rows.sort((a, b) => rank(a) - rank(b));
+  const topics = topicsOf(sorted(own));
+  const words = { goal, decisions, ...(list ? { writtenAt: new Date(since).toISOString() } : {}) };
+  if (!isLeft) return { ...words, rows: own, ...(topics ? { topics } : {}) };
+  const isOpen = left.some(({ state }) => state !== "done");
+  return { goal: "", decisions: [], rows: own, ...(topics ? { topics } : {}), ...(isOpen ? { leftover: { ...words, rows: sorted(left), ...(carriedOn !== undefined && carriedOn >= leadsSince ? { carriedOn: true } : {}) } } : {}) };
 }

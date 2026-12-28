@@ -86,7 +86,8 @@ export interface HerdrClient {
   sendKeys(idOrTerminal: string, keys: string[]): Promise<ExternalAgentKeysResult>;
   interrupt(idOrTerminal: string, timeoutSec?: number): Promise<ExternalAgentInterruptResult>;
   markSeen(idOrTerminal: string, seenTurn?: number): Promise<void>;
-  spawn(request: ExternalAgentSpawnRequest, labels?: Record<string, string>): Promise<ExternalAgentSpawnResult>;
+  /** `command` runs in place of the one `request.program` and its options stand for. */
+  spawn(request: ExternalAgentSpawnRequest, labels?: Record<string, string>, command?: readonly string[]): Promise<ExternalAgentSpawnResult>;
   /** Counts the live terminals `from` started, or was passed before, as started by `to`, and returns them. */
   workersOf(idOrTerminal: string): ExternalAgentRecord[];
   /** Says that all of these are about to be closed, before the first of them is. */
@@ -510,6 +511,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
 
     const customLabelTitle = terminal.labels?.["herdr.title"]?.trim() || "";
     const cleanedTitle = cleanTerminalTitle(terminal.title);
+    const topic = terminal.labels?.["herdr.topic"]?.trim(), helps = terminal.labels?.["herdr.for"]?.trim();
     const usableScreenTitle = isGenericShellTitle(cleanedTitle, terminal.address) ? "" : cleanedTitle;
     const statusTitle = terminal.status?.title?.trim() || "";
     const statusMsg = terminal.status?.msg?.trim() || asked || "";
@@ -524,12 +526,13 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const isLive = terminal.state === "live" && terminal.reason !== "spawn_pending";
     const role = terminal.labels?.["herdr.role"], replaces = terminal.labels?.["herdr.replaces"];
     const coordinator = role === "coordinator", parent = coordinator ? undefined : leadOf(terminal), formers = coordinator ? formersOf(terminal, allTerminals) : [];
+    const leadsSince = Number(terminal.labels?.["herdr.leads-since"]);
     const engine = COORDINATOR_ENGINES.find((name) => name === terminal.labels?.["herdr.engine"]);
     const pid = terminal.foreground?.pid ?? terminal.pid ?? undefined;
     const canonicalTerminalId = machinePrefix ? `${machinePrefix}/${localTerminalId}` : (machine === "wsl" ? `${wslMachineName ?? "wsl"}/${localTerminalId}` : localTerminalId);
 
     return {
-      id: idFromAddress(terminal.address), source: "herdr", machine, program, title, ...(customLabelTitle ? { named: true } : {}), attention, ...(helping ? { helping: true } : {}),
+      id: idFromAddress(terminal.address), source: "herdr", machine, program, title, ...(customLabelTitle ? { named: true } : {}), ...(topic ? { topic } : {}), ...(helps ? { helps: idFromAddress(resolveTerminalAddress(qualifyWithMachine(helps, machinePrefix)!)) } : {}), attention, ...(helping ? { helping: true } : {}),
       ...(blockedKind ? { blockedKind } : {}), ...(statusMessage ? { statusMessage } : {}),
       ...(cwd ? { cwd } : {}), ...(workspace ? { workspace } : {}), ...(typeof pid === "number" ? { pid } : {}),
       ...(terminal.created_ms ? { startedAt: new Date(terminal.created_ms).toISOString() } : {}),
@@ -537,7 +540,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       ...(parent ? { parent: idFromAddress(parent), ...(terminal.die_with_parent && parent === terminal.parent ? { endsWithParent: true } : {}) } : {}),
       ...(terminal.labels?.["herdr.space"] ? { space: spaceOf(terminal) } : {}),
       ...(terminal.labels?.["herdr.tab"] ? { tab: qualifyWithMachine(terminal.labels["herdr.tab"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
-      ...(coordinator ? { coordinator, ...(engine ? { coordinatorEngine: engine } : {}) } : {}),
+      ...(coordinator ? { coordinator, ...(engine ? { coordinatorEngine: engine } : {}), ...(terminal.labels?.["herdr.took-over"] ? { tookOver: true as const } : {}), ...(leadsSince ? { leadsSince: new Date(leadsSince).toISOString() } : {}) } : {}),
       ...(formers.length ? { formers } : {}), ...(coordinator && !replaces && terminal.labels?.["herdr.handover"] ? { handoverFailed: terminal.labels["herdr.handover"] } : {}),
       ...(replaces && (role === "successor" || role === "appointee") ? { successorOf: idFromAddress(resolveTerminalAddress(replaces)), ...(terminal.labels?.["herdr.now"] ? { takesOverAtOnce: true } : {}), ...(engine ? { coordinatorEngine: engine } : {}) } : {}), ...(starting ? { starting } : {}),
       ...(terminal.labels?.["herdr.model"] ? { chosenModel: pickedModel(terminal.labels["herdr.model"]) } : {}),
@@ -780,7 +783,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       return all.filter((each) => leadOf(each) === lead && each.state === "live" && !isWaiter(each)).map((each) => toExternalAgentRecord(each, all));
     },
 
-    async spawn(request: ExternalAgentSpawnRequest, extraLabels: Record<string, string> = {}): Promise<ExternalAgentSpawnResult> {
+    async spawn(request: ExternalAgentSpawnRequest, extraLabels: Record<string, string> = {}, command?: readonly string[]): Promise<ExternalAgentSpawnResult> {
       const hostKind = (activeEndpoint ?? resolveEndpoint())?.hostKind ?? "wsl-local";
       const requestedMachine: ExternalAgentMachine = request.machine ?? "wsl";
       let onMachine: string | null = request.on?.trim() || null;
@@ -811,10 +814,9 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
         const sep = !onMachine && requestedMachine === "win32" ? "\\" : "/";
         effectiveCwd = home && rest ? `${home.replace(/[\\/]+$/, "")}${sep}${rest}` : home ?? "";
       }
-      const argv = buildSpawnArgv(request, {
-        availableTemplates: await templatesForTarget(onMachine),
-        loginShell: requestedMachine === "wsl" && !request.on?.trim(),
-      });
+      const loginShell = requestedMachine === "wsl" && !request.on?.trim();
+      const argv = command ? [...(loginShell ? WSL_LOGIN_SHELL : []), ...command]
+        : buildSpawnArgv(request, { availableTemplates: await templatesForTarget(onMachine), loginShell });
       const trimmedName = request.name?.trim() || "";
       const validCoreName = /^[a-z0-9][a-z0-9._-]{0,31}$/.test(trimmedName) && !/^t[0-9a-z]+$/.test(trimmedName) &&
         !reducer.allTerminals().some((t) => t.state === "live" && t.name === trimmedName);

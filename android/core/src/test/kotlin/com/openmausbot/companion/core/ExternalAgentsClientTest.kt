@@ -117,6 +117,28 @@ class ExternalAgentsClientTest {
     }
 
     @Test
+    fun `a coordinator's overview is answered, acted on and read back`() = runBlocking {
+        repeat(2) { server.enqueue(MockResponse().setBody("""{"ok":true}""")) }
+        repeat(2) { server.enqueue(MockResponse().setBody("""{"overview":{"goal":"","rows":[],"decisions":[]},"failed":[{"id":"w1","reason":"open"}],"untold":true}""")) }
+        server.enqueue(MockResponse().setBody("""{"rows":[{"key":"archived:0","name":"old","state":"done"}],"decisions":["no push"]}"""))
+        client.sendToExternal("a-1", "A", question = "Which?")
+        client.sendToExternal("a-1", "go on", leftover = true)
+        assertEquals(OverviewActionResult(CoordinatorOverview(), listOf(OverviewFailure("w1", "open")), untold = true), client.actOnOverview("a-1", "resume", listOf("w1")))
+        client.actOnOverview("a-1", "seen")
+        assertEquals(listOf("no push"), client.coordinatorArchive("a-1").decisions)
+        assertEquals(
+            listOf(
+                "/api/external-agents/a-1/send" to """{"text":"A","about":{"question":"Which?"}}""",
+                "/api/external-agents/a-1/send" to """{"text":"go on","about":{"leftover":true}}""",
+                "/api/external-agents/a-1/overview" to """{"action":"resume","gone":["w1"]}""",
+                "/api/external-agents/a-1/overview" to """{"action":"seen"}""",
+                "/api/external-agents/a-1/overview?archived=1" to "",
+            ),
+            List(5) { server.takeRequest().let { it.path to it.body.readUtf8() } },
+        )
+    }
+
+    @Test
     fun `spawn templates close label and adopt match strict backend contracts`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"templates":[{"name":"Bugfix","description":"Fix tests","command":"claude"}]}"""))
         server.enqueue(MockResponse().setBody("""{"ok":true,"agent":{"id":"herdr:wsl:t1","source":"herdr","program":"claude"}}"""))

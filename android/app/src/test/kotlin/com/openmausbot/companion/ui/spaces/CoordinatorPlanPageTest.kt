@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -13,21 +14,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.filterToOne
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -85,6 +80,9 @@ class CoordinatorPlanPageTest {
     @Volatile private var asked = "现在到哪了？"
     @Volatile private var refusal: String? = null
 
+    /** What the overview is after something was done on it. */
+    @Volatile private var acted: String? = null
+
     private fun agent(id: String, title: String, attention: String, program: String = "claude", extra: String = ""","parent":"herdr:wsl:t0"""") =
         """{"id":"herdr:wsl:$id","source":"herdr","machine":"wsl","program":"$program","title":"$title","attention":"$attention","terminalId":"wsl/$id","space":"wsl/omb","cwd":"/repo","updatedAt":"2026-12-27T08:00:00Z","canSend":true,"canKeys":true$extra}"""
 
@@ -132,8 +130,11 @@ class CoordinatorPlanPageTest {
                 return when {
                     request.method == "POST" -> {
                         posted += "${url.pathSegments.last()} ${request.body.readUtf8()}"
-                        refusal?.let { MockResponse().setResponseCode(409).setBody("""{"error":"$it"}""").setHeadersDelay(500, TimeUnit.MILLISECONDS) } ?: MockResponse().setBody("""{"ok":true}""")
+                        if (path.endsWith("/overview")) acted?.let { overview = it }
+                        if (path.endsWith("/overview")) MockResponse().setBody("""{"overview":$overview}""")
+                        else refusal?.let { MockResponse().setResponseCode(409).setBody("""{"error":"$it"}""").setHeadersDelay(500, TimeUnit.MILLISECONDS) } ?: MockResponse().setBody("""{"ok":true}""")
                     }
+                    path.endsWith("/overview") && url.queryParameter("archived") != null -> MockResponse().setBody("""{"rows":[${row("archived:0", "十月的老事", "done", ""","at":"2026-10-02"""")}],"decisions":["先不推送"]}""")
                     path.endsWith("/overview") -> overview?.takeIf { url.pathSegments.dropLast(1).last() == "herdr:wsl:t0" }?.let { MockResponse().setBody(it) } ?: MockResponse().setResponseCode(404)
                     path.endsWith("/external-agents") -> MockResponse().setBody("""{"agents":[${agents.joinToString(",")}],"herdrConnected":true}""")
                     path.endsWith("/spaces") -> MockResponse().setBody("""{"spaces":[{"id":"wsl/omb","machine":"wsl","name":"omb","cwd":"/repo"}]}""")
@@ -179,78 +180,76 @@ class CoordinatorPlanPageTest {
     private fun waitUntilGone(text: String) =
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
 
-    private fun scrollTo(text: String) {
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text, substring = true))
-        compose.waitForIdle()
-    }
-
     private fun blocked(attention: String) = compose.runOnIdle {
         val repository = requireNotNull(scene.environment.spacesRepository)
         repository.setSnapshotForTesting(repository.snapshot.value.let { now -> now.copy(agents = now.agents.map { if (it.coordinator) it.copy(attention = attention) else it }) })
     }
 
-    private fun questionsAreAnsweredOnTheList(theme: String) {
+    private fun open(text: String) = compose.onAllNodesWithText(text, substring = true).onFirst().performClick()
+
+    private fun questionsAreAnsweredOneAfterAnother(theme: String) {
         overview = overview(long, written)
         open(dark = theme == "dark")
         waitForText("3 项等你定 · 1 项在做 · 1 项待安装")
         waitForText("在这个终端里说的话")
         shoot("coordinator-strip-$theme")
-        compose.onNodeWithText("3 项等你定 · 1 项在做 · 1 项待安装").performClick()
-        waitForText("概览的评审提了 3 处，要不要都改？")
-        for (text in listOf("改的话多花约半小时", "看着像没加载出来", "都不改，现在就装", "推荐")) compose.onAllNodesWithText(text, substring = true).onFirst().assertIsDisplayed()
-        shoot("coordinator-questions-$theme")
-
-        compose.onNodeWithText("都改完再装").performClick()
-        waitUntilGone("概览的评审提了 3 处")
-        waitForText("等你定 2")
-        compose.onNodeWithText("已回答", substring = true).assertDoesNotExist()
-        compose.waitUntil(5_000) { posted.isNotEmpty() }
-        assertEquals(listOf("""send {"text":"答“概览的评审提了 3 处，要不要都改？”：都改完再装（推荐）"}"""), posted.toList())
-        shoot("coordinator-answered-$theme")
-
-        scrollTo("更新说明")
-        for (text in listOf("手机页", "正在写页面。", "收成一行", "待安装 1", "正在做 1", "排队 1")) compose.onAllNodesWithText(text, substring = true).onFirst().assertIsDisplayed()
-        compose.onNodeWithText("粘贴图片", substring = true).assertDoesNotExist()
+        open("3 项等你定 · 1 项在做 · 1 项待安装")
+        waitForText("等你定 3")
+        for (text in listOf("概览的评审提了 3 处，要不要都改？", "新功能叫什么名字？", "手机上回答问题", "正在写页面。", "待安装 1", "工人消息收成一行", "排队 1", "已完成 1", "已定的事 1")) compose.onNodeWithText(text).assertIsDisplayed()
+        for (text in listOf("改的话多花约半小时", "都改完再装")) compose.onNodeWithText(text, substring = true).assertDoesNotExist()
         shoot("coordinator-work-$theme")
-        val place = compose.runOnIdle { desk.placeIn("herdr:wsl:t0").firstVisibleItemIndex }
-        assertTrue(place > 0)
-        compose.onNodeWithText("手机上回答问题").performClick()
+
+        open("概览的评审提了 3 处")
+        waitForText("等你定 1/3")
+        for (text in listOf("改的话多花约半小时", "看着像没加载出来", "都不改，现在就装", "推荐")) compose.onAllNodesWithText(text, substring = true).onFirst().assertIsDisplayed()
+        shoot("coordinator-question-$theme")
+        compose.onNodeWithText("都改完再装").performClick()
+        waitForText("等你定 1/2")
+        waitForText("应用会断开约一分钟")
+        compose.waitUntil(5_000) { posted.isNotEmpty() }
+        assertEquals(listOf("""send {"text":"答“概览的评审提了 3 处，要不要都改？”：都改完再装（推荐）","about":{"question":"概览的评审提了 3 处，要不要都改？"}}"""), posted.toList())
+        compose.onNodeWithText("下一个").performClick()
+        waitForText("会写在侧栏上")
+        compose.onNodeWithContentDescription("关闭").performClick()
+        waitUntilGone("会写在侧栏上")
+        waitForText("等你定 2")
+
+        open("手机上回答问题")
         waitForText("在这个终端里说的话")
         assertEquals(Destination.ExternalSession("herdr:wsl:t2"), navigator.current)
-        compose.onNodeWithText("项等你定", substring = true).assertDoesNotExist()
         compose.runOnIdle { navigator.pop() }
-        waitForText("更新说明")
-        assertEquals(place, compose.runOnIdle { desk.placeIn("herdr:wsl:t0").firstVisibleItemIndex })
+        waitForText("等你定 2")
         compose.runOnIdle { navigator.pop() }
         waitForText("2 项等你定 · 1 项在做 · 1 项待安装")
     }
 
     @Test
-    fun questionsAreAnsweredOnTheListAndAWorkerOpensFromIt() = questionsAreAnsweredOnTheList("light")
+    fun questionsAreAnsweredOneAfterAnotherAndAWorkerOpensFromTheList() = questionsAreAnsweredOneAfterAnother("light")
 
     @Test
-    fun questionsAreAnsweredOnTheListInTheDark() = questionsAreAnsweredOnTheList("dark")
+    fun questionsAreAnsweredOneAfterAnotherInTheDark() = questionsAreAnsweredOneAfterAnother("dark")
 
     private fun ownWordsWithTheKeyboardUp(theme: String) {
         overview = overview(long, written)
         open(dark = theme == "dark", at = Destination.CoordinatorPlan("herdr:wsl:t0"))
-        waitForText("概览的评审提了 3 处")
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(4)
-        compose.onAllNodes(hasSetTextAction()).let { boxes -> boxes[boxes.fetchSemanticsNodes().let { all -> all.indexOf(all.maxBy { it.boundsInRoot.top }) }] }.performClick()
+        waitForText("新功能叫什么名字？")
+        open("新功能叫什么名字？")
+        waitForText("会写在侧栏上")
+        compose.onNode(hasSetTextAction()).performClick()
         compose.onNode(hasSetTextAction() and isFocused()).performTextInput("就叫“任务清单”，别用英文")
         compose.runOnUiThread {
             val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, KEYBOARD_PX)).setVisible(WindowInsetsCompat.Type.ime(), true).build()
-            ViewCompat.dispatchApplyWindowInsets(compose.activity.window.decorView, insets)
+            windows().forEach { ViewCompat.dispatchApplyWindowInsets(it, insets) }
         }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(1_000)
-        val box = compose.onNode(hasText("就叫“任务清单”", substring = true) and isFocused()).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val box = compose.onNode(hasText("就叫“任务清单”", substring = true) and isFocused()).assertIsDisplayed().fetchSemanticsNode().boundsInWindow
         assertTrue(box.bottom <= compose.activity.window.decorView.height - KEYBOARD_PX, "the box is above the keyboard: $box")
         shoot("coordinator-keyboard-$theme", keyboard = true)
-        compose.onAllNodesWithContentDescription("发送回答").filterToOne(isEnabled()).performClick()
+        compose.onNodeWithContentDescription("发送回答").performClick()
         waitUntilGone("新功能叫什么名字？")
         compose.waitUntil(5_000) { posted.isNotEmpty() }
-        assertEquals(listOf("""send {"text":"答“新功能叫什么名字？”：就叫“任务清单”，别用英文"}"""), posted.toList())
+        assertEquals(listOf("""send {"text":"答“新功能叫什么名字？”：就叫“任务清单”，别用英文","about":{"question":"新功能叫什么名字？"}}"""), posted.toList())
     }
 
     @Test
@@ -260,54 +259,120 @@ class CoordinatorPlanPageTest {
     fun theBoxStaysAboveTheKeyboardInTheDark() = ownWordsWithTheKeyboardUp("dark")
 
     @Test
-    fun anAnswerNeverReachesAPromptTheCoordinatorWaitsOn() {
+    fun anAnswerThatDoesNotGoIsKeptAndSaidOnItsRow() {
         overview = overview(listOf(row("list:叫什么？", "叫什么？", "decide", ""","asks":true,"options":["甲","乙"]""")))
         open(at = Destination.CoordinatorPlan("herdr:wsl:t0"))
         waitForText("叫什么？")
         blocked("blocked")
+        open("叫什么？")
+        waitForText("甲")
         compose.onNode(hasSetTextAction()).performTextInput("1")
         compose.onNodeWithContentDescription("发送回答").performClick()
-        waitForText("你的回答还没发出")
-        compose.onNodeWithText("甲").performClick()
-        waitForText("你的回答还没发出")
+        waitForText("没发出")
         assertEquals(emptyList(), posted.toList())
+        open("叫什么？")
+        waitForText("你的回答还没发出")
         assertEquals("1", compose.onNode(hasSetTextAction()).fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
-        shoot("coordinator-blocked-light")
 
         blocked("idle")
         refusal = "它正停下来等你回答，这条没有发送。先回答它，再发一次。"
         compose.onNodeWithContentDescription("发送回答").performClick()
+        compose.waitUntil(5_000) { posted.isNotEmpty() }
+        assertEquals(listOf("""send {"text":"答“叫什么？”：1","about":{"question":"叫什么？"}}"""), posted.toList(), "a prompt that came up meanwhile is the computer's to refuse, so nothing is forced")
+        waitForText("没发出")
+        open("叫什么？")
         waitForText("它正停下来等你回答")
-        assertEquals(listOf("""send {"text":"答“叫什么？”：1"}"""), posted.toList(), "a prompt that came up meanwhile is the computer's to refuse, so nothing is forced")
-        assertEquals("1", compose.onNode(hasSetTextAction()).fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+    }
+
+    /** 10 questions, 42 things a restart stopped and 44 done, 5 of them today. */
+    private val crowd = List(10) { row("list:问题 ${it + 1}：选哪一种？", "问题 ${it + 1}：选哪一种？", "decide", ""","asks":true${if (it > 7) ""","later":true""" else ""},"options":["甲","乙"]""") } +
+        List(42) { row("lost:w$it", "停了的事 ${it + 1}", "stopped", ""","trouble":"restart","gone":["w$it"],"resumable":true,"topic":"大事 ${it % 6 + 1}"""") } +
+        listOf(row("worker:herdr:wsl:t2", "手机页", "doing", ""","worker":"herdr:wsl:t2","progress":"正在写页面。""""), row("list:发布说明", "发布说明", "install"), row("list:清理", "清理", "queued")) +
+        List(44) { row("list:做完的事 ${it + 1}", "做完的事 ${it + 1}", "done", ""","topic":"大事 ${it % 6 + 1}"${if (it < 5) ""","at":"2026-12-27","fresh":true""" else ""","at":"2026-12-${10 + it % 9}""""}""") }
+
+    private fun muchFitsOnOneScreen(theme: String) {
+        overview = overview(crowd, """$written,"archived":12""")
+        open(dark = theme == "dark", at = Destination.CoordinatorPlan("herdr:wsl:t0"))
+        waitForText("等你定 10")
+        for (text in listOf("还有 5 个", "停了 42", "42 件：重启时断掉的 · 对话还在，可以接着做", "恢复全部 42 件", "正在做 1", "待安装 1", "排队 1", "已完成 44", "5 件没看过", "已定的事 1")) compose.onNodeWithText(text).assertIsDisplayed()
+        shoot("coordinator-crowd-$theme")
+
+        open("已完成 44")
+        waitForText("5 件没看过")
+        compose.waitUntil(5_000) { """overview {"action":"seen"}""" in posted }
+        compose.onNodeWithText("按日期").performClick()
+        waitForText("2026-12-18")
+        shoot("coordinator-done-$theme")
+        compose.onNodeWithContentDescription("关闭").performClick()
+        waitUntilGone("按日期")
+
+        open("逐个看")
+        waitForText("重启时断掉的 42")
+        shoot("coordinator-stopped-$theme")
+        compose.onNodeWithContentDescription("关闭").performClick()
+        waitUntilGone("重启时断掉的 42")
+        acted = overview(crowd.filter { "lost:" !in it }, written)
+        compose.onNodeWithText("恢复全部 42 件").performClick()
+        waitUntilGone("停了 42")
+        assertEquals(List(42) { "w$it" }, Regex("\"(w\\d+)\"").findAll(posted.last()).map { it.groupValues[1] }.toList())
     }
 
     @Test
-    fun aQuestionWhoseAnswerDidNotGoComesBackIntoView() {
-        overview = overview(long + (1..8).map { row("list:后面的事 $it", "后面的事 $it", "queued") })
-        refusal = "电脑没有收到"
-        open(at = Destination.CoordinatorPlan("herdr:wsl:t0"))
-        waitForText("概览的评审提了 3 处")
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(3)
-        compose.onNodeWithText("今晚再装").performClick()
-        waitUntilGone("现在重启装这 2 项？")
-        waitForText("电脑没有收到")
-        compose.onNodeWithText("电脑没有收到").assertIsDisplayed()
-        compose.onNodeWithText("现在重启装这 2 项？").assertIsDisplayed()
+    fun muchFitsOnOneScreen() = muchFitsOnOneScreen("light")
+
+    @Test
+    fun muchFitsOnOneScreenInTheDark() = muchFitsOnOneScreen("dark")
+
+    private fun muchBeingDoneIsGrouped(theme: String) {
+        val doing = List(42) { row("worker:g$it", "活 ${it + 1}", "doing", if (it < 39) ""","topic":"大事 ${it % 6 + 1}"""" else "") }
+        val topics = listOf("""{"name":"大事 1","doing":7,"stuck":1,"done":2}""") + (2..6).map { """{"name":"大事 $it","doing":${if (it < 4) 7 else 6},"stuck":0,"done":0}""" } + """{"name":"","doing":3,"stuck":0,"done":0}"""
+        overview = overview(listOf(row("lost:w1", "断了的", "stopped", ""","trouble":"crash","gone":["w1"],"topic":"大事 1"""")) + doing, ""","topics":[${topics.joinToString(",")}]$written""")
+        open(dark = theme == "dark", at = Destination.CoordinatorPlan("herdr:wsl:t0"))
+        waitForText("正在做 42")
+        for (text in listOf("断了的", "让总协调者重新派", "大事 1", "1 卡住 · 7 在做 · 2 做完", "大事 6", "没归类")) compose.onNodeWithText(text).assertIsDisplayed()
+        compose.onNodeWithText("活 1").assertDoesNotExist()
+        shoot("coordinator-topics-$theme")
+        open("没归类")
+        waitForText("活 40")
+        compose.onNodeWithText("活 1").assertDoesNotExist()
+        compose.onNodeWithContentDescription("关闭").performClick()
+        waitUntilGone("活 40")
+        open("大事 1")
+        waitForText("正在做 · 7")
+        shoot("coordinator-topic-$theme")
     }
 
     @Test
-    fun aQuestionWhoseAnswerDidNotGoIsShownEvenInAGroupThatComesFolded() {
-        answers.edit().putString("answers", """{"plan|wsl/omb":{"叫什么？":{"task":{"name":"叫什么？","options":["甲","乙"]},"draft":"乙","failed":"电脑没有收到"}}}""").commit()
-        overview = overview(
-            (1..16).map { row("list:后面的事 $it", "后面的事 $it", "queued") } + row("list:叫什么？", "叫什么？", "answered", ""","asks":true,"options":["甲","乙"]"""),
-            written,
-        )
-        open(at = Destination.CoordinatorPlan("herdr:wsl:t0"))
-        waitForText("电脑没有收到")
-        compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("电脑没有收到").assertIsDisplayed() }.isSuccess }
-        compose.onNodeWithText("甲").assertIsDisplayed()
+    fun muchBeingDoneIsGrouped() = muchBeingDoneIsGrouped("light")
+
+    @Test
+    fun muchBeingDoneIsGroupedInTheDark() = muchBeingDoneIsGrouped("dark")
+
+    private fun whatAnEarlierCoordinatorLeftIsOneLine(theme: String) {
+        val left = crowd.filter { """"state":"doing"""" !in it }
+        overview = """{"goal":"","rows":[],"decisions":[],"leftover":{"goal":"旧目标","rows":[${left.joinToString(",")}],"decisions":[]$written}}"""
+        open(dark = theme == "dark")
+        waitForText("上次留下 54 件没做完")
+        open("上次留下 54 件没做完")
+        waitForText("10 个问题 · 42 件停了 · 2 件其他")
+        compose.onNodeWithText("等你定", substring = true).assertDoesNotExist()
+        shoot("coordinator-leftover-$theme")
+        compose.onNodeWithText("让它接着做").performClick()
+        compose.waitUntil(5_000) { posted.isNotEmpty() }
+        assertTrue(posted.single().endsWith(""""about":{"leftover":true}}"""))
+        acted = """{"goal":"","rows":[],"decisions":[],"putAway":"2026-12-27T08:10:00.000Z"}"""
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("不要了").performClick() }.isSuccess && posted.last() == """overview {"action":"putAway"}""" }
+        waitUntilGone("上次留下")
+        acted = overview
+        compose.onNodeWithText("放回").performClick()
+        compose.waitUntil(5_000) { posted.last() == """overview {"action":"putBack"}""" }
     }
+
+    @Test
+    fun whatAnEarlierCoordinatorLeftIsOneLine() = whatAnEarlierCoordinatorLeftIsOneLine("light")
+
+    @Test
+    fun whatAnEarlierCoordinatorLeftIsOneLineInTheDark() = whatAnEarlierCoordinatorLeftIsOneLine("dark")
 
     @Test
     fun notesThatCouldNotBeReadAreSaidSoWhenNothingElseIsOpen() {
@@ -337,51 +402,34 @@ class CoordinatorPlanPageTest {
     }
 
     @Test
-    fun eachRowSaysWhatStandsInItsWayAndNeverAProgramsOwnWord() {
+    fun eachGroupSaysWhatStandsInItsWayAndNeverAProgramsOwnWord() {
         agents = listOf(lead, agent("t2", "手机页", "working", extra = ""","parent":"herdr:wsl:t0","statusMessage":"compacting"""")) + agents.drop(2)
         overview = overview(
             listOf(
                 row("worker:herdr:wsl:t4", "", "decide", ""","worker":"herdr:wsl:t4","progress":"要不要删旧数据？""""),
-                row("lost:搬镜像", "搬镜像", "doing", ""","trouble":"lost""""),
-                row("worker:herdr:wsl:t3", "收消息", "doing", ""","stopped":true,"worker":"herdr:wsl:t3","helpers":2,"progress":"做完了。""""),
+                row("lost:搬镜像", "搬镜像", "stopped", ""","trouble":"crash","gone":["w1"]"""),
                 row("worker:herdr:wsl:t2", "手机上回答问题", "doing", ""","worker":"herdr:wsl:t2","progress":"正在写页面。""""),
-                row("worker:herdr:wsl:t9", "刚关掉的", "doing", ""","worker":"herdr:wsl:t9""""),
+                row("worker:herdr:wsl:t3", "收消息", "review", ""","worker":"herdr:wsl:t3","helpers":2,"progress":"做完了。""""),
                 row("list:看不懂的", "看不懂的", "unclear", ""","note":"写了一半""""),
-                row("list:更新说明", "更新说明", "queued"),
                 row("list:还要不要旧数据？", "还要不要旧数据？", "answered", ""","asks":true,"note":"你上面说过一句","options":["先不动","删掉"]"""),
                 row("list:写发布说明", "写发布说明", "before"),
-                row("list:粘贴图片", "粘贴图片", "done"),
-                row("worker:herdr:wsl:t5", "空终端", "other"),
             ),
             written,
         )
         open(at = Destination.CoordinatorPlan("herdr:wsl:t0"))
         waitForText("等你定 1")
-        val drawn = listOf(
-            "评审", "工人在等你处理", "正在做 4", "没人在做：工人已退出或被关掉", "停下了，等总协调者看 · 另开了 2 个终端", "正在写页面。", "刚关掉的",
-            "状态不明 1", "写了一半", "排队 1", "已回话，待确认 1", "排队，可能已在做 1", "正在做是实时的；其余由总协调者记，上次更新",
-        )
-        for (text in drawn) {
-            scrollTo(text)
+        for (text in listOf("评审", "工人在等你处理", "停了 1", "搬镜像", "AI 出错退出了 · 没有记下对话，恢复不了", "正在写页面。", "等总协调者看 1", "状态不明 1", "已回话，待确认 1", "排队，派新活之前记的 1", "正在做是实时的；其余由总协调者记，上次更新")) {
             compose.onAllNodesWithText(text, substring = true).onFirst().assertIsDisplayed()
         }
-        for (text in listOf("compacting", "要不要删旧数据？", "做完了。", "粘贴图片", "空终端", "清单", "你上面说过一句", "写发布说明")) compose.onNodeWithText(text, substring = true).assertDoesNotExist()
+        for (text in listOf("compacting", "要不要删旧数据？", "做完了。")) compose.onNodeWithText(text, substring = true).assertDoesNotExist()
         shoot("coordinator-groups-light")
-        for ((group, held) in listOf("已回话，待确认 1" to "删掉", "排队，可能已在做 1" to "写发布说明")) {
-            compose.onNodeWithText(group).performClick()
-            waitForText(held)
-        }
-
-        scrollTo("刚关掉的")
-        compose.onNodeWithText("刚关掉的").performClick()
-        compose.waitForIdle()
-        assertEquals(Destination.CoordinatorPlan("herdr:wsl:t0"), navigator.current, "a row whose terminal is not open leads nowhere")
-
-        scrollTo("先不动")
-        compose.onNodeWithText("先不动").performClick()
-        waitUntilGone("还要不要旧数据？")
+        open("等总协调者看 1")
+        waitForText("另开了 2 个终端 · 做完了。")
+        compose.onNodeWithContentDescription("关闭").performClick()
+        waitUntilGone("做完了。")
+        compose.onNodeWithText("让总协调者重新派").performClick()
         compose.waitUntil(5_000) { posted.isNotEmpty() }
-        assertEquals(listOf("""send {"text":"答“还要不要旧数据？”：先不动"}"""), posted.toList())
+        assertEquals(listOf("""send {"text":"这些事现在没人在做：搬镜像。请重新派人接着做。"}"""), posted.toList())
     }
 
     private fun aRenamedCoordinatorKeepsItsNameEverywhere(theme: String) {
@@ -452,48 +500,20 @@ class CoordinatorPlanPageTest {
         assertEquals(setOf("好" to "2026-12-27T08:05:00.000Z"), reopened.answers.value.values.single().values.map { it.sent to it.listAt }.toSet(), "answers outlive the app")
     }
 
-    private fun aGroupFolds(theme: String) {
+    @Test
+    fun whatIsBeingDoneFoldsFromItsHeadingAndStaysFolded() {
         overview = overview(long, written)
-        open(dark = theme == "dark", at = Destination.CoordinatorPlan("herdr:wsl:t0"))
-        waitForText("概览的评审提了 3 处")
-        scrollTo("更新说明")
-        compose.onNodeWithText("排队 1").performClick()
-        waitUntilGone("更新说明")
-        compose.onNodeWithText("待安装 1").performClick()
-        waitUntilGone("工人消息收成一行")
-        for (text in listOf("待安装 1", "手机上回答问题", "排队 1")) compose.onNodeWithText(text).assertIsDisplayed()
-
-        overview = overview(long + row("list:又来一件", "又来一件", "queued"), written)
-        blocked("working")
-        waitForText("排队 2")
-        compose.onNodeWithText("又来一件").assertDoesNotExist()
-        shoot("coordinator-folded-$theme")
-
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
-        compose.onNodeWithText("等你定 3").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("概览的评审提了 3 处，要不要都改？").assertIsDisplayed()
-
+        open(at = Destination.CoordinatorPlan("herdr:wsl:t0"))
+        waitForText("手机上回答问题")
+        compose.onNodeWithText("正在做 1").performClick()
+        waitUntilGone("手机上回答问题")
         compose.runOnIdle { navigator.pop() }
         compose.runOnIdle { navigator.push(Destination.CoordinatorPlan("herdr:wsl:t0")) }
-        waitForText("概览的评审提了 3 处")
-        scrollTo("排队 2")
-        compose.onNodeWithText("又来一件").assertDoesNotExist()
-        compose.onNodeWithText("工人消息收成一行").assertDoesNotExist()
+        waitForText("正在做 1")
+        compose.onNodeWithText("手机上回答问题").assertDoesNotExist()
         val reopened = SpacesRepository(kotlinx.coroutines.MainScope(), scene.session, answers = answers).coordinators
-        assertEquals(setOf("INSTALL", "QUEUED"), reopened.folded.value.values.single(), "what is folded outlives the app")
-
-        compose.onNodeWithText("排队 2").performClick()
-        waitForText("又来一件")
-        compose.onNodeWithText("又来一件").assertIsDisplayed()
-        compose.onNodeWithText("工人消息收成一行").assertDoesNotExist()
+        assertEquals(setOf("DOING"), reopened.folded.value.values.single(), "what is folded outlives the app")
     }
-
-    @Test
-    fun aGroupFoldsToItsNameAndCountFromItsHeadingAndStaysFolded() = aGroupFolds("light")
-
-    @Test
-    fun aGroupFoldsToItsNameAndCountInTheDark() = aGroupFolds("dark")
 
     @Test
     fun theInboxSaysACoordinatorWaitsForDecisions() = inbox("light")
@@ -501,15 +521,24 @@ class CoordinatorPlanPageTest {
     @Test
     fun theInboxSaysACoordinatorWaitsForDecisionsInTheDark() = inbox("dark")
 
-    private fun shoot(name: String, keyboard: Boolean = false) = compose.runOnIdle {
-        val decor = compose.activity.window.decorView
-        val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        decor.draw(canvas)
-        if (keyboard) canvas.drawRect(0f, (decor.height - KEYBOARD_PX).toFloat(), decor.width.toFloat(), decor.height.toFloat(), Paint().apply { color = 0xFF9AA0A6.toInt() })
-        val file = File("build/outputs/session-screenshots/$name.png")
-        file.parentFile?.mkdirs()
-        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    /** The page and what is opened over it, bottom first. */
+    private fun windows() = WindowInspector.getGlobalWindowViews().filter { it.isShown }
+
+    private fun shoot(name: String, keyboard: Boolean = false) {
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val decor = compose.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            for (view in windows()) {
+                if (view !== decor) canvas.drawColor(0x52000000)
+                view.draw(canvas)
+            }
+            if (keyboard) canvas.drawRect(0f, (decor.height - KEYBOARD_PX).toFloat(), decor.width.toFloat(), decor.height.toFloat(), Paint().apply { color = 0xFF9AA0A6.toInt() })
+            val file = File("build/outputs/session-screenshots/$name.png")
+            file.parentFile?.mkdirs()
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 
     private companion object {

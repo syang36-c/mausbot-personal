@@ -1,13 +1,14 @@
 package com.openmausbot.companion.core
 
 import com.openmausbot.companion.core.OverviewState.ANSWERED
-import com.openmausbot.companion.core.OverviewState.BEFORE
 import com.openmausbot.companion.core.OverviewState.DECIDE
 import com.openmausbot.companion.core.OverviewState.DOING
 import com.openmausbot.companion.core.OverviewState.DONE
 import com.openmausbot.companion.core.OverviewState.INSTALL
 import com.openmausbot.companion.core.OverviewState.OTHER
 import com.openmausbot.companion.core.OverviewState.QUEUED
+import com.openmausbot.companion.core.OverviewState.REVIEW
+import com.openmausbot.companion.core.OverviewState.STOPPED
 import com.openmausbot.companion.core.OverviewState.UNCLEAR
 import java.time.ZoneId
 import kotlin.test.Test
@@ -23,10 +24,11 @@ class CoordinatorPlanTest {
     @Test
     fun readsAnOverviewAsTheComputerSendsIt() {
         val json = """
-            {"goal":"搬镜像","decisions":["旧镜像先留着"],"writtenAt":"2026-12-27T08:05:00.000Z","later":1,"rows":[
+            {"goal":"搬镜像","decisions":["旧镜像先留着"],"writtenAt":"2026-12-27T08:05:00.000Z","later":1,"topics":[{"name":"官网","doing":3,"stuck":1,"done":2},{"name":"","doing":4,"stuck":0,"done":0}],
+              "archived":7,"putAway":"2026-12-27T08:06:00.000Z","leftover":{"goal":"旧的","decisions":[],"carriedOn":true,"rows":[{"key":"list:甲","name":"甲","state":"queued"},{"key":"list:乙","name":"乙","state":"done"}]},"rows":[
               {"key":"list:重启？","name":"重启？","state":"decide","asks":true,"note":"现在还是今晚","details":"要断一分钟","options":["现在","今晚"]},
-              {"key":"lost:拷贝","name":"拷贝","state":"doing","trouble":"lost"},
-              {"key":"worker:w1","name":"","state":"doing","stopped":true,"worker":"w1","helpers":2,"progress":"拷完了。"},
+              {"key":"lost:拷贝","name":"拷贝","state":"stopped","trouble":"restart","topic":"镜像","gone":["w7","w8"],"resumable":true},
+              {"key":"worker:w1","name":"","state":"review","worker":"w1","helpers":2,"progress":"拷完了。"},
               {"key":"list:新","name":"新","state":"paused","trouble":"asleep","later":true}
             ]}
         """.trimIndent()
@@ -35,12 +37,16 @@ class CoordinatorPlanTest {
                 goal = "搬镜像",
                 rows = listOf(
                     OverviewRow("list:重启？", "重启？", DECIDE, asks = true, note = "现在还是今晚", details = "要断一分钟", options = listOf("现在", "今晚")),
-                    OverviewRow("lost:拷贝", "拷贝", DOING, trouble = OverviewTrouble.LOST),
-                    OverviewRow("worker:w1", "", DOING, stopped = true, worker = "w1", helpers = 2, progress = "拷完了。"),
-                    OverviewRow("list:新", "新", UNCLEAR),
+                    OverviewRow("lost:拷贝", "拷贝", STOPPED, trouble = OverviewTrouble.RESTART, topic = "镜像", gone = listOf("w7", "w8"), resumable = true),
+                    OverviewRow("worker:w1", "", REVIEW, worker = "w1", helpers = 2, progress = "拷完了。"),
+                    OverviewRow("list:新", "新", UNCLEAR, later = true),
                 ),
+                topics = listOf(OverviewTopic("官网", 3, 1, 2), OverviewTopic("", 4)),
                 decisions = listOf("旧镜像先留着"),
                 writtenAt = "2026-12-27T08:05:00.000Z",
+                leftover = OverviewLeftover("旧的", listOf(OverviewRow("list:甲", "甲", QUEUED), OverviewRow("list:乙", "乙", DONE)), carriedOn = true),
+                archived = 7,
+                putAway = "2026-12-27T08:06:00.000Z",
             ),
             CompanionJson.decodeFromString<CoordinatorOverview>(json),
         )
@@ -76,60 +82,54 @@ class CoordinatorPlanTest {
     }
 
     @Test
-    fun rowsCarryTheOpenTerminalOnThemAndLeaveOutWhatIsFinished() {
+    fun rowsCarryTheOpenTerminalOnThemAndAreCountedByWhatTheyAre() {
         val overview = CoordinatorOverview(
             rows = listOf(
                 OverviewRow("worker:w2", "", DECIDE, worker = "w2"),
-                OverviewRow("lost:一", "一", DOING, trouble = OverviewTrouble.LOST),
-                OverviewRow("list:二", "二", DOING, trouble = OverviewTrouble.NOBODY),
+                OverviewRow("lost:一", "一", STOPPED, trouble = OverviewTrouble.RESTART),
+                OverviewRow("list:二", "二", STOPPED, trouble = OverviewTrouble.NOBODY),
                 OverviewRow("worker:w1", "三", DOING, worker = "w1"),
-                OverviewRow("worker:w9", "四", DOING, worker = "w9"),
+                OverviewRow("worker:w9", "四", REVIEW, worker = "w9"),
                 OverviewRow("list:五", "五", INSTALL),
                 OverviewRow("list:六", "六", UNCLEAR),
-                OverviewRow("list:七", "七", QUEUED),
                 asks("八？", ANSWERED),
-                OverviewRow("list:九", "九", BEFORE),
                 OverviewRow("list:十", "十", DONE),
                 OverviewRow("worker:w3", "", OTHER, worker = "w3"),
             ),
         )
         val rows = coordinatorRows(overview, emptyMap(), listOf(worker("w1", "job 1"), worker("w2", "job 2"), worker("w3", "job 3")), UiLanguage.ZH)
         assertEquals(
-            listOf("job 2" to "w2", "一" to null, "二" to null, "三" to "w1", "四" to null, "五" to null, "六" to null, "七" to null, "八？" to null, "九" to null),
+            listOf("job 2" to "w2", "一" to null, "二" to null, "三" to "w1", "四" to null, "五" to null, "六" to null, "八？" to null, "十" to null, "job 3" to "w3"),
             rows.map { it.task.name to it.worker?.id },
         )
-        assertEquals(overview.rows.dropLast(2).map { it.key }, rows.map { it.key })
-        assertEquals("1 项等你定 · 2 项没人在做 · 2 项在做 · 1 项待安装 · 1 项状态不明", coordinatorCounts(rows, UiLanguage.ZH))
-        assertEquals("1 needs you · 2 with nobody on them · 2 in progress · 1 to install · 1 unclear", coordinatorCounts(rows, UiLanguage.EN))
-        assertEquals("", coordinatorCounts(rows.filter { it.task.state in setOf(QUEUED, ANSWERED, BEFORE) }, UiLanguage.ZH))
+        assertEquals("1 项等你定 · 2 项停了 · 1 项在做 · 1 项待安装 · 1 项状态不明", coordinatorCounts(rows, overview, UiLanguage.ZH))
+        assertEquals("1 needs you · 2 stopped · 1 in progress · 1 to install · 1 unclear", coordinatorCounts(rows, overview, UiLanguage.EN))
+        assertEquals("", coordinatorCounts(rows.filter { it.task.state in setOf(ANSWERED, DONE, OTHER) }, overview, UiLanguage.ZH))
+    }
+
+    @Test
+    fun whatAnEarlierCoordinatorLeftWaitsForNobody() {
+        val old = listOf(asks("Which?"), OverviewRow("lost:w1", "一", STOPPED, trouble = OverviewTrouble.RESTART), OverviewRow("list:二", "二", DONE))
+        val overview = CoordinatorOverview(leftover = OverviewLeftover(rows = old))
+        assertEquals(emptyList(), overview.openQuestions(emptyMap()))
+        val draft = mapOf("Which?" to CoordinatorAnswer(old.first().question(), draft = "hm"))
+        assertEquals(emptyList(), coordinatorRows(overview, draft, emptyList(), UiLanguage.ZH), "a question begun on an old list does not come back as one that waits")
+        assertEquals("上次留下 2 件没做完", coordinatorCounts(emptyList(), overview, UiLanguage.ZH))
     }
 
     @Test
     fun aRowSaysInOneLineWhatStandsInItsWay() {
         fun line(row: OverviewRow, lang: UiLanguage = UiLanguage.ZH) = coordinatorLine(row, lang)
         val doing = OverviewRow("k", "n", DOING, progress = "正在拷第二块盘。")
-        assertEquals("正在拷第二块盘。", line(doing))
-        assertEquals("停下了，等总协调者看", line(doing.copy(stopped = true)))
-        assertEquals("出错停了", line(doing.copy(trouble = OverviewTrouble.ERROR, stopped = true)))
-        assertEquals("没人在做：工人已退出或被关掉", line(doing.copy(trouble = OverviewTrouble.LOST)))
-        assertEquals("没人在做：终端里没有 AI 在跑", line(doing.copy(trouble = OverviewTrouble.SHELL)))
-        assertEquals("还没有人在做", line(doing.copy(trouble = OverviewTrouble.NOBODY)))
-        assertEquals("正在拷第二块盘。 · 另开了 2 个终端", line(doing.copy(helpers = 2)))
-        assertEquals("另开了 1 个终端", line(doing.copy(progress = null, helpers = 1)))
+        assertEquals("正在拷第二块盘。 · 另开了 2 个终端".split(" · ").reversed().joinToString(" · "), line(doing.copy(helpers = 2)))
         assertNull(line(doing.copy(progress = null)))
         assertEquals(
-            listOf("Stopped on an error", "Nobody is on it: its worker quit or was closed", "Nobody is on it: no AI is running in its terminal", "Nobody is on it yet"),
-            OverviewTrouble.entries.map { line(doing.copy(trouble = it), UiLanguage.EN) },
+            listOf("出错停了", "重启时断掉的", "AI 出错退出了", "停了，没有记录原因", "没人在做：终端里没有 AI 在跑", "还没有人在做"),
+            OverviewTrouble.entries.map { line(OverviewRow("k", "n", STOPPED, trouble = it)) },
         )
-        assertEquals("Stopped; waiting for the coordinator to look · 3 more terminals", line(doing.copy(stopped = true, helpers = 3), UiLanguage.EN))
-
         assertEquals("工人在等你处理", line(OverviewRow("k", "n", DECIDE, worker = "w", progress = "要不要删？")))
-        assertEquals("Its worker is waiting for you", line(OverviewRow("k", "n", DECIDE, worker = "w"), UiLanguage.EN))
         assertEquals("今晚还是现在", line(asks("n").copy(note = "今晚还是现在")))
         assertEquals("桌面", line(OverviewRow("k", "n", INSTALL, note = "桌面")))
-        assertEquals("写得看不懂", line(OverviewRow("k", "n", UNCLEAR, note = "写得看不懂")))
-        assertNull(line(OverviewRow("k", "n", QUEUED, note = "等上面")))
-        assertNull(line(OverviewRow("k", "n", BEFORE, note = "等上面")))
     }
 
     @Test

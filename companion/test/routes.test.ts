@@ -192,6 +192,7 @@ describe("what the app may do", () => {
     ["GET", "/api/external-agents/herdr%3Awsl%3At2z"],
     ["GET", "/api/external-agents/herdr:wsl:t2z/screen"],
     ["GET", "/api/external-agents/herdr:wsl:t2z/overview"],
+    ["POST", "/api/external-agents/herdr:wsl:t2z/overview"],
     ["GET", "/api/external-agents/herdr:wsl:t2z/image"],
     ["GET", "/api/external-agents/herdr:wsl:t2z/commands"],
     ["GET", "/api/external-agents/spaces"],

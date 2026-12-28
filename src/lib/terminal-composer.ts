@@ -65,7 +65,7 @@ export interface SentMessage {
   passing?: "opens" | "runs";
 }
 
-export type SendsMessage = (text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now">) => Promise<ExternalAgentSendResult | void> | void;
+export type SendsMessage = (text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now" | "about">) => Promise<ExternalAgentSendResult | void> | void;
 
 const UNKNOWN_COMMAND = /^Unknown command: (\/[^\s.]+)/;
 

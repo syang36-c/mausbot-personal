@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { settleCoordinatorAnswers } from "@/lib/coordinator-answers";
 import { useExternalAgentsStore } from "@/lib/external-agents-store";
 import { api } from "@/state/api";
-import type { CoordinatorOverview } from "../../shared/coordinator-overview";
+import type { CoordinatorOverview, OverviewAction, OverviewActionResult } from "../../shared/coordinator-overview";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 
 const POLL_MS = 15_000;
@@ -10,7 +10,7 @@ const NOTHING: CoordinatorOverview = { goal: "", rows: [], decisions: [] };
 
 /** What a coordinator has in hand, as the server works it out: read again whenever a terminal changes, and on a timer while
  * the coordinator works, since it writes its list without telling. */
-export function useCoordinatorOverview(agent: ExternalAgentRecord): CoordinatorOverview {
+export function useCoordinatorOverview(agent: ExternalAgentRecord): { overview: CoordinatorOverview; act: (request: OverviewAction) => Promise<OverviewActionResult>; reread: () => void } {
   const { agents, loadFailed } = useExternalAgentsStore();
   const [read, setRead] = useState<{ of: string; overview: CoordinatorOverview } | null>(null);
   const terminals = agents.filter(({ source }) => source === "herdr")
@@ -40,5 +40,10 @@ export function useCoordinatorOverview(agent: ExternalAgentRecord): CoordinatorO
     const timer = agent.attention === "working" ? setInterval(() => reload.current(), POLL_MS) : null;
     return () => { if (timer) clearInterval(timer); };
   }, [agent.id, agent.space, agent.attention, terminals, loadFailed]);
-  return read?.of === agent.id ? read.overview : NOTHING;
+  const act = async (request: OverviewAction) => {
+    const result = await api<OverviewActionResult>(`/api/external-agents/${encodeURIComponent(agent.id)}/overview`, { method: "POST", body: JSON.stringify(request) });
+    setRead({ of: agent.id, overview: result.overview });
+    return result;
+  };
+  return { overview: read?.of === agent.id ? read.overview : NOTHING, act, reread: () => reload.current() };
 }

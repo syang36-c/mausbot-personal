@@ -10,7 +10,9 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class OverviewState {
     @SerialName("decide") DECIDE,
+    @SerialName("stopped") STOPPED,
     @SerialName("doing") DOING,
+    @SerialName("review") REVIEW,
     @SerialName("install") INSTALL,
     @SerialName("unclear") UNCLEAR,
     @SerialName("queued") QUEUED,
@@ -24,7 +26,9 @@ enum class OverviewState {
 @Serializable
 enum class OverviewTrouble {
     @SerialName("error") ERROR,
-    @SerialName("lost") LOST,
+    @SerialName("restart") RESTART,
+    @SerialName("crash") CRASH,
+    @SerialName("ended") ENDED,
     @SerialName("shell") SHELL,
     @SerialName("nobody") NOBODY,
 }
@@ -36,24 +40,60 @@ data class OverviewRow(
     val name: String = "",
     val state: OverviewState = OverviewState.UNCLEAR,
     val trouble: OverviewTrouble? = null,
-    val stopped: Boolean = false,
+    val topic: String? = null,
     val asks: Boolean = false,
+    val later: Boolean = false,
     val note: String? = null,
     val details: String? = null,
     val options: List<String> = emptyList(),
     val worker: String? = null,
     val helpers: Int = 0,
     val progress: String? = null,
+    val gone: List<String> = emptyList(),
+    val resumable: Boolean = false,
+    val at: String? = null,
+    val fresh: Boolean = false,
 )
+
+/** `OverviewTopic` of `shared/coordinator-overview.ts`. [name] is empty for what is part of none. */
+@Serializable
+data class OverviewTopic(val name: String, val doing: Int = 0, val stuck: Int = 0, val done: Int = 0)
+
+/** What an earlier coordinator left and this one has not taken up. */
+@Serializable
+data class OverviewLeftover(
+    val goal: String = "",
+    val rows: List<OverviewRow> = emptyList(),
+    val decisions: List<String> = emptyList(),
+    val writtenAt: String? = null,
+    val carriedOn: Boolean = false,
+) {
+    val undone: List<OverviewRow> get() = rows.filter { it.state != OverviewState.DONE && it.state != OverviewState.OTHER }
+}
+
+/** `GET /api/external-agents/:id/overview?archived=1`: what the coordinator moved out of its notes. */
+@Serializable
+data class ArchivedOverview(val rows: List<OverviewRow> = emptyList(), val decisions: List<String> = emptyList())
+
+@Serializable
+data class OverviewFailure(val id: String, val reason: String = "")
+
+/** The answer to `POST /api/external-agents/:id/overview`. */
+@Serializable
+data class OverviewActionResult(val overview: CoordinatorOverview, val failed: List<OverviewFailure> = emptyList(), val untold: Boolean = false)
 
 /** `GET /api/external-agents/:id/overview`: what a space's coordinator has in hand, as the computer worked it out. */
 @Serializable
 data class CoordinatorOverview(
     val goal: String = "",
     val rows: List<OverviewRow> = emptyList(),
+    val topics: List<OverviewTopic> = emptyList(),
     val decisions: List<String> = emptyList(),
     val writtenAt: String? = null,
     val unread: Boolean = false,
+    val leftover: OverviewLeftover? = null,
+    val archived: Int = 0,
+    val putAway: String? = null,
 )
 
 /** A question as the coordinator asked it; [options] are its choices. */
@@ -82,54 +122,64 @@ data class CoordinatorRow(val task: OverviewRow, val question: CoordinatorQuesti
     val key: String get() = task.key
 }
 
-/** What a coordinator has open, in the computer's order: a question leaves as soon as it is answered here, and words written to one it no longer asks stay. */
+/** What a coordinator has in hand, in the computer's order: a question leaves as soon as it is answered here, and words written to one it no longer asks stay. */
 fun coordinatorRows(overview: CoordinatorOverview, answers: Map<String, CoordinatorAnswer>, agents: List<ExternalAgent>, lang: UiLanguage): List<CoordinatorRow> {
-    val asked = overview.rows.filter { it.asks }.mapTo(HashSet()) { it.name }
+    val asked = (overview.rows + overview.leftover?.rows.orEmpty()).filter { it.asks }.mapTo(HashSet()) { it.name }
     val gone = answers.filter { (name, answer) -> answer.sent == null && name !in asked }.map { (name, answer) ->
         val note = lang.pick(en = "The coordinator no longer asks this", zh = "总协调者已经不问这个了")
         CoordinatorRow(OverviewRow("? $name", name, OverviewState.DECIDE, asks = true, note = note, details = answer.task.details), answer.task, answer)
     }
     return gone + overview.rows.mapNotNull { row ->
-        if (row.state == OverviewState.DONE || row.state == OverviewState.OTHER || (row.asks && answers[row.name]?.sent != null)) return@mapNotNull null
-        val worker = agents.find { it.id == row.worker }
-        CoordinatorRow(
-            task = if (row.name.isEmpty() && worker != null) row.copy(name = Spaces.title(worker, lang)) else row,
-            question = if (row.asks) row.question() else null,
-            answer = if (row.asks) answers[row.name] else null,
-            worker = worker,
-        )
+        if (row.asks && answers[row.name]?.sent != null) null else row.drawn(agents, lang, answers)
     }
+}
+
+/** A row under the name it shows, with the open terminal on it. */
+fun OverviewRow.drawn(agents: List<ExternalAgent>, lang: UiLanguage, answers: Map<String, CoordinatorAnswer> = emptyMap()): CoordinatorRow {
+    val worker = agents.find { it.id == this.worker }
+    return CoordinatorRow(
+        task = if (name.isEmpty() && worker != null) copy(name = Spaces.title(worker, lang)) else this,
+        question = if (asks) question() else null,
+        answer = if (asks) answers[name] else null,
+        worker = worker,
+    )
+}
+
+/** Why nobody is on a row, said once for all that stopped for it. */
+fun troubleWord(trouble: OverviewTrouble, lang: UiLanguage): String = when (trouble) {
+    OverviewTrouble.ERROR -> lang.pick(en = "Stopped on an error", zh = "出错停了")
+    OverviewTrouble.RESTART -> lang.pick(en = "Stopped by a restart", zh = "重启时断掉的")
+    OverviewTrouble.CRASH -> lang.pick(en = "Its AI quit with an error", zh = "AI 出错退出了")
+    OverviewTrouble.ENDED -> lang.pick(en = "Ended, and nobody recorded why", zh = "停了，没有记录原因")
+    OverviewTrouble.SHELL -> lang.pick(en = "Nobody is on it: no AI is running in its terminal", zh = "没人在做：终端里没有 AI 在跑")
+    OverviewTrouble.NOBODY -> lang.pick(en = "Nobody is on it yet", zh = "还没有人在做")
 }
 
 /** The one line under a row's name. It never carries a program's own status word. */
-fun coordinatorLine(row: OverviewRow, lang: UiLanguage): String? = when (row.state) {
-    OverviewState.DOING -> {
-        val word = when (row.trouble) {
-            OverviewTrouble.ERROR -> lang.pick(en = "Stopped on an error", zh = "出错停了")
-            OverviewTrouble.LOST -> lang.pick(en = "Nobody is on it: its worker quit or was closed", zh = "没人在做：工人已退出或被关掉")
-            OverviewTrouble.SHELL -> lang.pick(en = "Nobody is on it: no AI is running in its terminal", zh = "没人在做：终端里没有 AI 在跑")
-            OverviewTrouble.NOBODY -> lang.pick(en = "Nobody is on it yet", zh = "还没有人在做")
-            null -> if (row.stopped) lang.pick(en = "Stopped; waiting for the coordinator to look", zh = "停下了，等总协调者看") else row.progress
-        }
-        val helpers = row.helpers.takeIf { it > 0 }?.let { lang.pick(en = if (it == 1) "1 more terminal" else "$it more terminals", zh = "另开了 $it 个终端") }
-        listOfNotNull(word, helpers).joinToString(" · ").ifEmpty { null }
-    }
-    OverviewState.DECIDE, OverviewState.ANSWERED -> if (row.asks) row.note else lang.pick(en = "Its worker is waiting for you", zh = "工人在等你处理")
-    OverviewState.INSTALL, OverviewState.UNCLEAR -> row.note
-    else -> null
+fun coordinatorLine(row: OverviewRow, lang: UiLanguage): String? = when {
+    row.state == OverviewState.DECIDE && !row.asks -> lang.pick(en = "Its worker is waiting for you", zh = "工人在等你处理")
+    else -> listOfNotNull(
+        row.trouble?.let { troubleWord(it, lang) },
+        row.helpers.takeIf { it > 0 }?.let { lang.pick(en = if (it == 1) "1 more terminal" else "$it more terminals", zh = "另开了 $it 个终端") },
+        row.note ?: row.progress,
+    ).joinToString(" · ").ifEmpty { null }
 }
 
-/** What is open in one line, such as "2 项等你定 · 1 项在做"; empty when nothing of it is worth a count. */
-fun coordinatorCounts(rows: List<CoordinatorRow>, lang: UiLanguage): String {
-    fun count(which: (OverviewRow) -> Boolean) = rows.count { which(it.task) }.takeIf { it > 0 }
+/** What is in hand in one line, such as "2 项等你定 · 1 项在做"; empty when nothing of it is worth a count. */
+fun coordinatorCounts(rows: List<CoordinatorRow>, overview: CoordinatorOverview, lang: UiLanguage): String {
+    fun count(state: OverviewState) = rows.count { it.task.state == state }.takeIf { it > 0 }
     return listOfNotNull(
-        count { it.state == OverviewState.DECIDE }?.let { lang.pick(en = "$it needs you", zh = "$it 项等你定") },
-        count { it.trouble != null }?.let { lang.pick(en = "$it with nobody on them", zh = "$it 项没人在做") },
-        count { it.state == OverviewState.DOING && it.trouble == null }?.let { lang.pick(en = "$it in progress", zh = "$it 项在做") },
-        count { it.state == OverviewState.INSTALL }?.let { lang.pick(en = "$it to install", zh = "$it 项待安装") },
-        count { it.state == OverviewState.UNCLEAR }?.let { lang.pick(en = "$it unclear", zh = "$it 项状态不明") },
+        count(OverviewState.DECIDE)?.let { lang.pick(en = "$it needs you", zh = "$it 项等你定") },
+        count(OverviewState.STOPPED)?.let { lang.pick(en = "$it stopped", zh = "$it 项停了") },
+        count(OverviewState.DOING)?.let { lang.pick(en = "$it in progress", zh = "$it 项在做") },
+        count(OverviewState.INSTALL)?.let { lang.pick(en = "$it to install", zh = "$it 项待安装") },
+        count(OverviewState.UNCLEAR)?.let { lang.pick(en = "$it unclear", zh = "$it 项状态不明") },
+        overview.leftover?.let { leftoverWord(it, lang) },
     ).joinToString(" · ")
 }
+
+fun leftoverWord(leftover: OverviewLeftover, lang: UiLanguage): String =
+    lang.pick(en = "${leftover.undone.size} left from last time", zh = "上次留下 ${leftover.undone.size} 件没做完")
 
 /** The quiet line under the groups: how fresh the rows are, in the phone's own time. */
 fun coordinatorFootnote(overview: CoordinatorOverview, lang: UiLanguage, zone: ZoneId = ZoneId.systemDefault()): String? {

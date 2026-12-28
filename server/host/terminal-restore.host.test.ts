@@ -22,7 +22,7 @@ function herdr() {
   const created = Date.now() - 3_600_000;
   const pane = (terminal: string) => ({ id: `pane-${terminal}`, type: "block", content: { terminal } });
   const core = {
-    boot: 1, seq: 1, resumes: true, claude: { argv: ["claude", "--dangerously-skip-permissions"], startedAt: created }, calls: [] as Array<[string, Record<string, unknown>]>, push: (_message: object) => {},
+    boot: 1, seq: 1, resumes: true, talks: {} as Record<number, string>, claude: { argv: ["claude", "--dangerously-skip-permissions"], startedAt: created }, calls: [] as Array<[string, Record<string, unknown>]>, push: (_message: object) => {},
     terminals: ["t1", "t2", "t3"].map((id, i) => ({
       address: `wsl/${id}`, state: "live", keep: true, created_ms: created, pid: 10 + i, foreground: { pid: 10 + i }, argv: ["/bin/bash"], title: id, turn: i ? 0 : 3,
       labels: { "herdr.space": "s", ...(i ? {} : { "herdr.role": "coordinator" }) } as Record<string, string>,
@@ -46,7 +46,7 @@ function herdr() {
       `B ${core.boot}`, `N ${Date.now() / 1000} 1000`,
       ...core.terminals.flatMap(({ pid, status }) => {
         const stat = `S ${pid} (x) S 1 ${"0 ".repeat(17)}${core.boot} 0`;
-        return status ? [stat, `J ${JSON.stringify({ pid, sessionId: TALK, cwd: "/repo", procStart: String(core.boot), kind: "interactive", startedAt: core.claude.startedAt })}`, `X ${TALK}`,
+        return status ? [stat, `J ${JSON.stringify({ pid, sessionId: core.talks[pid!] ?? TALK, cwd: "/repo", procStart: String(core.boot), kind: "interactive", startedAt: core.claude.startedAt })}`, `X ${core.talks[pid!] ?? TALK}`,
           `A ${pid} ${Buffer.from(core.claude.argv.map((word) => `${word}\0`).join("")).toString("base64")} /repo`] : [stat, `T ${pid} 5 5`];
       }),
     ].join("\n"),
@@ -73,7 +73,7 @@ function herdr() {
     "terminal.read": () => ({ text: "me@pc:~/repo$", complete: true, how: "screen" }),
     "machine.exec": () => ({ code: 0, stdout: Buffer.from(core.facts()).toString("base64") }),
     "terminal.send": (params: Record<string, unknown>) => {
-      if (core.resumes) { core.claude = { argv: String(params.text).split("command ")[1]!.split(" "), startedAt: Date.now() }; core.find(params).status = { state: "idle", app: "claude-code" }; core.event("status", String(params.terminal), { status: core.find(params).status }); }
+      if (core.resumes) { const line = String(params.text).split("&& command ")[1]; if (line) core.claude = { argv: line.split(" "), startedAt: Date.now() }; core.find(params).status = { state: "idle", app: "claude-code" }; core.event("status", String(params.terminal), { status: core.find(params).status }); }
       return { turn: 3 };
     },
     "terminal.get": (params: Record<string, unknown>) => core.find(params),
@@ -192,4 +192,116 @@ it("keeps the task name on a worker's letter once the worker is gone, also after
   expect(await speakers(running)).toEqual(["t9 关于”我们”页面", "t9 关于”我们”页面", "t8 other", "person"]);
   await running.close();
   expect(await speakers(await start(core, steps))).toEqual(["t9 关于”我们”页面", "t9 关于”我们”页面", "t8 other", "person"]);
+});
+
+const LIST = "- [等你定] 端口放开吗？ · #官网\n- [等你定] 出英文名？\n- [已完成 12-26] 选域名 · #官网\n";
+/** A coordinator with four workers, one of which reviews another, and the list it keeps. */
+async function withWorkers() {
+  const core = herdr(), shell = { list: LIST as string | null, moved: [] as string[] }, created = Date.now() - 600_000;
+  core.terminals.splice(1);
+  const add = (id: string, pid: number, title: string, labels: Record<string, string> = {}, more: object = {}) => {
+    core.talks[pid] = `aaaaaaaa-0000-4000-8000-0000000000${pid}`;
+    const terminal = { address: `wsl/${id}`, state: "live", keep: false, name: `w-${id}`, parent: "wsl/t1", created_ms: created, pid, foreground: { pid }, argv: ["claude-worker"], title: id, turn: 2, cwd: "/repo",
+      labels: { "herdr.space": "s", "herdr.title": title, ...labels }, status: { state: "working", app: "claude-code" }, ...more } as unknown as HerdrTerminal;
+    core.terminals.push(terminal);
+    return terminal;
+  };
+  add("t5", 50, "换图", { "herdr.topic": "官网" });
+  add("t6", 60, "评审：换图", { "herdr.for": "t5", "herdr.topic": "官网" });
+  add("t7", 70, "收工了的"); add("t8", 80, "自己崩掉的"); add("t9", 90, "做完退出的");
+  const facts = core.answer["machine.exec"]!;
+  core.answer["machine.exec"] = (params) => {
+    const [, , script = "", , ...args] = params.argv as string[], reply = (code: number, stdout = "") => ({ code, stdout: Buffer.from(stdout).toString("base64") });
+    if (!script.includes("herdr-coordinator")) return facts(params);
+    if (script.includes("ln ")) { shell.moved.push(args.join("|")); shell.list = args[1] ? LIST : null; return reply(0); }
+    if (script.includes("stat -c")) return shell.list === null ? reply(44) : reply(0, `${(Date.UTC(2026, 11, 26) - 60_000) / 1000}\n\n${shell.list}`);
+    return reply(0, "- [已完成 12-20] 老早的事 · #官网\n");
+  };
+  core.answer["terminal.label"] = (params) => { const terminal = core.find(params); terminal.labels = { ...terminal.labels, ...params.labels as Record<string, string> }; return terminal; };
+  core.answer["terminal.run"] = (params) => ({ ...add(`n${core.calls.length}`, 200 + core.calls.length, String((params.labels as Record<string, string>)["herdr.title"]), params.labels as Record<string, string>), argv: params.argv, status: { state: "idle", app: "claude-code" }, created_ms: Date.now() });
+  const running = await start(core);
+  const end = (id: string, reason: string, more: object = {}) => {
+    const data = { reason, exit_code: null, signal: null, finished_ms: Date.now(), ...more };
+    Object.assign(core.find({ terminal: `wsl/${id}` }), data, { state: "finished", status: null });
+    core.event("finished", `wsl/${id}`, data);
+  };
+  const rows = async () => (await running.readOverview!("herdr:wsl:t1"))!.rows.map(({ state, trouble, name, gone, resumable }) => [state, trouble, name, gone, resumable].filter(Boolean));
+  return { core, shell, running, end, rows };
+}
+const at = (id: string) => `herdr:wsl:${id}`;
+
+it("tells workers a restart stopped or that crashed from those someone closed, by what herdr recorded, and opens their conversations again", async () => {
+  const { core, running, end, rows } = await withWorkers();
+  end("t7", "killed", { signal: 1 }); end("t8", "exited", { exit_code: 1 }); end("t9", "exited", { exit_code: 0 });
+  end("t5", "stopped_by_restart"); end("t6", "stopped_by_restart");
+  const questions = [["decide", "端口放开吗？"], ["decide", "出英文名？"]], done = ["done", "选域名"];
+  expect(await rows()).toEqual([...questions, ["stopped", "restart", "换图", [at("t5"), at("t6")], true], ["stopped", "crash", "自己崩掉的", [at("t8")], true], done]);
+  await running.close();
+  const again = await start(core), result = (await again.actOnOverview!(at("t1"), { action: "resume", gone: [at("t5"), at("t6")] }))!;
+  expect(result).not.toHaveProperty("failed");
+  const runs = core.calls.filter(([method]) => method === "terminal.run").map(([, params]) => params);
+  expect(runs.map(({ argv, cwd, keep, name, on }) => ({ argv, cwd, keep, name, on }))).toEqual([50, 60].map((pid, index) => ({
+    argv: ["bash", "-lic", 'exec "$@"', "omb", "claude", "--dangerously-skip-permissions", "--resume", `aaaaaaaa-0000-4000-8000-0000000000${pid}`], cwd: "/repo", keep: false, name: `w-t${5 + index}`, on: "wsl",
+  })));
+  const [main, review] = result.overview.rows.filter(({ state }) => state === "review" || state === "doing").map(({ worker }) => core.terminals.find(({ address }) => at(address.slice(4)) === worker)!);
+  expect(main!.labels).toMatchObject({ "herdr.space": "s", "herdr.title": "换图", "herdr.topic": "官网", "herdr.lead": "wsl/t1" });
+  expect(review, "its review is one of its helpers again").toBeUndefined();
+  expect(result.overview.rows.find(({ name }) => name === "换图")).toMatchObject({ helpers: 1 });
+  expect(typed(core).at(-1)).toEqual(["wsl/t1", expect.stringMatching(/^<hc>用户在页面上恢复了这些停掉的工人：换图（n\d+）、评审：换图（n\d+）。/)]);
+  expect(result.overview.rows.filter(({ state }) => state === "stopped").map(({ name }) => name)).toEqual(["自己崩掉的"]);
+});
+
+it("opens a stopped worker's conversation on the model it was on, not the one it was started with", async () => {
+  const { core, running, end } = await withWorkers();
+  await running.close();
+  const again = await start(core, [], { model: "claude-fable-5-2", name: "Fable 5.2", effort: "medium", at: Date.now() });
+  core.find({ terminal: "wsl/t5" }).labels!["herdr.model"] = `claude-opus-5-6 high 9 ${Date.now() + 1}`;
+  core.event("labels", "wsl/t5", { record: core.find({ terminal: "wsl/t5" }) });
+  end("t5", "stopped_by_restart"); end("t6", "stopped_by_restart");
+  await again.actOnOverview!(at("t1"), { action: "resume", gone: [at("t5"), at("t6")] });
+  const runs = core.calls.filter(([method]) => method === "terminal.run").map(([, params]) => params as { argv: string[]; labels: Record<string, string> });
+  expect(runs.map(({ argv }) => argv.slice(6, -2))).toEqual([["--model", "claude-opus-5-6", "--effort", "high"], ["--model", "claude-fable-5-2", "--effort", "medium"]]);
+  expect(runs[0]!.labels, "what was picked for the old terminal is in how the new one is started").not.toHaveProperty("herdr.model");
+});
+
+it("does not open a conversation that is open elsewhere, nor one it has no record of, and says so", async () => {
+  const { core, running, end } = await withWorkers();
+  end("t5", "stopped_by_restart");
+  core.talks[10] = core.talks[50]!;
+  expect(await running.actOnOverview!(at("t1"), { action: "resume", gone: [at("t5"), at("t7")] })).toMatchObject({ failed: [{ id: at("t5"), reason: "这段对话已经在别的终端里开着。" }] });
+  expect(core.calls.filter(([method]) => method === "terminal.run")).toEqual([]);
+});
+
+it("puts stopped workers and an earlier coordinator's list out of sight, and back", async () => {
+  const { core, shell, running, end, rows } = await withWorkers(), act = async (request: Parameters<NonNullable<typeof running.actOnOverview>>[1]) => (await running.actOnOverview!(at("t1"), request))!.overview;
+  end("t5", "stopped_by_restart"); end("t8", "stopped_by_restart");
+  expect((await act({ action: "putAway", gone: [at("t8"), at("t7")] })).putAway).toBeDefined();
+  expect((await rows()).filter(([state]) => state === "stopped").map(([, , name]) => name)).toEqual(["换图"]);
+  expect((await act({ action: "putBack" })).putAway).toBeUndefined();
+  expect((await rows()).filter(([state]) => state === "stopped")).toHaveLength(2);
+
+  Object.assign(core.find({ terminal: "wsl/t1" }).labels!, { "herdr.leads-since": String(Date.now() + 1) });
+  core.event("labels", "wsl/t1", { record: core.find({ terminal: "wsl/t1" }) });
+  await vi.advanceTimersByTimeAsync(10);
+  const before = await running.readOverview!(at("t1"));
+  expect(before!.rows.every(({ state }) => state === "doing")).toBe(true);
+  expect(before!.leftover!.rows.map(({ name }) => name)).toEqual(["端口放开吗？", "出英文名？", "换图", "自己崩掉的", "选域名"]);
+  const away = await act({ action: "putAway" });
+  expect(away).not.toHaveProperty("leftover");
+  expect(shell.moved).toEqual([`s||.${Date.parse(away.putAway!)}`]);
+  expect((await act({ action: "putBack" })).leftover!.rows).toHaveLength(5);
+  expect(shell.moved.at(-1)).toBe(`s|.${Date.parse(away.putAway!)}|`);
+});
+
+it("goes by what the app sent for a question, keeps what was looked at, and reads what the list no longer holds", async () => {
+  const { core, running } = await withWorkers(), overview = () => running.readOverview!(at("t1"));
+  await running.send(at("t1"), { text: "答“端口放开吗？”：放开", about: { question: "端口放开吗？" } });
+  expect((await overview())!.rows.filter(({ asks }) => asks).map(({ name, state }) => [name, state])).toEqual([["出英文名？", "decide"]]);
+  core.answer["terminal.send"] = () => { throw new HerdrRpcError("unreachable", { kind: "unavailable" }); };
+  const refused = running.send(at("t1"), { text: "答“出英文名？”：出", about: { question: "出英文名？" } }).catch(() => "refused");
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect([await refused, (await overview())!.rows[0]!.name]).toEqual(["refused", "出英文名？"]);
+  expect((await overview())!.rows.at(-1)).toMatchObject({ name: "选域名", at: "2026-12-26", fresh: true });
+  expect((await running.actOnOverview!(at("t1"), { action: "seen" }))!.overview.rows.at(-1)).not.toHaveProperty("fresh");
+  expect(await running.readArchivedOverview!(at("t1"))).toEqual({ rows: [{ key: "archived:0", name: "老早的事", state: "done", at: "2026-12-20", topic: "官网" }], decisions: [] });
 });
