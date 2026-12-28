@@ -4,7 +4,8 @@ import type { TerminalModelChoice } from "../../shared/external-agents.ts";
 const quote = (word: string) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
 
 export type ResumableProgram = "claude" | "codex" | "antigravity";
-export interface Conversation { program: ResumableProgram; id: string; cwd: string; args: string[] }
+/** `startedAt`: when the program that has it open was started, in ms. */
+export interface Conversation { program: ResumableProgram; id: string; cwd: string; args: string[]; startedAt?: number }
 
 /** What an option takes after it: nothing, one word, or every word up to the next option. */
 type Takes = 0 | 1 | "many";
@@ -76,7 +77,13 @@ export function keptArgs(program: ResumableProgram, argv: readonly string[]): st
   return kept;
 }
 
-const CODEX_SETTING = /^(model|model_reasoning_effort)\s*=\s*"?([^"]*)"?$/;
+/** Codex takes `-c key=value` with a TOML value, or plain text where that is none: a string is 'as it stands' or "with escapes". */
+function codexSetting(word: string): { key: string; value: string } {
+  const at = word.indexOf("="), key = word.slice(0, at).trim(), value = word.slice(at + 1).trim();
+  if (value.length > 1 && value.startsWith("'") && value.endsWith("'")) return { key, value: value.slice(1, -1) };
+  try { return { key, value: value.startsWith('"') ? String(JSON.parse(value)) : value }; } catch { return { key, value }; }
+}
+const CODEX_PARTS: Readonly<Record<string, keyof TerminalModelChoice>> = { model: "model", model_reasoning_effort: "effort" };
 
 /** A program's own options without those that say what it runs on, and what they say. */
 function splitModel(program: ResumableProgram, args: readonly string[]): { rest: string[] } & TerminalModelChoice {
@@ -84,11 +91,11 @@ function splitModel(program: ResumableProgram, args: readonly string[]): { rest:
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!, at = arg.startsWith("--") ? arg.indexOf("=") : -1, flag = at < 0 ? arg : arg.slice(0, at);
     const value = at < 0 ? args[i + 1] : arg.slice(at + 1);
-    const setting = program === "codex" && (flag === "-c" || flag === "--config") ? CODEX_SETTING.exec(value ?? "") : null;
-    const part = flag === "--model" || (program === "codex" && (flag === "-m" || setting?.[1] === "model")) ? "model"
-      : (program !== "codex" && flag === "--effort") || setting ? "effort" : undefined;
+    const setting = program === "codex" && (flag === "-c" || flag === "--config") ? codexSetting(value ?? "") : undefined;
+    const part = setting ? CODEX_PARTS[setting.key] : flag === "--model" || (program === "codex" && flag === "-m") ? "model"
+      : program !== "codex" && flag === "--effort" ? "effort" : undefined;
     if (!part) { rest.push(arg); continue; }
-    said[part] = setting?.[2] ?? value;
+    said[part] = setting ? setting.value : value;
     if (at < 0) i++;
   }
   return { rest, ...said };
@@ -100,13 +107,11 @@ export function argsModel(program: ResumableProgram, args: readonly string[]): T
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 
-/** The options with the model a conversation is on now. Without one Claude Code 2.1 goes back to what it last answered with,
- * Codex 0.180 forgets the thinking level, and agy 1.6 takes the default of new conversations. */
-export function withModel(program: ResumableProgram, args: string[], { model, effort }: TerminalModelChoice): string[] {
-  if (!model && !effort) return args;
-  const own = splitModel(program, args), runsOn = model ?? own.model;
+/** The options with the model a conversation is on now in place of the one it was started with. Without one Claude Code 2.1 goes
+ * back to what it last answered with, Codex 0.180 forgets the thinking level, and agy 1.6 takes the default of new conversations. */
+export function withModel(program: ResumableProgram, args: readonly string[], { model, effort }: TerminalModelChoice): string[] {
   return [
-    ...own.rest, ...(runsOn ? ["--model", runsOn] : []),
+    ...splitModel(program, args).rest, ...(model ? ["--model", model] : []),
     ...(effort ? program === "codex" ? ["-c", `model_reasoning_effort="${effort}"`] : ["--effort", effort] : []),
   ];
 }

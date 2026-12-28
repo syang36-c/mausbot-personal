@@ -22,7 +22,7 @@ const SHELL_START_MS = 120_000;
 
 const programSchema = z.enum(["claude", "codex", "antigravity"]);
 /** `id` is missing when an agent ran whose conversation could not be told. */
-const conversationSchema = z.object({ program: programSchema, id: z.string().optional(), process: z.string(), cwd: z.string(), args: z.array(z.string()) });
+const conversationSchema = z.object({ program: programSchema, id: z.string().optional(), process: z.string(), cwd: z.string(), args: z.array(z.string()), startedAt: z.number().optional() });
 /** `run` is the process herdr started in the terminal. `step` is how far its replacement was dealt with: none for one
  * that is only watched. It is saved as `sent` before anything is typed, so nothing is ever typed twice. */
 const recordSchema = z.object({
@@ -95,7 +95,8 @@ export function createTerminalRestore({ dataDir, herdr, isInSplit, runsOn, chang
   const read = (agentId: string, pids: number[]): Promise<MachineFacts> => readMachineFacts(herdr, agentId, pids.map(String), "background");
 
   const watch = (record: Kept, conversation?: Kept["conversation"]) => {
-    record.conversation = conversation;
+    // When a process was started is worked out anew each time, a little off: the first answer stands.
+    record.conversation = conversation && record.conversation?.process === conversation.process ? { ...conversation, startedAt: record.conversation.startedAt ?? conversation.startedAt } : conversation;
     delete record.step; delete record.sentAt; delete record.failure; delete record.typedAt;
   };
   const isBeingResumed = ({ step, sentAt = 0 }: Kept) => step === "sent" && Date.now() - sentAt < RESUMED_WITHIN_MS;
@@ -152,7 +153,9 @@ export function createTerminalRestore({ dataDir, herdr, isInSplit, runsOn, chang
   /** Settles one replaced shell, on what is read of it alone just before. */
   const settle = async ({ agent: lost, pid }: Shown) => {
     const { id } = lost, was = kept.get(id)?.conversation;
-    const [facts, inSplit, model] = await Promise.all([read(id, [pid]), isInSplit(id), was?.id ? runsOn(lost, { ...was, id: was.id }) : {}]);
+    // Before the facts are read: a long conversation takes its time, and may be opened elsewhere meanwhile.
+    const model = was?.id ? await runsOn(lost, { ...was, id: was.id }) : {};
+    const [facts, inSplit] = await Promise.all([read(id, [pid]), isInSplit(id)]);
     const screen = guessPrompt((await herdr.readScreen(id, { lines: HISTORY_LINES })).text);
     // Nothing is waited for from here until it is typed into or closed.
     const agent = shown().find((terminal) => terminal.agent.id === id && terminal.pid === pid)?.agent;

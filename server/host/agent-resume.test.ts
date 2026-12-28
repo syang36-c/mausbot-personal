@@ -43,7 +43,11 @@ it.each([
   ["codex", ["-m", "a", "-c", 'model_reasoning_effort="high"', "-c", 'service_tier="default"'], ["-c", 'service_tier="default"', "--model", "claude-opus-5-6", "-c", 'model_reasoning_effort="low"']],
   ["antigravity", ["--mode", "plan", "--model=a", "--effort", "high"], ["--mode", "plan", "--model", "claude-opus-5-6", "--effort", "low"]],
 ] as const)("takes %s up again on the model it was changed to, not the one it was started with: %j", (program, args, resumed) => {
-  expect(withModel(program, [...args], { model: "claude-opus-5-6", effort: "low" })).toEqual(resumed);
+  expect(withModel(program, args, { model: "claude-opus-5-6", effort: "low" })).toEqual(resumed);
   expect(argsModel(program, resumed)).toEqual({ model: "claude-opus-5-6", effort: "low" });
-  expect(withModel(program, [...args], {})).toEqual(args);
+  expect(argsModel(program, withModel(program, args, {}))).toEqual({});
+});
+
+it.each([`model='gpt-6-luna'`, `model = "gpt-6-luna"`, "model=gpt-6-luna"])("reads what Codex was set to as Codex does: %s", (setting) => {
+  expect(argsModel("codex", ["-c", setting, "-c", "model_reasoning_effort='low'"])).toEqual({ model: "gpt-6-luna", effort: "low" });
 });

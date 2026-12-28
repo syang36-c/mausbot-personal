@@ -119,23 +119,25 @@ export function pickedModel(label: string | undefined): ExternalAgentRecord["cho
 
 /** What the next message to a terminal's AI runs on, by whatever is on record last: its program's start, its session file, or a
  * pick in the app, which stands until a later turn has run. `unknown` when what is on record is older than what may have changed
- * it, and nothing at all when the program was left to the default of new conversations. */
-export function modelInUse({ program, turn = 0, picked, args = [], startedAt = 0, used, switched, changed }: {
+ * it, and nothing at all when nothing was said yet and the program was left to the default of new conversations. */
+export function modelInUse({ program, turn = 0, picked, args = [], startedAt = 0, used, switched, changed, unread }: {
   program: ResumableProgram; turn?: number; picked?: ExternalAgentRecord["chosenModel"];
   /** How its program was started, and when. */
   args?: readonly string[]; startedAt?: number;
   /** The model of its last request, the one Codex says it was set to, and a change made there that nothing names. */
   used?: ModelSeen; switched?: ModelSeen; changed?: ChangedThere;
+  /** Its conversation could not be told, or the session file not read. */
+  unread?: boolean;
 }): RunsOn {
   const at = (each: { at?: number } | undefined) => each?.at ?? 0;
   const since = <T extends { at?: number }>(each?: T) => (each && at(each) >= startedAt ? each : undefined);
   const own = argsModel(program, args);
   const seen = [since(used), since(switched)].reduce((a, b) => (a && b ? (at(a) > at(b) ? a : b) : a ?? b))
-    ?? (own.model ? { ...own, model: own.model, name: shortModelName(own.model) } : undefined);
+    ?? (own.model && !unread ? { ...own, model: own.model, name: shortModelName(own.model) } : undefined);
   const pick = since(picked) && turn <= picked!.turn && at(switched) <= at(picked) ? picked : undefined;
   const changedSince = (when: number | undefined, told: boolean) => when !== undefined && when >= startedAt && !(told && at(pick) >= when);
   const effort = changedSince(changed?.effort, Boolean(pick)) ? undefined : pick?.effort ?? (pick?.model ? undefined : seen ? seen.effort : own.effort);
   const on = pick?.model ? { model: pick.model, name: pick.name } : seen && { model: seen.model, name: seen.name };
-  if (changedSince(changed?.model, Boolean(pick?.model)) || (!on && (used || switched))) return { unknown: true, ...(effort ? { effort } : {}) };
+  if (changedSince(changed?.model, Boolean(pick?.model)) || (!on && (turn > 0 || used || switched || unread))) return { unknown: true, ...(effort ? { effort } : {}) };
   return { ...on, ...(effort ? { effort } : {}) };
 }

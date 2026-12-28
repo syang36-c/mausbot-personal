@@ -138,9 +138,9 @@ export function parseMachineFacts(text: string) {
     isOpen: (program: ResumableProgram, id: string): boolean => (program === "claude"
       ? [...talks.values()].some((talk) => talk.said && talk.id === id) : locks.some((held) => held.id === id && (held.lock === "presence") === (program === "antigravity"))),
     /** The conversation a terminal's program is in, with what it takes to take it up again. */
-    conversationUnder: (root: number): HeldConversation | undefined => nearest(root, ({ program, id, cwd, said }, pid) => {
+    conversationUnder: (root: number): HeldConversation | undefined => nearest(root, ({ program, id, cwd, said, startedAt }, pid) => {
       const command = commands.get(pid), args = said !== false && command && keptArgs(program, command.argv);
-      return args ? { program, id, process: keyOf(pid), cwd: cwd ?? command.cwd, args } : undefined;
+      return args ? { program, id, process: keyOf(pid), startedAt: startedAt ?? startedMs(processes.get(pid)!.start), cwd: cwd ?? command.cwd, args } : undefined;
     }),
     /** The conversation the `program` a terminal runs is in. */
     talkUnder: (root: number, program: string): TerminalTalk | undefined => nearest(root, (talk, pid) => (talk.program === program

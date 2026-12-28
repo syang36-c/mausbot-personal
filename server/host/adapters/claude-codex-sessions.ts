@@ -280,7 +280,6 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
     const answer = entry.type === "assistant" && entry.isSidechain !== true ? entry.message as { model?: unknown; stop_reason?: unknown; usage?: Record<string, unknown> } | undefined : undefined;
     if (typeof answer?.model === "string" && answer.model !== "<synthetic>") {
       used = modelSeen(typeof entry.requestedModel === "string" ? entry.requestedModel : answer.model, entry.effort ?? used?.effort, entry.timestamp);
-      changed = undefined;
       contextUsed = contextOf(answer.usage);
     }
     const local = claudeLocalContent(entry);

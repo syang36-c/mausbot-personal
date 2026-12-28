@@ -85,6 +85,16 @@ it("reads the images of an Antigravity conversation only from its own folder", a
 });
 
 describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
+  it("tells the model of a terminal's last answer, with its thinking level and when", async () => {
+    const home = mkdtempSync(join(tmpdir(), "omb-agy-used-")), logs = join(home, "brain", "talk-1", ".system_generated", "logs");
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(join(logs, "transcript.jsonl"), JSON.stringify({ step_index: 0, source: "MODEL", type: "PLANNER_RESPONSE", content: "hi", model: "gemini-helium-low", created_at: "2026-12-28T02:40:40Z" }) + "\n");
+    const adapter = createAgyDesktopAdapter({ platform: "linux", wslCliDataDir: home });
+    expect((await adapter.readSteps("talk-1", "wsl-cli")).used).toEqual({ model: "gemini-helium", name: "Gemini Helium", effort: "low", at: Date.parse("2026-12-28T02:40:40Z") });
+    await adapter.close();
+    await removeTempDir(home);
+  });
+
   it("names the model of the last answer", () => {
     const answer = (model: string) => JSON.stringify({ step_index: 0, source: "MODEL", type: "PLANNER_RESPONSE", content: "hi", model });
     expect(parseAgyTranscriptJsonl(answer("gemini-4-carbon-high") + "\n" + answer("gemini-helium-xhigh")).model).toBe("Gemini Helium");

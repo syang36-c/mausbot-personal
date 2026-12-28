@@ -168,10 +168,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const waits = createTerminalWaits({ dataDir, connected: () => herdr.isConnected(), send: (frame) => deps.onWait?.(frame) });
   const titles = createTerminalTitles({ dataDir, herdr });
   const lostWorkers = createLostWorkers({ dataDir, herdr });
-  const restore = createTerminalRestore({ dataDir, herdr, isInSplit: (id) => workspace.isInSplit(herdr.resolveTerminalAddress(id)), runsOn: async (agent, talk) => {
-    const match = await readTalk(agent, talk, { steps: true }), now = runsOn({ ...agent, program: talk.program }, talk, match);
-    return now.unknown ? { ...now, model: match.used?.model } : now;
-  }, changed: (id) => {
+  const restore = createTerminalRestore({ dataDir, herdr, isInSplit: (id) => workspace.isInSplit(herdr.resolveTerminalAddress(id)), runsOn: async (agent, talk) => (
+    runsOn({ ...agent, program: talk.program }, talk, await readTalk(agent, talk, { steps: true }))
+  ), changed: (id) => {
     const agent = herdr.getAgent(id);
     if (agent) emit({ type: "external_agent.updated", agent: withAdoptionAndSeen(agent), at: new Date().toISOString() });
   } });
@@ -344,13 +343,12 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return await sessions.correlateTerminal({ machine: agent.machine, program, sessionId, cwd: cwd ?? agent.cwd, startedAt, ended: agent.attention === "finished", ...how }).catch(() => null) ?? { sessionId, steps: [] };
   };
   /** What the next message to a terminal runs on. Before anything is said in it, only how its program was started tells. */
-  const runsOn = (agent: ExternalAgentRecord, talk: Pick<TerminalTalk, "args" | "startedAt"> | null | undefined, { used, switched, changed }: Partial<TerminalCorrelationMatch> = {}): RunsOn => {
+  const runsOn = (agent: ExternalAgentRecord, talk: Pick<TerminalTalk, "args" | "startedAt"> | null | undefined, { used, switched, changed, stepsUnread }: Partial<TerminalCorrelationMatch> = {}): RunsOn => {
     const program = agent.program as ResumableProgram;
-    const now = modelInUse({
-      program, turn: agent.turn, picked: agent.chosenModel, used, switched, changed,
+    return modelInUse({
+      program, turn: agent.turn, picked: agent.chosenModel, used, switched, changed, unread: stepsUnread || talk === undefined,
       ...(talk ? { args: talk.args, startedAt: talk.startedAt } : { args: keptArgs(program, herdr.getTerminal(agent.id)?.foreground?.argv ?? []) ?? [] }),
     });
-    return talk === undefined && !now.model ? { ...now, unknown: true } : now;
   };
   const modelShown = ({ name, effort, unknown }: RunsOn) => ({ ...(name ? { model: name } : {}), ...(effort ? { effort } : {}), ...(unknown ? { modelUnknown: true as const } : {}) });
   const foundIn = (agent: ExternalAgentRecord, { sessionId, costUsd, tokensUsed, newest }: Omit<TerminalCorrelationMatch, "program">): CorrelationCacheEntry["found"] =>

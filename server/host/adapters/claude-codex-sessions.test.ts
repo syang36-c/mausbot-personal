@@ -363,6 +363,8 @@ describe("Claude and Codex JSONL parsers", () => {
     expect(of(ran("/model", 10), request("claude-fable-5-2", 11), refused, request("claude-haiku-5-5", 13, "agent"))).toMatchObject({ model: "Fable 5.2", effort: "high", used });
     expect(of(ran("/model", 10), request("claude-fable-5-2", 11)).changed).toBeUndefined();
     expect(of(request("claude-fable-5-2", 11), ran("/model", 12), ran("/effort", 13))).toMatchObject({ used, changed: { model: 12_000, effort: 13_000 } });
+    const late = { type: "assistant", ...at(14), message: { model: "claude-fable-5-2", content: [] } };
+    expect(of(request("claude-fable-5-2", 11), ran("/model", 12), late).changed).toEqual({ model: 12_000, effort: 12_000 });
     expect(of(refused).steps[0]!.limit).toEqual({ model: "Fable", resetsAt: 1_798_880_400_000 });
     expect(of({ ...refused, apiErrorParams: undefined }).steps[0]!.limit).toEqual({});
     const fallback = { type: "assistant", ...at(14), requestedModel: "claude-opus-5-6", message: { model: "claude-sonnet-5-6", content: [] } };

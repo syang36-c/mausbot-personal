@@ -178,7 +178,13 @@ describe("what a terminal's next message runs on", () => {
     expect(on({ ...before, args })).toEqual(["Fable 5.2", "high"]);
     expect(on(before)).toEqual(["unknown", undefined]);
     expect(on({ ...before, program: "antigravity" })).toEqual(["unknown", undefined]);
-    expect(on({ picked: before.picked })).toEqual([undefined, undefined]);
+    expect(on({ picked: before.picked })).toEqual(["unknown", undefined]);
+  });
+
+  it("is the default of new conversations only while nothing was said, and unknown when the session file cannot be read", () => {
+    expect(on({ turn: 0 })).toEqual([undefined, undefined]);
+    expect(on({ turn: 7 })).toEqual(["unknown", undefined]);
+    expect(on({ turn: 7, args, unread: true })[0]).toBe("unknown");
   });
 
   it("counts everything on file for a conversation whose program is gone", () => {

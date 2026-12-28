@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ExternalAgentRecord, TerminalModelChoice } from "../../shared/external-agents.ts";
+import type { Conversation } from "./agent-resume.ts";
 import type { HerdrChangeEvent, HerdrTerminal } from "./herdr-client.ts";
 import { createTerminalRestore, guessPrompt } from "./terminal-restore.ts";
 
@@ -116,10 +117,10 @@ class Machine {
 }
 
 /** What each conversation ran on when it was lost. */
-let models: Record<string, TerminalModelChoice> = {};
+let models: Record<string, TerminalModelChoice> = {}, asked: Conversation[] = [];
 let dataDir = "", machine: Machine, running: Array<ReturnType<typeof createTerminalRestore>> = [];
 const start = () => {
-  const restore = createTerminalRestore({ dataDir, herdr: machine.herdr as never, isInSplit: async (id) => machine.split.includes(id), runsOn: async (_agent, { id }) => models[id] ?? {}, changed: () => {} });
+  const restore = createTerminalRestore({ dataDir, herdr: machine.herdr as never, isInSplit: async (id) => machine.split.includes(id), runsOn: async (_agent, talk) => { asked.push(talk); return models[talk.id] ?? {}; }, changed: () => {} });
   running.push(restore);
   machine.connected = true;
   machine.listener = restore.changed;
@@ -130,7 +131,7 @@ const quit = () => { machine.connected = false; running.splice(0).forEach((resto
 const settle = (seconds = 60) => vi.advanceTimersByTimeAsync(seconds * 1000);
 const line = (id: string, args = `claude ${YOLO} --resume`) => `cd /repo && command ${args} ${id}`;
 
-beforeEach(() => { vi.useFakeTimers({ now: Date.UTC(2026, 11, 26) }); dataDir = mkdtempSync(join(tmpdir(), "omb-terminal-restore-")); machine = new Machine(); models = {}; });
+beforeEach(() => { vi.useFakeTimers({ now: Date.UTC(2026, 11, 26) }); dataDir = mkdtempSync(join(tmpdir(), "omb-terminal-restore-")); machine = new Machine(); models = {}; asked = []; });
 afterEach(() => { quit(); vi.useRealTimers(); rmSync(dataDir, { recursive: true, force: true }); });
 
 it.each([["herdr", false], ["WSL", true]])("takes the conversations up again after %s restarts, and closes the empty shells", async (_what, boot) => {
@@ -154,7 +155,7 @@ it("takes each conversation up on the model it was changed to, and offers the sa
   models = { [A]: { model: "claude-opus-5-6", effort: "high" } };
   machine.open("t1");
   machine.agent("t1", "claude", A, ["claude", YOLO, "--model", "claude-fable-5-2"]);
-  const restore = start();
+  const restore = start(), startedAt = Date.now();
   await settle();
   machine.runs = () => {};
   machine.restarts();
@@ -162,6 +163,8 @@ it("takes each conversation up on the model it was changed to, and offers the sa
   const resumed = line(A, `claude ${YOLO} --model claude-opus-5-6 --effort high --resume`);
   expect(machine.typed).toEqual([["t1", resumed]]);
   expect(restore.failure("t1")).toContain(resumed);
+  expect(asked).toHaveLength(1);
+  expect(Math.abs(asked[0]!.startedAt! - startedAt)).toBeLessThan(1_000);
 });
 
 it("adds no permission the conversation did not have", async () => {

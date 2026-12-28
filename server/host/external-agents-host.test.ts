@@ -34,7 +34,7 @@ function terminalShowing(screenText: string | undefined, attention: ExternalAgen
   const herdr = {
     start: async () => {}, close: async () => {}, subscribe: () => () => {}, isConnected: () => true, endpoint: () => null,
     getAgent: () => agent, getAgents: () => terminals, listAgents: async () => [agent],
-    resolveTerminalAddress: () => address, rpcCall,
+    getTerminal: () => undefined, resolveTerminalAddress: () => address, rpcCall,
     getDetail: async () => ({ agent, ...(screenText === undefined ? {} : { screenText }) }),
     send: vi.fn(async (_id: string, options: { text: string }) => { inputs.push(options.text); return { ok: true }; }),
     sendKeys: vi.fn(async (_id: string, keys: string[]) => { inputs.push(keys); return { ok: true }; }),
@@ -372,13 +372,14 @@ it("asks the terminal's own machine for its commands, and has none for what take
 });
 
 it("gives the model and the context left with a terminal's screen", async () => {
-  const match = { sessionId: "s1", steps: [], model: "Opus 5.6", contextLeft: 38 };
+  const match = { sessionId: "s1", steps: [], used: { model: "claude-opus-5-6", name: "Opus 5.6", at: Date.now() }, contextLeft: 38 };
   const { host } = terminalShowing("", "idle", "claude", { correlateTerminal: async () => ({ program: "claude", ...match }) });
   expect(await host.readDetail("herdr:wsl:t1")).toMatchObject({ model: "Opus 5.6", contextLeft: 38 });
 });
 
 describe("two terminals of one engine in one folder", () => {
   const step = (sessionId: string) => ({ index: 0, role: "assistant" as const, summary: `said in ${sessionId}`, content: `said in ${sessionId}` });
+  const used = (name: string) => ({ model: name, name, at: Date.now() });
   const open = (program: string, held?: (id: string) => string) => {
     const agents = ["t1", "t2"].map((t): ExternalAgentRecord => ({
       id: `herdr:wsl:${t}`, source: "herdr", machine: "wsl", program, title: "T", attention: "idle", cwd: "/work", turn: 1,
@@ -389,8 +390,8 @@ describe("two terminals of one engine in one folder", () => {
       getAgent: (id: string) => agents.find((agent) => agent.id === id), getAgents: () => agents, listAgents: async () => agents,
       getDetail: async (id: string) => ({ agent: agents.find((agent) => agent.id === id), screenText: `screen of ${id}` }), ...holding(() => agents, held),
     } as unknown as HerdrClient;
-    const sessions = { listAgents: async () => [], correlateTerminal: async ({ program, sessionId }) => ({ program, sessionId, steps: [step(sessionId)], newest: step(sessionId), model: sessionId }) } as Partial<ClaudeCodexSessionsAdapter>;
-    const agy = { listAgents: async () => ({ connected: false, agents: [], projects: [] }), close: async () => {}, readSteps: async (id) => ({ steps: [step(id)], model: id }) } as Partial<AgyDesktopAdapter>;
+    const sessions = { listAgents: async () => [], correlateTerminal: async ({ program, sessionId }) => ({ program, sessionId, steps: [step(sessionId)], newest: step(sessionId), used: used(sessionId) }) } as Partial<ClaudeCodexSessionsAdapter>;
+    const agy = { listAgents: async () => ({ connected: false, agents: [], projects: [] }), close: async () => {}, readSteps: async (id) => ({ steps: [step(id)], used: used(id) }) } as Partial<AgyDesktopAdapter>;
     const host = createExternalAgentsHost({ herdr, agy: agy as AgyDesktopAdapter, sessions: sessions as ClaudeCodexSessionsAdapter, pollMs: 0 });
     hosts.push(host);
     return host;
@@ -405,7 +406,7 @@ describe("two terminals of one engine in one folder", () => {
   it.each(["claude", "codex", "antigravity"])("show none and say so when a %s conversation cannot be told", async (program) => {
     const host = open(program, (id) => (id.endsWith("t2") ? "s2" : ""));
     const detail = await host.readDetail("herdr:wsl:t1");
-    expect(detail).toMatchObject({ conversationUnknown: true, screenText: "screen of herdr:wsl:t1" });
+    expect(detail).toMatchObject({ conversationUnknown: true, modelUnknown: true, screenText: "screen of herdr:wsl:t1" });
     expect([detail?.steps, detail?.model, detail?.agent.sessionId, detail?.agent.said]).toEqual([undefined, undefined, undefined, undefined]);
     expect(await host.readDetail("herdr:wsl:t2")).not.toHaveProperty("conversationUnknown");
   });
