@@ -434,49 +434,6 @@ import type { AgyDesktopAdapter } from "../host/adapters/agy-desktop.ts";
 import type { ClaudeCodexSessionsAdapter } from "../host/adapters/claude-codex-sessions.ts";
 
 describe("createExternalAgentsHost integration", () => {
-  it("reports only the current Claude compaction spinner as working on screen reads", async () => {
-    const idle = { ...sampleAgent, attention: "idle" as const };
-    const spinner = "✶ Compacting conversation… (36s · ↓ 1.8k tokens)";
-    const prompt = "\n──────────\n❯ Press up to edit queued messages\n──────────\nesc to interrupt";
-    const screen = "❯ /compact\n❯ monitor\n  ⎿ Queued\n\n" + spinner + prompt;
-    const getDetail = vi.fn();
-    const host = createExternalAgentsHost({
-      dataDir: makeTempDir("omb-compact-screen-"), pollMs: 0,
-      herdr: { start: async () => {}, close: async () => {}, subscribe: () => () => {}, getTerminal: () => null, getAgent: () => idle, getAgents: () => [], getDetail } as unknown as HerdrClient,
-      agy: { close: async () => {} } as AgyDesktopAdapter,
-      sessions: { correlateTerminal: async () => null } as unknown as ClaudeCodexSessionsAdapter,
-    });
-    const fixture = await startFixture();
-    fixture.host.readDetail = host.readDetail;
-    const read = async (screenText: string, agent: ExternalAgentRecord = idle) => {
-      getDetail.mockResolvedValue({ agent, screenText });
-      const response = await fetch(fixture.base + "/api/external-agents/" + encodeURIComponent(agent.id) + "/screen?after=3");
-      return ((await response.json()) as { agent: ExternalAgentRecord }).agent;
-    };
-    try {
-      expect(await read(screen)).toMatchObject({ attention: "working", statusMessage: "compacting", canInterrupt: true });
-      expect(await read(screen, sampleAgent)).toMatchObject({ attention: "working", statusMessage: "compacting" });
-      expect(await read(screen + "\n● All done" + prompt)).toEqual(idle);
-      expect(await read(screen + "\n● All done")).toEqual(idle);
-      expect(await read(spinner)).toMatchObject({ attention: "working", statusMessage: "compacting" });
-      expect(await read("❯ " + spinner + prompt)).toEqual(idle);
-      expect(await read("✶ Compacting conv" + prompt)).toEqual(idle);
-      expect(await read(screen, { ...idle, program: "codex" })).toMatchObject({ attention: "idle" });
-      expect(await read(screen, { ...idle, attention: "blocked" })).toMatchObject({ attention: "blocked" });
-      // Claude Code 2.1.358 draws a tip and the conversation's size between its spinner and its box.
-      const box = (above: string, footer = "") => `❯ /compact\n${above}\n${" ".repeat(40)}262524 tokens\n──────────\n❯ \n──────────\n  me@pc:~/work [Haiku 5.5] ctx:58% $0.22 16m v2.1.358\n  ⏵⏵ bypass permissions on (shift+tab to cycle)${footer}`;
-      const tip = "\n  ⎿  Tip: Use /permissions to pre-approve and pre-deny bash, edit, and MCP tools";
-      expect(await read(box("* Compacting conversation… (3s)", " · esc to interrupt"))).toMatchObject({ attention: "working", statusMessage: "compacting" });
-      expect(await read(box("✻ Compacting conversation… (9s · ↓ 946 tokens)" + tip, " · esc to interrupt"))).toMatchObject({ attention: "working", statusMessage: "compacting" });
-      // Its own work, not only its workers': the page offers Stop.
-      expect(await read(box("* Compacting conversation… (3s)", " · esc to interrupt"), { ...idle, attention: "working", helping: true })).toMatchObject({ statusMessage: "compacting", helping: false });
-      expect(await read(box("  ⎿  Compaction canceled."))).toEqual(idle);
-      expect(await read(box("  ⎿  Compacted" + tip))).toEqual(idle);
-    } finally {
-      await host.close();
-    }
-  });
-
   it("merges Herdr, Desktop AGY, and standalone sessions while correlating steps and deduplicating PIDs", async () => {
     const herdrPane: ExternalAgentRecord = {
       id: "herdr:wsl:t2j",

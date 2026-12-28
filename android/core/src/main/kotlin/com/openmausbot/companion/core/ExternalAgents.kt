@@ -39,10 +39,9 @@ data class ExternalAgent(
     val canInterrupt: Boolean = false,
     val adoptedBotId: String? = null,
     val adoptedThreadId: String? = null,
-) {
-    val isCompacting: Boolean
-        get() = program == "claude" && attention == "working" && statusMessage == "compacting"
-}
+    /** Claude is compacting its conversation, as its own hooks say: `manual` or `auto`. */
+    val compacting: String? = null,
+)
 
 @Serializable
 data class ExternalAgentProject(
@@ -613,7 +612,7 @@ object Spaces {
         if (live == null) return screen
         if (live.attention == "blocked" && screen.attention == "blocked") return live.copy(statusMessage = screen.statusMessage ?: live.statusMessage)
         if (live.attention == "finished" || live.updatedAt > screen.updatedAt) return live
-        if (screen.isCompacting || live.isCompacting) return screen
+        if (screen.compacting != null || live.compacting != null) return screen
         return live
     }
 

@@ -139,7 +139,6 @@ describe("a terminal's model", () => {
   it.each([
     ["codex", { model: "gpt-6.3-astra", effort: "high" }, ["/model gpt-6.3-astra --reasoning=high"]],
     ["codex", { effort: "low" }, ["/model --reasoning=low"]],
-    ["antigravity", { model: "gemini-helium", effort: "low" }, ["/model gemini-helium", "/effort low"]],
   ])("changes in %s by its own command: %j", async (program, choice, commands) => {
     const { herdr, spies } = claude();
     Object.assign(herdr.getAgent("t1")!, { program });

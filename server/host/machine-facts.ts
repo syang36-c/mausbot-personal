@@ -8,8 +8,9 @@ import type { HerdrLane } from "./herdr-connections.ts";
 /** Prints the facts, one a line; its arguments are the process ids of the terminals' own processes. After `under` it
  * looks at those and what runs below them alone, and leaves out typing.
  * Claude Code keeps `sessions/<pid>.json` while it runs. Codex holds `thread-writer-locks/<id>.lock` open and
- * Antigravity `presence/<id>.lock` (codex-cli 0.180, agy 1.6). A tty's access time moves past its creation when
- * something reads what was typed, in steps of 8 seconds. */
+ * Antigravity `presence/<id>.lock` (codex-cli 0.180, agy 1.6), though not before anything was said in it. A tty's access time moves past its creation when
+ * something reads what was typed, in steps of 8 seconds. A shell that edits its line, as bash does at its prompt, has turned
+ * the tty's own line editing and echo off; a program it runs gets them back. */
 export const MACHINE_FACTS_SCRIPT = String.raw`
 claude=$CLAUDE_CONFIG_DIR
 [ -n "$claude" ] || claude=$HOME/.claude
@@ -44,11 +45,15 @@ if [ -n "$open" ]; then
     head -n 1 "$file" | grep -q '"source":{"subagent"' && echo "U $file"
   done 2>/dev/null
 fi
-for p in $pids $(printf '%s\n' "$open" | cut -d/ -f3 | sort -u); do
+for p in $pids $( (printf '%s\n' "$open"; grep -lsx agy $(printf '/proc/%s/comm ' $procs)) | cut -d/ -f3 | sort -u); do
   echo "A $p $(base64 -w0 <"/proc/$p/cmdline") $(readlink "/proc/$p/cwd")"
 done 2>/dev/null
 [ -n "$under" ] && exit 0
-for p in "$@"; do echo "T $p $(stat -c '%X %Z' "$(readlink "/proc/$p/fd/0")")"; done 2>/dev/null
+for p in "$@"; do
+  tty=$(readlink "/proc/$p/fd/0")
+  case "$(stty -a -F "$tty" | tr ' ;\n' ',,,')," in *,-icanon,*,-echo,*) edits=1 ;; *) edits=0 ;; esac
+  echo "T $p $(stat -c '%X %Z' "$tty") $edits"
+done 2>/dev/null
 exit 0
 `;
 
@@ -66,6 +71,9 @@ const claudeSchema = z.object({ pid: z.number(), sessionId: z.string(), cwd: z.s
 export interface HeldConversation extends Conversation { process: string }
 /** The conversation a program is in. `said`: its log is on file; Codex and Antigravity do not tell. `startedAt`: when the program itself was started, with the options `args`. */
 export interface TerminalTalk { program: ResumableProgram; id: string; cwd?: string; startedAt?: number; said?: boolean; args?: string[] }
+
+/** The process id in a process's key. */
+export const pidOf = (key: string): number => Number(key.split(":")[1]);
 
 export function parseMachineFacts(text: string) {
   const lines = (kind: string) => text.split("\n").flatMap((line) => (line.startsWith(`${kind} `) ? [line.slice(2)] : []));
@@ -111,20 +119,25 @@ export function parseMachineFacts(text: string) {
   for (const held of locks.filter(({ id }) => !subagents.has(id)).sort((a, b) => usedAt(b) - usedAt(a))) {
     if (!talks.has(held.pid)) talks.set(held.pid, { program: held.lock === "presence" ? "antigravity" : "codex", id: held.id });
   }
-  /** What `pick` takes of the conversations a process and those below it are in, nearest first; one in front before one suspended. */
-  const nearest = <T>(root: number, pick: (talk: TerminalTalk, pid: number) => T | undefined): T | undefined => {
+  /** Whether a terminal shows this process or one it is run by, such as the `sh -c` of a template, and not one suspended. */
+  const isInFront = (root: number, pid: number) => processes.get(pid)?.group === processes.get(root)?.front;
+  /** What `pick` takes of a process and those below it, nearest first; one in front before one suspended. */
+  const nearestProcess = <T>(root: number, pick: (pid: number) => T | undefined): T | undefined => {
     let behind: T | undefined;
     for (let level = [root]; level.length; level = level.flatMap(children)) {
       for (const pid of level) {
-        const talk = talks.get(pid), picked = talk && pick(talk, pid);
+        const picked = pick(pid);
         if (!picked) continue;
-        if (processes.get(pid)?.group === processes.get(root)?.front) return picked;
+        if (isInFront(root, pid)) return picked;
         behind ??= picked;
       }
     }
     return behind;
   };
-  const typed = new Map(lines("T").map((line) => line.split(" ").map(Number)).map(([pid, read, made]) => [pid, read! > made! ? read : undefined]));
+  /** The same of the conversations they are in. */
+  const nearest = <T>(root: number, pick: (talk: TerminalTalk, pid: number) => T | undefined) =>
+    nearestProcess(root, (pid) => { const talk = talks.get(pid); return talk && pick(talk, pid); });
+  const ttys = new Map(lines("T").map((line) => line.split(" ").map(Number)).map(([pid, read, made, edits]) => [pid, { typedAt: read! > made! ? read : undefined, edits: edits === 1 }]));
 
   const startedMs = (start: number) => (now - uptime + start / TICKS_A_SECOND) * 1000;
   return {
@@ -142,11 +155,18 @@ export function parseMachineFacts(text: string) {
       const command = commands.get(pid), args = said !== false && command && keptArgs(program, command.argv);
       return args ? { program, id, process: keyOf(pid), startedAt: startedAt ?? startedMs(processes.get(pid)!.start), cwd: cwd ?? command.cwd, args } : undefined;
     }),
+    /** The Antigravity a terminal shows, with the conversation it is in once anything was said there. */
+    antigravityInFront: (root: number): (Omit<HeldConversation, "id"> & { id?: string }) | undefined => nearestProcess(root, (pid) => {
+      const command = commands.get(pid), args = isInFront(root, pid) && command?.argv[0]?.split("/").at(-1) === "agy" && keptArgs("antigravity", command.argv);
+      return args ? { program: "antigravity", id: talks.get(pid)?.id, process: keyOf(pid), startedAt: startedMs(processes.get(pid)!.start), cwd: command!.cwd, args } : undefined;
+    }),
     /** The conversation the `program` a terminal runs is in. */
     talkUnder: (root: number, program: string): TerminalTalk | undefined => nearest(root, (talk, pid) => (talk.program === program
       ? { ...talk, startedAt: talk.startedAt ?? startedMs(processes.get(pid)!.start), args: keptArgs(talk.program, commands.get(pid)?.argv ?? []) ?? [] } : undefined)),
     /** When what was typed in a terminal was last read, or undefined when nothing was. */
-    typedAt: (pid: number): number | undefined => typed.get(pid),
+    typedAt: (pid: number): number | undefined => ttys.get(pid)?.typedAt,
+    /** Whether the shell a terminal runs waits for a command at its prompt. */
+    isAtPrompt: (pid: number): boolean => Boolean(ttys.get(pid)?.edits) && isInFront(pid, pid),
   };
 }
 export type MachineFacts = ReturnType<typeof parseMachineFacts>;

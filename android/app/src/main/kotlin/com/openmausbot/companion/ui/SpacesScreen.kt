@@ -577,7 +577,7 @@ fun ExternalSessionScreen(
                                 program = program,
                                 lang = lang,
                                 working = agent.attention == "working",
-                                activity = agent.statusMessage.takeIf { agent.isCompacting },
+                                activity = agent.statusMessage.takeIf { agent.compacting != null },
                                 onOpenToolFile = ::openToolCallFile,
                                 onOpenLink = ::openMarkdownLink,
                                 waiting = agent.attention == "blocked",

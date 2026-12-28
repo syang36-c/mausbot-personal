@@ -49,6 +49,6 @@ export function createTerminalTalks(herdr: Pick<HerdrClient, "getAgents" | "getT
         return known?.pid === pid ? known.talk : undefined;
       }
     },
-    forget: (agentId: string): void => { last.delete(agentId); },
+    forget(agentId: string): void { last.delete(agentId); latest = undefined; },
   };
 }

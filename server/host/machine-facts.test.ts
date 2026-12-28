@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { MACHINE_FACTS_SCRIPT, parseMachineFacts } from "./machine-facts.ts";
 
@@ -92,6 +92,18 @@ onLinux("follows Claude into a new conversation, before and after something is s
   writeFileSync(join(projects, `${CLAUDE}.jsonl`), "{}\n");
   expect(read("under", claude).talkUnder(claude, "claude")).toMatchObject({ id: CLAUDE, said: true });
   expect(read().conversationUnder(claude)?.id).toBe(CLAUDE);
+});
+
+onLinux("tells a shell at its prompt from one that starts or runs something", async () => {
+  // `script` gives bash a tty of its own; its answer is read off /proc, never off the screen.
+  const child = spawn("script", ["-qfc", "exec bash --norc -i", "/dev/null"], { cwd: home, stdio: ["pipe", "ignore", "ignore"] });
+  children.push(child);
+  const shell = () => Number(readFileSync(`/proc/${child.pid}/task/${child.pid}/children`, "utf8").split(" ")[0]);
+  await vi.waitFor(() => expect(read(shell()).isAtPrompt(shell())).toBe(true), 5_000);
+  child.stdin!.write("sleep 30\r");
+  await vi.waitFor(() => { const facts = read(shell()); expect([facts.isAtPrompt(shell()), facts.hasChildren(shell())]).toEqual([false, true]); }, 5_000);
+  child.stdin!.write("\u0003");
+  await vi.waitFor(() => expect(read(shell()).isAtPrompt(shell())).toBe(true), 5_000);
 });
 
 it("refuses an answer that is not the machine's facts", () => {

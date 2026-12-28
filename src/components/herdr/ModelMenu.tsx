@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { useTerminalModels } from "@/lib/use-terminal-models";
 import { api } from "@/state/api";
-import { externalAgentMachineName, type ExternalAgentRecord, type TerminalModel, type TerminalModelChoice } from "../../../shared/external-agents";
+import { externalAgentMachineName, type ExternalAgentRecord, type TerminalModel, type TerminalModelChoice, type TerminalModelResult } from "../../../shared/external-agents";
 
 /** What a terminal's AI runs on, as the server tells it: `unknown` when nothing on record does. */
 export interface ModelInUse { name?: string; effort?: string; unknown?: boolean }
@@ -22,24 +22,33 @@ export function useModelSwitch(agent: ExternalAgentRecord, read: ModelInUse | un
   const [picked, setPicked] = useState<ModelInUse>();
   const [switching, setSwitching] = useState(false);
   const [failed, setFailed] = useState<string>();
-  useEffect(() => setPicked(undefined), [read?.name, read?.effort, read?.unknown, agent.turn]);
+  const [held, setHeld] = useState<() => void>();
+  useEffect(() => setPicked(undefined), [read?.name, read?.effort, read?.unknown, agent.turn, agent.nextModel?.model, agent.nextModel?.effort]);
   const told = picked ?? read;
   const standard = useTerminalModels(externalAgentMachineName(agent), told && !told.name && !told.unknown ? agent.program : undefined)?.default;
   const now: ModelInUse = { ...told, ...(standard ? { name: standard.label, effort: told?.effort ?? standard.effort } : {}) };
   const label = now.name ?? t(!told ? "externalAgents.model.reading" : told.unknown ? "externalAgents.model.unknown" : "externalAgents.model.default");
-  const change = async (choice: TerminalModelChoice, name?: string) => {
+  /** What it changes to once its turn is over. */
+  const next = switching || !agent.nextModel ? undefined : { name: agent.nextModel.name ?? now.name, effort: agent.nextModel.effort };
+  const change = async (choice: TerminalModelChoice, name?: string, force?: true) => {
     setPicked({ ...(name ? { name } : now), effort: choice.effort });
     setFailed(undefined);
+    setHeld(undefined);
     setSwitching(true);
     try {
-      await api(`/api/external-agents/${encodeURIComponent(agent.id)}/model`, { method: "POST", body: JSON.stringify(choice) });
+      const { holdsWords } = await api<TerminalModelResult>(`/api/external-agents/${encodeURIComponent(agent.id)}/model`, { method: "POST", body: JSON.stringify({ ...choice, force }) });
+      if (holdsWords) {
+        setPicked(undefined);
+        setFailed(t("externalAgents.model.holdsWords"));
+        setHeld(() => () => void change(choice, name, true));
+      }
     } catch (cause) {
       setPicked(undefined);
       setFailed(cause instanceof Error ? cause.message : String(cause));
     }
     setSwitching(false);
   };
-  return { now, label, switching, failed, change, forget: () => setFailed(undefined) };
+  return { now, next, label, switching, failed, held, change, forget: () => { setFailed(undefined); setHeld(undefined); } };
 }
 
 export function ModelButton({ name, switching, open, onToggle, ref, className }: {
@@ -85,10 +94,10 @@ export function ModelNote({ button, header, failed, onClose, children }: Anchors
   );
 }
 
-export function ModelMenu({ agent, now, switching, button, header, onPick, onClose }: Anchors & {
-  agent: ExternalAgentRecord; now: ModelInUse; switching: boolean; onPick: (choice: TerminalModelChoice, name?: string) => void;
+export function ModelMenu({ agent, now: current, next, switching, button, header, onPick, onClose }: Anchors & {
+  agent: ExternalAgentRecord; now: ModelInUse; next?: ModelInUse; switching: boolean; onPick: (choice: TerminalModelChoice, name?: string) => void;
 }) {
-  const models = useTerminalModels(externalAgentMachineName(agent), agent.program)?.models;
+  const models = useTerminalModels(externalAgentMachineName(agent), agent.program)?.models, now = next ?? current;
   const inUse = models?.find(({ label }) => label === now.name);
   const [olderOpen, setOlderOpen] = useState(false);
   const ref = useUnder(button, header);
@@ -104,7 +113,7 @@ export function ModelMenu({ agent, now, switching, button, header, onPick, onClo
   const efforts = inUse ? inUse.efforts : [...new Set(models?.flatMap((each) => each.efforts))];
   const row = (key: string, label: string, checked: boolean, choice: TerminalModelChoice, name?: string) => (
     <button key={key} type="button" role="menuitemradio" aria-checked={checked} aria-disabled={Boolean(wait) || undefined}
-      onClick={() => { if (wait) return; onClose(); if (!checked) onPick(choice, name); }} className={cn(MENU_ROW, wait && "cursor-default opacity-50 hover:bg-transparent")}>
+      onClick={() => { if (wait) return; onClose(); if (!checked || next) onPick(choice, name); }} className={cn(MENU_ROW, wait && "cursor-default opacity-50 hover:bg-transparent")}>
       <span className={MENU_GUTTER}>{checked && <Check size={14} aria-hidden="true" />}</span>
       <span dir="auto" className="min-w-0 truncate">{label}</span>
     </button>
@@ -119,6 +128,7 @@ export function ModelMenu({ agent, now, switching, button, header, onPick, onClo
         onClose();
       }}>
         {wait && <p role="status" className={cn(MENU_NOTE, "text-ink-secondary")}>{wait}</p>}
+        {next && !wait && <p role="status" className={cn(MENU_NOTE, "text-ink-secondary")}>{t("externalAgents.model.next", { name: [next.name, next.effort && effortName(next.effort)].filter(Boolean).join(" · ") })}</p>}
         {!models && <p className={MENU_NOTE}>{t("externalAgents.model.reading")}</p>}
         {models && !models.length && <p className={MENU_NOTE}>{t("externalAgents.model.unreadHere")}</p>}
         {models?.filter((each) => !each.older).map(modelRow)}

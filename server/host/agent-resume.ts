@@ -119,9 +119,14 @@ export function withModel(program: ResumableProgram, args: readonly string[], { 
 /** The line that takes the conversation up again, or null when it cannot be typed safely. `command` keeps the shell's
  * aliases out, which may add permissions the conversation did not have. */
 export function resumeLine({ program, id, cwd, args }: Conversation): string | null {
-  const words = [cwd, ...RESUMABLE[program].resume(args, id)];
+  return /^[\w-]+$/.test(id) ? typedLine(cwd, RESUMABLE[program].resume(args, id)) : null;
+}
+
+/** The line that runs a program in a folder, or null when it cannot be typed safely. */
+export function typedLine(cwd: string, argv: readonly string[]): string | null {
+  const words = [cwd, ...argv];
   // oxlint-disable-next-line no-control-regex -- what is typed never carries a control character, which a terminal would act on
-  if (!/^[\w-]+$/.test(id) || !cwd.startsWith("/") || words.some((word) => /[\u0000-\u001f\u007f]/.test(word))) return null;
+  if (!cwd.startsWith("/") || words.some((word) => /[\u0000-\u001f\u007f]/.test(word))) return null;
   const [folder, ...command] = words.map(quote);
   return `cd ${folder} && command ${command.join(" ")}`;
 }

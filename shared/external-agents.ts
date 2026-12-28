@@ -113,6 +113,10 @@ export interface ExternalAgentRecord {
   starting?: true;
   /** What was last picked in the app for the AI here, at `turn` and, in ms, `at`; what it runs on now is `model` of its detail. */
   chosenModel?: TerminalModelChoice & { turn: number; at?: number; /** `model` as its program words it. */ name?: string };
+  /** Claude is compacting its conversation, as its own hooks say: `manual` when `/compact` told it to. */
+  compacting?: "manual" | "auto";
+  /** What it changes to once its turn is over; until then a message runs on `model` of its detail. */
+  nextModel?: TerminalModelChoice & { name?: string };
   cols?: number;
   rows?: number;
   keep?: boolean;
@@ -324,6 +328,9 @@ export interface TerminalModelChoice {
   model?: string;
   effort?: string;
 }
+/** `holdsWords`: nothing was changed, as words typed in the terminal may not have been sent and would be lost; the same again
+ * with `force` changes it. */
+export interface TerminalModelResult { ok: boolean; holdsWords?: true }
 
 /** A model an AI's program lists, and the thinking levels it takes. */
 export interface TerminalModel {

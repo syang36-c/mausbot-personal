@@ -36,7 +36,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   const [rulesOpen, setRulesOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const model = useModelSwitch(agent, runsOn);
-  const modelName = model.label, limit = steps.at(-1)?.limit;
+  const modelName = model.next?.name && model.next.name !== model.label ? `${model.label} → ${model.next.name}` : model.label, limit = steps.at(-1)?.limit;
   const modelButton = useRef<HTMLButtonElement>(null), header = useRef<HTMLElement>(null);
   const anchors = { button: modelButton, header };
   const panelId = useId();
@@ -102,7 +102,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
               {t("externalAgents.coordinator.rules")}
             </button>
             {!isCoordinatorDown(agent) && <ModelButton ref={modelButton} name={modelName} switching={model.switching} open={modelOpen} onToggle={() => { model.forget(); setModelOpen(!modelOpen); }}
-              className="max-w-24 shrink-0 touch:h-11! @max-[448px]:hidden! @[608px]:max-w-40" />}
+              className={cn("max-w-24 shrink-0 touch:h-11! @max-[448px]:hidden!", model.next ? "@[608px]:max-w-72" : "@[608px]:max-w-40")} />}
           </div>
           {controls([
             { key: "rules", label: t("externalAgents.coordinator.rules"), icon: <ScrollText aria-hidden="true" />, onSelect: () => setRulesOpen(true) },
@@ -110,8 +110,8 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
           ])}
         </header>
 
-        {modelOpen && <ModelMenu {...anchors} agent={agent} now={model.now} switching={model.switching} onPick={(choice, name) => void model.change(choice, name)} onClose={() => setModelOpen(false)} />}
-        {!modelOpen && (model.failed || (model.switching && !modelButton.current?.offsetWidth)) && <ModelNote key={model.failed ?? ""} {...anchors} failed={Boolean(model.failed)} onClose={model.forget}>{model.failed ?? t("externalAgents.model.switching", { name: modelName })}</ModelNote>}
+        {modelOpen && <ModelMenu {...anchors} agent={agent} now={model.now} next={model.next} switching={model.switching} onPick={(choice, name) => void model.change(choice, name)} onClose={() => setModelOpen(false)} />}
+        {!modelOpen && (model.failed || (model.switching && !modelButton.current?.offsetWidth)) && <ModelNote key={model.failed ?? ""} {...anchors} failed={Boolean(model.failed)} onClose={model.forget}>{model.failed ?? t("externalAgents.model.switching", { name: modelName })}{model.held && <button type="button" onClick={model.held} className="ui-button ui-button-sm mt-2 block">{t("externalAgents.model.changeAnyway")}</button>}</ModelNote>}
         {rulesOpen && <CoordinatorRules machine={externalAgentMachineName(agent)} onTell={tell} onClose={() => setRulesOpen(false)} />}
         {started && <div ref={stripRef} {...pointerUse} className="relative shrink-0 border-b border-hairline @[860px]:hidden">
           <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)}

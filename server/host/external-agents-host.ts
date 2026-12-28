@@ -14,18 +14,18 @@ import {
   type ExternalAgentsListResponse, type ExternalAgentSpawnRequest, type ExternalAgentSpawnResult,
   type ExternalAgentStep, type ExternalAgentTemplateInfo, type ExternalAgentTargetBinding, type ExternalAgentUpdatedEvent,
   type ExternalDesktopProvidersConfig, type AgySwarmSnapshot,
-  type TerminalModelChoice,
+  type TerminalModelChoice, type TerminalModelResult,
 } from "../../shared/external-agents.ts";
 import { archivedOverview, coordinatorOverview, type ArchivedOverview, type CoordinatorOverview, type OverviewAction, type OverviewActionResult } from "../../shared/coordinator-overview.ts";
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
+import { createAgyModel } from "./agy-model.ts";
 import { createAgentCommands } from "./agent-commands.ts";
 import { keptArgs, RESUMABLE, type Conversation, type ResumableProgram } from "./agent-resume.ts";
 import { formatAgyConversationTitle, newestMessage, stoppedOnScreen } from "./adapters/agy-transcript.ts";
 import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import type { TerminalTalk } from "./machine-facts.ts";
-import { modelInUse, switchModel, type RunsOn } from "./terminal-model.ts";
-import { bestEffortClaudeCompaction } from "../../shared/claude-compaction.ts";
+import { changeable, modelInUse, switchModel, type RunsOn } from "./terminal-model.ts";
 import { closeOpenPanel, conflict, inOrder, offeredChoices, pickPromptOption, pressPanelKeys, readTerminal, refusedCommand, sendCommand, sendNow, staysBlocked, stopTerminal, typedText } from "./terminal-panel.ts";
 import { createTerminalRestore } from "./terminal-restore.ts";
 import { createTerminalTalks } from "./terminal-talks.ts";
@@ -169,10 +169,12 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const titles = createTerminalTitles({ dataDir, herdr });
   const lostRunsOn = async (agent: ExternalAgentRecord, talk: Conversation) => runsOn({ ...agent, program: talk.program }, talk, await readTalk(agent, talk, { steps: true }));
   const restore = createTerminalRestore({ dataDir, herdr, isInSplit: (id) => workspace.isInSplit(herdr.resolveTerminalAddress(id)), runsOn: lostRunsOn, changed: (id) => {
+    talks.forget(id);
     const agent = herdr.getAgent(id);
     if (agent) emit({ type: "external_agent.updated", agent: withAdoptionAndSeen(agent), at: new Date().toISOString() });
   } });
   const desk = createCoordinatorDesk({ dataDir, herdr, conversationOf: restore.conversationOf, runsOn: lostRunsOn, moveList: workspace.moveCoordinatorList, tell: (id, text) => deliver(id, { text }) });
+  const agyModel = createAgyModel({ herdr, reopen: restore.reopen, talkOf: talks.of });
   const listeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
   const seenTurns = new Map<string, number>();
   const previouslyWorkingIds = new Set<string>();
@@ -253,7 +255,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
 
   const withAdoptionAndSeen = (known: ExternalAgentRecord): ExternalAgentRecord => {
     const failure = known.program === "shell" ? restore.failure(known.id) : undefined;
-    const agent: ExternalAgentRecord = failure ? { ...known, attention: "error", statusMessage: failure } : known;
+    const agent: ExternalAgentRecord = restore.isReopening(known.id) ? { ...known, program: "antigravity", attention: known.unreadDone ? "done" : "idle", starting: true, canSend: true } : failure ? { ...known, attention: "error", statusMessage: failure } : known;
     const adopted = deps.adoptedBindings?.().find((entry) => matchesBinding(agent, entry.binding));
     const adoptFields = adopted ? { adoptedBotId: adopted.botId, adoptedThreadId: adopted.threadId } : {};
 
@@ -442,6 +444,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     unsubHerdr = herdr.subscribe((change) => {
       waits.changed(change);
       restore.changed(change);
+      agyModel.look();
       titles.changed();
       handover.look();
       if (change.docsChanged) emit({ type: "external_agent.updated", docsChanged: true, at: new Date().toISOString() });
@@ -673,12 +676,8 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     let context: Pick<ExternalAgentDetail, "model" | "modelUnknown" | "effort" | "contextLeft"> = {};
     let read: Pick<ExternalAgentDetail, "recentOnly" | "stepsUnread" | "conversationUnknown"> = {};
 
-    if (agent.program === "claude" && (agent.attention === "idle" || agent.attention === "done" || agent.attention === "working")
-      && herdrDetail.screenText && bestEffortClaudeCompaction(herdrDetail.screenText)) {
-      agent = { ...agent, attention: "working", statusMessage: "compacting", unreadDone: false, helping: false };
-    }
     if (Object.hasOwn(RESUMABLE, agent.program)) {
-      const talk = await talks.of(agent);
+      const takenUp = restore.takenUp(id), talk = takenUp === undefined ? await talks.of(agent) : takenUp;
       if (talk) {
         const match = await readTalk(agent, talk, { steps: true, quick });
         agent = withAdoptionAndSeen({ ...agent, ...foundIn(agent, match) });
@@ -796,14 +795,18 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return result;
   };
 
-  const switchTerminalModel = async (id: string, choice: TerminalModelChoice): Promise<void> => {
+  const switchTerminalModel = async (id: string, { force, ...choice }: TerminalModelChoice & { force?: boolean }): Promise<TerminalModelResult> => {
     if (!enabled) throw conflict("External agents bridge is disabled.");
     await ensureStarted();
-    await inOrder(id, async () => {
-      const agent = herdr.getAgent(id), talk = agent && await talks.of(agent);
-      await switchModel(herdr, id, choice, agent ? runsOn(agent, talk, talk ? await readTalk(agent, talk, { steps: true, quick: true }) : undefined) : {});
+    const result = await inOrder(id, async (): Promise<TerminalModelResult> => {
+      const agent = changeable(herdr, id), talk = await talks.of(agent);
+      const now = runsOn(agent, talk, talk ? await readTalk(agent, talk, { steps: true, quick: true }) : undefined);
+      if (agent.program === "antigravity") return agyModel.pick(id, { ...choice, force }, now);
+      await switchModel(herdr, id, choice, now);
+      return { ok: true };
     });
     void notifyAgentChanged(id);
+    return result;
   };
 
   const interrupt = async (id: string): Promise<ExternalAgentInterruptResult> => {
@@ -1001,10 +1004,12 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
 
   return {
     start: ensureStarted,
+    typed: (id, data) => { agyModel.typed(id, data); restore.typed(id, data); },
     ptyAddress: async id => { await ensureStarted(); return herdr.resolveTerminalAddress(id); },
     close: async () => {
       closed = true;
       restore.close();
+      agyModel.close();
       handover.close();
       if (agyPollTimer) clearTimeout(agyPollTimer);
       agyPollTimer = null;

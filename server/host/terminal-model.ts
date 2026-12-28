@@ -89,18 +89,20 @@ async function switchClaude(herdr: HerdrClient, id: string, { model, effort }: T
   if (!next || !await until((text) => !bestEffortAsksAgain(text))) throw await leave("Claude Code 没有接受这个选择，没有换。");
 }
 
-/** Changes what a terminal's AI runs on, at work or not: the turn it is in goes on. Codex and Claude Code keep it to this
- * session; Antigravity 1.6 has no such command, and makes it the default of its new conversations. */
-export async function switchModel(herdr: HerdrClient, id: string, { model, effort }: TerminalModelChoice, now: RunsOn): Promise<void> {
+/** The terminal, unless its model cannot be changed now. */
+export function changeable(herdr: Pick<HerdrClient, "getAgent">, id: string): ExternalAgentRecord {
   const agent = herdr.getAgent(id);
   if (agent?.attention === "blocked") throw conflict("它正停下来等你回答，先回答它再换模型。");
   if (!agent || agent.attention === "finished") throw conflict("这个终端已经退出，没有换模型。");
+  return agent;
+}
+
+/** Changes what Claude Code or Codex runs on in this conversation alone, at work or not: the turn it is in goes on. */
+export async function switchModel(herdr: HerdrClient, id: string, { model, effort }: TerminalModelChoice, now: RunsOn): Promise<void> {
+  const agent = changeable(herdr, id);
   if (agent.program === "claude") await switchClaude(herdr, id, { model, effort });
   else if (agent.program === "codex") await herdr.send(id, { text: ["/model", model, effort && `--reasoning=${effort}`].filter(Boolean).join(" ") });
-  else if (agent.program === "antigravity") {
-    if (model) await herdr.send(id, { text: `/model ${model}` });
-    if (effort) await herdr.send(id, { text: `/effort ${effort}` });
-  } else throw conflict("这个终端换不了模型。");
+  else throw conflict("这个终端换不了模型。");
   const turn = agent.turn ?? 0;
   await herdr.labelAgent(id, { labels: { "herdr.model": modelLabel({ model: model ?? now.model, effort }, agent.attention === "working" && !agent.helping ? turn + 1 : turn) } });
 }
@@ -109,12 +111,22 @@ export async function switchModel(herdr: HerdrClient, id: string, { model, effor
 export interface RunsOn extends TerminalModelChoice { name?: string; unknown?: true }
 
 /** `herdr.model`: the model, the thinking level, the turn they were picked at and when, in ms; `-` for a part left to the engine. */
-export const modelLabel = ({ model, effort }: TerminalModelChoice, turn: number): string => `${model ?? "-"} ${effort ?? "-"} ${turn} ${Date.now()}`;
+export const modelLabel = (choice: TerminalModelChoice, turn: number): string => `${choiceLabel(choice)} ${turn} ${Date.now()}`;
+
+export const choiceLabel = ({ model, effort }: TerminalModelChoice): string => `${model ?? "-"} ${effort ?? "-"}`;
+function labelledChoice(label: string | undefined): ExternalAgentRecord["nextModel"] {
+  const [model, effort] = label?.split(" ") ?? [];
+  return model && effort ? { ...(model === "-" ? {} : { model, name: shortModelName(model) }), ...(effort === "-" ? {} : { effort }) } : undefined;
+}
+
+/** `herdr.model-next`: the model and the thinking level, as in `herdr.model`, that the program `pid` changes to once its turn is over. */
+export function nextChoice(label: string | undefined, pid: number | undefined): ExternalAgentRecord["nextModel"] {
+  return pid !== undefined && Number(label?.split(" ")[2]) === pid ? labelledChoice(label) : undefined;
+}
 
 export function pickedModel(label: string | undefined): ExternalAgentRecord["chosenModel"] {
-  const [model, effort, turn, at] = label?.split(" ") ?? [];
-  if (!model || !effort || !turn) return undefined;
-  return { ...(model === "-" ? {} : { model, name: shortModelName(model) }), ...(effort === "-" ? {} : { effort }), turn: Number(turn), ...(at ? { at: Number(at) } : {}) };
+  const choice = labelledChoice(label), [, , turn, at] = label?.split(" ") ?? [];
+  return choice && turn ? { ...choice, turn: Number(turn), ...(at ? { at: Number(at) } : {}) } : undefined;
 }
 
 /** What the next message to a terminal's AI runs on, by whatever is on record last: its program's start, its session file, or a

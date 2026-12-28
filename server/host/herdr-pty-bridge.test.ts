@@ -180,8 +180,9 @@ it("attaches a background pane without a foreground pulse and distinguishes tran
   const ws = new FakeWebSocket();
   const readable = new PassThrough();
   const frames: Buffer[] = [];
+  const typed: string[] = [];
   const attached = attachHerdrPtyWebSocket(ws as unknown as WebSocket, {
-    terminalOrAgentId: "t1",
+    terminalOrAgentId: "t1", onInput: (data) => typed.push(data),
     endpoint: { kind: "socket", path: "/fixture", hostKind: "wsl-local" },
     openRawStream: () => ({
       readable,
@@ -198,6 +199,8 @@ it("attaches a background pane without a foreground pulse and distinguishes tran
     encodeFrame(7, 3, Buffer.from([120, 0, 36, 0])),
     encodeFrame(7, 4, Buffer.from([0])),
   ]);
+  ws.clientSendJson({ type: "input", data: "h" });
+  expect([typed, frames.at(-1)]).toEqual([["h"], encodeFrame(7, 0, Buffer.from("h"))]);
   readable.emit("close");
   expect(ws.closed).toBe(true);
   expect(ws.sent.some(message => message.type === "exit")).toBe(false);

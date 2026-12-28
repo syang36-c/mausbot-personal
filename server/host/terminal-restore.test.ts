@@ -1,21 +1,21 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ExternalAgentRecord, TerminalModelChoice } from "../../shared/external-agents.ts";
 import type { Conversation } from "./agent-resume.ts";
 import type { HerdrChangeEvent, HerdrTerminal } from "./herdr-client.ts";
-import { createTerminalRestore, guessPrompt } from "./terminal-restore.ts";
+import { createTerminalRestore } from "./terminal-restore.ts";
+
+vi.mock("node:timers/promises", () => ({ setTimeout: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)) }));
 
 const A = "aaaaaaaa-0000-4000-8000-000000000001", B = "bbbbbbbb-0000-4000-8000-000000000002";
-const PROMPT = "me@pc:~/repo$", NEW_SHELL = "-- the program above ended; this is a new shell --";
-const COUNT = Array.from({ length: 100 }, (_, i) => i + 1).join("\n");
 type Program = "claude" | "codex" | "antigravity";
 const YOLO = "--dangerously-skip-permissions";
 
-interface Process { ppid: number; start: number; argv: string[]; talk?: { program: Program; id: string; said?: boolean } }
-interface Terminal { pid: number | null; created: number; screen: string; typed: number; keep: boolean; labels: Record<string, string>; turn: number; state: string }
+interface Process { ppid: number; /** Of another process; its own when left out. */ group?: number; start: number; argv: string[]; talk?: { program: Program; id: string; said?: boolean } }
+interface Terminal { pid: number | null; created: number; /** The shell has reached its prompt. */ ready: boolean; typed: number; keep: boolean; labels: Record<string, string>; turn: number; state: string }
 
 /** A WSL machine and its herdr: what `terminal-restore` reads of it, and what it types and closes there. */
 class Machine {
@@ -36,32 +36,47 @@ class Machine {
     return this.pids;
   }
   open(id: string, labels: Record<string, string> = {}) {
-    this.terminals.set(id, { pid: this.spawn(1, ["/bin/bash"]), created: Date.now(), screen: PROMPT, typed: 0, keep: true, labels, turn: 0, state: "live" });
+    this.terminals.set(id, { pid: this.spawn(1, ["/bin/bash"]), created: Date.now(), ready: true, typed: 0, keep: true, labels, turn: 0, state: "live" });
   }
   kids = (pid: number): number[] => [...this.processes].flatMap(([kid, { ppid }]) => (ppid === pid ? [kid] : []));
-  front(id: string) { const pid = this.terminals.get(id)!.pid!; return this.kids(pid).at(-1) ?? pid; }
+  front(id: string) { const pid = this.terminals.get(id)!.pid!; return this.kids(pid).filter((kid) => this.processes.get(kid)!.group !== pid).at(-1) ?? pid; }
   /** The person, or a line typed for them, starts an agent at the prompt. */
   agent(id: string, program: Program, talk: string, argv: string[] = [{ claude: "claude", codex: "codex", antigravity: "agy" }[program], YOLO], said = true) {
     const terminal = this.terminals.get(id)!;
-    terminal.typed++; terminal.turn++; terminal.screen = "full screen\nof an agent";
+    terminal.typed++; terminal.turn++;
     this.spawn(terminal.pid!, argv, { program, id: talk, said });
   }
-  /** Something ends and the prompt is back. */
-  exits(id: string) {
-    this.processes.delete(this.front(id));
-    this.terminals.get(id)!.screen = `${PROMPT} claude\nbye\n${PROMPT}`;
+  /** A terminal started from a template: `sh -c` runs the agent, and is what herdr has in front. */
+  template(id: string, talk: string, argv: string[], said = true) {
+    this.open(id);
+    const terminal = this.terminals.get(id)!, own = this.processes.get(terminal.pid!)!;
+    Object.assign(own, { argv: ["sh", "-c", `bash -lic 'exec ${argv.join(" ")}'`] });
+    Object.assign(terminal, { ready: false, turn: Number(said) });
+    this.processes.get(this.spawn(terminal.pid!, argv, { program: "antigravity", id: talk, said }))!.group = terminal.pid!;
   }
+  /** herdr puts a new shell where a kept terminal's own process was killed, in a while. */
+  kills(pids: number[]) {
+    for (const pid of pids) this.processes.delete(pid);
+    for (const terminal of this.terminals.values()) if (terminal.keep && pids.includes(terminal.pid!)) {
+      terminal.pid = null;
+      setTimeout(() => { Object.assign(terminal, { pid: this.spawn(1, ["/bin/bash"]), ready: true, typed: 0 }); this.tell(); }, 2_500);
+    }
+    this.tell();
+  }
+  /** Something ends and the prompt is back. */
+  exits(id: string) { this.processes.delete(this.front(id)); }
   /** herdr, or all of WSL, is lost: what ran is gone and nothing answers. */
   goes() { this.processes.clear(); for (const terminal of this.terminals.values()) terminal.pid = null; }
   /** Kept terminals come back as empty shells. `boot` for a new WSL, whose process ids start over. */
   comes({ boot = false } = {}) {
     if (boot) { this.boot += "+"; this.bootedAt = Date.now(); this.pids = 1000; }
-    for (const terminal of this.terminals.values()) Object.assign(terminal, { pid: this.spawn(1, ["/bin/bash"]), screen: PROMPT, typed: 0 });
+    for (const terminal of this.terminals.values()) Object.assign(terminal, { pid: this.spawn(1, ["/bin/bash"]), ready: true, typed: 0 });
   }
   restarts(how?: { boot?: boolean }) { this.goes(); this.tell(); this.comes(how); this.tell(); }
 
   program(id: string) {
-    const front = this.processes.get(this.front(id))?.argv[0]?.split("/").at(-1) ?? "";
+    const own = this.front(id), inside = this.kids(own).find((kid) => this.processes.get(kid)!.group === own);
+    const front = this.processes.get(inside ?? own)?.argv[0]?.split("/").at(-1) ?? "";
     return { claude: "claude", codex: "codex", agy: "antigravity", bash: "shell", node: "node" }[front] ?? "shell";
   }
   records = () => [...this.terminals].filter(([, { state }]) => state !== "finished").map(([id, terminal]) => ({
@@ -72,9 +87,9 @@ class Machine {
 
   facts(): string {
     const lines = [`B ${this.boot}`, `N ${Math.round(Date.now() / 1000)} ${(Date.now() - this.bootedAt) / 1000}`];
-    for (const [pid, { ppid, start, argv, talk }] of this.processes) {
+    for (const [pid, { ppid, group, start, argv, talk }] of this.processes) {
       const shell = [...this.terminals].find(([, terminal]) => terminal.pid === pid);
-      lines.push(`S ${pid} (${argv[0]}) S ${ppid} ${pid} 0 0 ${shell ? this.front(shell[0]) : 0} ${"0 ".repeat(13)}${start} 0`);
+      lines.push(`S ${pid} (${argv[0]}) S ${ppid} ${group ?? pid} 0 0 ${shell ? this.front(shell[0]) : 0} ${"0 ".repeat(13)}${start} 0`);
       if (!talk) continue;
       if (talk.program === "claude") {
         lines.push(`J ${JSON.stringify({ pid, sessionId: talk.id, cwd: "/repo", procStart: String(start), kind: "interactive" })}`);
@@ -84,21 +99,22 @@ class Machine {
     }
     // Left by an earlier boot, for a process id something else has now.
     lines.push(`J ${JSON.stringify({ pid: 1001, sessionId: B, cwd: "/repo", procStart: "1", kind: "interactive" })}`);
-    for (const { pid, typed } of this.terminals.values()) if (pid) lines.push(`T ${pid} ${500 + typed} 500`);
+    for (const [id, { pid, typed, ready }] of this.terminals) if (pid) lines.push(`T ${pid} ${500 + typed} 500 ${Number(ready && this.front(id) === pid)}`);
     return lines.join("\n");
   }
 
   herdr = {
     isConnected: () => this.connected,
     getAgents: () => this.records(),
+    getAgent: (id: string) => this.records().find((agent) => agent.id === id) ?? null,
+    labelAgent: async (id: string, { labels = {}, keep }: { labels?: Record<string, string>; keep?: boolean }) => { const terminal = this.terminals.get(id)!; Object.assign(terminal.labels, labels); if (keep !== undefined) terminal.keep = keep; this.tell(); return null; },
     getTerminal: (id: string) => {
       const terminal = this.terminals.get(id);
-      const foreground = terminal?.pid ? { pid: this.front(id) } : undefined;
-      return terminal ? { address: id, state: terminal.state, pid: terminal.pid, foreground, created_ms: terminal.created, keep: terminal.keep } as HerdrTerminal : null;
+      const front = terminal?.pid ? this.processes.get(this.front(id)) : undefined;
+      const foreground = terminal?.pid ? { pid: this.front(id), argv: front?.argv, cwd: "/repo" } : undefined, status = front?.argv[0] === "/bin/bash" ? null : { state: "idle" };
+      return terminal ? { address: id, state: terminal.state, pid: terminal.pid, foreground, status, created_ms: terminal.created, keep: terminal.keep, labels: { ...terminal.labels } } as HerdrTerminal : null;
     },
     resolveTerminalAddress: (id: string) => `wsl/${id}`,
-    /** The 24 lines of the screen and the history asked for above them. */
-    readScreen: async (id: string, { lines = 0 } = {}) => ({ text: this.terminals.get(id)!.screen.split("\n").slice(-24 - lines).join("\n"), complete: true, how: "screen" }),
     send: async (id: string, { text }: { text: string }) => {
       this.typed.push([id, text]);
       this.terminals.get(id)!.typed++;
@@ -110,6 +126,8 @@ class Machine {
     rpcCall: async (method: string, params: Record<string, unknown>) => {
       expect([method, params.on]).toEqual(["machine.exec", "wsl"]);
       if (!this.reachable) throw new Error("unreachable");
+      const [command, , ...killed] = params.argv as string[];
+      if (command === "kill") { this.kills(killed.map(Number)); return { code: 0 }; }
       return { code: 0, stdout: Buffer.from(this.facts()).toString("base64") };
     },
   };
@@ -167,6 +185,195 @@ it("takes each conversation up on the model it was changed to, and offers the sa
   expect(Math.abs(asked[0]!.startedAt! - startedAt)).toBeLessThan(1_000);
 });
 
+describe("opening an Antigravity conversation again on another model", () => {
+  const PICK = { model: "gemini-4-hydrogen", effort: "high" }, OLD = ["agy", YOLO, "--model", "gemini-helium", "--effort", "low"];
+  const onPick = `cd /repo && command agy ${YOLO} --model gemini-4-hydrogen --effort high`;
+
+  it.each([[true], [false]])("does it in its own terminal, with the options it had; keep: %s", async (keep) => {
+    machine.open("t");
+    machine.terminals.get("t")!.keep = keep;
+    machine.agent("t", "antigravity", A, OLD);
+    const restore = start();
+    await settle();
+    const done = restore.reopen("t", PICK, () => true);
+    await settle(1);
+    expect(restore.takenUp("t")).toMatchObject({ id: A, args: [YOLO, "--model", "gemini-4-hydrogen", "--effort", "high"] });
+    await settle();
+    await done;
+    expect(machine.typed).toEqual([["t", `${onPick} --conversation ${A}`]]);
+    expect(restore.takenUp("t")).toBeUndefined();
+    await settle(600);
+    expect(machine.terminals.get("t")!.keep).toBe(keep);
+    expect([machine.typed.length, machine.closed, restore.failure("t")]).toEqual([1, [], undefined]);
+  });
+
+  it("only starts one again that nothing was said in", async () => {
+    machine.open("t");
+    machine.agent("t", "antigravity", A, OLD, false);
+    machine.terminals.get("t")!.turn = 0;
+    machine.runs = (id, text) => machine.agent(id, "antigravity", A, text.split("command ")[1]!.split(" "), false);
+    const restore = start();
+    await settle();
+    const done = restore.reopen("t", PICK, () => true);
+    await settle();
+    await done;
+    expect(machine.typed).toEqual([["t", onPick]]);
+  });
+
+  it.each([[true], [false]])("keeps what a template told it, which runs it in a shell of its own; anything said: %s", async (said) => {
+    machine.template("t", A, [...OLD, "--agent", "space-coordinator"], said);
+    if (!said) machine.runs = (id, text) => machine.agent(id, "antigravity", A, text.split("command ")[1]!.split(" "), false);
+    const restore = start();
+    await settle();
+    const done = restore.reopen("t", PICK, () => true);
+    await settle();
+    await done;
+    expect(machine.typed).toEqual([["t", `cd /repo && command agy ${YOLO} --agent space-coordinator --model gemini-4-hydrogen --effort high${said ? ` --conversation ${A}` : ""}`]]);
+  });
+
+  it("leaves the note of what is typed into the program a template started", async () => {
+    machine.template("t", A, OLD);
+    const { labels } = machine.terminals.get("t")!, typed = labels["herdr.typed"] = `${machine.front("t")} 5 0`;
+    start();
+    await settle();
+    expect(labels["herdr.typed"]).toBe(typed);
+  });
+
+  it("goes on after a restart with what was picked for one a template started", async () => {
+    machine.template("t", A, OLD);
+    machine.terminals.get("t")!.labels["herdr.model-next"] = `gemini-4-hydrogen high ${machine.front("t")}`;
+    start();
+    await settle();
+    machine.restarts();
+    await settle();
+    expect(machine.typed).toEqual([["t", `${onPick} --conversation ${A}`]]);
+  });
+
+  it("ends nothing when it cannot be told which conversation runs there", async () => {
+    machine.open("t");
+    machine.agent("t", "antigravity", A, OLD, false);
+    const restore = start(), before = machine.front("t");
+    await settle();
+    await expect(restore.reopen("t", PICK, () => true)).rejects.toMatchObject({ status: 409 });
+    expect([machine.front("t"), machine.typed]).toEqual([before, []]);
+  });
+
+  it("shows the line to run when its program does not come back", async () => {
+    machine.open("t");
+    machine.terminals.get("t")!.keep = false;
+    machine.agent("t", "antigravity", A, OLD);
+    const restore = start();
+    await settle();
+    machine.runs = () => {};
+    const done = expect(restore.reopen("t", PICK, () => true)).rejects.toMatchObject({ status: 409 });
+    await settle();
+    await done;
+    expect(restore.failure("t")).toContain(`${onPick} --conversation ${A}`);
+    expect(machine.typed).toHaveLength(1);
+    expect(machine.terminals.get("t")!.keep).toBe(false);
+  });
+
+  it("does not take a conversation suspended behind it for its own", async () => {
+    machine.open("t");
+    machine.agent("t", "antigravity", B, OLD);
+    machine.agent("t", "antigravity", A, OLD, false);
+    const restore = start(), before = machine.front("t");
+    await settle();
+    await expect(restore.reopen("t", PICK, () => true)).rejects.toMatchObject({ status: 409 });
+    expect([machine.front("t"), machine.typed]).toEqual([before, []]);
+  });
+
+  it("gives back a terminal that is not kept after two changes in a row", async () => {
+    machine.open("t");
+    machine.terminals.get("t")!.keep = false;
+    machine.agent("t", "antigravity", A, OLD);
+    const restore = start();
+    await settle();
+    const done = restore.reopen("t", PICK, () => true).then(() => restore.reopen("t", { model: "gemini-helium" }, () => true));
+    await settle();
+    await done;
+    await settle();
+    expect([machine.typed.length, machine.terminals.get("t")!.keep]).toEqual([2, false]);
+  });
+
+  it("gives back a terminal that is not kept whose shell a person took over while the app was away", async () => {
+    machine.open("t");
+    machine.terminals.get("t")!.keep = false;
+    machine.agent("t", "antigravity", A, OLD);
+    const restore = start(), before = machine.terminals.get("t")!.pid;
+    await settle();
+    const kills = machine.kills.bind(machine);
+    machine.kills = (pids) => { quit(); kills(pids); };
+    const done = expect(restore.reopen("t", PICK, () => true)).rejects.toMatchObject({ status: 409 });
+    await settle(30);
+    await done;
+    expect(machine.terminals.get("t")!.pid).not.toBe(before);
+    start().typed("t", "echo dr");
+    await settle(600);
+    expect([machine.typed, machine.terminals.get("t")!.keep]).toEqual([[], false]);
+  });
+
+  it("ends nothing once it is no longer ready to be ended", async () => {
+    machine.open("t");
+    machine.terminals.get("t")!.keep = false;
+    machine.agent("t", "antigravity", A, OLD);
+    const restore = start(), before = machine.front("t");
+    await settle();
+    expect(await restore.reopen("t", PICK, () => false)).toBe(false);
+    await settle();
+    expect([machine.front("t"), machine.typed, machine.terminals.get("t")!.keep]).toEqual([before, [], false]);
+  });
+
+  it("types nothing into a program somebody started in the new shell first", async () => {
+    machine.open("t");
+    machine.agent("t", "antigravity", A, OLD);
+    const restore = start();
+    await settle();
+    const kills = machine.kills.bind(machine), tell = machine.tell.bind(machine);
+    machine.kills = (pids) => { kills(pids); machine.tell = (change) => { const pid = machine.terminals.get("t")!.pid; if (pid && !machine.kids(pid).length) machine.spawn(pid, ["node"]); tell(change); }; };
+    const done = expect(restore.reopen("t", PICK, () => true)).rejects.toMatchObject({ status: 409 });
+    await settle();
+    await done;
+    expect(machine.typed).toEqual([]);
+  });
+
+  /** The app ends `after` seconds into the change and is started again; the label is what the page left. */
+  const endsAfter = async (after: number, said = true) => {
+    machine.open("t");
+    machine.terminals.get("t")!.keep = false;
+    machine.agent("t", "antigravity", A, OLD, said);
+    if (!said) machine.terminals.get("t")!.turn = 0;
+    machine.terminals.get("t")!.labels["herdr.model-next"] = `gemini-4-hydrogen high ${machine.front("t")}`;
+    const restore = start();
+    await settle();
+    void restore.reopen("t", PICK, () => true).catch(() => {});
+    await settle(after);
+    quit();
+    await settle(10);
+  };
+
+  it.each([[true, `${onPick} --conversation ${A}`], [false, onPick]])("is finished by the next start when it ends in the middle; something was said: %s", async (said, line) => {
+    machine.runs = (id, text) => machine.agent(id, "antigravity", A, text.split("command ")[1]!.split(" "), said);
+    await endsAfter(1, said);
+    expect(machine.typed).toEqual([]);
+    start();
+    await settle();
+    expect(machine.typed).toEqual([["t", line]]);
+    await settle(600);
+    expect([machine.typed.length, machine.closed, machine.terminals.get("t")!.keep]).toEqual([1, [], false]);
+  });
+
+  it("is not typed a second time by the next start when the first came to nothing", async () => {
+    machine.runs = () => { machine.terminals.get("t")!.typed = 0; };
+    await endsAfter(4);
+    expect(machine.typed).toHaveLength(1);
+    const again = start();
+    await settle(600);
+    expect(machine.typed).toHaveLength(1);
+    expect(again.failure("t")).toContain(`${onPick} --conversation ${A}`);
+  });
+});
+
 it("adds no permission the conversation did not have", async () => {
   machine.open("t");
   machine.agent("t", "claude", A, ["claude", "--permission-mode", "plan"]);
@@ -197,14 +404,14 @@ it("waits for a machine that does not answer yet, and for a shell that is still 
   await settle();
   machine.reachable = false;
   machine.restarts({ boot: true });
-  machine.terminals.get("t")!.screen = "";
+  machine.terminals.get("t")!.ready = false;
   machine.spawn(machine.terminals.get("t")!.pid!, ["node"]);
   await settle(30);
   machine.reachable = true;
   await settle(70);
   expect(machine.typed).toEqual([]);
   machine.processes.delete(machine.front("t"));
-  machine.terminals.get("t")!.screen = PROMPT;
+  machine.terminals.get("t")!.ready = true;
   await settle(5);
   expect(machine.typed).toEqual([["t", line(A)]]);
 });
@@ -304,16 +511,7 @@ it("restores a conversation that ended only because everything was going down", 
 });
 
 it.each([
-  ["something was typed and run", (t: Terminal) => { t.typed = 1; t.screen = `${PROMPT} ls\na b\n${PROMPT}`; }],
-  ["the screen was cleared after typing", (t: Terminal) => { t.typed = 1; }],
-  ["a line is half typed", (t: Terminal) => { t.screen = `${PROMPT} git com`; }],
-  ["a line half typed in the first seconds ends like a prompt", (t: Terminal) => { t.screen = `${PROMPT} echo x >`; }],
-  ["the same, with the prompt's own mark", (t: Terminal) => { t.screen = `${PROMPT} echo 5$`; }],
-  ["a quote typed in the first seconds is still open", (t: Terminal) => { t.screen = `${PROMPT} echo "a\n>`; }],
-  ["a command was run in the first seconds", (t: Terminal) => { t.screen = `${PROMPT} ls\na b\n${PROMPT}`; }],
-  ["what was run in the first seconds has scrolled away", (t: Terminal) => { t.screen = `${PROMPT} seq 100\n${COUNT}\n${PROMPT}`; }],
-  ["the same, below the screen from before", (t: Terminal) => { t.screen = `${PROMPT}\n${NEW_SHELL}\n${PROMPT} seq 100\n${COUNT}\n${PROMPT}`; }],
-  ["the folder was changed in the first seconds", (t: Terminal) => { t.screen = `${PROMPT} cd src\nme@pc:~/repo/src$`; }],
+  ["something was typed", (t: Terminal) => { t.typed = 1; }],
   ["something runs", (t: Terminal) => { machine.spawn(t.pid!, ["node"]); }],
 ])("neither types into nor closes a shell in use: %s", async (_what, use) => {
   machine.open("t"); machine.open("empty");
@@ -326,6 +524,37 @@ it.each([
   start();
   await settle(600);
   expect([machine.typed, machine.closed]).toEqual([[], []]);
+});
+
+it.each([["words", "echo dr"], ["a line of before", "\u0010"]])("neither types into nor closes a shell into which %s went in the app before it was looked at", async (_what, data) => {
+  machine.open("t"); machine.open("empty");
+  machine.agent("t", "claude", A);
+  const restore = start();
+  await settle();
+  machine.restarts();
+  for (const id of ["t", "empty"]) restore.typed(id, data);
+  // The app itself is started again before it looked.
+  quit();
+  start();
+  await settle(600);
+  expect([machine.typed, machine.closed]).toEqual([[], []]);
+});
+
+it("does not take what was typed into a shell before WSL restarted for something typed into the one that has its process id now", async () => {
+  machine.open("t");
+  const restore = start(), { pid } = machine.terminals.get("t")!;
+  restore.typed("t", "claude\r");
+  machine.agent("t", "claude", A);
+  machine.tell();
+  await settle();
+  machine.goes();
+  machine.tell();
+  machine.runs = () => {};
+  machine.comes({ boot: true });
+  expect(machine.terminals.get("t")!.pid).toBe(pid);
+  machine.tell();
+  await settle();
+  expect(machine.typed).toEqual([["t", line(A)]]);
 });
 
 it("keeps the coordinator's terminal with its mark, with or without a conversation", async () => {
@@ -375,7 +604,7 @@ it("says so when a conversation cannot be taken up, and tries again only after t
   machine.agent("t", "claude", A);
   const restore = start();
   await settle();
-  machine.runs = (id) => { machine.terminals.get(id)!.screen = `${PROMPT} …\nNo conversation found\n${PROMPT}`; };
+  machine.runs = () => {};
   machine.restarts();
   await settle(10);
   expect(restore.failure("t")).toBeUndefined();
@@ -457,16 +686,15 @@ it("follows a terminal to another conversation, and leaves terminals without kee
   expect([machine.typed, machine.closed]).toEqual([[["t", line(B)]], []]);
 });
 
-it.each(["machine.exec", "terminal.read"])("leaves a shell alone in which something starts while %s is on its way back", async (method) => {
+it("leaves a shell alone in which something starts while the machine is on its way to say what runs", async () => {
   machine.open("t"); machine.open("empty");
   machine.agent("t", "claude", A);
   start();
   await settle();
-  const { rpcCall, readScreen } = machine.herdr, begin = (pid: number | null) => { if (!machine.kids(pid!).length) machine.spawn(pid!, ["python3"]); };
-  if (method === "terminal.read") machine.herdr.readScreen = async (id) => { const screen = await readScreen(id); begin(machine.terminals.get(id)!.pid); return screen; };
-  else machine.herdr.rpcCall = async (name, params) => {
-    const facts = await rpcCall(name, params), pids = (params.argv as string[]).slice(4);
-    if (pids.length === 1) begin(Number(pids[0]));
+  const { rpcCall } = machine.herdr;
+  machine.herdr.rpcCall = async (name, params) => {
+    const facts = await rpcCall(name, params), pids = (params.argv as string[]).slice(4), pid = Number(pids[0]);
+    if (pids.length === 1 && !machine.kids(pid).length) machine.spawn(pid, ["python3"]);
     return facts;
   };
   machine.restarts();
@@ -546,25 +774,19 @@ it("opens a conversation nowhere else after its own restart while the first term
   expect(machine.typed).toEqual([["one", line(A)]]);
 });
 
-it.each([
-  ["a greeting", `Welcome to Ubuntu 24.04 LTS (GNU/Linux x86_64)\n * Docs: https://help.ubuntu.com\n\n${PROMPT}`],
-  ["the screen from before", `${PROMPT} claude\n> hi\nbye\n${PROMPT}\n${NEW_SHELL}\n${PROMPT}`],
-  ["a long screen from before", `${PROMPT} seq 100\n${COUNT}\n${PROMPT}\n${NEW_SHELL}\nHello\n${PROMPT}`],
-  ["the screens from before two restarts", `${PROMPT} ls\n${NEW_SHELL}\n${PROMPT}\n${NEW_SHELL}\nHello\n${PROMPT}`],
-])("deals with a shell that shows %s above its prompt", async (_what, screen) => {
+it("waits for the prompt of a shell that is slow to start", async () => {
   machine.open("t"); machine.open("empty");
   machine.agent("t", "claude", A);
   start();
   await settle();
   machine.goes();
   machine.comes();
-  // The prompt comes a little after the rest.
-  for (const terminal of machine.terminals.values()) terminal.screen = screen.slice(0, -PROMPT.length);
+  for (const terminal of machine.terminals.values()) terminal.ready = false;
   machine.tell();
-  await settle(5);
+  await settle(60);
   expect([machine.typed, machine.closed]).toEqual([[], []]);
-  for (const terminal of machine.terminals.values()) terminal.screen = screen;
-  await settle();
+  for (const terminal of machine.terminals.values()) terminal.ready = true;
+  await settle(5);
   expect([machine.typed, machine.closed]).toEqual([[["t", line(A)]], ["empty"]]);
 });
 
@@ -574,19 +796,12 @@ it("deals with the other terminals when one cannot be read, and with that one on
   machine.agent("t", "claude", A);
   start();
   await settle();
-  const { readScreen } = machine.herdr;
-  machine.herdr.readScreen = async (id) => { if (id === "stuck") throw new Error("terminal.read timed out"); return readScreen(id); };
+  const { rpcCall } = machine.herdr;
+  machine.herdr.rpcCall = async (method, params) => { if ((params.argv as string[]).slice(4).join() === String(machine.terminals.get("stuck")!.pid)) throw new Error("machine.exec timed out"); return rpcCall(method, params); };
   machine.restarts();
   await settle(20);
   expect([machine.typed, machine.closed]).toEqual([[["t", line(A)]], ["empty"]]);
-  machine.herdr.readScreen = readScreen;
+  machine.herdr.rpcCall = rpcCall;
   await settle();
   expect(machine.typed).toEqual([["t", line(A)], ["stuck", line(B)]]);
 });
-
-it.each([
-  ["empty", "me@pc:~/repo$ "], ["empty", "~/repo\n❯"], ["empty", "root@pc:~#\n\n"], ["empty", "Hello\npc%"],
-  ["none", ""], ["none", "Welcome to Ubuntu"], ["none", `me@pc:~$ ls\n${NEW_SHELL}`],
-  ["used", "me@pc:~$ ls"], ["used", "me@pc:~$ echo x >"], ["used", "me@pc:~$echo 5$"], ["used", ">"], ["used", "dquote>"],
-  ["used", "me@pc:~$\nme@pc:~$"], ["used", `${NEW_SHELL}\nme@pc:~$ cd a\nme@pc:~/a$`],
-])("takes for %s: %j", (state, screen) => { expect(guessPrompt(screen)).toBe(state); });

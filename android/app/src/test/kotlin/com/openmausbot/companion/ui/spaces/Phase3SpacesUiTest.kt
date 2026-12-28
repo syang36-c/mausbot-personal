@@ -246,7 +246,7 @@ class Phase3SpacesUiTest {
                     } else if (resumed.get() && request.path == "/api/external-agents/ext-1/screen?after=1") {
                         """{"agent":{"id":"ext-1","source":"herdr","program":"claude","title":"Review","attention":"idle","canSend":true},"steps":[{"index":1,"role":"assistant","content":"Previous reply"},{"index":2,"role":"user","content":"/compact"},{"index":3,"role":"user","content":"Start monitoring"},{"index":4,"role":"assistant","content":"Watching"}]}"""
                     } else {
-                        """{"agent":{"id":"ext-1","source":"herdr","program":"claude","title":"Review","attention":"working","statusMessage":"compacting","canSend":true,"canInterrupt":true},"steps":[{"index":1,"role":"assistant","content":"Previous reply"}]}"""
+                        """{"agent":{"id":"ext-1","source":"herdr","program":"claude","title":"Review","attention":"working","statusMessage":"compacting","compacting":"manual","canSend":true,"canInterrupt":true},"steps":[{"index":1,"role":"assistant","content":"Previous reply"}]}"""
                     },
                 )
             }

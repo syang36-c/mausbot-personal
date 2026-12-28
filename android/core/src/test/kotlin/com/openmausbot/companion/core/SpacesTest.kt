@@ -181,7 +181,7 @@ class SpacesTest {
     @Test
     fun compactionFollowsTheCurrentScreenUntilANewerTerminalEvent() {
         val idle = agent("a").copy(canInterrupt = true)
-        val compacting = idle.copy(attention = "working", statusMessage = "compacting")
+        val compacting = idle.copy(attention = "working", statusMessage = "compacting", compacting = "manual")
         val screen = ExternalAgentDetail(compacting)
         assertEquals(compacting, Spaces.sessionAgent(screen, idle))
         assertEquals(3_000L, Spaces.detailPollMs(Spaces.sessionAgent(screen, idle)))

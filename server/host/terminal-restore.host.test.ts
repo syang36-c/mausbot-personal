@@ -11,6 +11,8 @@ import type { ClaudeCodexSessionsAdapter } from "./adapters/claude-codex-session
 import { createExternalAgentsHost, type ExternalAgentsHost } from "./external-agents-host.ts";
 import { createHerdrClient, HerdrRpcError, type HerdrTerminal, type HerdrTransport } from "./herdr-client.ts";
 
+vi.mock("node:timers/promises", () => ({ setTimeout: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)) }));
+
 const TALK = "aaaaaaaa-0000-4000-8000-000000000001";
 const RESUME = `cd /repo && command claude --dangerously-skip-permissions --resume ${TALK}`;
 let dataDir = "", host: ExternalAgentsHost | undefined;
@@ -47,7 +49,7 @@ function herdr() {
       ...core.terminals.flatMap(({ pid, status }) => {
         const stat = `S ${pid} (x) S 1 ${"0 ".repeat(17)}${core.boot} 0`;
         return status ? [stat, `J ${JSON.stringify({ pid, sessionId: core.talks[pid!] ?? TALK, cwd: "/repo", procStart: String(core.boot), kind: "interactive", startedAt: core.claude.startedAt })}`, `X ${core.talks[pid!] ?? TALK}`,
-          `A ${pid} ${Buffer.from(core.claude.argv.map((word) => `${word}\0`).join("")).toString("base64")} /repo`] : [stat, `T ${pid} 5 5`];
+          `A ${pid} ${Buffer.from(core.claude.argv.map((word) => `${word}\0`).join("")).toString("base64")} /repo`] : [stat, `T ${pid} 5 5 1`];
       }),
     ].join("\n"),
     answer: {} as Record<string, (params: Record<string, unknown>) => unknown>,
@@ -90,7 +92,7 @@ async function start(core: ReturnType<typeof herdr>, steps: ExternalAgentStep[] 
   const client = createHerdrClient({ endpoint: { kind: "socket", path: "x", hostKind: "win32-bridge" }, openTransport: core.openTransport });
   host = createExternalAgentsHost({
     herdr: client, dataDir, pollMs: 0, platform: "linux",
-    agy: { close: async () => {}, listAgents: async () => ({ connected: false, agents: [], projects: [] }) } as unknown as AgyDesktopAdapter,
+    agy: { close: async () => {}, readSteps: async () => ({ steps: [] }), listAgents: async () => ({ connected: false, agents: [], projects: [] }) } as unknown as AgyDesktopAdapter,
     sessions: { correlateTerminal: async () => (steps.length || used ? { program: "claude", sessionId: TALK, steps, used } : null), listAgents: async () => [] } as unknown as ClaudeCodexSessionsAdapter,
   });
   await host.start();
@@ -126,6 +128,42 @@ it("takes a conversation up on the model picked on its page though nothing was a
   core.claude = { argv: ["claude", "--resume", TALK], startedAt: Date.now() };
   await vi.advanceTimersByTimeAsync(5_000);
   expect(await shown()).toEqual({ modelUnknown: true });
+});
+
+it("shows an Antigravity coordinator as starting, not as gone, while its conversation is opened again on another model", async () => {
+  const core = herdr(), lead = core.terminals[0]!, says = (type: string, data?: object) => core.event(type, lead.address, data);
+  // It says it is ready a second before it holds its conversation.
+  let argv = ["agy", "--model", "gemini-helium", "--effort", "low"], holds = true;
+  lead.status = { state: "idle", app: "antigravity" };
+  core.facts = () => [
+    "B 1", `N ${Date.now() / 1000} 1000`, ...core.terminals.map(({ pid }) => `S ${pid} (x) S 1 ${"0 ".repeat(17)}1 0`), ...core.terminals.map(({ pid }) => `T ${pid} 5 5 1`),
+    ...(holds ? [`L /proc/${lead.pid}/fd/9 /home/me/.gemini/antigravity-cli/presence/${TALK}.lock`, `A ${lead.pid} ${Buffer.from(argv.join("\0")).toString("base64")} /repo`] : []),
+  ].join("\n");
+  Object.assign(core.answer, {
+    "terminal.label": ({ labels }: { labels: Record<string, string> }) => { Object.assign(lead.labels!, labels); return lead; },
+    "machine.exec": ({ argv: [command] }: { argv: string[] }) => {
+      if (command !== "kill") return { code: 0, stdout: Buffer.from(core.facts()).toString("base64") };
+      Object.assign(lead, { pid: 50, foreground: { pid: 50 }, status: null });
+      holds = false;
+      says("lost", { reason: "killed" });
+      setTimeout(() => says("restarted", lead), 2_500);
+      return { code: 0 };
+    },
+    "terminal.send": ({ text }: { text: string }) => { argv = text.split("command ")[1]!.split(" "); setTimeout(() => { lead.status = { state: "idle", app: "antigravity" }; says("status", { status: lead.status }); setTimeout(() => { holds = true; }, 1_000); }, 1_500); return { turn: 3 }; },
+  });
+  const running = await start(core), seen = new Set<string>(), unknown: unknown[] = [];
+  running.subscribe(({ agent }) => { if (agent) void running.readDetail(agent.id).then((detail) => { if (agent.id === "herdr:wsl:t1" && detail?.conversationUnknown) unknown.push(detail); }); });
+  const changed = running.switchModel!("herdr:wsl:t1", { model: "gemini-4-hydrogen", effort: "high" });
+  for (let i = 0; i < 40; i++) {
+    await vi.advanceTimersByTimeAsync(250);
+    const { program, starting, canSend } = (await running.list()).agents[0]!;
+    seen.add(JSON.stringify({ program, starting, canSend }));
+  }
+  await changed;
+  expect([...seen].sort()).toEqual([JSON.stringify({ program: "antigravity", canSend: true }), JSON.stringify({ program: "antigravity", starting: true, canSend: true })]);
+  expect(unknown).toEqual([]);
+  expect(typed(core)).toEqual([["wsl/t1", `cd /repo && command agy --model gemini-4-hydrogen --effort high --conversation ${TALK}`]]);
+  expect(await running.readDetail("herdr:wsl:t1")).toMatchObject({ model: "Gemini Hydrogen", effort: "high" });
 });
 
 it("shows on the terminal why its conversation did not come back", async () => {

@@ -31,6 +31,8 @@ export interface AttachHerdrPtyWebSocketOptions {
   history?: number;
   /** The viewer's colors as `#rrggbb`; Herdr answers the program's color queries with them from this attach on. */
   display?: { bg?: string; fg?: string; cursor?: string };
+  /** What the viewer types, as it is passed on. */
+  onInput?: (data: string) => void;
   endpoint?: HerdrEndpoint | null;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
@@ -148,12 +150,14 @@ export async function attachHerdrPtyWebSocket(
     if (disposed || !stream || streamChannel === null) return;
     if (item.rawBytes) {
       stream.write(encodeFrame(streamChannel, FRAME_DATA, item.rawBytes));
+      options.onInput?.(item.rawBytes.toString("utf8"));
       return;
     }
     const msg = item.msg;
     if (!msg) return;
     if (msg.type === "input" && typeof msg.data === "string" && msg.data.length > 0) {
       stream.write(encodeFrame(streamChannel, FRAME_DATA, Buffer.from(msg.data, "utf8")));
+      options.onInput?.(msg.data);
     } else if (msg.type === "resize" && typeof msg.cols === "number" && typeof msg.rows === "number") {
       const resizeBuf = Buffer.alloc(4);
       resizeBuf.writeUInt16LE(clampCols(msg.cols), 0);

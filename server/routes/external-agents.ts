@@ -38,6 +38,7 @@ import {
   type TerminalModels,
   type CoordinatorHandoverRequest,
   type TerminalModelChoice,
+  type TerminalModelResult,
   type AgySwarmSnapshot,
   type ExternalAgentSpawnRequest,
   type ExternalAgentSpawnResult,
@@ -69,6 +70,8 @@ import type {
 
 export interface ExternalAgentsRouteHost {
   ptyAddress?(id: string): Promise<string>;
+  /** A person typed `data` in the app's view of the terminal. */
+  typed?(id: string, data: string): void;
   list(): Promise<ExternalAgentsListResponse>;
   /** With `subagentId`, the steps are that subagent's own; null when there is no such agent or subagent.
    * `quick`: what is at hand at once, without the screen and, in a long conversation, without its older steps. */
@@ -85,7 +88,7 @@ export interface ExternalAgentsRouteHost {
   send(id: string, req: ExternalAgentSendRequest): Promise<ExternalAgentSendResult>;
   sendKeys(id: string, req: ExternalAgentKeysRequest): Promise<ExternalAgentKeysResult>;
   interrupt(id: string): Promise<ExternalAgentInterruptResult>;
-  switchModel?(id: string, choice: TerminalModelChoice): Promise<void>;
+  switchModel?(id: string, choice: TerminalModelChoice & { force?: boolean }): Promise<TerminalModelResult>;
   handOver?(leadId: string, request: CoordinatorHandoverRequest): Promise<void>;
   endHandover?(leadId: string): Promise<void>;
   markSeen(id: string, req?: number | ExternalAgentSeenRequest): Promise<{ ok: boolean }>;
@@ -205,7 +208,7 @@ const adoptSchema = z.object({
 
 /** Typed into a terminal and handed to a template's shell, so nothing that ends a line or a word. */
 const modelChoice = { model: z.string().max(160).regex(/^[\w./:[\]@-]+$/).optional(), effort: z.string().max(20).regex(/^[\w-]+$/).optional() };
-const modelChoiceSchema = z.object(modelChoice).strict().refine(({ model, effort }) => model ?? effort, "Pick a model or a thinking level.");
+const modelChoiceSchema = z.object({ ...modelChoice, force: z.boolean().optional() }).strict().refine(({ model, effort }) => model ?? effort, "Pick a model or a thinking level.");
 
 const handoverSchema = z.union([
   z.object({ now: z.boolean().optional(), coordinator: z.enum(COORDINATOR_ENGINES), ...modelChoice }).strict(),
@@ -350,6 +353,7 @@ export function createExternalAgentsRoutes(
             rows,
             history: 1500,
             display,
+            onInput: (data) => host.typed?.(agentId, data),
           }).catch(() => {
             try { ws.close(); } catch { /* ignore */ }
           });
@@ -597,8 +601,7 @@ export function createExternalAgentsRoutes(
           if (!host.switchModel) return json(res, 501, { error: "Changing the model is unavailable." });
           const parsed = modelChoiceSchema.safeParse((await readBody(req)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid model." });
-          await host.switchModel(agentId, parsed.data);
-          return json(res, 200, { ok: true });
+          return json(res, 200, await host.switchModel(agentId, parsed.data));
         }
 
         if (action === "handover" && (method === "POST" || method === "DELETE")) {

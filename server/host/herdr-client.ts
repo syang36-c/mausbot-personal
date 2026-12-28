@@ -8,7 +8,8 @@ import { homedir } from "node:os";
 import { createHerdrConnections, type HerdrCallOptions } from "./herdr-connections.ts";
 import { defaultOpenTransport, HerdrRpcError, JsonRpcLineSession } from "./herdr-rpc.ts";
 import { basename } from "node:path";
-import { modelLabel, pickedModel } from "./terminal-model.ts";
+import { CLAUDE_SETTINGS } from "./claude-compaction.ts";
+import { modelLabel, nextChoice, pickedModel } from "./terminal-model.ts";
 import type {
   ExternalAgentAttention, ExternalAgentCloseResult, ExternalAgentDetail, ExternalAgentInterruptResult,
   ExternalAgentKeysResult, ExternalAgentLabelRequest, ExternalAgentMachine, ExternalAgentMachineInfo,
@@ -231,11 +232,11 @@ export function buildSpawnArgv(
   const normalized = PROGRAM_ALIASES[rawProgram.toLowerCase()] ?? rawProgram;
   const tpl = WORKER_TEMPLATES[rawProgram.toLowerCase()] ?? WORKER_TEMPLATES[normalized];
   if (task && tpl && options.availableTemplates?.has(tpl)) return [tpl, task];
-  const argv = programArgv(request, rawProgram, normalized, task);
+  const argv = programArgv(request, rawProgram, normalized, task, options.loginShell);
   return options.loginShell ? [...WSL_LOGIN_SHELL, ...argv] : argv;
 }
 
-function programArgv(request: ExternalAgentSpawnRequest, rawProgram: string, normalized: string, task: string | undefined): string[] {
+function programArgv(request: ExternalAgentSpawnRequest, rawProgram: string, normalized: string, task: string | undefined, inWsl = false): string[] {
   const parts = rawProgram.split(/\s+/).filter(Boolean);
   const head = executableStem(parts[0] ?? rawProgram).toLowerCase();
   if (head === "codex" || normalized === "codex") {
@@ -255,6 +256,7 @@ function programArgv(request: ExternalAgentSpawnRequest, rawProgram: string, nor
     const argv = head === "claude" ? [...parts] : ["claude", ...parts.slice(1)];
     if (request.model && !argv.includes("--model")) argv.push("--model", request.model);
     if (request.effort) argv.push("--effort", request.effort);
+    if (inWsl && !argv.includes("--settings")) argv.push("--settings", CLAUDE_SETTINGS);
     return task ? [...argv, task] : argv;
   }
   return task ? [...parts, task] : [...parts];
@@ -514,7 +516,10 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const topic = terminal.labels?.["herdr.topic"]?.trim(), helps = terminal.labels?.["herdr.for"]?.trim();
     const usableScreenTitle = isGenericShellTitle(cleanedTitle, terminal.address) ? "" : cleanedTitle;
     const statusTitle = terminal.status?.title?.trim() || "";
-    const statusMsg = terminal.status?.msg?.trim() || asked || "";
+    const why = terminal.labels?.["herdr.compacting"];
+    const compacting = program === "claude" && own.attention === "working" && (why === "manual" || why === "auto") ? why : undefined;
+    const nextModel = nextChoice(terminal.labels?.["herdr.model-next"], terminal.foreground?.pid);
+    const statusMsg = compacting ? "compacting" : terminal.status?.msg?.trim() || asked || "";
     const shortMsg = statusMsg.split(/\r?\n/)[0]?.replace(/[*#`]+/g, "").trim().slice(0, 80) ?? "";
     const title =
       customLabelTitle || terminal.name?.trim() || usableScreenTitle || statusTitle ||
@@ -544,6 +549,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       ...(formers.length ? { formers } : {}), ...(coordinator && !replaces && terminal.labels?.["herdr.handover"] ? { handoverFailed: terminal.labels["herdr.handover"] } : {}),
       ...(replaces && (role === "successor" || role === "appointee") ? { successorOf: idFromAddress(resolveTerminalAddress(replaces)), ...(terminal.labels?.["herdr.now"] ? { takesOverAtOnce: true } : {}), ...(engine ? { coordinatorEngine: engine } : {}) } : {}), ...(starting ? { starting } : {}),
       ...(terminal.labels?.["herdr.model"] ? { chosenModel: pickedModel(terminal.labels["herdr.model"]) } : {}),
+      ...(compacting ? { compacting } : {}), ...(nextModel ? { nextModel } : {}),
       ...(typeof terminal.cols === "number" && terminal.cols > 0 ? { cols: terminal.cols } : {}),
       ...(typeof terminal.rows === "number" && terminal.rows > 0 ? { rows: terminal.rows } : {}),
       ...(typeof terminal.keep === "boolean" ? { keep: terminal.keep } : {}),

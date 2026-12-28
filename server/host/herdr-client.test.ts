@@ -6,6 +6,7 @@ import * as daemon from "./herdr-daemon.ts";
 import { describe, expect, it, vi } from "vitest";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { createClaudeCodexSessionsAdapter } from "./adapters/claude-codex-sessions.ts";
+import { CLAUDE_SETTINGS } from "./claude-compaction.ts";
 import { createHerdrWorkspaceHost } from "./herdr-workspace.ts";
 import { createExternalAgentsHost } from "./external-agents-host.ts";
 
@@ -444,7 +445,9 @@ describe("classifyHerdrProgram, deriveHerdrAttention, buildSpawnArgv & HerdrEven
     expect(buildSpawnArgv({ program: "codex", task: "Fix bug" })).toEqual(["codex", "--no-daemon", "Fix bug"]);
     expect(buildSpawnArgv({ program: "agy", task: "Audit routes" })).toEqual(["agy", "-i", "Audit routes"]);
     const wslClaude = buildSpawnArgv({ program: "claude" }, { loginShell: true });
-    expect(wslClaude).toEqual(["bash", "-lic", 'exec "$@"', "omb", "claude"]);
+    expect(wslClaude).toEqual(["bash", "-lic", 'exec "$@"', "omb", "claude", "--settings", CLAUDE_SETTINGS]);
+    expect(buildSpawnArgv({ program: "claude --settings own.json" }, { loginShell: true }).slice(4)).toEqual(["claude", "--settings", "own.json"]);
+    expect(buildSpawnArgv({ program: "claude" })).toEqual(["claude"]);
     expect(classifyHerdrProgram(null, wslClaude)).toBe("claude");
     expect(buildSpawnArgv({ program: "shell" }, { loginShell: true })).toEqual([]);
     expect(buildSpawnArgv({ program: "claude", template: "reviewer" }, { loginShell: true })).toEqual(["reviewer"]);
@@ -524,6 +527,21 @@ it("counts a terminal as at work while one it started is, at any depth, but not 
   expect(hasWorkingHelper(lead, [lead, middle, terminal("t3", "working", "t2")])).toBe(true);
   expect(hasWorkingHelper(lead, [lead, middle, terminal("t3", undefined, "t1"), terminal("t4", "working")])).toBe(false);
   expect(hasWorkingHelper(terminal("t5", "done", "t5"), [terminal("t5", "done", "t5")])).toBe(false);
+});
+
+it("says a Claude at work is compacting when its own hooks have said so, and not once it has stopped", async () => {
+  const fake = new FakeHerdrCore(), labels = { "herdr.compacting": "manual" };
+  fake.terminals = [
+    { address: "wsl/t1", state: "live", labels, status: { app: "claude-code", state: "working" } }, { address: "wsl/t2", state: "live", labels, status: { app: "claude-code", state: "idle" } },
+    { address: "wsl/t3", state: "live", labels: {}, status: { app: "claude-code", state: "working", msg: "compacting" } },
+  ];
+  const client = bridge(fake);
+  try {
+    await client.start();
+    expect(client.getAgents().map(({ attention, compacting }) => [attention, compacting])).toEqual([["working", "manual"], ["idle", undefined], ["working", undefined]]);
+  } finally {
+    await client.close();
+  }
 });
 
 it("tells a terminal at work from one that waits for what it started", async () => {

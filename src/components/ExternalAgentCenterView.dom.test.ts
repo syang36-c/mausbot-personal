@@ -1089,6 +1089,28 @@ it.each([[{ model: "Fable 5.2" }, "Fable 5.2"], [{ modelUnknown: true }, "Model 
   expect(page.button().textContent).toBe(name);
 });
 
+it("names the model in use and the one it changes to until its turn is over, with the latter ticked", async () => {
+  const page = await openModels({ attention: "working", nextModel: { model: "claude-fable-5-2", name: "Fable 5.2", effort: "low" } }, { model: "Opus 5.6" });
+  expect(page.button().textContent).toBe("Opus 5.6 → Fable 5.2");
+  await page.open();
+  expect(page.rows()).toEqual(["Opus 5.6", "✓ Fable 5.2", "✓ Low"]);
+  expect(page.menu()!.textContent).toContain("Changes to Fable 5.2 · Low once");
+  await page.choose("Opus 5.6");
+  expect(page.sent()).toEqual([{ model: "claude-opus-5-6", effort: "low" }]);
+});
+
+it("asks before words typed in the terminal are lost to a change, and makes it when told to", async () => {
+  const page = await openModels({}, { model: "Opus 5.6" });
+  await page.open();
+  page.answers(() => ({ ok: false, holdsWords: true }));
+  await page.choose("Fable 5.2");
+  expect(page.button().textContent).toBe("Opus 5.6");
+  page.answers(() => ({ ok: true }));
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="alert"] button')].find((button) => button.textContent === "Change it anyway")!.click());
+  expect(page.sent()).toEqual([{ model: "claude-fable-5-2" }, { model: "claude-fable-5-2", force: true }]);
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+});
+
 it("keeps the thinking level when another model takes it", async () => {
   const page = await openModels({}, { model: "Opus 5.6", effort: "low" });
   await page.open();
