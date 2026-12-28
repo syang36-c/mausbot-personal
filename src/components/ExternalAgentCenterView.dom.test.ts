@@ -8,7 +8,7 @@ import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import { coordinatorOverview, type OverviewFacts } from "../../shared/coordinator-overview";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import { ExternalAgentCenterView } from "./ExternalAgentCenterView";
-import { agentRevealed, clearWorkspaceSelection, getAgentToReveal, getSelectedWorkspaceSpaceId, restoreWorkspaceAgent, revealWorkspaceAgent, setTerminalsListed, useStagePanes, type StagePanes } from "@/lib/external-agents-store";
+import { agentRevealed, clearWorkspaceSelection, removeExternalAgentOptimistically, getAgentToReveal, getSelectedWorkspaceSpaceId, restoreWorkspaceAgent, revealWorkspaceAgent, setTerminalsListed, useStagePanes, type StagePanes } from "@/lib/external-agents-store";
 import { publishExternalAgentEvent } from "@/lib/live-events";
 import { updateTerminalComposer } from "@/lib/terminal-composer";
 import { ApiError } from "@/state/api";
@@ -69,6 +69,7 @@ const inspector = () => host.querySelector('[data-testid="herdr-side-inspector"]
 
 beforeEach(() => {
   terminals.clear();
+  for (const id of ["left", "right", "other"]) removeExternalAgentOptimistically(id);
   storeError = null;
   connected = herdrConnected = true;
   measureOnMount = true;
