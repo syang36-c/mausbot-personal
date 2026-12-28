@@ -16,7 +16,7 @@ const itemSchema: z.ZodType<FlowItem> = z.object({
   })),
   report: z.object({ summary: z.string(), checks: z.array(z.string()), decided: z.array(z.string()), shots: z.array(z.string()), at: z.number() }).optional(),
   reviews: z.array(z.object({ verdict: z.enum(["pass", "fail"]), findings: z.string(), round: z.number(), engine, sameEngine: z.boolean().optional(), at: z.number() })),
-  outside: z.array(z.string()).optional(), installNote: z.string().optional(), history: z.array(z.object({ at: z.number(), state: z.string(), note: z.string().optional() })), createdAt: z.number(), updatedAt: z.number(),
+  notes: z.array(z.string()).optional(), outside: z.array(z.string()).optional(), installNote: z.string().optional(), history: z.array(z.object({ at: z.number(), state: z.string(), note: z.string().optional() })), createdAt: z.number(), updatedAt: z.number(),
 });
 const fileSchema = z.object({ items: z.array(itemSchema) });
 

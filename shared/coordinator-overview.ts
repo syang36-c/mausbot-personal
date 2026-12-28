@@ -106,6 +106,8 @@ export interface FlowItem {
    * of pictures on the coordinator's machine. */
   report?: { summary: string; checks: string[]; decided: string[]; shots: string[]; at: number } | undefined;
   reviews: { verdict: "pass" | "fail"; findings: string; round: number; engine: "claude" | "agy"; sameEngine?: boolean | undefined; at: number }[];
+  /** What the coordinator answered since it began. */
+  notes?: string[] | undefined;
   /** What its writer and reviewers came upon that is no part of it. */
   outside?: string[] | undefined;
   installNote?: string | undefined;

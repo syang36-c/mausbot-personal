@@ -30,7 +30,7 @@ $C item new --kind normal --title "换图标" --topic "页面" --dir src/ \
 
 只有这些会叫你：装好了、查完了、卡住要答复、退回到顶、没装上、工人停了或退出、两家额度都用完、很久没动静。
 
-- 答复它：`$C item send W3 "…"`；等答复的时候工人退出了，改用 `resume`。要让它动别的目录，加 `--add-dir server/`。
+- 答复它：`$C item send W3 "…"`。工人已经退出也用这一条，答复会带给新工人。要让它动别的目录，加 `--add-dir server/`。
 - 退回重做，算一轮：`$C item back W3 "…"`。退回到顶的，先告诉用户再定。
 - 重启、额度恢复、工人停了或退出：`$C item resume`，可以带编号。它会先查旧工人还在不在，在就让它接着做。用户在页面上恢复了工人，也运行这一条，不用 `coord task`。
 - 不做了：`$C item cancel W3`。看进展：`$C item ls`。
