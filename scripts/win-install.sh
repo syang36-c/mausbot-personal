@@ -67,8 +67,20 @@ refuse_if_working() {
 }
 refuse_if_working
 
+# tsc and vite run here, not in the Windows build: there they took up to 6 GiB of the commit limit WSL shares, and WSL
+# died. A commit that came by fast-forward or cherry-pick ran no pre-commit hook, so every one is type-checked.
+tree=$(mktemp -d)
+trap 'rm -rf "$tree"' EXIT
+git -C "$REPO" archive "$SHA" | tar -x -C "$tree"
+echo "type-checking $SHA and building its UI (about 1 minute)"
+(cd "$tree" && pnpm install --frozen-lockfile --prefer-offline --silent &&
+  heavy tsc sh -c 'pnpm -s typecheck && pnpm -s exec vite build --logLevel error') ||
+  { echo "the typecheck or the UI build failed or never started; nothing was installed"; exit 1; }
+
 git -C "$S" fetch -q origin
 git -C "$S" checkout -q --detach "$SHA"
+rm -rf "$S/dist"
+cp -r "$tree/dist" "$S/dist"
 
 # A test app run from src\release leaves adb.exe and agent-browser.exe running, and Windows will not let the build
 # delete a running exe. Stop only processes started from there.
@@ -78,7 +90,7 @@ cd "$B"
 touch "$B/build.start"
 for try in 1 2; do
   echo "building $SHA (about 3 minutes), log: $B/build.log"
-  heavy tsc cmd.exe /c 'C:\Users\admin\mausbot-build\build.cmd' > "$B/build.log" 2>&1 || true
+  heavy tsc cmd.exe /c 'C:\Users\admin\mausbot-build\build.cmd' package:win:prebuilt > "$B/build.log" 2>&1 || true
   tail -n 1 "$B/build.log" | tr -d '\r' | grep -qx '=== BUILD OK' && break
   # A fetch failure for dl.google.com is the network.
   if [ "$try" = 1 ] && grep -q 'fetch failed' "$B/build.log"; then continue; fi

@@ -81,6 +81,24 @@ describe("scripts/win-install.sh install log synchronization", () => {
     expect(checks[1]).toBeLessThan(launch);
   });
 
+  it("type-checks the commit and builds its UI in WSL, and the Windows build runs neither tsc nor vite", () => {
+    const lines = readFileSync(SCRIPT, "utf8").split(/\r?\n/);
+    const at = (text: string) => lines.findIndex((line) => line.includes(text));
+    const build = at("build.cmd");
+    const steps = [at("pnpm install --frozen-lockfile"), at("pnpm -s typecheck && pnpm -s exec vite build"), at('rm -rf "$S/dist"'), at('cp -r "$tree/dist" "$S/dist"'), build];
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(lines[build]).toContain("package:win:prebuilt");
+
+    const { scripts } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { scripts: Record<string, string> };
+    const commands = (name: string): string[] => scripts[name]!.split(" && ").flatMap((command) => {
+      const nested = /^pnpm (\S+)$/.exec(command)?.[1];
+      return nested && scripts[nested] ? commands(nested) : [command];
+    });
+    expect(commands("package:win:prebuilt").filter((command) => /^(tsc|vite) /.test(command))).toEqual([]);
+    expect(commands("package:win")).toEqual([...commands("typecheck"), "vite build", ...commands("package:win:prebuilt")]);
+  });
+
   it("verifies that the answer on 8799 is MausBot's, and that its old ports are kept rather than the whole machine's unchanged", () => {
     const source = readFileSync(SCRIPT, "utf8");
     expect(source).toMatch(/healthy\(\).*grep -q '"app":"openmausbot"'/);

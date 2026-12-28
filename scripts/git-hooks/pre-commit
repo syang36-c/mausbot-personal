@@ -2,7 +2,7 @@
 # Runs before every commit and merge commit that stages TypeScript: `pnpm typecheck` on the staged tree, about 20 s.
 # Vitest strips types and a clean merge can import a name twice, so the Windows build was the first to see either.
 # The check reads a copy of the index, so another agent's unstaged work in this checkout neither fails it nor hides
-# an error. A fast-forward merge or a cherry-pick runs no hook; scripts/win-install.sh's build still checks those.
+# an error. A fast-forward merge or a cherry-pick runs no hook; scripts/win-install.sh checks those before it builds.
 #
 # Skip once with `git commit --no-verify`, or for a session with OMB_SKIP_HOOKS=1.
 [ -z "$OMB_SKIP_HOOKS" ] || exit 0
