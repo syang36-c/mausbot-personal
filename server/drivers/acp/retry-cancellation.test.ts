@@ -120,26 +120,53 @@ describe("ACP retry preparation retains its logical turn", () => {
     expect(f.starts()).toBe(1);
   });
 
-  it("hands the turn back unstarted when the model is refused again after the catalog was read", async () => {
+  /** A turn that went ahead on the saved list and whose model is refused; the list is read again once `refused`. */
+  async function staleModel(over: { command?: (call: number) => void; admission?: (call: number) => void; env?: Record<string, string>; startupRecovery?: true } = {}) {
     ensureDirs();
     const folder = mkdtempSync(join(tmpdir(), "acp-stale-model-")); folders.push(folder);
     const instanceId = randomUUID(), rpcFile = join(folder, "rpc.jsonl"), models = deferred<typeof SUPPORT.models>();
     releases.push(() => models.resolve(SUPPORT.models));
     writeFileSync(join(DATA_DIR, "bots.json"), JSON.stringify([{ id: "fixture" }]));
     writeStartupModelCache(instanceId, SUPPORT.models, { checkedAt: 0 });
-    const driver = createAcpDriver({ ...SUPPORT, selectModel: { configId: "model" }, resolveModels: () => models.promise, modelListStandsIn: true });
+    let commands = 0, admissions = 0;
+    const driver = createAcpDriver({ ...SUPPORT, selectModel: { configId: "model" }, resolveModels: () => models.promise, modelListStandsIn: true, clientFileSystem: true,
+      resolveCommand: async (env) => { over.command?.(++commands); return { command: FAKE_CLI, env }; } });
     const instance = await driver.create({ instanceId, displayName: "Retry fixture", enabled: true, config: driver.defaultConfig(),
-      environment: { FAKE_ACP_RPC_APPEND_FILE: rpcFile } });
+      environment: { FAKE_ACP_RPC_APPEND_FILE: rpcFile, ...over.env } });
     instances.push(instance);
-    const record = recordEvents(instance.adapter), methods = () => readFileSync(rpcFile, "utf8").trim().split("\n").map((row) => JSON.parse(row).method as string);
-    const sent = instance.adapter.sendTurn({ threadId: "stale", text: "go", model: "fixture", cwd: folder, startupRecovery: true }).catch((error) => error);
+    const record = recordEvents(instance.adapter), methods = () => existsSync(rpcFile) ? readFileSync(rpcFile, "utf8").trim().split("\n").map((row) => JSON.parse(row).method as string) : [];
+    const sent = instance.adapter.sendTurn({ threadId: "stale", text: "go", model: "fixture", cwd: folder, startupRecovery: over.startupRecovery,
+      engineAdmission: async () => { over.admission?.(++admissions); } }).catch((error) => error);
     await vi.waitFor(() => expect(methods()).toContain("session/set_config_option"));
     models.resolve(SUPPORT.models);
-    expect(await sent).toBeInstanceOf(TurnNotStartedError);
-    expect(methods().filter((method) => method === "session/set_config_option")).toHaveLength(2);
-    expect(methods()).not.toContain("session/prompt");
-    expect(record.events.filter((event) => event.type === "turn.completed" || event.type === "runtime.error")).toEqual([]);
-    expect(instance.adapter.hasSession("stale")).toBe(false);
+    const answer = await sent;
+    return { instance, record, answer, sets: () => methods().filter((method) => method === "session/set_config_option"), methods };
+  }
+  const refusedAdmission = (call: number) => { if (call === 2) throw new TurnNotStartedError("other", "stopped while waiting for memory"); };
+
+  it.each([
+    ["the model is refused again after the catalog was read", {}, 2],
+    ["the second process is not admitted", { admission: refusedAdmission }, 1],
+    ["the engine's program no longer starts", { command: (call: number) => { if (call === 2) throw new Error("gone"); } }, 1],
+  ])("hands the turn back unstarted when %s", async (_name, over, sets) => {
+    const f = await staleModel({ ...over, startupRecovery: true });
+    expect(f.answer).toBeInstanceOf(TurnNotStartedError);
+    expect(f.sets()).toHaveLength(sets);
+    expect(f.methods()).not.toContain("session/prompt");
+    expect(f.record.events.filter((event) => event.type === "turn.completed" || event.type === "runtime.error")).toEqual([]);
+    expect(f.instance.adapter.hasSession("stale")).toBe(false);
+  });
+
+  it("completes a retry that is not admitted when no backup waits for it", async () => {
+    const f = await staleModel({ admission: refusedAdmission });
+    expect(await f.record.until((event) => event.type === "turn.completed")).toMatchObject({ ok: false, turnId: f.answer.turnId });
+    expect(f.instance.adapter.hasSession("stale")).toBe(false);
+  });
+
+  it("never starts again, here or on a backup, once the engine acted before it refused the model", async () => {
+    const f = await staleModel({ startupRecovery: true, env: { FAKE_ACP_WRITE_ON_MODEL: "written.txt" } });
+    expect(await f.record.until((event) => event.type === "turn.completed")).toMatchObject({ ok: false, turnId: f.answer.turnId });
+    expect(f.sets()).toHaveLength(1);
   });
 
   it("reports retry authentication refusal with one logical start and completion", async () => {

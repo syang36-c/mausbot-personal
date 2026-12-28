@@ -657,15 +657,20 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
               ...(!current.state.promptSent ? { unsent: true as const } : {}) });
             settle(threadId, session, false, "spawn_error");
           },
-          exit: function exit(code, signal, found?: string | null) {
+          exit: function exit(code, signal, found?: string | null, late = false) {
             session.dead = true;
             // An engine with a Node.js minimum waits for the version read at launch, to say when that is too old.
             if (nodeVersion && found === undefined) return void nodeVersion.then((version) => exit(code, signal, version ?? null));
             const current = session.current;
             if (current?.state.cancelling) return;
+            const failure = exitBeforeResult(support.displayName, code, signal, session.stderr, support.minNodeVersion, found, session.host.startRefused);
+            if (!late && current?.turn.startupRecovery && current.state.choosingModel) {
+              // The model request this exit cut off fails first, and hands the turn to the backup AI.
+              session.acp.failAll(new Error(failure.message));
+              return void setImmediate(() => exit(code, signal, found, true));
+            }
             if (current) {
-              if (!current.state.stopped) emit({ ...base(threadId, current.turnId), type: "runtime.error",
-                ...exitBeforeResult(support.displayName, code, signal, session.stderr, support.minNodeVersion, found, session.host.startRefused),
+              if (!current.state.stopped) emit({ ...base(threadId, current.turnId), type: "runtime.error", ...failure,
                 ...(!current.state.promptSent ? { unsent: true as const } : {}) });
               settle(threadId, session, current.state.stopped, current.state.stopped ? "cancelled" : "exit_before_result");
             } else if (sessions.get(threadId) === session) {
@@ -716,11 +721,11 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         const setupFailure = (error: unknown, stopReason: "setup_required" | "auth_required" = "setup_required") => {
           if (spare) throw error;
           requireAvailable();
-          if (retry) { retry.fail(error, stopReason, { setup: true, unsent: true }); return { turnId }; }
           if (turn.startupRecovery && stopReason === "setup_required") {
             finishClock(turnId, "not-started");
             throw new TurnNotStartedError(turnId, error instanceof Error ? error.message : String(error));
           }
+          if (retry) { retry.fail(error, stopReason, { setup: true, unsent: true }); return { turnId }; }
           emit({ ...base(threadId, turnId), type: "turn.started" });
           emit({ ...base(threadId, turnId), type: "runtime.error", message: error instanceof Error ? error.message : String(error), setup: true, unsent: true,
             ...(stopReason === "auth_required" ? { text: noticeFailure("chat.notice.engineSignedOut", { name: support.displayName }).text } : {}) });
@@ -827,7 +832,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         const request = (...args: Parameters<AcpSession["acp"]["request"]>) =>
           timed(clock, args[0], signIn.refused(session.host) ?? session.acp.request(...args));
 
-        const state: AcpTurn["state"] = { settled: false, promptSent: false, text: "", textMessageId: null, producedItem: false, repliedText: false, startupActivity: false, stopped: false, toolsSinceShown: false, thoughtSinceTool: false, usagePeak: null, usageLast: null, usageCompacted: false, failedChunk: null, cancelling: false };
+        const state: AcpTurn["state"] = { settled: false, promptSent: false, text: "", textMessageId: null, producedItem: false, repliedText: false, startupActivity: false, choosingModel: false, stopped: false, toolsSinceShown: false, thoughtSinceTool: false, usagePeak: null, usageLast: null, usageCompacted: false, failedChunk: null, cancelling: false };
         let acknowledge = () => {};
         let rejectStartup = (_error: TurnNotStartedError) => {};
         const startupAck = turn.startupRecovery ? new Promise<{ turnId: string }>((resolve, reject) => {
@@ -839,7 +844,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         let variant = turn.variant;
         let staleProcess = false;
       // Still set if configuring throws: the pooled session may keep an earlier turn's looser mode.
-        let approvalUnconfirmed = false, choosingModel = false, expectedModeId: string | undefined; // choosingModel: applying the turn's model or thinking level
+        let approvalUnconfirmed = false, expectedModeId: string | undefined;
         const modelControls = new SessionModelControls({
           selection: support.selectModel, variants: support.modelVariants === true, displayName: support.displayName,
           model: () => cliTurn.model, reportedModel: () => reportedModel,
@@ -916,7 +921,10 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             });
           if (close) closeSession(threadId, close);
           return preparing.run(async () => { await ready; preparing.check();
-            await sendTurn(next, preparing).then(acknowledge, (error) => { if (!(error instanceof TurnNotStartedError)) throw error; rejectStartup(error); });
+            await sendTurn(next, preparing).then(acknowledge, (error) => {
+              if (!next.startupRecovery || !(error instanceof TurnNotStartedError)) throw error;
+              preparing.release(); rejectStartup(error);
+            });
           });
         };
 
@@ -1060,7 +1068,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             };
 
             try {
-              choosingModel = true;
+              state.choosingModel = true;
               if (support.selectModel) {
                 selectedModel = modelControls.modelOf(session.sessionConfigResult);
                 // Committed before the setter runs: a failed switch still reports the session and respawns a stale process.
@@ -1076,12 +1084,12 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                 selectedModel = await modelControls.select((m, p, t, r) => (session.appliedConfig.clear(), request(m, p, t, r)), sessionId, INIT_TIMEOUT);
               }
 
-              choosingModel = false;
+              state.choosingModel = false;
               if (support.configureSession) {
                 approvalUnconfirmed = support.sessionScopedApproval === true;
                 await support.configureSession({
                   request: async (method, params, timeoutMs) => {
-                    choosingModel = setsSessionModel(method, params);
+                    state.choosingModel = setsSessionModel(method, params);
                     const modeVersion = session.modeVersion;
                     const result = await request(method, params, timeoutMs ?? SESSION_CONFIG_TIMEOUT).catch((error) => { session.appliedConfig.clear(); throw error; });
                     if (method === "session/set_model" && params && typeof params === "object" && "modelId" in params && typeof params.modelId === "string") session.sessionConfigResult = { ...session.sessionConfigResult, models: { ...session.sessionConfigResult?.models, currentModelId: params.modelId } };
@@ -1107,7 +1115,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                 // initialize's currentModelId is the CLI default, not this turn's model.
                 if (!selectedModel && cliTurn.model) selectedModel = cliTurn.model;
               }
-              choosingModel = true;
+              state.choosingModel = true;
               const option = variant === undefined ? null : requestedVariantOption();
               if (option && variant !== undefined && !session.appliedConfig.holds(option.configId, variant, option.currentValue)) {
                 await request("session/set_config_option", { sessionId, configId: option.configId, value: variant }, SESSION_CONFIG_TIMEOUT, receiveModelVariants)
@@ -1115,11 +1123,11 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                 if (requestedVariantOption().currentValue !== variant) throw (session.appliedConfig.clear(), new Error(`${support.displayName} did not apply variant ${variant}`));
                 session.appliedConfig.accepted(option.configId, variant);
               }
-              choosingModel = false;
+              state.choosingModel = false;
             } catch (error) {
               // session.started is the only place the resume cursor is recorded.
               emitSessionStarted();
-              if (error instanceof LiveSwitchRefused && !launchedThisTurn && retryOf === undefined && !state.stopped && !session.closing) {
+              if (error instanceof LiveSwitchRefused && !state.startupActivity && !launchedThisTurn && retryOf === undefined && !state.stopped && !session.closing) {
                 return void retryTurn({ ...turn, sessionReset: undefined, resumeCursor: sessionId }, undefined, "contract");
               }
               throw error;
@@ -1135,14 +1143,14 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             const imageBlocks = support.images === true && runtimeAcceptsImages
               ? await readAcpImageBlocks(turn.images ?? [])
               : []; const media = await readAcpMediaLinks(support.mediaLinks === true && !turn.guestConfined ? turn.text : "", imageBlocks.reduce((sum, block) => sum + Math.floor(block.data.length * 3 / 4), 0), ACP_MEDIA_MAX_BYTES, cwd);
-            choosingModel = true;
+            state.choosingModel = true;
             if (support.modelVariants && !modelControls.confirms(cliTurn.model)) {
               throw new Error(`${support.displayName} changed model before the prompt`);
             }
             if (variant !== undefined && requestedVariantOption().currentValue !== variant) {
               throw new Error(`${support.displayName} changed variant before the prompt`);
             }
-            choosingModel = false;
+            state.choosingModel = false;
             const promptOutcome = await support.promptOutcome?.(instanceId, sessionId, selectedModel ?? modelControls.modelOf(session.sessionConfigResult) ?? cliTurn.model ?? undefined), promptTokens = await support.promptTokens?.(session.env, sessionId);
             if (state.settled || state.stopped || session.closing) throw new Error("turn stopped");
             if (session.dead) return; if (expectedModeId !== undefined && readSessionModes(session.sessionConfigResult)?.currentModeId !== expectedModeId) throw new Error(`${support.displayName} changed mode before the prompt`);
@@ -1203,7 +1211,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                 if (!await endBackground(threadId, session, true)) return settle(threadId, session, false, "stop_failed");
               }
               const untouched = retryOf === undefined && !state.producedItem && !state.text && !current.runningTools.size && !asks.size && !state.stopped && !session.closing;
-              if (untouched && standIn && choosingModel) { // the saved list was stale: read it, then once more
+              if (untouched && standIn && state.choosingModel && !state.startupActivity) { // the saved list was stale: read it, then once more
                 return void retryTurn(turn, startup.done(), "stale-models");
               }
               if (untouched && retryUnderToolLimit(e, { key: toolLimitKey, model: resolvedModel, engine: DRIVER_KIND,
@@ -1218,7 +1226,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
               const accountError = isAccountError(code);
               const transientBackoff = state.promptSent && untouched && !state.startupActivity && !current.steering?.steered && !needsAuth && !accountError ? transientEntityNotFoundBackoff(e, message) : null;
               if (transientBackoff) return void retryTurn({ ...turn, startupRecovery: undefined, sessionReset: undefined, resumeCursor: turn.sessionReset ? undefined : turn.resumeCursor }, transientBackoff.promise.then(() => undefined), "rpc-failure", transientBackoff.cancel);
-              if (turn.startupRecovery && (choosingModel || startupFailureRecoverable(e, message, code, { approvalUnconfirmed, promptSent: state.promptSent, promptUnreachedModel: support.promptUnreachedModel?.(e) === true }))
+              if (turn.startupRecovery && (state.choosingModel || startupFailureRecoverable(e, message, code, { approvalUnconfirmed, promptSent: state.promptSent, promptUnreachedModel: support.promptUnreachedModel?.(e) === true }))
                   && !needsAuth && !accountError && !state.startupActivity && !state.producedItem && !state.text
                   && !state.stopped && !session.closing && !asks.size && !current.runningTools.size) {
                 // Quiesce first: the close must not publish a completion before the harness recovers.

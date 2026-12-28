@@ -2853,6 +2853,7 @@ describe("ACP turns (fake CLI)", () => {
     it.each([
       ["the engine refuses it", SelectModelDriver, { FAKE_ACP_RPC_FAILURE_METHOD: "session/set_config_option" }],
       ["the session keeps another", SelectModelDriver, { FAKE_ACP_MODEL_STICKS: "1" }],
+      ["the engine exits on it", SelectModelDriver, { FAKE_ACP_EXIT_ON_MODEL: "m-two", FAKE_ACP_RPC_FAILURE_FILE: "" }],
       ["a driver that sets it itself is refused", switchDriver, { FAKE_ACP_RPC_FAILURE_METHOD: "session/set_config_option" }],
     ])("offers startup recovery when the turn's model could not be set: %s", async (_name, driver, env) => {
       const failureFile = join(scratch, "model-refused.json"), rpcFile = join(scratch, "model-refused-rpc.json");

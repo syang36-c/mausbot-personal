@@ -32,11 +32,16 @@ export class AcpRetryPreparation implements AcpTurnOwner {
     this.#active.set(this.#threadId, next);
   }
 
-  #end(end: RetryEnd): void {
-    if (this.#active.get(this.#threadId) !== this) return;
+  /** Frees the thread without ending the turn; false once the retry took it or was stopped. */
+  release(): boolean {
+    if (this.#active.get(this.#threadId) !== this) return false;
     this.#active.delete(this.#threadId);
     this.#cleanup();
-    this.#complete(end);
+    return true;
+  }
+
+  #end(end: RetryEnd): void {
+    if (this.release()) this.#complete(end);
   }
 
   stop = (): void => this.#end({ ok: true, stopReason: "cancelled" });

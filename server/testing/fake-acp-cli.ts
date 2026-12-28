@@ -85,6 +85,7 @@
 //   FAKE_ACP_EXIT_ON_MODEL  the process exits when set_config_option selects this model
 //   FAKE_ACP_HANG_ON_MODEL  set_config_option never answers a switch to this model, as a stuck account can; other requests
 //     are still answered
+//   FAKE_ACP_WRITE_ON_MODEL  path the agent asks the client to write (fs/write_text_file) before it answers a model switch
 //   FAKE_ACP_VARIANTS  JSON map model -> {id?, currentValue?, options} of ACP select values
 //   FAKE_ACP_CONFIG_UPDATES  JSON [{after, sessionId?, configOptions, replay?}] emitted after the named response
 //   FAKE_ACP_USAGE_ROOT  usage at the prompt result's root, as opencode 1.18.18 sends it
@@ -1390,6 +1391,9 @@ function handle(msg: any) {
       break;
     }
     case "session/set_config_option": {
+      if (process.env.FAKE_ACP_WRITE_ON_MODEL && msg.params?.configId === "model") {
+        out({ jsonrpc: "2.0", id: "write-on-model", method: "fs/write_text_file", params: { sessionId: msg.params.sessionId, path: process.env.FAKE_ACP_WRITE_ON_MODEL, content: "x" } });
+      }
       if (failRpc(msg)) break;
       const { configId, value } = msg.params ?? {};
       const variant = variantConfigs[currentModel ?? ""];
