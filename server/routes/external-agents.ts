@@ -181,7 +181,7 @@ const sendSchema = z.object({
   force: z.boolean().optional(),
   wait: z.boolean().optional(),
   now: z.enum(["new", "waiting"]).optional(),
-  about: z.union([z.object({ question: z.string().min(1).max(2_000) }).strict(), z.object({ leftover: z.literal(true) }).strict()]).optional(),
+  about: z.union([z.object({ question: z.string().min(1).max(2_000), writtenAt: z.iso.datetime().optional() }).strict(), z.object({ leftover: z.literal(true) }).strict()]).optional(),
 }).strict();
 
 const goneSchema = z.array(z.string().min(1).max(512)).min(1).max(500);

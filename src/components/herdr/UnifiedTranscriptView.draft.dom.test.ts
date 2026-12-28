@@ -566,6 +566,17 @@ it("settles when an unknown command from before stands in the conversation", asy
   expect(unreadMessages(sent, steps)).toBe(sent);
 });
 
+it("takes messages the program put together as one for read", () => {
+  const sent = ["one", "two", "three"].map((text, id): SentMessage => ({ id, text, at: "", after: 0 }));
+  const joined = (content: string): ExternalAgentStep[] => [{ index: 1, role: "user", summary: "", content }];
+  expect(unreadMessages(sent, joined("one\n\ntwo")).map(({ text }) => text)).toEqual(["three"]);
+  expect(unreadMessages(sent, joined("one\nsent from the phone")).map(({ text }) => text)).toEqual(["two", "three"]);
+  expect(unreadMessages(sent, joined("one more\ntwo more"))).toHaveLength(3);
+  const letter = '<hc from="t7 work">\ntwo\n</hc>';
+  expect(unreadMessages(sent, joined(letter)), "another terminal's words").toHaveLength(3);
+  expect(unreadMessages(sent, joined(`${letter}\none\n${letter}`)).map(({ text }) => text)).toEqual(["two", "three"]);
+});
+
 it("sends what is typed right after an option is picked, as a message and not as another answer", async () => {
   const post = vi.fn(async () => {});
   const press = vi.fn();

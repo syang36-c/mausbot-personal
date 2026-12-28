@@ -168,12 +168,18 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const waits = createTerminalWaits({ dataDir, connected: () => herdr.isConnected(), send: (frame) => deps.onWait?.(frame) });
   const titles = createTerminalTitles({ dataDir, herdr });
   const lostRunsOn = async (agent: ExternalAgentRecord, talk: Conversation) => runsOn({ ...agent, program: talk.program }, talk, await readTalk(agent, talk, { steps: true }));
+  /** The conversation a terminal is in, also while that is being opened again. */
+  const talkNow = async (agent: ExternalAgentRecord) => { const takenUp = restore.takenUp(agent.id); return takenUp === undefined ? talks.of(agent) : takenUp; };
+  const stepsSaid = async (agent: ExternalAgentRecord) => {
+    const talk = await talkNow(agent), read = talk ? await readTalk(agent, talk, { steps: true }) : undefined;
+    return talk === null ? [] : read?.stepsUnread ? undefined : read?.steps;
+  };
   const restore = createTerminalRestore({ dataDir, herdr, isInSplit: (id) => workspace.isInSplit(herdr.resolveTerminalAddress(id)), runsOn: lostRunsOn, changed: (id) => {
     talks.forget(id);
     const agent = herdr.getAgent(id);
     if (agent) emit({ type: "external_agent.updated", agent: withAdoptionAndSeen(agent), at: new Date().toISOString() });
   } });
-  const desk = createCoordinatorDesk({ dataDir, herdr, conversationOf: restore.conversationOf, runsOn: lostRunsOn, moveList: workspace.moveCoordinatorList, tell: (id, text) => deliver(id, { text }) });
+  const desk = createCoordinatorDesk({ dataDir, herdr, conversationOf: restore.conversationOf, stepsOf: stepsSaid, runsOn: lostRunsOn, moveList: workspace.moveCoordinatorList, tell: (id, text) => deliver(id, { text }) });
   const agyModel = createAgyModel({ herdr, reopen: restore.reopen, talkOf: talks.of });
   const listeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
   const seenTurns = new Map<string, number>();
@@ -625,7 +631,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     ]);
     const read = list === "unread" ? undefined : list ?? undefined, putAway = desk.putAway(space, read?.writtenAt);
     return {
-      ...coordinatorOverview({ coordinator, terminals, list: read, ...desk.facts(coordinator, read) }),
+      ...coordinatorOverview({ coordinator, terminals, list: read, ...await desk.facts(coordinator, read) }),
       ...(read?.archived ? { archived: read.archived } : {}), ...(putAway ? { putAway } : {}), ...(list === "unread" ? { unread: true as const } : {}),
     };
   };
@@ -677,7 +683,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     let read: Pick<ExternalAgentDetail, "recentOnly" | "stepsUnread" | "conversationUnknown"> = {};
 
     if (Object.hasOwn(RESUMABLE, agent.program)) {
-      const takenUp = restore.takenUp(id), talk = takenUp === undefined ? await talks.of(agent) : takenUp;
+      const talk = await talkNow(agent);
       if (talk) {
         const match = await readTalk(agent, talk, { steps: true, quick });
         agent = withAdoptionAndSeen({ ...agent, ...foundIn(agent, match) });
@@ -752,14 +758,29 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   };
 
   const send = async (id: string, { about, ...req }: ExternalAgentSendRequest): Promise<ExternalAgentSendResult> => {
-    const at = about && coordinatorAt(id);
-    if (!at) return deliver(id, req);
-    const takeBack = desk.noteSent(at.space, about);
-    try {
-      const result = await deliver(id, req);
-      if (!result.ok) takeBack();
-      return result;
-    } catch (error) { takeBack(); throw error; }
+    if (!about || !coordinatorAt(id)) return deliver(id, req);
+    // One after another: the computer and the phone may answer the same question at once.
+    return inOrder(`about:${id}`, async () => {
+      const at = coordinatorAt(id);
+      if (!at) return deliver(id, req);
+      if ("question" in about && desk.answerTo(at.space, about.question)) {
+        const overview = await readOverview(id);
+        if (!overview || overview.unread) throw conflict("现在读不到总协调者记的任务，稍后再试。");
+        // The look at the overview marked it if it was lost on the way.
+        const given = desk.answerTo(at.space, about.question), isAsked = overview.rows.some(({ asks, name }) => asks && name === about.question);
+        if (given && (!isAsked || Date.parse(about.writtenAt ?? "") < (given.readAt ?? given.at))) {
+          if (given.text === req.text) return { ok: true };
+          throw conflict(`这个问题已经答过了${given.text && `：${given.text}`}。这一条没有发送。`);
+        }
+      }
+      const settle = await desk.noteSent(at.coordinator, about, req.text);
+      let went = false;
+      try {
+        const result = await deliver(id, req);
+        went = result.ok;
+        return result;
+      } finally { settle(went); }
+    });
   };
 
   const deliver = async (id: string, req: ExternalAgentSendRequest): Promise<ExternalAgentSendResult> => {

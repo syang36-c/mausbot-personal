@@ -14117,6 +14117,7 @@
   "externalAgents.coordinator.leftover.message": "Carry on with what the last coordinator left: read its list, check what still holds, write the list again, then go on.",
   "externalAgents.coordinator.leftover.told": "Asked. It is going through the list.",
   "externalAgents.coordinator.later": "No hurry {count}",
+  "externalAgents.coordinator.undelivered": "Last answer didn't arrive",
   "externalAgents.coordinator.notSent": "Not sent",
   "externalAgents.coordinator.writing": "Being written",
   "externalAgents.coordinator.question.next": "Next",

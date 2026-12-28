@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 
-import type { EndedWorker, OverviewAction, OverviewActionResult, CoordinatorOverview, OverviewFacts } from "../../shared/coordinator-overview.ts";
-import { parseCoordinatorList, sameThingIn } from "../../shared/coordinator-overview.ts";
-import { externalAgentMachineName, type ExternalAgentRecord, type ExternalAgentSendRequest, type TerminalModelChoice } from "../../shared/external-agents.ts";
+import type { EndedWorker, GivenAnswer, OverviewAction, OverviewActionResult, CoordinatorOverview, OverviewFacts } from "../../shared/coordinator-overview.ts";
+import { isAtRest, parseCoordinatorList, sameThingIn } from "../../shared/coordinator-overview.ts";
+import { externalAgentMachineName, holdsMessage, type ExternalAgentRecord, type ExternalAgentSendRequest, type ExternalAgentStep, type TerminalModelChoice } from "../../shared/external-agents.ts";
 import { writeFileAtomic } from "../atomic.ts";
 import { RESUMABLE, withModel, type Conversation } from "./agent-resume.ts";
 import type { HerdrClient, HerdrTerminal } from "./herdr-client.ts";
@@ -14,7 +14,11 @@ import { readMachineFacts } from "./machine-facts.ts";
 import { conflict } from "./terminal-panel.ts";
 
 const deskSchema = z.object({
-  answers: z.array(z.object({ question: z.string(), at: z.number() })).default([]),
+  answers: z.array(z.object({
+    question: z.string(), text: z.string().default(""), at: z.number(), to: z.string().optional(), readAt: z.number().optional(), lost: z.literal(true).optional(),
+    /** The step of the conversation it was read in, and the newest there was when it was sent: the same words may stand up to there. */
+    step: z.number().optional(), after: z.number().optional(),
+  })).default([]),
   carriedOn: z.number().optional(),
   /** The keys of the `done` rows the person has looked at. */
   seen: z.array(z.string()).default([]),
@@ -24,6 +28,20 @@ const deskSchema = z.object({
 });
 const fileSchema = z.record(z.string(), deskSchema);
 type Desk = z.infer<typeof deskSchema>;
+type KeptAnswer = Desk["answers"][number];
+
+/** Where a conversation took a message in, and when, in ms: the time of the newest thing up to it, since Claude Code dates
+ * one that waited by when it was sent. */
+function readIn(steps: readonly ExternalAgentStep[], { text, after = -1 }: KeptAnswer): Pick<KeptAnswer, "readAt" | "step"> | undefined {
+  // A conversation that started over counts its steps from zero again.
+  const from = after > (steps.at(-1)?.index ?? -1) ? -1 : after;
+  let at = 0;
+  for (const { index, role, content = "", timestamp = "" } of steps) {
+    at = Math.max(at, Date.parse(timestamp) || 0);
+    if (role === "user" && index > from && holdsMessage(content, text)) return { readAt: at, step: index };
+  }
+  return undefined;
+}
 
 /** Why herdr 0.1.22 says a terminal ended, or null when someone closed it or its program was done. */
 export function causeOf({ reason, exit_code }: Pick<HerdrTerminal, "reason" | "exit_code">): EndedWorker["cause"] | null {
@@ -35,11 +53,13 @@ export function causeOf({ reason, exit_code }: Pick<HerdrTerminal, "reason" | "e
 const ANSWERS_KEPT = 200;
 const spaceName = (space: string) => space.split("/").at(-1)!;
 
-export function createCoordinatorDesk({ dataDir, herdr, conversationOf, runsOn, moveList, tell, now = Date.now }: {
+export function createCoordinatorDesk({ dataDir, herdr, conversationOf, stepsOf, runsOn, moveList, tell, now = Date.now }: {
   dataDir: string;
   herdr: Pick<HerdrClient, "getAgents" | "getAgent" | "getTerminal" | "resolveTerminalAddress" | "rpcCall" | "spawn">;
   /** The conversation a terminal was last seen in. */
   conversationOf(agentId: string): Conversation | undefined;
+  /** What was said in a coordinator's conversation so far; undefined when that cannot be read now. */
+  stepsOf(lead: ExternalAgentRecord): Promise<readonly ExternalAgentStep[] | undefined>;
   /** What a conversation ran on, as far as that can be told. */
   runsOn(agent: ExternalAgentRecord, talk: Conversation): Promise<TerminalModelChoice>;
   /** Renames the coordinator's list to one kept beside it, or `back`. */
@@ -54,10 +74,29 @@ export function createCoordinatorDesk({ dataDir, herdr, conversationOf, runsOn, 
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`coordinator desk: ${file} is unreadable; starting fresh`); }
   const deskOf = (space: string) => desks[space] ?? deskSchema.parse({});
   const change = (space: string, next: Partial<Desk>) => {
-    desks = { ...desks, [space]: { ...deskOf(space), ...next } };
-    writeFileAtomic(file, `${JSON.stringify(desks)}\n`, { mode: 0o600 });
+    const changed = { ...desks, [space]: { ...deskOf(space), ...next } };
+    writeFileAtomic(file, `${JSON.stringify(changed)}\n`, { mode: 0o600 });
+    desks = changed;
   };
+  /** Notes what can be worked out again when it is not kept. */
+  const save = (space: string, next: Partial<Desk>) => { try { change(space, next); } catch (error) { console.warn(`coordinator desk: could not save ${file}: ${String(error)}`); } };
   const settle = (space: string, ids: readonly string[]) => { if (ids.length) change(space, { settled: [...new Set([...deskOf(space).settled, ...ids])] }); };
+
+  /** The answers on their way to a terminal, which may hold one back for a minute. */
+  const going = new Set<KeptAnswer>();
+  const isSameAnswer = (a: KeptAnswer, b: KeptAnswer) => a.question === b.question && a.at === b.at;
+  /** The answers given in a space, after a look at whether the coordinator has read those to `questions`; one that was lost on the way is marked so. */
+  const answersNow = async (lead: ExternalAgentRecord, questions: ReadonlySet<string>): Promise<GivenAnswer[]> => {
+    const space = lead.space!, waits = ({ question, text, to, readAt: read, lost }: KeptAnswer) => text !== "" && to === lead.id && read === undefined && !lost && questions.has(question);
+    const steps = deskOf(space).answers.some(waits) ? await stepsOf(lead) : undefined, kept = deskOf(space).answers;
+    if (!steps) return kept;
+    const answers = kept.map((answer): KeptAnswer => {
+      const read = waits(answer) ? readIn(steps, answer) : undefined;
+      return read ? { ...answer, ...read } : waits(answer) && !going.has(answer) && isAtRest(lead, answer.at, now()) ? { ...answer, lost: true } : answer;
+    });
+    if (answers.some((answer, index) => answer !== kept[index])) save(space, { answers });
+    return answers;
+  };
 
   const ended = (lead: ExternalAgentRecord): EndedWorker[] => {
     const space = lead.space!, { settled } = deskOf(space);
@@ -118,16 +157,18 @@ export function createCoordinatorDesk({ dataDir, herdr, conversationOf, runsOn, 
 
   return {
     /** What a coordinator's overview is made of, besides its terminals. `list`: its list as it is now. */
-    facts(lead: ExternalAgentRecord, list: OverviewFacts["list"]): Pick<OverviewFacts, "lost" | "answers" | "carriedOn" | "seen"> {
+    async facts(lead: ExternalAgentRecord, list: OverviewFacts["list"]): Promise<Pick<OverviewFacts, "lost" | "answers" | "carriedOn" | "seen">> {
       const { space } = lead;
       if (!space) return { lost: [] };
+      const { tasks } = parseCoordinatorList(list?.text ?? "");
+      const answers = await answersNow(lead, new Set(tasks.flatMap(({ state, name }) => (state === "decide" ? [name] : []))));
       const lost = ended(lead);
       if (list) {
-        const { tasks } = parseCoordinatorList(list.text), isSame = sameThingIn([...tasks, ...lost]);
+        const isSame = sameThingIn([...tasks, ...lost]);
         try { settle(space, lost.filter((each) => each.at <= list.writtenAt && tasks.some((task) => task.state !== "decide" && isSame(task, each))).map(({ id }) => id)); }
         catch (error) { console.warn(`coordinator desk: could not save ${file}: ${String(error)}`); }
       }
-      const { answers, carriedOn, seen, settled } = deskOf(space);
+      const { carriedOn, seen, settled } = deskOf(space);
       return { lost: lost.filter(({ id }) => !settled.includes(id)), answers, carriedOn, seen: new Set(seen) };
     },
     /** When the person last put something away, while that can be undone: a list written since stands. */
@@ -135,13 +176,22 @@ export function createCoordinatorDesk({ dataDir, herdr, conversationOf, runsOn, 
       const { putAway } = deskOf(space);
       return putAway && putAway.at > writtenAt ? new Date(putAway.at).toISOString() : undefined;
     },
-    /** Notes a message the person sends a coordinator from its overview; what it gives back is for one that does not go. */
-    noteSent(space: string, about: NonNullable<ExternalAgentSendRequest["about"]>): () => void {
+    /** The last answer sent for a question that was not lost. */
+    answerTo: (space: string, question: string): GivenAnswer | undefined => deskOf(space).answers.findLast((answer) => answer.question === question && !answer.lost),
+    /** Notes a message the person sends a coordinator from its overview; what it gives back is to be told whether that went. */
+    async noteSent(lead: ExternalAgentRecord, about: NonNullable<ExternalAgentSendRequest["about"]>, text: string): Promise<(went: boolean) => void> {
+      const space = lead.space ?? "";
       const { answers, carriedOn } = deskOf(space);
-      if ("leftover" in about) { change(space, { carriedOn: now() }); return () => change(space, { carriedOn }); }
-      const answer = { question: about.question, at: now() };
-      change(space, { answers: [...answers, answer].slice(-ANSWERS_KEPT) });
-      return () => change(space, { answers: deskOf(space).answers.filter((each) => each !== answer) });
+      if ("leftover" in about) { change(space, { carriedOn: now() }); return (went) => { if (!went) change(space, { carriedOn }); }; }
+      const before = answers.findLast(({ question, step }) => question === about.question && step !== undefined), after = (await stepsOf(lead))?.at(-1)?.index ?? before?.step;
+      const answer: KeptAnswer = { question: about.question, text, at: now(), to: lead.id, ...(after !== undefined ? { after } : {}) };
+      change(space, { answers: [...deskOf(space).answers, answer].slice(-ANSWERS_KEPT) });
+      going.add(answer);
+      return (went) => {
+        going.delete(answer);
+        if (went) save(space, { answers: deskOf(space).answers.map((each) => (isSameAnswer(each, answer) ? { ...each, at: now() } : each)) });
+        else change(space, { answers: deskOf(space).answers.filter((each) => !isSameAnswer(each, answer)) });
+      };
     },
     async act(lead: ExternalAgentRecord, request: OverviewAction, overview: CoordinatorOverview): Promise<Omit<OverviewActionResult, "overview">> {
       const space = lead.space, place = { machine: externalAgentMachineName(lead), space: spaceName(space ?? "") };

@@ -11,7 +11,7 @@ import { StatusMark } from "@/components/StatusMark";
 import { usePointerUse } from "@/hooks/use-pointer-use";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { cn } from "@/lib/cn";
-import { updateCoordinatorAnswer, useCoordinatorAnswers, type CoordinatorAnswer } from "@/lib/coordinator-answers";
+import { coordinatorAnswerArrived, updateCoordinatorAnswer, useCoordinatorAnswers, type CoordinatorAnswer } from "@/lib/coordinator-answers";
 import { agentMark, compactSidebarRowTitle, resolveSpaceForAgent, revealWorkspaceAgent, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { inTurn, moveTerminalDraft, updateTerminalComposer, type SendsMessage } from "@/lib/terminal-composer";
@@ -46,6 +46,11 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   const home = space ?? resolveSpaceForAgent(agent, spaces) ?? null;
   const spaceName = home?.name ?? "";
   const rows = pageRows(inHand, answers);
+  const lost = JSON.stringify(inHand.rows.flatMap(({ name, undelivered }) => (undelivered ? [name] : [])));
+  useEffect(() => {
+    const questions = JSON.parse(lost) as string[];
+    if (questions.length) updateTerminalComposer(agent.id, ({ sent }) => ({ sent: sent.filter(({ question }) => question === undefined || !questions.includes(question)) }));
+  }, [agent.id, lost]);
   const busy = agent.attention === "error" ? t("externalAgents.coordinator.worker.error")
     : agent.attention === "working" ? t(agent.helping ? "externalAgents.coordinator.busy.workers" : "externalAgents.coordinator.busy.self") : undefined;
   const started = inHand.goal !== "" || rows.length + inHand.rows.length + formers.length + (inHand.archived ?? 0) > 0 || Boolean(inHand.unread ?? inHand.leftover ?? inHand.putAway);
@@ -53,7 +58,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   const tell = async (text: string, about?: ExternalAgentSendRequest["about"]): Promise<Pick<CoordinatorAnswer, "failed" | "reason"> | undefined> => {
     // Its terminal would take the words as the answer to the prompt that is open there.
     if (agent.attention === "blocked") return { failed: "blocked" };
-    const message = { id: Date.now(), text, at: new Date().toISOString(), after: steps.at(-1)?.index ?? -1 };
+    const message = { id: Date.now(), text, at: new Date().toISOString(), after: steps.at(-1)?.index ?? -1, ...(about && "question" in about ? { question: about.question } : {}) };
     updateTerminalComposer(agent.id, (now) => ({ sent: [...now.sent, message] }));
     try {
       await inTurn(agent.id, () => onSendMessage(text, about && { about }));
@@ -68,9 +73,13 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
       return false;
     }
     const draft = answers[question.name]?.draft ?? "";
-    updateCoordinatorAnswer(listOf, question, { sent: answer, to: agent.id, listAt: inHand.writtenAt, draft: "", failed: undefined, reason: undefined });
-    void tell(t("externalAgents.coordinator.answer", { question: question.name, answer }), { question: question.name })
-      .then((failed) => { if (failed) updateCoordinatorAnswer(listOf, question, { sent: undefined, listAt: undefined, draft, ...failed }); });
+    updateCoordinatorAnswer(listOf, question, { sent: answer, to: agent.id, arrived: undefined, draft: "", failed: undefined, reason: undefined });
+    void tell(t("externalAgents.coordinator.answer", { question: question.name, answer }), { question: question.name, ...(inHand.writtenAt ? { writtenAt: inHand.writtenAt } : {}) })
+      .then((failed) => {
+        if (failed) updateCoordinatorAnswer(listOf, question, { sent: undefined, draft, ...failed });
+        else coordinatorAnswerArrived(listOf, question.name);
+        reread();
+      });
     return true;
   };
   const inOverview = {

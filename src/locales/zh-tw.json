@@ -11522,6 +11522,7 @@
   "externalAgents.coordinator.leftover.message": "繼續上次沒做完的事：先讀一遍上一個總協調者留下的清單，核對哪些還成立，重寫清單，再接著做。",
   "externalAgents.coordinator.leftover.told": "已經告訴它了，等它重寫清單。",
   "externalAgents.coordinator.later": "不急 {count}",
+  "externalAgents.coordinator.undelivered": "上次沒送到",
   "externalAgents.coordinator.notSent": "沒發出",
   "externalAgents.coordinator.writing": "寫了一半",
   "externalAgents.coordinator.question.next": "下一個",

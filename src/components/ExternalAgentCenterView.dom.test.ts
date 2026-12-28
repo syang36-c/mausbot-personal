@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HerdrSplitStageProps } from "./herdr/HerdrSplitStage";
 import type { HerdrTerminalPaneProps } from "./herdr/HerdrTerminalPane";
 import type { HerdrSpace } from "../../shared/herdr-workspace-types";
-import { coordinatorOverview, type CoordinatorOverview, type EndedWorker, type OverviewFacts } from "../../shared/coordinator-overview";
+import { coordinatorOverview, type CoordinatorOverview, type EndedWorker, type GivenAnswer, type OverviewFacts } from "../../shared/coordinator-overview";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import { ExternalAgentCenterView } from "./ExternalAgentCenterView";
 import { agentRevealed, clearWorkspaceSelection, removeExternalAgentOptimistically, getAgentToReveal, getSelectedWorkspaceSpaceId, restoreWorkspaceAgent, revealWorkspaceAgent, setTerminalsListed, useStagePanes, type StagePanes } from "@/lib/external-agents-store";
@@ -399,10 +399,14 @@ async function openOverview(list: string, started: Partial<ExternalAgentRecord>[
   Object.assign(lead!, { coordinator: true, space: space.id });
   agents = [lead!, own!, ...started.map((extra) => ({ ...worker!, title: extra.id!, named: true, terminalId: "wsl/" + extra.id, space: space.id, parent: "left", ...extra }))];
   space.tabs[0]!.root = leaf("left");
-  let writtenAt = Date.parse("2026-12-27T03:14:00Z");
-  api.mockImplementation(async (path: string) => path.endsWith("/overview") ? coordinatorOverview({
-    coordinator: agents.find(({ id }) => id === "left")!, terminals: agents.filter(({ id }) => id !== "left"), list: { text: list, writtenAt }, lost: [], now: Date.now(), ...facts,
-  }) : null);
+  let writtenAt = Date.parse("2026-12-27T03:14:00Z"), given: GivenAnswer[] = [];
+  api.mockImplementation(async (path: string, init?: { body?: string }) => {
+    const { text, about } = path.endsWith("/send") && init?.body ? JSON.parse(init.body) as { text: string; about?: { question?: string } } : {};
+    if (text && about?.question) given.push({ question: about.question, text, at: writtenAt + 1, to: "left" });
+    return path.endsWith("/overview") ? coordinatorOverview({
+      coordinator: agents.find(({ id }) => id === "left")!, terminals: agents.filter(({ id }) => id !== "left"), list: { text: list, writtenAt }, lost: [], now: Date.now(), answers: given, ...facts,
+    }) : null;
+  });
   await render("left");
   const panel = host.querySelector("[data-coordinator-page] aside")!;
   const strip = host.querySelector<HTMLButtonElement>('[data-coordinator-page] button[aria-expanded][aria-controls]')!;
@@ -418,13 +422,15 @@ async function openOverview(list: string, started: Partial<ExternalAgentRecord>[
     agents = agents.map((agent) => agent.id === "left" ? { ...agent, updatedAt: `${agent.updatedAt}+` } : agent);
     await render("left");
   };
+  /** The coordinator reads what it was sent. */
+  const hear = () => { given = given.map((answer) => ({ readAt: writtenAt, ...answer })); };
   /** The coordinator writes its list anew. */
   const rewrite = async (next: string) => {
     list = next;
     writtenAt += 60_000;
     await reread();
   };
-  return { panel, strip, controlled, fold, row, detail, look, rewrite, reread };
+  return { panel, strip, controlled, fold, row, detail, look, hear, rewrite, reread };
 }
 const words = (row: Element) => row.querySelector('[dir="auto"]')?.textContent;
 /** What stands open in the list, group by group, and then its closed lines. */
@@ -702,32 +708,62 @@ it("walks through the questions by keyboard: opens one on its first choice, goes
   expect(focused().textContent).toBe("Yes");
   await act(async () => (focused() as HTMLElement).click());
   expect(detail()).toBeNull();
+  const writtenAt = "2026-12-27T03:14:00.000Z";
   expect(sends().map(([, body]) => body)).toEqual([
-    { text: "On “Fix all three?”: All of them", about: { question: "Fix all three?" } }, { text: "On “Which name?”: Atlas", about: { question: "Which name?" } }, { text: "On “And a logo?”: Yes", about: { question: "And a logo?" } },
+    { text: "On “Fix all three?”: All of them", about: { question: "Fix all three?", writtenAt } }, { text: "On “Which name?”: Atlas", about: { question: "Which name?", writtenAt } }, { text: "On “And a logo?”: Yes", about: { question: "And a logo?", writtenAt } },
   ]);
   expect(panel.querySelector('[data-group="decide"]')).toBeNull();
 });
 
-it("takes a question out of sight as soon as it is answered, shows the answer in the conversation, and asks again what a list written since still holds", async () => {
-  const { panel, strip, detail, look, rewrite, reread } = await openOverview(`- [正在做] Build\n${ASKED}`);
+it("takes a question out of sight as soon as it is answered, leaves no trace of it in the list, and asks again what a list written after that still holds", async () => {
+  const { panel, strip, detail, look, hear, rewrite, reread } = await openOverview(`- [正在做] Build\n${ASKED}`);
   agents = agents.map((agent) => agent.id === "left" ? { ...agent, attention: "working" } : agent);
   await render("left");
   const reads = api.getMockImplementation()!, receipt = Promise.withResolvers<null>();
-  api.mockImplementation(async (path: string) => path.endsWith("/send") ? receipt.promise : reads(path));
+  api.mockImplementation(async (path: string, init?: object) => { if (path.endsWith("/send")) await receipt.promise; return reads(path, init); });
   await look("Fix all three?");
   await act(async () => choice(detail()!, "All of them")!.click());
   const asked = () => groups(panel)["Needs you 1"];
   expect(asked()).toEqual(["Which name?"]);
+  await rewrite(`- [正在做] Build\n${ASKED}`);
+  expect(asked(), "the list was written while the answer was on its way").toEqual(["Which name?"]);
   await act(async () => receipt.resolve(null));
   expect(asked()).toEqual(["Which name?"]);
-  expect(host.textContent).toContain("On “Fix all three?”: All of them");
+  expect(panel.textContent).not.toContain("Fix all three?");
+  expect(host.querySelector("[data-unread]")!.closest("[data-coordinator-page]")!.textContent).toContain("On “Fix all three?”: All of them");
+  expect(host.querySelector("[data-unread]")!.textContent).toContain("Not read yet");
   expect(strip.textContent).toBe("1 needs you · 1 stopped");
   await reread();
   expect(asked(), "the coordinator has not come to it yet").toEqual(["Which name?"]);
+  await rewrite(`- [正在做] Build\n${ASKED}`);
+  expect(asked(), "it wrote its list without having read the answer").toEqual(["Which name?"]);
+  hear();
+  await reread();
+  expect(asked()).toEqual(["Which name?"]);
+  expect(panel.textContent).not.toContain("Fix all three?");
   await rewrite(`- [正在做] Build\n${ASKED.replace("Only the button", "Only the list")}`);
   expect(groups(panel)["Needs you 2"]).toEqual(["Fix all three?", "Which name?"]);
   await look("Fix all three?");
   expect(choice(detail()!, "Only the list")).toBeDefined();
+});
+
+it("no longer says of an answer that it waits to be read once it is known to be lost", async () => {
+  const facts: Partial<OverviewFacts> = {}, { detail, look, reread } = await openOverview(ASKED, [], facts);
+  const waits = () => ["Fix all three?", "Which name?"].filter((name) => [...host.querySelectorAll("[data-unread]")].some((mark) => mark.parentElement!.textContent!.includes(name)));
+  await look("Which name?");
+  type(detail()!.querySelector("textarea")!, "Atlas");
+  await act(async () => { detail()!.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  await act(async () => choice(detail()!, "All of them")!.click());
+  expect(waits()).toEqual(["Fix all three?", "Which name?"]);
+  facts.answers = [{ question: "Fix all three?", text: "On “Fix all three?”: All of them", at: 1, to: "left", lost: true }];
+  await reread();
+  expect(waits()).toEqual(["Which name?"]);
+});
+
+it("says on a question that comes back that its answer did not arrive", async () => {
+  const { panel, row } = await openOverview(ASKED, [], { answers: [{ question: "Fix all three?", text: "On “Fix all three?”: Yes", at: 1, to: "left", lost: true }] });
+  expect(row("Fix all three?").textContent).toContain("Last answer didn't arrive");
+  expect(panel.textContent!.match(/didn't arrive/g)).toHaveLength(1);
 });
 
 it("keeps a worker that waits for the person in sight, with its terminal to open and nothing to answer", async () => {
@@ -769,7 +805,7 @@ it("holds an answer back while the coordinator itself waits on a prompt, and say
 });
 
 it("keeps the words and the cursor of an answer while the list is written again, and asks a changed question anew", async () => {
-  const { row, detail, look, rewrite } = await openOverview(ASKED);
+  const { row, detail, look, hear, rewrite } = await openOverview(ASKED);
   await look("Which name?");
   const field = detail()!.querySelector("textarea")!;
   field.focus();
@@ -781,6 +817,7 @@ it("keeps the words and the cursor of an answer while the list is written again,
   expect(detail()!.textContent).toContain("The coordinator no longer asks this");
   await enter(field);
   expect(sends()).toHaveLength(1);
+  hear();
   await rewrite("- [等你定] Which name? · Atlas is taken");
   await look("Which name?");
   expect(row("Which name?")).toBeDefined();

@@ -9,7 +9,7 @@ const POLL_MS = 15_000;
 const NOTHING: CoordinatorOverview = { goal: "", rows: [], decisions: [] };
 
 /** What a coordinator has in hand, as the server works it out: read again whenever a terminal changes, and on a timer while
- * the coordinator works, since it writes its list without telling. */
+ * the coordinator works or has an answer to read, since it writes its list and reads without telling. */
 export function useCoordinatorOverview(agent: ExternalAgentRecord): { overview: CoordinatorOverview; act: (request: OverviewAction) => Promise<OverviewActionResult>; reread: () => void } {
   const { agents, loadFailed } = useExternalAgentsStore();
   const [read, setRead] = useState<{ of: string; overview: CoordinatorOverview } | null>(null);
@@ -22,11 +22,12 @@ export function useCoordinatorOverview(agent: ExternalAgentRecord): { overview: 
     const load = (): void => {
       if (reading) { again = true; return; }
       reading = true;
+      const readFrom = Date.now();
       void api<CoordinatorOverview>(`/api/external-agents/${encodeURIComponent(agent.id)}/overview`, { background: true }).then((overview) => {
         if (!alive || !Array.isArray(overview?.rows)) return;
         setRead({ of: agent.id, overview });
         // An overview without the list says nothing of which questions are still asked.
-        if (agent.space && !overview.unread) settleCoordinatorAnswers(agent.space, overview, agent.id);
+        if (agent.space && !overview.unread) settleCoordinatorAnswers(agent.space, overview, agent.id, readFrom);
       }, () => { /* what was read before stands */ }).finally(() => {
         reading = false;
         if (alive && again) { again = false; load(); }
@@ -35,11 +36,12 @@ export function useCoordinatorOverview(agent: ExternalAgentRecord): { overview: 
     reload.current = load;
     return () => { alive = false; };
   }, [agent.id, agent.space]);
+  const waits = read?.of === agent.id && Boolean(read.overview.answered?.some((answer) => !answer.read));
+  useEffect(() => { reload.current(); }, [agent.id, agent.space, agent.attention, terminals, loadFailed]);
   useEffect(() => {
-    reload.current();
-    const timer = agent.attention === "working" ? setInterval(() => reload.current(), POLL_MS) : null;
+    const timer = agent.attention === "working" || waits ? setInterval(() => reload.current(), POLL_MS) : null;
     return () => { if (timer) clearInterval(timer); };
-  }, [agent.id, agent.space, agent.attention, terminals, loadFailed]);
+  }, [agent.attention, waits]);
   const act = async (request: OverviewAction) => {
     const result = await api<OverviewActionResult>(`/api/external-agents/${encodeURIComponent(agent.id)}/overview`, { method: "POST", body: JSON.stringify(request) });
     setRead({ of: agent.id, overview: result.overview });

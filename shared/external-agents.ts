@@ -270,9 +270,14 @@ export interface ExternalAgentSendRequest {
    * Codex is interrupted for it, Claude Code moves a running command to the background, and Antigravity ends its step first. */
   now?: "new" | "waiting";
   /** What the message is to a coordinator: the answer to this question of its overview, or the word to go on with what an
-   * earlier one left. The overview goes by this and never by the words. */
-  about?: { question: string } | { leftover: true };
+   * earlier one left. The overview goes by this and never by the words. `writtenAt` is that of the overview the question was
+   * read in: an answer to a question as it stood before its last answer was read is not taken for one asked again since. */
+  about?: { question: string; writtenAt?: string } | { leftover: true };
 }
+
+const linesOf = (text: string) => `\n${text.trim().split(/\r?\n/).map((line) => line.trim()).join("\n")}\n`;
+/** Whether a recorded message is or contains one the person sent, outside what `hc send` brought from other terminals: Antigravity records those that waited together as one. */
+export const holdsMessage = (recorded: string, sent: string): boolean => linesOf(recorded.replace(/<hc(?: [^>]*)?>[\s\S]*?<\/hc>/g, "\n")).includes(linesOf(sent));
 
 export interface ExternalAgentSendResult {
   ok: boolean;

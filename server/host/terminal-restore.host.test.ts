@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -88,12 +88,13 @@ function herdr() {
   return core;
 }
 
-async function start(core: ReturnType<typeof herdr>, steps: ExternalAgentStep[] = [], used?: ModelSeen) {
+async function start(core: ReturnType<typeof herdr>, steps: ExternalAgentStep[] | (() => ExternalAgentStep[]) = [], used?: ModelSeen) {
+  const now = () => (typeof steps === "function" ? steps() : steps);
   const client = createHerdrClient({ endpoint: { kind: "socket", path: "x", hostKind: "win32-bridge" }, openTransport: core.openTransport });
   host = createExternalAgentsHost({
     herdr: client, dataDir, pollMs: 0, platform: "linux",
     agy: { close: async () => {}, readSteps: async () => ({ steps: [] }), listAgents: async () => ({ connected: false, agents: [], projects: [] }) } as unknown as AgyDesktopAdapter,
-    sessions: { correlateTerminal: async () => (steps.length || used ? { program: "claude", sessionId: TALK, steps, used } : null), listAgents: async () => [] } as unknown as ClaudeCodexSessionsAdapter,
+    sessions: { correlateTerminal: async () => (now().length || used ? { program: "claude", sessionId: TALK, steps: now(), used } : null), listAgents: async () => [] } as unknown as ClaudeCodexSessionsAdapter,
   });
   await host.start();
   await vi.advanceTimersByTimeAsync(5_000);
@@ -235,7 +236,7 @@ it("keeps the task name on a worker's letter once the worker is gone, also after
 const LIST = "- [等你定] 端口放开吗？ · #官网\n- [等你定] 出英文名？\n- [已完成 12-26] 选域名 · #官网\n";
 /** A coordinator with four workers, one of which reviews another, and the list it keeps. */
 async function withWorkers() {
-  const core = herdr(), shell = { list: LIST as string | null, moved: [] as string[] }, created = Date.now() - 600_000;
+  const core = herdr(), shell = { list: LIST as string | null, writtenAt: Date.UTC(2026, 11, 26) - 60_000, moved: [] as string[], steps: [] as ExternalAgentStep[], unreadable: false }, created = Date.now() - 600_000;
   core.terminals.splice(1);
   const add = (id: string, pid: number, title: string, labels: Record<string, string> = {}, more: object = {}) => {
     core.talks[pid] = `aaaaaaaa-0000-4000-8000-0000000000${pid}`;
@@ -252,12 +253,12 @@ async function withWorkers() {
     const [, , script = "", , ...args] = params.argv as string[], reply = (code: number, stdout = "") => ({ code, stdout: Buffer.from(stdout).toString("base64") });
     if (!script.includes("herdr-coordinator")) return facts(params);
     if (script.includes("ln ")) { shell.moved.push(args.join("|")); shell.list = args[1] ? LIST : null; return reply(0); }
-    if (script.includes("stat -c")) return shell.list === null ? reply(44) : reply(0, `${(Date.UTC(2026, 11, 26) - 60_000) / 1000}\n\n${shell.list}`);
+    if (script.includes("stat -c")) return shell.list === null ? reply(44) : reply(0, `${shell.writtenAt / 1000}\n\n${shell.list}`);
     return reply(0, "- [已完成 12-20] 老早的事 · #官网\n");
   };
   core.answer["terminal.label"] = (params) => { const terminal = core.find(params); terminal.labels = { ...terminal.labels, ...params.labels as Record<string, string> }; return terminal; };
   core.answer["terminal.run"] = (params) => ({ ...add(`n${core.calls.length}`, 200 + core.calls.length, String((params.labels as Record<string, string>)["herdr.title"]), params.labels as Record<string, string>), argv: params.argv, status: { state: "idle", app: "claude-code" }, created_ms: Date.now() });
-  const running = await start(core);
+  const running = await start(core, () => { if (shell.unreadable) throw new Error("busy"); return shell.steps; });
   const end = (id: string, reason: string, more: object = {}) => {
     const data = { reason, exit_code: null, signal: null, finished_ms: Date.now(), ...more };
     Object.assign(core.find({ terminal: `wsl/${id}` }), data, { state: "finished", status: null });
@@ -369,4 +370,163 @@ it("goes by what the app sent for a question, keeps what was looked at, and read
   expect((await running.actOnOverview!(at("t1"), { action: "seen", keys: ["done:unheard of"] }))!.overview.rows.at(-1), "it came after the person looked").toHaveProperty("fresh");
   expect((await running.actOnOverview!(at("t1"), { action: "seen", keys: [(await overview())!.rows.at(-1)!.key] }))!.overview.rows.at(-1)).not.toHaveProperty("fresh");
   expect(await running.readArchivedOverview!(at("t1"))).toEqual({ rows: [{ key: "archived:0", name: "老早的事", state: "done", at: "2026-12-20", topic: "官网" }], decisions: [] });
+});
+
+/** A coordinator at work, whose conversation takes in what was sent to it when the test says so, as Claude Code records it. */
+async function atWork() {
+  const setup = await withWorkers(), { core, shell, running } = setup;
+  const turn = async (state: "working" | "idle") => { const status = { state, app: "claude-code" }; Object.assign(core.find({ terminal: "wsl/t1" }), { status, status_ms: Date.now() }); core.event("status", "wsl/t1", { status, status_ms: Date.now() }); await vi.advanceTimersByTimeAsync(10); };
+  const step = (role: "user" | "tool", content: string, at = Date.now()) => { shell.steps.push({ index: shell.steps.length, role, summary: content, content, timestamp: new Date(at).toISOString() }); };
+  const later = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const write = (list: string) => { shell.list = list; shell.writtenAt = Date.now(); };
+  const answer = async (question: string, words: string, writtenAt?: string) => { const sent = running.send(at("t1"), { text: `答“${question}”：${words}`, about: { question, ...(writtenAt ? { writtenAt } : {}) } }).then(({ ok }) => ok, ({ message }: Error) => message); await later(10); return sent; };
+  const seen = async () => { const { rows, answered = [] } = (await running.readOverview!(at("t1")))!; return { asked: rows.filter(({ asks }) => asks).map(({ name, undelivered }) => `${name}${undelivered ? "上次没送到" : ""}`), answered: answered.map(({ question, read }) => `${question}${read ? "已送到" : "排队中"}`) }; };
+  await turn("working");
+  return { ...setup, turn, step, later, write, answer, seen, sent: () => typed(core).filter(([, text]) => String(text).startsWith("答")) };
+}
+const [PORT, NAME] = ["端口放开吗？", "出英文名？"];
+
+it("does not ask a question again because its coordinator wrote the list while the answer still waited to be read", async () => {
+  const { step, later, write, answer, seen, sent } = await atWork();
+  const sentAt = Date.now();
+  await answer(PORT, "放开");
+  await later(5_600);
+  write(LIST);
+  expect(await seen()).toEqual({ asked: [NAME], answered: [`${PORT}排队中`] });
+  await answer(NAME, "出");
+  await later(3_500);
+  expect(await seen()).toEqual({ asked: [], answered: [`${PORT}排队中`, `${NAME}排队中`] });
+
+  step("tool", "the list is written");
+  step("user", `答“${PORT}”：放开`, sentAt);
+  step("user", `答“${NAME}”：出`, sentAt + 5_700);
+  expect(await seen()).toEqual({ asked: [], answered: [`${PORT}已送到`, `${NAME}已送到`] });
+  await later(20_000);
+  write(`- [等你定] ${NAME} · 换个问法`);
+  expect(await seen(), "it asks again having read the answer").toEqual({ asked: [NAME], answered: [] });
+  await answer(NAME, "出");
+  expect(await seen(), "the same words are in the conversation from the first time").toEqual({ asked: [], answered: [`${NAME}排队中`] });
+  step("user", `答“${NAME}”：出`);
+  expect((await seen()).answered).toEqual([`${NAME}已送到`]);
+  expect(sent()).toHaveLength(3);
+});
+
+it("takes one answer to a question, though two devices give theirs at once", async () => {
+  const { answer, write, step, later, seen, sent } = await atWork();
+  const [first, other, same] = await Promise.all([answer(PORT, "放开"), answer(PORT, "先别放开"), answer(PORT, "放开")]);
+  expect([first, other, same]).toEqual([true, `这个问题已经答过了：答“${PORT}”：放开。这一条没有发送。`, true]);
+  expect(sent()).toEqual([["wsl/t1", `答“${PORT}”：放开`]]);
+  step("user", `答“${PORT}”：放开`);
+  await later(1_000);
+  write(`- [等你定] ${NAME}`);
+  expect(await answer(PORT, "先别放开"), "from a page that has not seen the list since").toMatch(/^这个问题已经答过了/);
+  expect(await seen()).toEqual({ asked: [NAME], answered: [] });
+  expect(sent()).toHaveLength(1);
+});
+
+it("does not take an answer to a question as it was asked before for one to how it is asked now", async () => {
+  const { answer, write, step, later, seen, sent, running } = await atWork();
+  const before = (await running.readOverview!(at("t1")))!.writtenAt;
+  await answer(PORT, "放开", before);
+  step("user", `答“${PORT}”：放开`);
+  await seen();
+  await later(1_000);
+  write(`- [等你定] ${PORT} · 只放开一个`);
+  expect(await answer(PORT, "先别放开", before)).toMatch(/^这个问题已经答过了/);
+  expect((await seen()).asked).toEqual([PORT]);
+  expect(await answer(PORT, "先别放开", (await running.readOverview!(at("t1")))!.writtenAt)).toBe(true);
+  expect(sent()).toHaveLength(2);
+});
+
+it("asks again for good when an answer never got to a coordinator, and holds none for sent that could not be noted", async () => {
+  const { turn, step, later, answer, seen, sent } = await atWork();
+  await turn("idle");
+  await later(20_000);
+  step("tool", "an earlier turn");
+  await answer(PORT, "放开");
+  expect(await seen()).toEqual({ asked: [NAME], answered: [`${PORT}排队中`] });
+  await later(20_000);
+  expect((await seen()).asked, "it rests, and the answer is not in its conversation").toEqual([`${PORT}上次没送到`, NAME]);
+  await turn("working");
+  expect((await seen()).asked, "it works on something else").toEqual([`${PORT}上次没送到`, NAME]);
+  await answer(PORT, "放开");
+  expect((await seen()).asked).toEqual([NAME]);
+  expect(sent()).toHaveLength(2);
+
+  const file = join(dataDir, "coordinator-desk.json");
+  rmSync(file);
+  mkdirSync(file);
+  await answer(NAME, "出");
+  expect((await seen()).asked).toEqual([NAME]);
+  expect(sent()).toHaveLength(2);
+  rmSync(file, { recursive: true });
+  expect(await answer(NAME, "出")).toBe(true);
+  expect(sent()).toHaveLength(3);
+});
+
+it("holds an answer for given while the terminal holds it back, and while the conversation cannot be read", async () => {
+  const { core, shell, turn, step, later, write, answer, seen, sent } = await atWork();
+  await turn("idle");
+  await later(20_000);
+  const deliver = core.answer["terminal.send"]!;
+  core.answer["terminal.send"] = (params) => new Promise((resolve) => setTimeout(() => resolve(deliver(params)), 40_000));
+  const first = answer(PORT, "放开");
+  await later(15_000);
+  expect((await seen()).asked).toEqual([NAME]);
+  const second = answer(PORT, "放开");
+  await later(27_000);
+  expect((await seen()).asked, "it was only now delivered").toEqual([NAME]);
+  expect(await Promise.all([first, second])).toEqual([true, true]);
+  expect(sent()).toHaveLength(1);
+
+  write(LIST);
+  shell.unreadable = true;
+  step("user", `答“${PORT}”：放开`);
+  await later(60_000);
+  expect((await seen()).asked).toEqual([NAME]);
+  shell.unreadable = false;
+  expect((await seen()).answered).toEqual([`${PORT}已送到`]);
+});
+
+it("does not take what stood in the conversation before for a first answer", async () => {
+  const { step, later, write, answer, seen } = await atWork();
+  step("user", `答“${PORT}”：放开`);
+  await later(1_000);
+  write(LIST);
+  await answer(PORT, "放开");
+  expect((await seen()).answered).toEqual([`${PORT}排队中`]);
+});
+
+it("tells an answer from the same words given before, though it was not noted where those were read", async () => {
+  const { core, shell, running, step, later, write, answer, seen } = await atWork();
+  await answer(PORT, "放开");
+  step("user", `答“${PORT}”：放开`);
+  await seen();
+  await running.close();
+  const file = join(dataDir, "coordinator-desk.json");
+  writeFileSync(file, JSON.stringify(JSON.parse(readFileSync(file, "utf8")), (key, value) => (key === "step" ? undefined : value)));
+  const again = await start(core, () => shell.steps);
+  await later(1_000);
+  write(LIST);
+  const sent = again.send(at("t1"), { text: `答“${PORT}”：放开`, about: { question: PORT } });
+  await later(10);
+  expect(await sent).toMatchObject({ ok: true });
+  expect((await again.readOverview!(at("t1")))!.answered).toEqual([{ question: PORT, text: `答“${PORT}”：放开` }]);
+});
+
+it("remembers through a restart that an answer was read, and asks again when it was lost", async () => {
+  const { core, shell, running, turn, step, later, write, answer, seen } = await atWork();
+  await answer(PORT, "放开");
+  step("user", `答“${PORT}”：放开`);
+  expect((await seen()).answered).toEqual([`${PORT}已送到`]);
+  await answer(NAME, "出");
+  await later(1_000);
+  await turn("idle");
+  await later(30_000);
+  expect(await seen(), "it stopped, and the second answer is not in its conversation").toEqual({ asked: [`${NAME}上次没送到`], answered: [`${PORT}已送到`] });
+  await running.close();
+  shell.steps = [];
+  const again = await start(core, () => shell.steps);
+  write(LIST);
+  expect((await again.readOverview!(at("t1")))!.rows.filter(({ asks }) => asks).map(({ name }) => name)).toEqual([PORT, NAME]);
 });

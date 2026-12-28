@@ -12,6 +12,7 @@ import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.OverviewRow
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.UiLanguage
+import com.openmausbot.companion.core.landed
 import com.openmausbot.companion.core.openQuestions
 import com.openmausbot.companion.core.settleAnswers
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +56,7 @@ class CoordinatorDesk(
     val folded: StateFlow<Map<String, Set<String>>> = _folded.asStateFlow()
 
     private val sending = Mutex()
+    private val readFrom = HashMap<String, Long>()
     private val places = HashMap<String, LazyListState>()
 
     /** Where a list was scrolled to, so that coming back from a worker does not start at its top. */
@@ -74,7 +76,7 @@ class CoordinatorDesk(
         _overviews.value = emptyMap()
     }
 
-    /** An overview is made of its coordinator's notes and of every terminal, so it is read again whenever one of them reports, and on a timer while a coordinator works. */
+    /** An overview is made of its coordinator's notes and of every terminal, so it is read again whenever one of them reports, and on a timer while a coordinator works or has an answer to read. */
     suspend fun watch(): Unit = coroutineScope {
         launch {
             snapshot.map { now -> now.agents.map { listOf(it.id, it.coordinator, it.space, it.attention, it.turn, it.title, if (it.coordinator) it.updatedAt else "") } }
@@ -88,7 +90,7 @@ class CoordinatorDesk(
         }
         while (true) {
             delay(WORKING_POLL_MS)
-            snapshot.value.agents.filter { isRunning(it) && it.attention == "working" }.forEach { read(it) }
+            snapshot.value.agents.filter { agent -> isRunning(agent) && (agent.attention == "working" || overviews.value[agent.id]?.answered.orEmpty().any { !it.read }) }.forEach { read(it) }
         }
     }
 
@@ -96,10 +98,13 @@ class CoordinatorDesk(
 
     private suspend fun read(agent: ExternalAgent) {
         val key = spaceKey(agent)
+        val from = System.currentTimeMillis()
         session.withExternalAgents { coordinatorOverview(agent.id) }.onSuccess { overview ->
-            if (key != spaceKey(agent)) return
+            // One asked for later may have come back first.
+            if (key != spaceKey(agent) || from < (readFrom[agent.id] ?: 0)) return
+            readFrom[agent.id] = from
             _overviews.update { it + (agent.id to overview) }
-            if (!overview.unread) change(key) { settleAnswers(it, overview) }
+            if (!overview.unread) change(key) { settleAnswers(it, overview, from) }
         }
     }
 
@@ -110,7 +115,8 @@ class CoordinatorDesk(
     fun reply(agent: ExternalAgent, question: CoordinatorQuestion, answer: String, lang: UiLanguage) {
         val key = spaceKey(agent)
         val draft = _answers.value[key]?.get(question.name)?.draft.orEmpty()
-        changeAnswer(key, question) { it.copy(sent = answer, draft = "", failed = null, listAt = _overviews.value[agent.id]?.writtenAt) }
+        val writtenAt = overviews.value[agent.id]?.writtenAt
+        changeAnswer(key, question) { it.copy(sent = answer, draft = "", failed = null, arrived = null) }
         scope.launch {
             val failed = sending.withLock {
                 if (snapshot.value.agents.find { it.id == agent.id }?.attention == "blocked") {
@@ -120,11 +126,13 @@ class CoordinatorDesk(
                     )
                 } else {
                     session.withExternalAgents {
-                        sendToExternal(agent.id, lang.pick(en = "On “${question.name}”: $answer", zh = "答“${question.name}”：$answer"), question = question.name)
+                        sendToExternal(agent.id, lang.pick(en = "On “${question.name}”: $answer", zh = "答“${question.name}”：$answer"), question = question.name, writtenAt = writtenAt)
                     }.exceptionOrNull()?.let { words(it, lang) }
                 }
             }
             if (failed != null) changeAnswer(key, question) { it.copy(sent = null, draft = draft, failed = failed) }
+            else change(key) { all -> all[question.name]?.takeIf { it.sent != null }?.let { all + (question.name to it.copy(arrived = System.currentTimeMillis())) } ?: all }
+            read(agent)
         }
     }
 
@@ -180,7 +188,7 @@ class CoordinatorDesk(
     }
 
     private fun stored(): Map<String, Answers> = try {
-        storage?.getString(STORED, null)?.let { CompanionJson.decodeFromString<Map<String, Answers>>(it) }.orEmpty()
+        storage?.getString(STORED, null)?.let { CompanionJson.decodeFromString<Map<String, Answers>>(it) }.orEmpty().mapValues { (_, answers) -> answers.mapValues { it.value.landed() } }
     } catch (_: SerializationException) {
         emptyMap()
     }

@@ -121,14 +121,14 @@ class ExternalAgentsClientTest {
         repeat(2) { server.enqueue(MockResponse().setBody("""{"ok":true}""")) }
         repeat(2) { server.enqueue(MockResponse().setBody("""{"overview":{"goal":"","rows":[],"decisions":[]},"failed":[{"id":"w1","reason":"open"}],"untold":true}""")) }
         server.enqueue(MockResponse().setBody("""{"rows":[{"key":"archived:0","name":"old","state":"done"}],"decisions":["no push"]}"""))
-        client.sendToExternal("a-1", "A", question = "Which?")
+        client.sendToExternal("a-1", "A", question = "Which?", writtenAt = "2026-12-27T08:05:00.000Z")
         client.sendToExternal("a-1", "go on", leftover = true)
         assertEquals(OverviewActionResult(CoordinatorOverview(), listOf(OverviewFailure("w1", "open")), untold = true), client.actOnOverview("a-1", "resume", listOf("w1")))
         client.actOnOverview("a-1", "seen", keys = listOf("done:x"))
         assertEquals(listOf("no push"), client.coordinatorArchive("a-1").decisions)
         assertEquals(
             listOf(
-                "/api/external-agents/a-1/send" to """{"text":"A","about":{"question":"Which?"}}""",
+                "/api/external-agents/a-1/send" to """{"text":"A","about":{"question":"Which?","writtenAt":"2026-12-27T08:05:00.000Z"}}""",
                 "/api/external-agents/a-1/send" to """{"text":"go on","about":{"leftover":true}}""",
                 "/api/external-agents/a-1/overview" to """{"action":"resume","gone":["w1"]}""",
                 "/api/external-agents/a-1/overview" to """{"action":"seen","keys":["done:x"]}""",

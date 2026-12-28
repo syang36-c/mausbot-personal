@@ -21,6 +21,8 @@ export interface OverviewRow {
   topic?: string;
   /** A question of the list's, answered on its row: the answer is sent with `about`. */
   asks?: true;
+  /** What was last answered to it never reached the coordinator. */
+  undelivered?: true;
   /** A question the coordinator marked as one that can wait. */
   later?: true;
   note?: string;
@@ -51,11 +53,22 @@ export interface OverviewTopic {
   done: number;
 }
 
+/** An answer that counts for a question the list still holds: for the conversation to say it waits to be read, not for the list. */
+export interface OverviewAnswer {
+  question: string;
+  /** The whole message it went as. */
+  text: string;
+  /** The coordinator has taken it in; until then it waits in its queue. */
+  read?: true;
+}
+
 /** `GET /api/external-agents/:id/overview`: what a space's coordinator has in hand. What is being done is read off the
  * terminals; the rest is the list the coordinator keeps, which anything that happened after it was written overrules. */
 export interface CoordinatorOverview {
   goal: string;
   rows: OverviewRow[];
+  /** The questions of the list that are answered already: they are in no row until the coordinator, having read the answer, writes them down again. */
+  answered?: OverviewAnswer[];
   /** Only when much is being done at once: the lines to show in place of the `doing` rows, those that need someone first. */
   topics?: OverviewTopic[];
   decisions: string[];
@@ -197,6 +210,21 @@ export interface EndedWorker {
   former?: true;
 }
 
+/** An answer the person gave on a question's own row. */
+export interface GivenAnswer {
+  question: string;
+  /** The whole message it went as. */
+  text: string;
+  /** When it was sent, in ms. */
+  at: number;
+  /** The coordinator it was sent to. */
+  to?: string | undefined;
+  /** When that one's conversation took it in, in ms. */
+  readAt?: number | undefined;
+  /** It never did. */
+  lost?: true | undefined;
+}
+
 export interface OverviewFacts {
   coordinator: ExternalAgentRecord;
   /** Every other open terminal. */
@@ -204,8 +232,8 @@ export interface OverviewFacts {
   /** The coordinator's list and when it was written, in ms; absent when it has none. */
   list?: { text: string; writtenAt: number } | undefined;
   lost: readonly EndedWorker[];
-  /** The answers the person gave on the questions' own rows, and when, in ms. */
-  answers?: readonly { question: string; at: number }[];
+  /** Oldest first. */
+  answers?: readonly GivenAnswer[];
   /** When this coordinator was told to go on with what an earlier one left, in ms. */
   carriedOn?: number | undefined;
   /** The keys of the `done` rows the person has looked at. */
@@ -228,6 +256,11 @@ const doneKey = ({ name, topic = "", at = "" }: Pick<OverviewRow, "name" | "topi
 /** Up to this many things being done are read one by one. */
 const ONE_BY_ONE = 6;
 const FRESH_DAYS = 3;
+/** A message starts a coordinator's next turn within this, whether it found one at rest or waited for a turn to end. */
+const NEXT_TURN_MS = 10_000;
+/** Whether a coordinator has been at rest for so long after `at` that whatever was sent to it by then has been read or is lost. */
+export const isAtRest = ({ attention, helping, updatedAt }: ExternalAgentRecord, at: number, now: number): boolean =>
+  (Boolean(helping) || (attention !== "working" && attention !== "blocked")) && now - Math.max(Date.parse(updatedAt), at) >= NEXT_TURN_MS;
 const FOLDERS = /(?<![\w:/\\.])(?:~|[A-Za-z]:)?[\\/](?:[\w.@%+-]+[\\/])+(?=[\w.@%+-])/g;
 const TERMINAL_COMMAND = /`hc [^`]*`|\bhc send \S+(?: "[^"]*")?/g;
 const SENTENCE = /^.+?(?:[。！？!?]|\.(?=\s|$))/;
@@ -289,7 +322,13 @@ export function coordinatorOverview({ coordinator, terminals, list, lost, answer
   const isBusy = ({ attention }: ExternalAgentRecord) => attention === "working" || attention === "blocked" || attention === "error";
   const hasStopped = ({ attention, turn = 0 }: ExternalAgentRecord) => attention === "done" || (attention === "idle" && turn > 0);
 
-  const answered = answers.filter(({ at }) => at > since);
+  const counts = ({ at, to, readAt, lost }: GivenAnswer): boolean => {
+    if (lost) return false;
+    if (to !== coordinator.id) return at > since;
+    return readAt === undefined || readAt >= since;
+  };
+  const lastAnswers = new Map(answers.map((answer) => [answer.question, answer]));
+  const answered = new Map([...lastAnswers].filter(([question, answer]) => counts(answer) && tasks.some(({ state, name }) => state === "decide" && name === question)));
   const freshFrom = isoDay(new Date(now - FRESH_DAYS * 86_400_000));
 
   const own: OverviewRow[] = [], left: OverviewRow[] = [], shown = new Set<string>(), keys = new Map<string, number>();
@@ -308,7 +347,7 @@ export function coordinatorOverview({ coordinator, terminals, list, lost, answer
   for (const { name, state, topic, later, at, note, details, options } of [...tasks.filter((task) => task.state !== "done"), ...doneRows(tasks.filter((task) => task.state === "done"))]) {
     const words = { ...(note ? { note } : {}), ...(details ? { details } : {}) }, part = topicOf(name, topic);
     if (state === "decide") {
-      if (!answered.some(({ question }) => question === name)) fromList.push({ key: keyOf(name), name, state: "decide", asks: true, ...part, ...(later ? { later } : {}), ...words, ...(options ? { options } : {}) });
+      if (!answered.has(name)) fromList.push({ key: keyOf(name), name, state: "decide", asks: true, ...(lastAnswers.get(name)?.lost ? { undelivered: true } : {}), ...part, ...(later ? { later } : {}), ...words, ...(options ? { options } : {}) });
     } else if (state === "install" || state === "done") {
       const same = named({ name, ...part });
       if (same.some(({ worker, helpers }) => isBusy(worker) || helpers.some(({ attention }) => attention === "blocked"))) continue;
@@ -335,8 +374,9 @@ export function coordinatorOverview({ coordinator, terminals, list, lost, answer
   const rank = ({ state, trouble, asks, later }: OverviewRow) => ORDER.indexOf(state) * 3 + (later ? 2 : Number(state === "stopped" ? trouble !== "error" : Boolean(asks)));
   const sorted = (rows: OverviewRow[]) => rows.sort((a, b) => rank(a) - rank(b));
   const topics = topicsOf(sorted(own));
+  const given = [...answered.values()].map(({ question, text, readAt }): OverviewAnswer => ({ question, text, ...(readAt !== undefined ? { read: true } : {}) }));
   const words = { goal, decisions, ...(list ? { writtenAt: new Date(since).toISOString() } : {}) };
-  if (!isLeft) return { ...words, rows: own, ...(topics ? { topics } : {}) };
+  if (!isLeft) return { ...words, rows: own, ...(given.length ? { answered: given } : {}), ...(topics ? { topics } : {}) };
   const isOpen = left.some(({ state }) => state !== "done");
   return { goal: "", decisions: [], rows: own, ...(topics ? { topics } : {}), ...(isOpen ? { leftover: { ...words, rows: sorted(left), ...(carriedOn !== undefined && carriedOn >= leadsSince ? { carriedOn: true } : {}) } } : {}) };
 }

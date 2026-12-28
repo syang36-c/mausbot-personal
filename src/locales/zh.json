@@ -13038,6 +13038,7 @@
   "externalAgents.coordinator.leftover.message": "继续上次没做完的事：先读一遍上一个总协调者留下的清单，核对哪些还成立，重写清单，再接着做。",
   "externalAgents.coordinator.leftover.told": "已经告诉它了，等它重写清单。",
   "externalAgents.coordinator.later": "不急 {count}",
+  "externalAgents.coordinator.undelivered": "上次没送到",
   "externalAgents.coordinator.notSent": "没发出",
   "externalAgents.coordinator.writing": "写了一半",
   "externalAgents.coordinator.question.next": "下一个",

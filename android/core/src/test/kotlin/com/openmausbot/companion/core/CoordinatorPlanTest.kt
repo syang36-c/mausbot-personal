@@ -23,9 +23,9 @@ class CoordinatorPlanTest {
     @Test
     fun readsAnOverviewAsTheComputerSendsIt() {
         val json = """
-            {"goal":"搬镜像","decisions":["旧镜像先留着"],"writtenAt":"2026-12-27T08:05:00.000Z","later":1,"topics":[{"name":"官网","doing":3,"stuck":1,"done":2},{"name":"","doing":4,"stuck":0,"done":0}],
+            {"goal":"搬镜像","decisions":["旧镜像先留着"],"writtenAt":"2026-12-27T08:05:00.000Z","later":1,"answered":[{"question":"改名？","text":"答“改名？”：改","read":true},{"question":"换图？","text":"答“换图？”：换"}],"topics":[{"name":"官网","doing":3,"stuck":1,"done":2},{"name":"","doing":4,"stuck":0,"done":0}],
               "archived":7,"putAway":"2026-12-27T08:06:00.000Z","leftover":{"goal":"旧的","decisions":[],"carriedOn":true,"rows":[{"key":"list:甲","name":"甲","state":"queued"},{"key":"list:乙","name":"乙","state":"done"}]},"rows":[
-              {"key":"list:重启？","name":"重启？","state":"decide","asks":true,"note":"现在还是今晚","details":"要断一分钟","options":["现在","今晚"]},
+              {"key":"list:重启？","name":"重启？","state":"decide","asks":true,"note":"现在还是今晚","details":"要断一分钟","undelivered":true,"options":["现在","今晚"]},
               {"key":"lost:拷贝","name":"拷贝","state":"stopped","trouble":"restart","topic":"镜像","gone":["w7","w8"],"resumable":["w7"]},
               {"key":"worker:w1","name":"","state":"review","worker":"w1","helpers":2,"progress":"拷完了。"},
               {"key":"list:新","name":"新","state":"paused","trouble":"asleep","later":true}
@@ -35,11 +35,12 @@ class CoordinatorPlanTest {
             CoordinatorOverview(
                 goal = "搬镜像",
                 rows = listOf(
-                    OverviewRow("list:重启？", "重启？", DECIDE, asks = true, note = "现在还是今晚", details = "要断一分钟", options = listOf("现在", "今晚")),
+                    OverviewRow("list:重启？", "重启？", DECIDE, asks = true, undelivered = true, note = "现在还是今晚", details = "要断一分钟", options = listOf("现在", "今晚")),
                     OverviewRow("lost:拷贝", "拷贝", STOPPED, trouble = OverviewTrouble.RESTART, topic = "镜像", gone = listOf("w7", "w8"), resumable = listOf("w7")),
                     OverviewRow("worker:w1", "", REVIEW, worker = "w1", helpers = 2, progress = "拷完了。"),
                     OverviewRow("list:新", "新", UNCLEAR, later = true),
                 ),
+                answered = listOf(OverviewAnswer("改名？", "答“改名？”：改", read = true), OverviewAnswer("换图？", "答“换图？”：换")),
                 topics = listOf(OverviewTopic("官网", 3, 1, 2), OverviewTopic("", 4)),
                 decisions = listOf("旧镜像先留着"),
                 writtenAt = "2026-12-27T08:05:00.000Z",
@@ -59,9 +60,9 @@ class CoordinatorPlanTest {
         val later = asks("Later?")
         val overview = CoordinatorOverview(rows = listOf(which, name, later), writtenAt = "t1")
         val answers = mapOf(
-            "Which?" to CoordinatorAnswer(which.question(), sent = "A", listAt = "t1"),
+            "Which?" to CoordinatorAnswer(which.question(), sent = "A", arrived = 20),
             "Name?" to CoordinatorAnswer(name.question(), draft = "Atl"),
-            "Later?" to CoordinatorAnswer(later.question(), sent = "ok", listAt = "t1"),
+            "Later?" to CoordinatorAnswer(later.question(), sent = "ok"),
             "Gone?" to CoordinatorAnswer(CoordinatorQuestion("Gone?", note = "as asked", details = "why", options = listOf("X")), draft = "hm"),
         )
         val rows = coordinatorRows(overview, answers, emptyList(), UiLanguage.ZH)
@@ -73,11 +74,13 @@ class CoordinatorPlanTest {
         assertEquals(listOf(name), overview.openQuestions(answers))
         assertEquals(listOf(which, name, later), overview.openQuestions(emptyMap()))
 
-        assertEquals(answers, settleAnswers(answers, overview))
-        assertEquals(setOf("Name?", "Gone?"), settleAnswers(answers, overview.copy(writtenAt = "t2")).keys, "what was sent is let go once the coordinator wrote again")
-        assertEquals(setOf("Which?", "Name?", "Gone?"), settleAnswers(answers, overview.copy(rows = listOf(which))).keys, "words still being written stay")
-        assertEquals(emptyMap(), settleAnswers(mapOf("Name?" to CoordinatorAnswer(name.question())), overview.copy(rows = listOf(which))))
-        assertEquals(setOf("Name?"), settleAnswers(mapOf("Name?" to CoordinatorAnswer(name.question())), overview).keys)
+        assertEquals(answers, settleAnswers(answers, overview, 10))
+        assertEquals(answers, settleAnswers(answers, overview.copy(writtenAt = "t2"), 10), "the coordinator wrote its notes again, and the computer has not told what became of the answer")
+        assertEquals(setOf("Name?", "Later?", "Gone?"), settleAnswers(answers, overview, 30).keys, "the computer had the answer and asks all the same; the other is still on its way")
+        assertEquals(setOf("Which?", "Name?", "Gone?"), settleAnswers(answers, overview.copy(rows = listOf(which)), 10).keys, "words still being written stay")
+        assertEquals(setOf("Which?", "Gone?"), settleAnswers(answers, overview.copy(rows = listOf(which), answered = listOf(OverviewAnswer("Name?"))), 10).keys, "answered on another device meanwhile")
+        assertEquals(emptyMap(), settleAnswers(mapOf("Name?" to CoordinatorAnswer(name.question())), overview.copy(rows = listOf(which)), 10))
+        assertEquals(setOf("Name?"), settleAnswers(mapOf("Name?" to CoordinatorAnswer(name.question())), overview, 10).keys)
     }
 
     @Test
@@ -146,6 +149,6 @@ class CoordinatorPlanTest {
     fun answersKeptByAnOlderAppAreLetGoWithoutAFuss() {
         val old = """{"task":{"name":"Which?","state":"DECIDE","terminal":"t3","options":["A"]},"sent":"A"}"""
         assertEquals(CoordinatorAnswer(CoordinatorQuestion("Which?", options = listOf("A")), sent = "A"), CompanionJson.decodeFromString<CoordinatorAnswer>(old))
-        assertEquals(emptyMap(), settleAnswers(mapOf("Which?" to CompanionJson.decodeFromString<CoordinatorAnswer>(old)), CoordinatorOverview(rows = listOf(asks("Which?")), writtenAt = "t1")))
+        assertEquals(emptyMap(), settleAnswers(mapOf("Which?" to CompanionJson.decodeFromString<CoordinatorAnswer>(old).landed()), CoordinatorOverview(rows = listOf(asks("Which?")), writtenAt = "t1"), 10))
     }
 }

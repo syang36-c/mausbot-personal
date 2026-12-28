@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { coordinatorOverview, coordinatorWorkers, parseCoordinatorList, type CoordinatorOverview, type EndedWorker, type OverviewFacts } from "./coordinator-overview.ts";
+import { coordinatorOverview, isAtRest, coordinatorWorkers, parseCoordinatorList, type CoordinatorOverview, type EndedWorker, type OverviewFacts } from "./coordinator-overview.ts";
 import type { ExternalAgentRecord } from "./external-agents.ts";
 
 const at = (minute: number, second = 0) => Date.UTC(2026, 11, 27, 3, minute, second);
@@ -181,10 +181,43 @@ it("keeps what an earlier coordinator left apart until the new one has written t
   expect(overview(["- [已完成] 选域名"], [], { coordinator: fresh }).leftover, "nothing was left to do").toBeUndefined();
 });
 
-it("lets go of a question the person answered on its row, and of that one alone, until the list asks it again", () => {
-  const list = ["- [等你定] 现在装？", "- [等你定] 手机现在装？", "- [等你定] 叫什么？"], answer = { question: "手机现在装？", at: at(21) };
-  expect(shown(overview(list, [], { answers: [answer] }))).toEqual(["decide 现在装？", "decide 叫什么？"]);
-  expect(shown(overview(list, [], { answers: [{ ...answer, at: at(10) }] })), "asked again since").toHaveLength(3);
+const ASKS = ["- [等你定] 现在装？", "- [等你定] 手机现在装？", "- [等你定] 叫什么？"], ANSWER = { question: "手机现在装？", text: "答“手机现在装？”：装", at: at(12), to: "lead" };
+const LEFT = ["decide 现在装？", "decide 叫什么？"];
+
+it("keeps an answered question away while its coordinator has not read the answer, however often the list is written, and asks it again once a list written after that still does", () => {
+  const busy = { ...lead, attention: "working" as const };
+  const waiting = overview(ASKS, [], { coordinator: busy, answers: [ANSWER] });
+  expect(shown(waiting), "the list was written at 14, the answer sent at 12").toEqual(LEFT);
+  expect(waiting.answered).toEqual([{ question: "手机现在装？", text: ANSWER.text }]);
+  const read = overview(ASKS, [], { coordinator: busy, answers: [{ ...ANSWER, readAt: at(15) }] });
+  expect(shown(read)).toEqual(LEFT);
+  expect(read.answered).toEqual([{ question: "手机现在装？", text: ANSWER.text, read: true }]);
+  const again = overview(ASKS, [], { coordinator: busy, answers: [{ ...ANSWER, readAt: at(13) }] });
+  expect(shown(again)).toHaveLength(3);
+  expect(again).not.toHaveProperty("answered");
+  expect(shown(overview(ASKS, [], { coordinator: busy, answers: [{ ...ANSWER, readAt: at(13) }, { ...ANSWER, at: at(16) }] })), "answered a second time").toEqual(LEFT);
+  expect(overview(["- [等你定] 叫什么？"], [], { coordinator: busy, answers: [ANSWER] }), "the coordinator took it off its list").not.toHaveProperty("answered");
+});
+
+it("asks a question again whose answer was lost, and says so on it until it is answered once more", () => {
+  const lost = { ...ANSWER, lost: true as const }, about = (answers: object[]) => overview(ASKS, [], { answers: answers as never }).rows.filter(({ undelivered }) => undelivered).map(({ name }) => name);
+  expect(shown(overview(ASKS, [], { answers: [lost] }))).toHaveLength(3);
+  expect(about([lost])).toEqual(["手机现在装？"]);
+  expect(shown(overview(ASKS, [], { answers: [lost, { ...ANSWER, at: at(16) }] }))).toEqual(LEFT);
+  expect(about([lost, { ...ANSWER, at: at(12), readAt: at(13) }]), "the coordinator asks it once more, having read the second").toEqual([]);
+});
+
+it("tells a coordinator that has rested since something was sent to it from one that may still read it", () => {
+  const stopped = { ...lead, attention: "idle" as const, updatedAt: new Date(at(20)).toISOString() };
+  expect([at(20, 2), at(20, 30)].map((now) => isAtRest(stopped, at(19), now)), "a message that waited starts the next turn in a moment").toEqual([false, true]);
+  expect([at(21, 5), at(21, 30)].map((now) => isAtRest(stopped, at(21), now)), "it starts at once on what is sent to it while it rests").toEqual([false, true]);
+  expect(isAtRest({ ...stopped, attention: "working" }, at(19), at(20, 30))).toBe(false);
+  expect(isAtRest({ ...stopped, attention: "working", helping: true }, at(19), at(20, 30)), "only its workers work").toBe(true);
+});
+
+it("goes by the list alone for what an earlier coordinator was told", () => {
+  expect(shown(overview(ASKS, [], { answers: [{ ...ANSWER, to: "gone", at: at(21) }] }))).toEqual(LEFT);
+  expect(shown(overview(ASKS, [], { answers: [{ ...ANSWER, to: "gone" }] }))).toHaveLength(3);
 });
 
 it("takes a plain command the coordinator runs without a name for no task of its own, whatever its program is called", () => {

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { ImageAttachment } from "@/lib/composer-attachments";
 import { cleanHarnessStepText } from "@/lib/external-agents-store";
 import { api } from "@/state/store";
-import { PASTE_WRAPPER, type ExternalAgentPasteImageResult, type ExternalAgentSendRequest, type ExternalAgentSendResult, type ExternalAgentStep } from "../../shared/external-agents";
+import { holdsMessage, PASTE_WRAPPER, type ExternalAgentPasteImageResult, type ExternalAgentSendRequest, type ExternalAgentSendResult, type ExternalAgentStep } from "../../shared/external-agents";
 
 export function encodeBytesToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -59,6 +59,8 @@ export interface SentMessage {
   at: string;
   /** The index of the newest step when it was sent; the conversation records it after that one. */
   after: number;
+  /** The question of a coordinator's overview it answers. */
+  question?: string;
   /** The AI was told to read it at once. */
   hurried?: boolean;
   /** Its conversation may never record it: a command that opens a panel, or another the program runs there and then. */
@@ -75,7 +77,8 @@ function messageKey(raw: string, hasImages = false): string {
   return text.replace(new RegExp(IMAGE_MARKER, "g"), "").replace(/^\/(?:[^\s:]+:)+/, "/").replace(/\s+/g, "") || (hasImages || imagePaths.length ? "\0image" : "");
 }
 
-/** The messages the conversation has not recorded yet. A terminal reads messages in the order they were sent, so one it has recorded also ends the wait of those before it. */
+/** The messages the conversation has not recorded yet. A terminal reads messages in the order they were sent, so one it has recorded also ends the wait of those before it.
+ * Antigravity records those that waited together as one. */
 export function unreadMessages(sent: readonly SentMessage[], steps: readonly ExternalAgentStep[]): readonly SentMessage[] {
   const newest = steps.at(-1)?.index;
   if (!sent.length || newest === undefined) return sent;
@@ -88,7 +91,8 @@ export function unreadMessages(sent: readonly SentMessage[], steps: readonly Ext
     if (dropped >= 0) left = left.toSpliced(dropped, 1);
     if (step.role !== "user" || !left.length || step.index <= startOf(left[0]!)) continue;
     const key = messageKey(step.content || step.summary, Boolean(step.images?.length));
-    const read = left.findIndex((message) => step.index > startOf(message) && messageKey(message.text) === key);
+    const itself = left.findIndex((message) => step.index > startOf(message) && messageKey(message.text) === key);
+    const read = itself >= 0 ? itself : left.findLastIndex((message) => step.index > startOf(message) && holdsMessage(step.content ?? "", message.text));
     if (read >= 0) left = left.slice(read + 1).map((message) => ({ ...message, after: Math.max(startOf(message), step.index) }));
   }
   return left;

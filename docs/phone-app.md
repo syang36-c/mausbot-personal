@@ -58,12 +58,14 @@ Query parameters only the phone sends: `GET /api/bots?soul=0` drops each bot's `
 - A client shows a `state` it does not know as `unclear` and drops a `trouble` it does not know.
 - `stopped` rows have nobody on them and are not being done; `trouble` says why. Those with the same `trouble` are drawn as one. `gone` are the ended terminals of a row, to be sent back in `putAway`; `resumable` those of them whose conversations are on record, the only ones to send in `resume`. A worker the coordinator closed itself is in no row.
 - `topics` comes only when much is being done at once, and stands in place of the `doing` rows; the rows of one are those with its name in `topic`.
-- `asks` rows are questions with `options` to pick from. `decide` waits for the person (`later`: it can wait). An answer is sent to `/send` with `about: {"question": <the row's name>}`, which is what takes the question away on every device.
+- `asks` rows are questions with `options` to pick from. `decide` waits for the person (`later`: it can wait). An answer is sent to `/send` with `about: {"question": <the row's name>, "writtenAt": <that of the overview it was read in>}`, which is what takes the question away on every device. A question takes one answer: `/send` replies `ok` without sending when the same words were sent for it already, from any device, and 409 when others were. `writtenAt` tells a question asked again from the one before: an answer to the notes as they were before the last answer was read counts as one more to that.
+- `undelivered` on a question says that the last answer to it never reached the coordinator.
+- `answered` is not drawn with the rows: an answered question leaves no trace there, and the conversation marks the message that is not `read`. They are the questions of the notes that are answered already and so in no row: `text` is the message that counts, `read` is there once the coordinator has taken it in. The question comes back in `rows` when the coordinator, having read the answer, writes its notes with the question still in them, or when the answer never reached it.
 - `leftover` is the notes of an earlier coordinator that this one has not taken up. Nothing in it waits for the person or counts in a badge. Telling this one to go on with it is a `/send` with `about: {"leftover": true}`.
 - `POST /api/external-agents/:id/overview` takes `OverviewAction` and returns `OverviewActionResult` with the overview as it is after. `resume` with many terminals takes a while.
 - `GET …/overview?archived=1` returns `ArchivedOverview`, the lines the coordinator moved out of its notes (`archived` counts them).
-- `writtenAt` (ISO) is when the notes were last written. A client that hides a question it has just answered keeps it hidden only while `writtenAt` is the one it answered under. `unread: true` means the notes could not be read and only terminals are in `rows`.
-- Read it again whenever a terminal of `/api/external-agents` changes.
+- `writtenAt` (ISO) is when the notes were last written. It says nothing of which answers were read. A client hides a question it has just answered until `/send` has replied and an overview it asked for after that is there, and then goes by that. `unread: true` means the notes could not be read and only terminals are in `rows`.
+- Read it again whenever a terminal of `/api/external-agents` changes, and every 15 s while the coordinator works or an `answered` one is not `read`.
 
 ### What waits for the person
 

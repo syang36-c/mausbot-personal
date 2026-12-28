@@ -48,7 +48,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -79,6 +87,17 @@ class CoordinatorPlanPageTest {
     @Volatile private var overview: String? = null
     @Volatile private var asked = "现在到哪了？"
     @Volatile private var refusal: String? = null
+
+    /** The messages the computer took for a question, by question. */
+    private val counted = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** [overview] as the computer tells it once it has [counted]. */
+    private fun told(json: String): String {
+        val now = Json.parseToJsonElement(json).jsonObject
+        val rows = now.getValue("rows").jsonArray.filter { it.jsonObject.getValue("name").jsonPrimitive.content.let { !counted.containsKey(it) } }
+        val answered = counted.map { (question, text) -> buildJsonObject { put("question", question); put("text", text) } }
+        return JsonObject(now + ("rows" to JsonArray(rows)) + ("answered" to JsonArray(answered))).toString()
+    }
 
     /** What the overview is after something was done on it. */
     @Volatile private var acted: String? = null
@@ -129,13 +148,15 @@ class CoordinatorPlanPageTest {
                 val path = url.encodedPath
                 return when {
                     request.method == "POST" -> {
-                        posted += "${url.pathSegments.last()} ${request.body.readUtf8()}"
+                        val body = request.body.readUtf8()
+                        posted += "${url.pathSegments.last()} $body"
+                        if (path.endsWith("/send") && refusal == null) Json.parseToJsonElement(body).jsonObject.let { sent -> sent["about"]?.jsonObject?.get("question")?.let { counted[it.jsonPrimitive.content] = sent.getValue("text").jsonPrimitive.content } }
                         if (path.endsWith("/overview")) acted?.let { overview = it }
                         if (path.endsWith("/overview")) MockResponse().setBody("""{"overview":$overview}""")
                         else refusal?.let { MockResponse().setResponseCode(409).setBody("""{"error":"$it"}""").setHeadersDelay(500, TimeUnit.MILLISECONDS) } ?: MockResponse().setBody("""{"ok":true}""")
                     }
                     path.endsWith("/overview") && url.queryParameter("archived") != null -> MockResponse().setBody("""{"rows":[${row("archived:0", "十月的老事", "done", ""","at":"2026-10-02"""")}],"decisions":["先不推送"]}""")
-                    path.endsWith("/overview") -> overview?.takeIf { url.pathSegments.dropLast(1).last() == "herdr:wsl:t0" }?.let { MockResponse().setBody(it) } ?: MockResponse().setResponseCode(404)
+                    path.endsWith("/overview") -> overview?.takeIf { url.pathSegments.dropLast(1).last() == "herdr:wsl:t0" }?.let { MockResponse().setBody(told(it)) } ?: MockResponse().setResponseCode(404)
                     path.endsWith("/external-agents") -> MockResponse().setBody("""{"agents":[${agents.joinToString(",")}],"herdrConnected":true}""")
                     path.endsWith("/spaces") -> MockResponse().setBody("""{"spaces":[{"id":"wsl/omb","machine":"wsl","name":"omb","cwd":"/repo"}]}""")
                     path.endsWith("/external-agents/events") -> MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
@@ -207,7 +228,7 @@ class CoordinatorPlanPageTest {
         waitForText("等你定 1/2")
         waitForText("应用会断开约一分钟")
         compose.waitUntil(5_000) { posted.isNotEmpty() }
-        assertEquals(listOf("""send {"text":"答“概览的评审提了 3 处，要不要都改？”：都改完再装（推荐）","about":{"question":"概览的评审提了 3 处，要不要都改？"}}"""), posted.toList())
+        assertEquals(listOf("""send {"text":"答“概览的评审提了 3 处，要不要都改？”：都改完再装（推荐）","about":{"question":"概览的评审提了 3 处，要不要都改？","writtenAt":"2026-12-27T08:05:00.000Z"}}"""), posted.toList())
         compose.onNodeWithText("下一个").performClick()
         waitForText("会写在侧栏上")
         compose.onNodeWithContentDescription("关闭").performClick()
@@ -247,9 +268,45 @@ class CoordinatorPlanPageTest {
         assertTrue(box.bottom <= compose.activity.window.decorView.height - KEYBOARD_PX, "the box is above the keyboard: $box")
         shoot("coordinator-keyboard-$theme", keyboard = true)
         compose.onNodeWithContentDescription("发送回答").performClick()
-        waitUntilGone("新功能叫什么名字？")
-        compose.waitUntil(5_000) { posted.isNotEmpty() }
-        assertEquals(listOf("""send {"text":"答“新功能叫什么名字？”：就叫“任务清单”，别用英文","about":{"question":"新功能叫什么名字？"}}"""), posted.toList())
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("新功能叫什么名字？").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithContentDescription("关闭").performClick()
+        waitUntilGone("下一个")
+        compose.onNodeWithText("新功能叫什么名字？", substring = true).assertDoesNotExist()
+        shoot("coordinator-answered-$theme")
+        assertEquals(listOf("""send {"text":"答“新功能叫什么名字？”：就叫“任务清单”，别用英文","about":{"question":"新功能叫什么名字？","writtenAt":"2026-12-27T08:05:00.000Z"}}"""), posted.toList())
+    }
+
+    @Test
+    fun anAnswerIsMarkedInTheConversationUntilItIsRead() {
+        agents = listOf(agent("t0", "总协调者", "working", extra = ""","coordinator":true""")) + agents.drop(1)
+        overview = overview(long, written)
+        open()
+        waitForText("在这个终端里说的话")
+        open("3 项等你定")
+        waitForText("等你定 3")
+        open("概览的评审提了 3 处")
+        waitForText("等你定 1/3")
+        compose.onNodeWithText("都改完再装").performClick()
+        waitForText("等你定 1/2")
+        compose.onNodeWithContentDescription("关闭").performClick()
+        waitUntilGone("下一个")
+        compose.runOnIdle { navigator.pop() }
+        waitForText("还没读到：答“概览的评审提了 3 处，要不要都改？”：都改完再装")
+        shoot("coordinator-answer-unread-light")
+        compose.onNodeWithText("让它马上读").performClick()
+        compose.waitUntil(5_000) { posted.size == 2 }
+        assertEquals("""send {"text":"答“概览的评审提了 3 处，要不要都改？”：都改完再装（推荐）","now":"waiting"}""", posted.last())
+        waitUntilGone("让它马上读")
+        asked = "答“概览的评审提了 3 处，要不要都改？”：都改完再装（推荐）"
+        waitUntilGone("还没读到")
+    }
+
+    @Test
+    fun aQuestionWhoseAnswerWasLostSaysSo() {
+        overview = overview(listOf(row("list:改名？", "改名？", "decide", ""","asks":true,"undelivered":true"""), row("list:换图？", "换图？", "decide", ""","asks":true""")), written)
+        open(at = Destination.CoordinatorPlan("herdr:wsl:t0"))
+        waitForText("换图？")
+        compose.onNodeWithText("上次没送到").assertIsDisplayed()
     }
 
     @Test
@@ -516,8 +573,9 @@ class CoordinatorPlanPageTest {
         }
         assertEquals(emptyList(), content().waitingAgents)
 
+        compose.runOnIdle { desk.draft(coordinator, questions.first().question(), "再想想") }
         val reopened = SpacesRepository(kotlinx.coroutines.MainScope(), scene.session, answers = answers).coordinators
-        assertEquals(setOf("好" to "2026-12-27T08:05:00.000Z"), reopened.answers.value.values.single().values.map { it.sent to it.listAt }.toSet(), "answers outlive the app")
+        assertEquals("再想想", reopened.answers.value.values.single().getValue(questions.first().name).draft, "words being written outlive the app")
     }
 
     @Test

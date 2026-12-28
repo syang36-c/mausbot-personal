@@ -539,7 +539,7 @@ private fun QuestionRow(row: CoordinatorRow, lang: UiLanguage, onClick: () -> Un
             if (row.question == null) coordinatorLine(row.task, lang)?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         val answer = row.answer
-        if (answer?.failed != null) Text(lang.pick(en = "Not sent", zh = "没发出"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        if (answer?.failed != null || row.task.undelivered) Text(if (answer?.failed != null) lang.pick(en = "Not sent", zh = "没发出") else lang.pick(en = "Last answer didn't arrive", zh = "上次没送到"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         else if (!answer?.draft.isNullOrEmpty()) Text(lang.pick(en = "Being written", zh = "写了一半"), style = MaterialTheme.typography.labelMedium)
         row.worker?.let { ProviderBadge(it.program, size = 20.dp) }
         Chevron()

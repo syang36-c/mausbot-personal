@@ -336,7 +336,7 @@ export function Overview({ overview, rows, formers, lead, within = false, classN
             <span dir="auto" className="block truncate font-medium text-ink">{name}</span>
             {!row.asks && <span className="block text-[12px] leading-4 text-ink-secondary">{t("externalAgents.coordinator.worker.waiting")}</span>}
           </span>
-          {row.answer?.failed ? <span role="alert" className="shrink-0 text-[12px] text-danger">{t("externalAgents.coordinator.notSent")}</span>
+          {row.answer?.failed || row.undelivered ? <span role="alert" className="shrink-0 text-[12px] text-danger">{t(row.answer?.failed ? "externalAgents.coordinator.notSent" : "externalAgents.coordinator.undelivered")}</span>
             : row.answer?.draft ? <span className="shrink-0 text-[12px] text-ink-tertiary">{t("externalAgents.coordinator.writing")}</span> : null}
           {worker && <WorkerMarks worker={worker} />}
         </button>

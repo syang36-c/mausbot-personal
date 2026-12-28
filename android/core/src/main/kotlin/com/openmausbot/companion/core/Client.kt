@@ -532,13 +532,16 @@ class CompanionClient(
         awaitClose { call.cancel() }
     }
 
-    /** [force]: the text answers what the terminal asks. [readWaiting]: it was sent before, and is to be read at once. [question]: the one of a coordinator's overview it answers. [leftover]: it tells a coordinator to go on with what an earlier one left. */
-    suspend fun sendToExternal(agentId: String, text: String, force: Boolean = false, readWaiting: Boolean = false, question: String? = null, leftover: Boolean = false) {
+    /** [force]: the text answers what the terminal asks. [readWaiting]: it was sent before, and is to be read at once. [question]: the one of a coordinator's overview it answers, and [writtenAt] that of the overview it was read in. [leftover]: it tells a coordinator to go on with what an earlier one left. */
+    suspend fun sendToExternal(agentId: String, text: String, force: Boolean = false, readWaiting: Boolean = false, question: String? = null, writtenAt: String? = null, leftover: Boolean = false) {
         val body = buildJsonObject {
             put("text", text)
             if (force) put("force", true)
             if (readWaiting) put("now", "waiting")
-            if (question != null) putJsonObject("about") { put("question", question) }
+            if (question != null) putJsonObject("about") {
+                put("question", question)
+                if (writtenAt != null) put("writtenAt", writtenAt)
+            }
             if (leftover) putJsonObject("about") { put("leftover", true) }
         }
         sendUnit(makeRequest("POST", "/api/external-agents/${segment(agentId)}/send", body = body))

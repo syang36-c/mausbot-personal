@@ -40,6 +40,7 @@ data class OverviewRow(
     val trouble: OverviewTrouble? = null,
     val topic: String? = null,
     val asks: Boolean = false,
+    val undelivered: Boolean = false,
     val later: Boolean = false,
     val note: String? = null,
     val details: String? = null,
@@ -56,6 +57,10 @@ data class OverviewRow(
 /** `OverviewTopic` of `shared/coordinator-overview.ts`. [name] is empty for what is part of none. */
 @Serializable
 data class OverviewTopic(val name: String, val doing: Int = 0, val stuck: Int = 0, val done: Int = 0)
+
+/** `OverviewAnswer` of `shared/coordinator-overview.ts`: an answer that counts for a question. [text] is the message it went as; [read] once the coordinator has taken it in. */
+@Serializable
+data class OverviewAnswer(val question: String, val text: String = "", val read: Boolean = false)
 
 /** What an earlier coordinator left and this one has not taken up. */
 @Serializable
@@ -85,6 +90,7 @@ data class OverviewActionResult(val overview: CoordinatorOverview, val failed: L
 data class CoordinatorOverview(
     val goal: String = "",
     val rows: List<OverviewRow> = emptyList(),
+    val answered: List<OverviewAnswer> = emptyList(),
     val topics: List<OverviewTopic> = emptyList(),
     val decisions: List<String> = emptyList(),
     val writtenAt: String? = null,
@@ -100,15 +106,18 @@ data class CoordinatorQuestion(val name: String, val note: String? = null, val d
 
 fun OverviewRow.question() = CoordinatorQuestion(name, note, details, options)
 
-/** What the person answered, or is writing, to a question. [sent] went a moment ago, while the overview's `writtenAt` was [listAt]; [failed] says why it did not go. */
+/** What the person answered, or is writing, to a question. [sent] went a moment ago, and the computer had it at [arrived], in ms; [failed] says why it did not go. */
 @Serializable
-data class CoordinatorAnswer(val task: CoordinatorQuestion, val draft: String = "", val sent: String? = null, val failed: String? = null, val listAt: String? = null)
+data class CoordinatorAnswer(val task: CoordinatorQuestion, val draft: String = "", val sent: String? = null, val failed: String? = null, val arrived: Long? = null)
 
-/** Lets go of what was sent once the computer has seen it or the coordinator wrote again; words still being written stay. */
-fun settleAnswers(answers: Map<String, CoordinatorAnswer>, overview: CoordinatorOverview): Map<String, CoordinatorAnswer> =
+/** One that was on its way when the app closed: the first overview read tells whether it arrived. */
+fun CoordinatorAnswer.landed(): CoordinatorAnswer = if (sent == null) this else copy(arrived = 0)
+
+/** Lets go of what was sent once an [overview] asked for at [readFrom], after the computer had it, tells what became of it; words still being written stay unless the question was answered elsewhere. */
+fun settleAnswers(answers: Map<String, CoordinatorAnswer>, overview: CoordinatorOverview, readFrom: Long): Map<String, CoordinatorAnswer> =
     answers.filter { (name, answer) ->
         val asked = overview.rows.any { it.asks && it.name == name }
-        if (answer.sent == null) asked || answer.draft.isNotEmpty() else asked && overview.writtenAt == answer.listAt
+        if (answer.sent == null) asked || (answer.draft.isNotEmpty() && overview.answered.none { it.question == name }) else asked && (answer.arrived ?: Long.MAX_VALUE) >= readFrom
     }
 
 /** The questions that still wait for the person. */

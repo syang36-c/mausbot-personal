@@ -247,6 +247,8 @@ fun ExternalSessionScreen(
         repoSnapshot.agents.firstOrNull { it.id == agentId }
     }
 
+    val overviews = environment.spacesRepository?.coordinators?.overviews?.collectAsStateWithLifecycle()?.value.orEmpty()
+
     val feed = remember(agentId, connection?.id) {
         StepFeed(session, agentId, cached = environment.spacesRepository?.cachedDetail(connection?.id, agentId))
     }
@@ -290,6 +292,8 @@ fun ExternalSessionScreen(
     var asking by remember(agentId) { mutableStateOf<ExternalAgentCommand?>(null) }
     var printWatch by remember(agentId) { mutableStateOf<PrintWatch?>(null) }
     var queued by remember(agentId) { mutableStateOf(emptyList<SentMessage>()) }
+    /** The answers given on the coordinator's questions that it was told to read at once. */
+    var hurried by remember(agentId) { mutableStateOf(emptySet<String>()) }
     val composerFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -379,8 +383,11 @@ fun ExternalSessionScreen(
     LaunchedEffect(agent?.attention) {
         if (agent != null && !working && agent.attention != "blocked") queued = emptyList()
     }
-    val unread = remember(queued, current?.steps, working) {
-        if (working) unreadMessages(queued, current?.steps.orEmpty()).firstOrNull() else null
+    val answered = overviews[agentId]?.answered
+    val unread = remember(queued, answered, hurried, current?.steps, working) {
+        val steps = current?.steps.orEmpty()
+        val given = answered.orEmpty().filter { !it.read }.map { SentMessage(it.text, it.text, after = -1, hurried = it.text in hurried) }
+        if (working) unreadMessages(queued, steps).firstOrNull() ?: unreadMessages(given, steps).firstOrNull() else null
     }
     val commandsUsable = agent != null && agent.canKeys && agent.canSend && agent.attention != "blocked" &&
         commands.isNotEmpty() && current?.choices.isNullOrEmpty()
@@ -673,7 +680,7 @@ fun ExternalSessionScreen(
                 UnreadMessageRow(text, words, enabled = !busy, lang = lang) {
                     act({
                         sendToExternal(agentId, message.text, readWaiting = true)
-                        queued = queued.map { if (it === message) it.copy(hurried = true) else it }
+                        if (message in queued) queued = queued.map { if (it === message) it.copy(hurried = true) else it } else hurried += message.text
                     })
                 }
             }
