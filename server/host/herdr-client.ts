@@ -273,6 +273,7 @@ function folderLeaf(cwd: string | undefined): string | undefined {
   const trimmed = cwd.replace(/[/\\]+$/, "");
   return trimmed ? (basename(trimmed) || trimmed) : cwd;
 }
+const hasLed = (labels: HerdrTerminal["labels"]) => labels?.["herdr.role"] === "coordinator" || labels?.["herdr.role"] === "former";
 const qualifyWithMachine = (id: string | undefined, pfx: string | null) => (!id || !pfx || id.includes("/") ? id : `${pfx}/${id}`);
 const stripMachinePrefix = (id: string, pfx: string | null) => (pfx && id.startsWith(`${pfx}/`) ? id.slice(pfx.length + 1) : id);
 
@@ -485,8 +486,15 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     changed: (changedAddress) => emitChange({ changedAddress }),
   });
 
-  /** herdr sets a terminal's parent once, at its start; `herdr.lead` names the coordinator that took it over since. */
-  const leadOf = ({ labels, parent }: HerdrTerminal) => (labels?.["herdr.lead"] ? resolveTerminalAddress(labels["herdr.lead"]) : parent);
+  /** herdr sets a terminal's parent once, at its start; `herdr.lead` names the coordinator that took it over since, or whose
+   * flow opened it, by the address it has on the terminal's own machine when no machine is in front. */
+  const leadOf = ({ address, labels, parent }: HerdrTerminal) => (labels?.["herdr.lead"]
+    ? resolveTerminalAddress(qualifyWithMachine(labels["herdr.lead"], machineOfAddress(address).machinePrefix)!) : parent);
+  const isDispatched = ({ labels, parent }: HerdrTerminal, all: ReadonlyArray<HerdrTerminal>): boolean => {
+    if (hasLed(labels)) return false;
+    const starter = labels?.["herdr.lead"] ? undefined : all.find(({ address }) => address === parent);
+    return Boolean(labels?.["herdr.lead"] || (starter && (hasLed(starter.labels) || isDispatched(starter, all))));
+  };
   const spaceOf = ({ address, labels }: HerdrTerminal) => {
     const { machine, machinePrefix } = machineOfAddress(address);
     return qualifyWithMachine(labels?.["herdr.space"], machinePrefix ?? (machine === "wsl" ? "wsl" : null));
@@ -543,6 +551,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       ...(terminal.created_ms ? { startedAt: new Date(terminal.created_ms).toISOString() } : {}),
       terminalId: canonicalTerminalId,
       ...(parent ? { parent: idFromAddress(parent), ...(terminal.die_with_parent && parent === terminal.parent ? { endsWithParent: true } : {}) } : {}),
+      ...(isDispatched(terminal, allTerminals) ? { dispatched: true as const } : {}),
       ...(terminal.labels?.["herdr.space"] ? { space: spaceOf(terminal) } : {}),
       ...(terminal.labels?.["herdr.tab"] ? { tab: qualifyWithMachine(terminal.labels["herdr.tab"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
       ...(coordinator ? { coordinator, ...(engine ? { coordinatorEngine: engine } : {}), ...(terminal.labels?.["herdr.took-over"] ? { tookOver: true as const } : {}), ...(leadsSince ? { leadsSince: new Date(leadsSince).toISOString() } : {}) } : {}),

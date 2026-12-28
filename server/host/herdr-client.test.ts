@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { createClaudeCodexSessionsAdapter } from "./adapters/claude-codex-sessions.ts";
 import { CLAUDE_SETTINGS } from "./claude-compaction.ts";
+import { collectHerdrLeafPanes } from "../../shared/herdr-workspace-types.ts";
 import { createHerdrWorkspaceHost } from "./herdr-workspace.ts";
 import { createExternalAgentsHost } from "./external-agents-host.ts";
 
@@ -615,6 +616,23 @@ describe("createHerdrClient", () => {
     await client.close();
   });
 
+  it("knows a coordinator's worker by who started it or by the lead on its label, whoever leads now, and none that the person opened", async () => {
+    const fake = new FakeHerdrCore();
+    const at = (id: string, more: Partial<HerdrTerminal> = {}): HerdrTerminal => ({ address: `wsl/${id}`, state: "live", ...more });
+    fake.terminals = [
+      at("t1", { labels: { "herdr.role": "coordinator", "herdr.space": "sp" } }), at("flow", { labels: { "herdr.lead": "t1", "herdr.item": "W2" } }), at("direct", { parent: "wsl/t1" }), at("helper", { parent: "wsl/direct" }),
+      at("t0", { state: "finished", labels: { "herdr.role": "former" } }), at("inherited", { parent: "wsl/t0", labels: { "herdr.lead": "wsl/t1" } }), at("left", { parent: "wsl/t0" }), at("orphan", { labels: { "herdr.lead": "t8" } }),
+      at("next", { parent: "wsl/t1", labels: { "herdr.role": "appointee", "herdr.replaces": "wsl/t1" } }), at("heir", { parent: "wsl/t0", labels: { "herdr.role": "coordinator", "herdr.lead": "wsl/t0" } }),
+      at("mine", { title: "评审：W2" }), at("mine2", { parent: "wsl/mine" }),
+    ];
+    const client = bridge(fake);
+    await client.start();
+    expect(client.getAgent("wsl/flow")!.parent).toBe("herdr:wsl:t1");
+    expect(client.workersOf("wsl/t1").map(({ id }) => id)).toEqual(["flow", "direct", "inherited", "next"].map((id) => `herdr:wsl:${id}`));
+    expect(client.getAgents().filter(({ dispatched }) => dispatched).map(({ id }) => id)).toEqual(["flow", "direct", "helper", "inherited", "left", "orphan", "next"].map((id) => `herdr:wsl:${id}`));
+    await client.close();
+  });
+
   it("uses the discovered WSL name for the PTY and for space documents", async () => {
     const fake = new FakeHerdrCore();
     fake.machines[0]!.name = "ubuntu";
@@ -759,6 +777,49 @@ describe("createHerdrClient", () => {
     await client.start();
     expect(await client.listAgents()).toEqual([]);
     await client.close();
+  });
+
+  it("takes the terminals a coordinator's flow opened out of the split they were put in, for good, and gives the rest their room", async () => {
+    const fake = new FakeHerdrCore();
+    const inSpace = (id: string, labels: Record<string, string> = {}, more: Partial<HerdrTerminal> = {}): HerdrTerminal => ({ address: `wsl/${id}`, state: "live", labels: { "herdr.space": "sp", ...labels }, ...more });
+    fake.terminals = [
+      inSpace("lead", { "herdr.role": "coordinator" }), inSpace("write", { "herdr.item": "W2", "herdr.lead": "lead" }), inSpace("review", { "herdr.item": "W2", "herdr.lead": "lead", "herdr.for": "write" }),
+      inSpace("ended", { "herdr.item": "W1", "herdr.lead": "lead" }, { state: "finished" }), inSpace("mine"),
+    ];
+    const pane = (terminal: string, more = {}) => ({ id: `pane-${terminal}`, type: "block", size: { weight: 0.5 }, content: { terminal }, ...more });
+    const row = (id: string, ...children: object[]) => ({ id, type: "row", size: { weight: 0.5 }, children });
+    let version = 1, value: unknown = { spaces: [{ id: "sp", name: "A", tabs: [
+      { id: "tab", name: "", root: row("s1", pane("lead"), row("s2", pane("write"), row("s3", pane("review", { minimized: true }), pane("mine")))) }, { id: "old", name: "", root: pane("ended") },
+    ] }] };
+    const herdr = bridge(fake), writes = vi.fn();
+    const workspace = createHerdrWorkspaceHost({
+      herdrClient: herdr,
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.get") return (params.on === "wsl" ? { value: structuredClone(value), version } : { value: null, version: 0 }) as T;
+        if (method !== "doc.set") return { code: 1 } as T;
+        writes();
+        value = params.value;
+        return { version: ++version } as T;
+      },
+    });
+    const shown = async () => {
+      const [space] = (await workspace.listSpaces()).spaces;
+      return { space: space!, tabs: space!.tabs.map(({ id, root }) => [id, collectHerdrLeafPanes(root).map(({ terminalId }) => terminalId)]) };
+    };
+    await herdr.start();
+    const { space, tabs } = await shown();
+    expect(tabs).toEqual([["wsl/tab", ["wsl/lead", "wsl/mine"]]]);
+    expect(space.tabs[0]!.root).toMatchObject({ kind: "split", id: "wsl/s1", direction: "row", ratio: 0.5, first: { id: "wsl/pane-lead" }, second: { kind: "leaf", id: "wsl/pane-mine" } });
+    expect(JSON.stringify(value)).not.toMatch(/write|review|ended/);
+    await shown();
+    expect(writes).toHaveBeenCalledTimes(1);
+
+    const late = { kind: "leaf" as const, id: "wsl/late", terminalId: "wsl/review", agentId: "herdr:wsl:review" };
+    const saved = await workspace.updateSpace(space.id, { version, tabs: [...space.tabs, { id: "wsl/new", title: "", root: late }] });
+    expect(saved.tabs).toEqual(space.tabs);
+    expect((await shown()).tabs).toEqual(tabs);
+    expect(fake.calls.map(({ method }) => method).filter((method) => /\.(kill|rm|keys|interrupt)$/.test(method))).toEqual([]);
+    await herdr.close();
   });
 
   it("clears panes removed during startup or already gone when closed before listing spaces", async () => {

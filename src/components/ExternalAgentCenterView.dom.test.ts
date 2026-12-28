@@ -1387,6 +1387,35 @@ it("keeps what the coordinator started out of the minimized bar, and marks the c
   expect(marks).toEqual(["needs", null]);
 });
 
+it("opens what a coordinator started by itself and puts it in no split, wherever it is opened from and even with its coordinator gone", async () => {
+  space.tabs = [space.tabs[0]!];
+  Object.assign(agents[2]!, { space: space.id, parent: "gone", dispatched: true });
+  agents.push({ ...agents[1]!, id: "mine", title: "mine", terminalId: "wsl/mine", space: space.id });
+  const alone = () => expect(stage.tab.root).toMatchObject({ kind: "leaf", agentId: "other" });
+  revealWorkspaceAgent(space.id, "other");
+  await render("other");
+  alone();
+  expect(getAgentToReveal()).toBeNull();
+  expect(button("Split right")).toBeUndefined();
+  const pane = stage.tab.root.id;
+  expect(stage.canPlacePane?.(agents[3]!, pane, "right") ?? false).toBe(false);
+  act(() => stage.onMinimizePane!(pane));
+  expect(select).toHaveBeenLastCalledWith(space.id, null);
+
+  await render("right");
+  expect(stage.tab).toMatchObject({ id: "pair", root: { first: leaf("left"), second: leaf("right") } });
+  expect([stage.canPlacePane!(agents[2]!, "left", "bottom"), stage.canPlacePane!(agents[3]!, "left", "bottom")]).toEqual([false, true]);
+  for (const open of [() => restoreWorkspaceAgent(space.id, "other"), () => button("Restore terminal: other").click()]) {
+    select.mockClear();
+    act(open);
+    expect(select).toHaveBeenLastCalledWith(space.id, "other");
+  }
+  await render("other");
+  alone();
+  expect(save).not.toHaveBeenCalled();
+  act(() => clearWorkspaceSelection());
+});
+
 it("returns to the last leaf of a named tab after a file and another tab", async () => {
   space.tabs[0]!.named = true;
   await render();

@@ -657,7 +657,8 @@ export function canMoveAgentToSpace(agent: ExternalAgentRecord, target: HerdrSpa
     && resolveSpaceForAgent(agent, spaces)?.id !== target.id;
 }
 
-/** Moves the agent's pane into a new tab of `target`, adding it there before taking it out of its old Space. */
+/** Moves the agent's pane into a new tab of `target`, adding it there before taking it out of its old Space; what a
+ * coordinator had opened has no pane to move. */
 export async function moveAgentToSpace(agent: ExternalAgentRecord, target: HerdrSpace): Promise<void> {
   const spaces = snapshot.spaces;
   if (!canMoveAgentToSpace(agent, target, spaces)) return;
@@ -665,9 +666,9 @@ export async function moveAgentToSpace(agent: ExternalAgentRecord, target: Herdr
   const detached = source ? detachHerdrAgentPane(source.tabs, agent.id, agent.terminalId) : null;
   const fresh = newTerminalTab(target, agent);
   const tab: HerdrTab = { ...fresh, root: detached?.leaf ?? fresh.root };
-  await saveWorkspaceSpaceTabs(target, [...target.tabs, tab], tab.id);
+  if (!agent.dispatched) await saveWorkspaceSpaceTabs(target, [...target.tabs, tab], tab.id);
   await api(`/api/external-agents/${encodeURIComponent(agent.id)}/label`, {
-    method: "POST", body: JSON.stringify({ space: target.id, tab: tab.id }),
+    method: "POST", body: JSON.stringify({ space: target.id, ...(agent.dispatched ? {} : { tab: tab.id }) }),
   });
   if (source && detached) {
     const activeTabId = detached.tabs.some((t) => t.id === source.activeTabId) ? source.activeTabId : detached.tabs[0]?.id;

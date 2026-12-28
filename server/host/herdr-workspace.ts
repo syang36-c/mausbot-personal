@@ -54,7 +54,7 @@ interface GitPlaceCacheEntry {
 }
 
 export interface HerdrWorkspaceHostDeps {
-  herdrClient: Pick<HerdrClient, "listAgents" | "listMachines" | "spawn" | "announceClosing" | "closeAgent" | "labelAgent" | "endpoint" | "wslMachineName">;
+  herdrClient: Pick<HerdrClient, "getAgents" | "listAgents" | "listMachines" | "spawn" | "announceClosing" | "closeAgent" | "labelAgent" | "endpoint" | "wslMachineName">;
   rpcCall: <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs?: number, options?: HerdrCallOptions) => Promise<T>;
   /** Gives the workers of one coordinator to another. */
   passWorkers?(from: string, to: string): Promise<unknown>;
@@ -316,6 +316,11 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     return readMachineDoc(machine);
   }
 
+  /** Takes the terminals that coordinators had opened, ended ones too, out of the layout; false when it held none. */
+  const removeDispatched = (doc: RawHerdrDocument, machine: string): boolean =>
+    removeTerminals(doc, new Set([...machineTerminals(machine, deps.herdrClient.getAgents({ includeFinished: true }))]
+      .flatMap(([address, agent]) => (agent.dispatched ? [localId(address, machine)] : []))), machine);
+
   async function probeGitPlace(machine: string, cwd: string): Promise<GitPlaceCacheEntry> {
     if (!cwd || cwd === "~") return { at: now() };
     const cacheKey = `${machine}:${cwd}`;
@@ -359,7 +364,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       if (key && !byFolder.has(key)) byFolder.set(key, space);
     }
     for (const [address, agent] of terminals) {
-      if (!agent.space || mounted.has(address) || byId.has(localId(agent.space, machine))) continue;
+      if (!agent.space || agent.dispatched || mounted.has(address) || byId.has(localId(agent.space, machine))) continue;
       const space = byFolder.get(folderKey(machine, await resolveMachineCwd(machine, agent.cwd)));
       if (!space) continue;
       const terminal = localId(address, machine);
@@ -472,7 +477,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       await Promise.all(machineNames.map(async (machine) => {
         if (down.has(machine)) { allSpaces.push(...(lastSpaces.get(machine) ?? [])); return; }
         try {
-          const { doc, version } = await readMachineDoc(machine);
+          const { doc, version } = await mutateMachineDoc(machine, doc => removeDispatched(doc, machine) ? doc : null);
           versions[machine] = version;
           const byTerminal = machineTerminals(machine, agents);
           const { spaces } = await savedSpaces(doc, machine, byTerminal);
@@ -519,7 +524,9 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
             })
           : existing.tabs;
         updatedRaw = { ...existing, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}), folder: patch.cwd?.trim() ?? parseLayout(existing, machine, byTerm).cwd, ...(patch.color !== undefined ? { color: patch.color } : {}), tabs: nextTabs };
-        return putSpace(doc, updatedRaw);
+        const next = putSpace(doc, updatedRaw);
+        removeDispatched(next, machine);
+        return next;
       });
       const terminalsIn = (tabs: RawDocTab[] | undefined) => new Set(parseLayout({ tabs }, machine, byTerm).leaves.map(l => l.terminalId));
       const before = terminalsIn(tabsBefore), after = terminalsIn(updatedRaw!.tabs);

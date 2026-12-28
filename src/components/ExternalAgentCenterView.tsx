@@ -246,8 +246,9 @@ export function ExternalAgentCenterView({
     if (phone) setInspectorMode(null);
     setActiveDocId(null);
     const pane = activeSpace && findHerdrAgentPane(activeSpace.tabs, agent);
-    if (!pane) { setRestoring(agent); return; }
+    if (!pane && !agent.dispatched) { setRestoring(agent); return; }
     setRestoring(null);
+    if (!pane) { setFocusRequest(n => n + 1); selectWorkspaceSpace(activeSpace?.id ?? null, agent.id); return; }
     setTabZoom(pane.tab.id, undefined);
     void saveWorkspaceSpaceTabs(activeSpace, minimizeHerdrPane(activeSpace.tabs, pane.leaf.id, false), pane.tab.id).catch(reportError);
     selectWorkspaceSpace(activeSpace.id, agent.id);
@@ -560,7 +561,7 @@ export function ExternalAgentCenterView({
   );
   const placePane = (agent: ExternalAgentRecord, paneId: string, side: HerdrPaneSide | "swap") => {
     const target = openTab && findHerdrPane(openTab.root, paneId);
-    if (!target || !activeSpace || resolveSpaceForAgent(agent, spaces)?.id !== activeSpace.id) return null;
+    if (!target || !activeSpace || agent.dispatched || loneAgent?.dispatched || resolveSpaceForAgent(agent, spaces)?.id !== activeSpace.id) return null;
     const next = side === "swap" ? swapHerdrPanes(openTabs, agent, paneId)
       : placeHerdrAgentPane(openTabs, agent, paneId, side, { paneId: newLayoutId(activeSpace, "pane"), splitId: newLayoutId(activeSpace, "split") });
     if (!next) return null;
@@ -853,7 +854,7 @@ export function ExternalAgentCenterView({
                     if (activeSpace) selectWorkspaceSpace(activeSpace.id, aId ?? null);
                     else if (aId) selectExternalAgent(aId);
                   }}
-                  onSplitPane={activeSpace ? (paneId, dir) => void handleSplitPane(paneId, dir) : undefined}
+                  onSplitPane={activeSpace && !loneAgent?.dispatched ? (paneId, dir) => void handleSplitPane(paneId, dir) : undefined}
                   zoomedPaneId={zoomedPaneId}
                   onToggleZoom={handleToggleZoom}
                   onRenamePane={(paneId, aId, title) => void handleRenamePane(paneId, aId, title)}
