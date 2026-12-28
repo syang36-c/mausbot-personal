@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import type { EndedWorker, OverviewAction, OverviewActionResult, CoordinatorOverview, OverviewFacts } from "../../shared/coordinator-overview.ts";
-import { isSameThing, parseCoordinatorList } from "../../shared/coordinator-overview.ts";
+import { parseCoordinatorList, sameThingIn } from "../../shared/coordinator-overview.ts";
 import { externalAgentMachineName, type ExternalAgentRecord, type ExternalAgentSendRequest, type TerminalModelChoice } from "../../shared/external-agents.ts";
 import { writeFileAtomic } from "../atomic.ts";
 import { RESUMABLE, withModel, type Conversation } from "./agent-resume.ts";
@@ -123,8 +123,8 @@ export function createCoordinatorDesk({ dataDir, herdr, conversationOf, runsOn, 
       if (!space) return { lost: [] };
       const lost = ended(lead);
       if (list) {
-        const tasks = parseCoordinatorList(list.text).tasks.filter(({ state }) => state !== "decide");
-        try { settle(space, lost.filter((each) => each.at <= list.writtenAt && tasks.some((task) => isSameThing(task, each))).map(({ id }) => id)); }
+        const { tasks } = parseCoordinatorList(list.text), isSame = sameThingIn([...tasks, ...lost]);
+        try { settle(space, lost.filter((each) => each.at <= list.writtenAt && tasks.some((task) => task.state !== "decide" && isSame(task, each))).map(({ id }) => id)); }
         catch (error) { console.warn(`coordinator desk: could not save ${file}: ${String(error)}`); }
       }
       const { answers, carriedOn, seen, settled } = deskOf(space);

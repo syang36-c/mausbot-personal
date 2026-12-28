@@ -112,7 +112,7 @@ private fun openRows(repository: SpacesRepository, agent: ExternalAgent, lang: U
 internal fun CoordinatorStrip(agent: ExternalAgent, lang: UiLanguage, onOpen: () -> Unit) {
     val repository = LocalCompanion.current.spacesRepository ?: return
     val (overview, rows) = openRows(repository, agent, lang)
-    if (rows.isEmpty() && overview.leftover == null && overview.putAway == null && !overview.unread) return
+    if (rows.isEmpty() && overview.leftover == null && overview.putAway == null && overview.archived == 0 && !overview.unread) return
     val waits = rows.any { it.task.state == OverviewState.DECIDE }
     Surface(
         color = if (waits) AppColors.status.warningContainer else MaterialTheme.colorScheme.surfaceContainerLow,

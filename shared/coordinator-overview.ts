@@ -214,8 +214,16 @@ export interface OverviewFacts {
 }
 
 type Thing = Pick<OverviewRow, "name" | "topic">;
-/** A thing is told by its name; two of one name that are part of different big things are two things. */
-export const isSameThing = (a: Thing, b: Thing): boolean => a.name === b.name && (!a.topic || !b.topic || a.topic === b.topic);
+/** What each of `all` is part of: as it says itself, or as every other of its name that says so does. */
+function topicsIn(all: readonly Thing[]): (thing: Thing) => string | undefined {
+  const byName = groupBy(all.filter(({ topic }) => topic), ({ name }) => name);
+  return ({ name, topic }) => { const [only, other] = topic ? [topic] : new Set(byName.get(name)?.map((each) => each.topic)); return other ? undefined : only; };
+}
+/** Tells whether two of `all` are one thing. A thing is told by its name; two of one name that are part of different big things are two. */
+export function sameThingIn(all: readonly Thing[]): (a: Thing, b: Thing) => boolean {
+  const topicOf = topicsIn(all);
+  return (a, b) => a.name === b.name && topicOf(a) === topicOf(b);
+}
 const doneKey = ({ name, topic = "", at = "" }: Pick<OverviewRow, "name" | "topic" | "at">): string => `done:${JSON.stringify([name, topic, at])}`;
 /** Up to this many things being done are read one by one. */
 const ONE_BY_ONE = 6;
@@ -239,12 +247,11 @@ function groupBy<K, T>(all: readonly T[], of: (each: T) => K): Map<K, T[]> {
  * Those of one big thing stand together, the one done last first. */
 function doneRows(tasks: readonly ListTask[]): ListTask[] {
   const newest = (a: ListTask, b: ListTask) => (b.at ?? "").localeCompare(a.at ?? "");
-  const things = [...groupBy(tasks, ({ name }) => name).values()].flatMap((rounds) => (
-    new Set(rounds.flatMap(({ topic }) => topic ?? [])).size > 1 ? [...groupBy(rounds, ({ topic }) => topic).values()] : [rounds]));
-  const once = things.map((rounds): ListTask => {
+  const topicOf = topicsIn(tasks);
+  const once = [...groupBy(tasks, (task) => JSON.stringify([task.name, topicOf(task)])).values()].map((rounds): ListTask => {
     const [last, ...before] = [...rounds].sort(newest) as [ListTask, ...ListTask[]];
     const details = [last.details, ...before.map(({ at, note, details: more }) => [[at?.slice(5), note].filter(Boolean).join(" "), more].filter(Boolean).join("\n"))].filter(Boolean).join("\n");
-    const topic = last.topic ?? before.find((each) => each.topic)?.topic;
+    const topic = topicOf(last);
     return { ...last, ...(topic ? { topic } : {}), ...(details ? { details } : {}) };
   }).sort(newest);
   return [...groupBy(once.filter(({ topic }) => topic), ({ topic }) => topic).values(), once.filter(({ topic }) => !topic)].flat();
@@ -273,10 +280,12 @@ export function coordinatorOverview({ coordinator, terminals, list, lost, answer
   const isLeft = since < leadsSince;
   const workers = coordinatorWorkers(coordinator, terminals);
   const things = workers.filter(({ task }) => task);
-  const named = (thing: Thing) => things.filter(({ worker }) => worker.named && isSameThing({ name: worker.title.trim(), ...(worker.topic ? { topic: worker.topic } : {}) }, thing));
+  const thingOf = ({ named: isNamed, title, topic }: ExternalAgentRecord): Thing => ({ name: isNamed ? title.trim() : "", ...(topic ? { topic } : {}) });
+  const all = [...tasks, ...lost, ...things.map(({ worker }) => thingOf(worker)).filter(({ name }) => name)], isSameThing = sameThingIn(all), topicFor = topicsIn(all);
+  const named = (thing: Thing) => things.filter(({ worker }) => worker.named && isSameThing(thingOf(worker), thing));
   const isListed = (thing: Thing) => tasks.some((task) => task.state !== "decide" && isSameThing(task, thing));
-  const missed = [...underWhatTheyHelp(lost.filter((each) => named(each).length === 0 && (each.at > since || !isListed(each)) && (isLeft || each.at > since || each.at >= leadsSince)))];
-  const topicOf = (name: string, own?: string) => { const [topic, other] = own ? [own] : [...new Set(tasks.flatMap((task) => (task.name === name && task.topic) || []))]; return topic && !other ? { topic } : {}; };
+  const missed = [...groupBy(lost.filter((each) => named(each).length === 0 && (each.at > since || !isListed(each)) && (isLeft || each.at > since || each.at >= leadsSince)), ({ cause }) => cause).values()].flatMap((group) => [...underWhatTheyHelp(group)]);
+  const topicOf = (name: string, own?: string) => { const topic = topicFor({ name, ...(own ? { topic: own } : {}) }); return topic ? { topic } : {}; };
   const isBusy = ({ attention }: ExternalAgentRecord) => attention === "working" || attention === "blocked" || attention === "error";
   const hasStopped = ({ attention, turn = 0 }: ExternalAgentRecord) => attention === "done" || (attention === "idle" && turn > 0);
 
@@ -289,10 +298,10 @@ export function coordinatorOverview({ coordinator, terminals, list, lost, answer
   const on = ({ worker, helpers }: (typeof workers)[number]) => ({ worker: worker.id, ...(helpers.length ? { helpers: helpers.length } : {}), ...(worker.said ? { progress: firstSentence(worker.said) } : {}) });
 
   for (const [gone, helpers] of missed) {
-    const { id, name, topic, cause, at, former } = gone, all = [gone, ...helpers], resumable = all.flatMap((each) => (each.resumable ? [each.id] : []));
+    const { id, name, topic, cause, at, former } = gone, together = [gone, ...helpers], resumable = together.flatMap((each) => (each.resumable ? [each.id] : []));
     if (tasks.some((task) => (task.state === "install" || task.state === "done") && isSameThing(task, gone))) continue;
     (isLeft && (former || at < leadsSince) ? left : own).push({
-      key: `lost:${id}`, name, state: "stopped", trouble: cause, ...topicOf(name, topic), gone: all.map((each) => each.id),
+      key: `lost:${id}`, name, state: "stopped", trouble: cause, ...topicOf(name, topic), gone: together.map((each) => each.id),
       ...(resumable.length ? { resumable } : {}), ...(helpers.length ? { helpers: helpers.length } : {}),
     });
   }

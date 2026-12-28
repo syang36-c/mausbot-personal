@@ -225,4 +225,10 @@ it("keeps two things of one name apart when they are part of different big thing
   const read = overview(list, [worker("t3", "登录", { topic: "后台" })], { lost });
   expect(read.rows.map(({ state, name, topic, note }) => [state, name, topic, note])).toEqual([["stopped", "登录", "官网", undefined], ["doing", "登录", "后台", undefined], ["done", "登录", "手机", "手机的"], ["done", "登录", "桌面", "桌面的"]]);
   expect(new Set(read.rows.map(({ key }) => key)).size).toBe(4);
+  expect(overview(list, [], { lost: [ended("t1", "登录", 24)] }).rows[0], "which of the two it was is not on record").toMatchObject({ state: "stopped", gone: ["t1"] });
+});
+
+it("does not say a restart stopped what had crashed before it", () => {
+  const lost = [ended("t1", "换图", 24), ended("t2", "评审：换图", 23, { helps: "t1", cause: "crash" })];
+  expect(overview(null, [], { lost }).rows.map(({ name, trouble, gone }) => [name, trouble, gone])).toEqual([["换图", "restart", ["t1"]], ["评审：换图", "crash", ["t2"]]]);
 });

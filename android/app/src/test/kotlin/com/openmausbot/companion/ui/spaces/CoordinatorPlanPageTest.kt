@@ -414,6 +414,15 @@ class CoordinatorPlanPageTest {
     }
 
     @Test
+    fun whatWasMovedOutOfTheNotesCanBeReachedWithNothingElseOpen() {
+        overview = """{"goal":"","rows":[],"decisions":[],"archived":12}"""
+        open()
+        waitForText("任务")
+        compose.onNodeWithText("任务").performClick()
+        waitForText("已完成 0")
+    }
+
+    @Test
     fun eachGroupSaysWhatStandsInItsWayAndNeverAProgramsOwnWord() {
         agents = listOf(lead, agent("t2", "手机页", "working", extra = ""","parent":"herdr:wsl:t0","statusMessage":"compacting"""")) + agents.drop(2)
         overview = overview(

@@ -48,7 +48,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   const rows = pageRows(inHand, answers);
   const busy = agent.attention === "error" ? t("externalAgents.coordinator.worker.error")
     : agent.attention === "working" ? t(agent.helping ? "externalAgents.coordinator.busy.workers" : "externalAgents.coordinator.busy.self") : undefined;
-  const started = inHand.goal !== "" || rows.length + inHand.rows.length + formers.length > 0 || Boolean(inHand.unread ?? inHand.leftover ?? inHand.putAway);
+  const started = inHand.goal !== "" || rows.length + inHand.rows.length + formers.length + (inHand.archived ?? 0) > 0 || Boolean(inHand.unread ?? inHand.leftover ?? inHand.putAway);
   /** Says something to the coordinator as the person, shown in the conversation at once and taken back when it does not go. */
   const tell = async (text: string, about?: ExternalAgentSendRequest["about"]): Promise<Pick<CoordinatorAnswer, "failed" | "reason"> | undefined> => {
     // Its terminal would take the words as the answer to the prompt that is open there.
