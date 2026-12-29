@@ -310,7 +310,7 @@ export function spaceTerminals(space: HerdrSpace, agents: readonly ExternalAgent
   });
   const minimized = herdrAgentsOutsideTabs(space.tabs, agents).filter(isLiveExternalAgent)
     .sort((a, b) => (a.terminalId ?? a.id).localeCompare(b.terminalId ?? b.id, "en", { numeric: true }))
-    .map((agent): SpaceTerminal[] => [{ agent, ...led(agent), minimized: true }]);
+    .map((agent): SpaceTerminal[] => [{ agent, ...led(agent), minimized: !agent.successorOf }]);
   const lead = (row: SpaceTerminal) => Number(!row.agent.coordinator);
   return [...byTab, ...minimized].filter((rows) => rows.length > 0)
     .map((rows) => rows.sort((a, b) => lead(a) - lead(b)))
@@ -652,7 +652,7 @@ export async function saveWorkspaceSpaceTabs(space: HerdrSpace, tabs: HerdrTab[]
 
 /** A herdr terminal can go to another Space on its own machine: each machine keeps its own Spaces. */
 export function canMoveAgentToSpace(agent: ExternalAgentRecord, target: HerdrSpace, spaces: readonly HerdrSpace[]): boolean {
-  return agent.source === "herdr" && Boolean(agent.terminalId) && !agent.coordinator && !agent.successorOf
+  return agent.source === "herdr" && Boolean(agent.terminalId) && !agent.coordinator && !agent.successorOf && !agent.dispatched
     && normalizeWorkspaceMachineBucket(externalAgentMachineName(agent)) === normalizeWorkspaceMachineBucket(target.machine)
     && resolveSpaceForAgent(agent, spaces)?.id !== target.id;
 }
@@ -722,9 +722,15 @@ export function removeExternalAgentOptimistically(agentId: string): void {
 export async function renameExternalAgent(agent: ExternalAgentRecord, name: string): Promise<void> {
   const title = name.trim();
   if (!title || title === agent.title) return;
-  await api(`/api/external-agents/${encodeURIComponent(agent.id)}/label`, { method: "POST", body: JSON.stringify({ title }) });
-  await fetchSnapshot();
-  await refreshWorkspaceSpaces();
+  upsertExternalAgentSnapshot({ ...agent, title, named: true });
+  try {
+    await api(`/api/external-agents/${encodeURIComponent(agent.id)}/label`, { method: "POST", body: JSON.stringify({ title }) });
+    await fetchSnapshot();
+    await refreshWorkspaceSpaces();
+  } catch (cause) {
+    upsertExternalAgentSnapshot(agent);
+    throw cause;
+  }
 }
 
 /** Hides the terminal's row at once and closes it. A failed close shows the row again from a fresh read, then rethrows. */

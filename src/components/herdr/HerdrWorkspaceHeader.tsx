@@ -15,6 +15,7 @@ import { coordinatorChoices } from "@/lib/coordinator-start";
 import { agentsMark, compactSidebarRowTitle, openAgentAtelier } from "@/lib/external-agents-store";
 import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
+import { imeComposing } from "@/lib/send-key";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
 import { collectHerdrLeafPanes, shownHerdrTabs, type CoordinatorEngine, type HerdrSpace, type HerdrTab } from "../../../shared/herdr-workspace-types";
 
@@ -46,7 +47,7 @@ export function WorkspaceDocTabPills({
             </button>
             <button
               type="button" onClick={() => onCloseDoc(doc.id)} title={t("externalAgents.doc.close")} aria-label={t("externalAgents.doc.close")}
-              className="flex size-4 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+              className="-me-1 flex size-6 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
             >
               <X size={11} aria-hidden="true" />
             </button>
@@ -104,6 +105,7 @@ export function HerdrWorkspaceHeader({
   const [spaceMenu, setSpaceMenu] = useState<{ x: number; y: number; tabId?: string } | null>(null);
   const [renamingSpace, setRenamingSpace] = useState(false);
   const [spaceNameDraft, setSpaceNameDraft] = useState("");
+  const spaceRenameCancelled = useRef(false);
   const hasSpaceActions = Boolean(activeSpace && (onRenameSpace || onDeleteSpace || onRevealSpace));
 
   useEffect(() => { setRenamingSpace(false); setSpaceMenu(null); }, [activeSpace?.id]);
@@ -136,9 +138,7 @@ export function HerdrWorkspaceHeader({
 
   const menuTab = tabs.find(tab => tab.id === spaceMenu?.tabId);
   const openMenuAt = (clientX: number, clientY: number, tabId?: string) => {
-    const maxW = typeof window !== "undefined" ? window.innerWidth - 220 : 1000;
-    const maxH = typeof window !== "undefined" ? window.innerHeight - 160 : 700;
-    setSpaceMenu({ tabId, x: Math.max(8, Math.min(clientX, maxW)), y: Math.max(8, Math.min(clientY, maxH)) });
+    setSpaceMenu({ tabId, x: Math.max(8, clientX), y: Math.max(8, clientY) });
   };
 
   const handleSpaceContextMenu = (e: ReactMouseEvent<HTMLElement>) => {
@@ -148,8 +148,12 @@ export function HerdrWorkspaceHeader({
     openMenuAt(e.clientX, e.clientY);
   };
 
-  const submitSpaceRename = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitSpaceRename = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (spaceRenameCancelled.current) {
+      spaceRenameCancelled.current = false;
+      return;
+    }
     const trimmed = spaceNameDraft.trim();
     setRenamingSpace(false);
     if (!activeSpace || !onRenameSpace || !trimmed || trimmed === activeSpace.name) return;
@@ -172,7 +176,19 @@ export function HerdrWorkspaceHeader({
               <form onSubmit={(e) => void submitSpaceRename(e)} className="flex min-w-0 items-center">
                 <input
                   type="text" dir="auto" autoFocus value={spaceNameDraft}
-                  onChange={(e) => setSpaceNameDraft(e.target.value)} onBlur={() => setRenamingSpace(false)}
+                  onChange={(e) => setSpaceNameDraft(e.target.value)}
+                  onBlur={() => void submitSpaceRename()}
+                  onKeyDown={(e) => {
+                    if (imeComposing(e.nativeEvent)) {
+                      if (e.key === "Enter") e.preventDefault();
+                      return;
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      spaceRenameCancelled.current = true;
+                      setRenamingSpace(false);
+                    }
+                  }}
                   aria-label={t("externalAgents.spaceMenu.rename")}
                   className="h-6 w-32 min-w-0 rounded-md border border-focus bg-inset px-1.5 text-[12px] text-ink focus:outline-none"
                 />
@@ -183,7 +199,7 @@ export function HerdrWorkspaceHeader({
               <button
                 type="button" aria-label={t("externalAgents.spaceMenu.more")} title={t("externalAgents.spaceMenu.more")}
                 onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMenuAt(r.left, r.bottom + 4); }}
-                className="flex size-5 shrink-0 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover/space:opacity-100 group-focus-within/space:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+                className="flex size-6 shrink-0 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover/space:opacity-100 group-focus-within/space:opacity-100 focus-visible:opacity-100 touch:opacity-100"
               >
                 <MoreHorizontal size={13} aria-hidden="true" />
               </button>
@@ -224,7 +240,7 @@ export function HerdrWorkspaceHeader({
                     type="button" aria-haspopup="menu" aria-expanded={menuTab === tab}
                     aria-label={t("files.more", { name: tabTitle })}
                     onClick={e => { const r = e.currentTarget.getBoundingClientRect(); openMenuAt(r.left, r.bottom + 4, tab.id); }}
-                    className="flex size-5 items-center justify-center rounded text-ink-tertiary hover:bg-raised hover:text-ink"
+                    className="-me-1 flex size-6 items-center justify-center rounded text-ink-tertiary hover:bg-raised hover:text-ink"
                   >
                     <MoreHorizontal size={13} aria-hidden="true" />
                   </button>
@@ -298,6 +314,7 @@ export function HerdrWorkspaceHeader({
 
       {spaceMenu && activeSpace && typeof document !== "undefined" && createPortal(
         <KeyboardMenu
+          onClose={() => setSpaceMenu(null)}
           style={{ left: `${spaceMenu.x}px`, top: `${spaceMenu.y}px` }}
           className="fixed z-[95] min-w-[208px] rounded-xl border border-hairline bg-menu p-1.5 text-[13px] leading-[18px] text-ink shadow-lg"
         >

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Check, FolderTree, GitBranch, Menu, MessageSquarePlus, MessageSquareText, Network, RefreshCw, X } from "lucide-react";
+import { AlertCircle, ArrowLeftRight, Check, FolderTree, GitBranch, LoaderCircle, Menu, MessageSquarePlus, MessageSquareText, Network, RefreshCw, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { AgentBrandIcon, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
+import { agentBrandLabel, AgentBrandIcon, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { StatusMark } from "@/components/StatusMark";
 import { asksBeforeClosing, CloseAgentsDialog } from "@/components/herdr/CloseAgentsDialog";
 import { BackToCoordinator, leadInSpace } from "@/components/herdr/BackToCoordinator";
@@ -13,7 +13,7 @@ import { canRevealOnHostClient, HerdrSideInspector, type HerdrInspectorMode } fr
 import { HerdrMinimizedDock } from "@/components/herdr/HerdrMinimizedDock";
 import { hasReadableSteps, HerdrSplitStage, herdrStageLayout, paneGridKey, type PaneSize } from "@/components/herdr/HerdrSplitStage";
 import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/HerdrWorkspaceHeader";
-import { ChangeCoordinator } from "@/components/herdr/ChangeCoordinator";
+import { ChangeCoordinator, HandoverBar } from "@/components/herdr/ChangeCoordinator";
 import { ModelDialog } from "@/components/herdr/ModelDialog";
 import { conversationReading, UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
@@ -22,9 +22,10 @@ import { coordinatorChoices, openedTerminal, startCoordinator } from "@/lib/coor
 import { useTerminalDetails } from "@/lib/use-terminal-details";
 import { failureText as errorText, isUnreachedText } from "@/lib/failure-text";
 import { keepZoomedPanes, newLayoutId, newTerminalPane, newTerminalTab, readZoomedPanes } from "@/lib/herdr-layout";
-import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, coordinatorOf, formatAgentDisplay, getSelectedWorkspaceSpaceId, normalizeWorkspaceMachineBucket, openedConversation, removeWorkspaceSpace, renameExternalAgent, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
+import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, compactSidebarRowTitle, coordinatorOf, formatAgentDisplay, getSelectedWorkspaceSpaceId, normalizeWorkspaceMachineBucket, openedConversation, removeWorkspaceSpace, renameExternalAgent, resolveSpaceForAgent, revealWorkspaceAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { usePageVisible } from "@/lib/page-visible";
+import { spaceCoordinatorState } from "@/lib/space-coordinator-state";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { api } from "@/state/store";
@@ -235,9 +236,9 @@ export function ExternalAgentCenterView({
   const canSplitDoc = !phone && (!isWorkspaceMode || layout.canPlaceBeside);
   const splitDocBeside = canSplitDoc && split;
   const toggleSplit = canSplitDoc ? () => setSplitDocBeside(v => !v) : undefined;
-  /** In the bar: a pane the person minimized, or a terminal no tab ever held, unless the space's coordinator started it. */
+  /** In the bar: a pane the person minimized, or a terminal no tab ever held, unless the space's coordinator started it or it is a handover successor. */
   const isMinimized = useCallback((agent: ExternalAgentRecord) => {
-    if (!activeSpace || !shownSpace || agent.source !== "herdr" || !isLiveExternalAgent(agent) || findHerdrAgentPane(shownSpace.tabs, agent)) return false;
+    if (!activeSpace || !shownSpace || agent.source !== "herdr" || !isLiveExternalAgent(agent) || Boolean(agent.successorOf) || findHerdrAgentPane(shownSpace.tabs, agent)) return false;
     const lead = coordinatorOf(agent, agents);
     return Boolean(findHerdrAgentPane(activeSpace.tabs, agent)) || !lead || resolveSpaceForAgent(lead, spaces)?.id !== activeSpace.id;
   }, [activeSpace, shownSpace, agents, spaces]);
@@ -246,7 +247,7 @@ export function ExternalAgentCenterView({
     if (phone) setInspectorMode(null);
     setActiveDocId(null);
     const pane = activeSpace && findHerdrAgentPane(activeSpace.tabs, agent);
-    if (!pane && !agent.dispatched) { setRestoring(agent); return; }
+    if (!pane && !agent.dispatched && !agent.successorOf) { setRestoring(agent); return; }
     setRestoring(null);
     if (!pane) { setFocusRequest(n => n + 1); selectWorkspaceSpace(activeSpace?.id ?? null, agent.id); return; }
     setTabZoom(pane.tab.id, undefined);
@@ -740,9 +741,28 @@ export function ExternalAgentCenterView({
     },
     [effectiveCwd, effectiveMachine, refresh],
   );
-  const present = activeSpace ? agents.find((a) => a.coordinator && !isCoordinatorDown(a) && resolveSpaceForAgent(a, spaces)?.id === activeSpace.id) : undefined;
+  const spaceAllAgents = useMemo(() => {
+    if (!activeSpace) return [] as ExternalAgentRecord[];
+    const directIds = new Set<string>();
+    const direct: ExternalAgentRecord[] = [];
+    for (const a of agents) {
+      if (resolveSpaceForAgent(a, spaces)?.id === activeSpace.id) {
+        directIds.add(a.id);
+        direct.push(a);
+      }
+    }
+    for (const a of agents) {
+      if (!directIds.has(a.id) && a.successorOf && directIds.has(a.successorOf)) direct.push(a);
+    }
+    return direct;
+  }, [activeSpace, agents, spaces]);
+  const spaceCoordState = useMemo(() => spaceCoordinatorState(spaceAllAgents), [spaceAllAgents]);
+  const isHandover = spaceCoordState.kind === "handover";
+  const activeLead = (spaceCoordState.kind === "active" || spaceCoordState.kind === "handover_failed") && !isCoordinatorDown(spaceCoordState.lead)
+    ? spaceCoordState.lead
+    : undefined;
   const confirmDialog = (<>
-    {startingOn && activeSpace && (present ? <ChangeCoordinator lead={present} to={{ engine: startingOn }} onClose={() => setStartingOn(null)} />
+    {startingOn && activeSpace && !isHandover && (activeLead ? <ChangeCoordinator lead={activeLead} to={{ engine: startingOn }} onClose={() => setStartingOn(null)} />
       : <ModelDialog machine={activeSpace.machine} program={startingOn} title={t("externalAgents.coordinator.new")} onClose={() => setStartingOn(null)} onPick={(choice) => { void handleAddCoordinator(startingOn, choice); }} />)}
     <CloseAgentsDialog closing={closing?.agents ?? null} onCancel={() => setClosing(null)} onConfirm={() => { setClosing(null); closing?.run(); }} />
     <ConfirmDialog
@@ -804,7 +824,7 @@ export function ExternalAgentCenterView({
           onSelectDoc={(id) => { noteSelection(); setTerminalBesideFocused(false); setActiveDocId(id); }}
           onCloseDoc={handleCloseDoc}
           onAddTab={activeSpace ? () => void handleAddTab("shell") : undefined}
-          coordinated={Boolean(present)} onAddCoordinator={canCoordinate ? setStartingOn : undefined}
+          coordinated={Boolean(activeLead)} onAddCoordinator={canCoordinate && !isHandover ? setStartingOn : undefined}
           onToggleInspector={(mode) => setInspectorMode((m) => (m === mode ? null : mode))}
           onAdopt={() => void handleAdopt()}
           onRenameSpace={handleRenameSpace}
@@ -824,6 +844,7 @@ export function ExternalAgentCenterView({
           </div>
         )}
 
+        {activeSpace && <HandoverBar key={activeSpace.id} state={spaceCoordState} />}
         {lead && activeSpace && <BackToCoordinator lead={lead} space={activeSpace} beside={activeTab && zoomedPaneByTab[activeTab.id] ? null : activeTab} />}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <div ref={workbench} className="flex min-w-0 flex-1">
@@ -870,7 +891,7 @@ export function ExternalAgentCenterView({
                   actionError={actionError}
                 />
               ) : (
-                <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+                <div data-empty-space="" className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
                   {activeSpace && <SpaceBadge name={activeSpace.name} color={activeSpace.color} size="md" />}
                   <div className="space-y-1">
                     <h2 dir="auto" className="text-[16px] font-semibold text-ink">
@@ -880,32 +901,133 @@ export function ExternalAgentCenterView({
                       <p className="font-mono text-[12px] text-ink-tertiary">{emptySpaceSubtitle}</p>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    {canCoordinate && coordinatorChoices().slice(0, 1).map(({ engine, label }) => (
+
+                  {spaceCoordState.kind === "handover" ? (
+                    <div data-empty-state="handover" className="flex w-full max-w-md flex-col items-center gap-3 rounded-xl border border-edge bg-panel p-4">
+                      <div className="flex items-center gap-2 text-[14px] font-medium text-ink">
+                        <ArrowLeftRight size={15} className="shrink-0 text-accent" aria-hidden="true" />
+                        <span>{t("externalAgents.handover.emptyCardTitle", { name: agentBrandLabel(spaceCoordState.next.coordinatorEngine ?? spaceCoordState.next.program, spaceCoordState.next.source) })}</span>
+                      </div>
                       <button
-                        key="coordinator"
                         type="button"
-                        disabled={spawningPane}
-                        onClick={() => setStartingOn(engine)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-card px-3 text-[13px] font-medium text-ink transition-colors hover:bg-raised disabled:opacity-50"
+                        onClick={() => revealWorkspaceAgent(activeSpace?.id ?? null, spaceCoordState.next.id)}
+                        className="ui-button ui-button-primary"
                       >
-                        <AgentBrandIcon program={engine} source="herdr" size={14} />
-                        <span>{label}</span>
+                        {t("externalAgents.handover.openCoordinator")}
                       </button>
-                    ))}
-                    {QUICK_LAUNCH.map(([prog, label]) => (
+                    </div>
+                  ) : minimizedAgents.length > 0 ? (
+                    <div data-empty-state="minimized" className="flex w-full max-w-md flex-col items-center gap-3">
+                      <p className="text-[13px] text-ink-secondary">
+                        {t("externalAgents.herdr.minimizedCount", { count: minimizedAgents.length })}
+                      </p>
                       <button
-                        key={prog}
                         type="button"
-                        disabled={spawningPane}
-                        onClick={() => void handleAddTab(prog)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-card px-3 text-[13px] font-medium text-ink transition-colors hover:bg-raised disabled:opacity-50"
+                        onClick={() => restoreAgent(minimizedAgents[0]!)}
+                        className="ui-button ui-button-primary gap-1.5"
                       >
-                        <AgentBrandIcon program={prog} source="herdr" size={14} />
-                        <span>{label}</span>
+                        <AgentBrandIcon program={minimizedAgents[0]!.program} source={minimizedAgents[0]!.source} size={14} />
+                        <span>{t("externalAgents.herdr.restoreLatest", { name: compactSidebarRowTitle(minimizedAgents[0]!, activeSpace?.name ?? null) })}</span>
                       </button>
-                    ))}
-                  </div>
+                      {minimizedAgents.length > 1 && (
+                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                          {minimizedAgents.slice(1).map((agent) => (
+                            <button
+                              key={agent.id}
+                              type="button"
+                              onClick={() => restoreAgent(agent)}
+                              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-hairline bg-card px-2.5 text-[12px] text-ink transition-colors hover:bg-raised"
+                            >
+                              <AgentBrandIcon program={agent.program} source={agent.source} size={13} />
+                              <span dir="auto" className="max-w-[140px] truncate">{compactSidebarRowTitle(agent, activeSpace?.name ?? null)}</span>
+                              <StatusMark mark={agentMark(agent)} size={11} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
+                        {QUICK_LAUNCH.map(([prog, label]) => (
+                          <button
+                            key={prog}
+                            type="button"
+                            disabled={spawningPane}
+                            onClick={() => void handleAddTab(prog)}
+                            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-hairline/70 bg-transparent px-2.5 text-[12px] text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:opacity-50"
+                          >
+                            <AgentBrandIcon program={prog} source="herdr" size={13} />
+                            <span>{label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div data-empty-state="empty" className="flex flex-col items-center gap-3">
+                      {canCoordinate ? (
+                        <>
+                          {coordinatorChoices(Boolean(activeLead)).slice(0, 1).map(({ engine, label }) => (
+                            <button
+                              key="coordinator"
+                              type="button"
+                              disabled={spawningPane}
+                              onClick={() => setStartingOn(engine)}
+                              className="ui-button ui-button-primary gap-1.5 disabled:opacity-50"
+                            >
+                              <AgentBrandIcon program={engine} source="herdr" size={14} />
+                              <span>{label}</span>
+                            </button>
+                          ))}
+                          <div className="flex flex-wrap items-center justify-center gap-1.5">
+                            {QUICK_LAUNCH.map(([prog, label]) => (
+                              <button
+                                key={prog}
+                                type="button"
+                                disabled={spawningPane}
+                                onClick={() => void handleAddTab(prog)}
+                                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-hairline/70 bg-card px-2.5 text-[12px] text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:opacity-50"
+                              >
+                                <AgentBrandIcon program={prog} source="herdr" size={13} />
+                                <span>{label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            key="shell"
+                            type="button"
+                            disabled={spawningPane}
+                            onClick={() => void handleAddTab("shell")}
+                            className="ui-button ui-button-primary gap-1.5 disabled:opacity-50"
+                          >
+                            <AgentBrandIcon program="shell" source="herdr" size={14} />
+                            <span>Shell</span>
+                          </button>
+                          <div className="flex flex-wrap items-center justify-center gap-1.5">
+                            {QUICK_LAUNCH.filter(([prog]) => prog !== "shell").map(([prog, label]) => (
+                              <button
+                                key={prog}
+                                type="button"
+                                disabled={spawningPane}
+                                onClick={() => void handleAddTab(prog)}
+                                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-hairline/70 bg-card px-2.5 text-[12px] text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:opacity-50"
+                              >
+                                <AgentBrandIcon program={prog} source="herdr" size={13} />
+                                <span>{label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {spawningPane && (
+                    <p role="status" data-spawning-status="" className="flex items-center gap-1.5 text-[12px] text-ink-secondary">
+                      <LoaderCircle size={13} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                      <span>{t("externalAgents.herdr.starting")}</span>
+                    </p>
+                  )}
                 </div>
               )}
             </div>

@@ -22,10 +22,10 @@ export function openedTerminal(space: HerdrSpace | undefined): string | null {
 }
 
 /** Opens a coordinator in a folder's space, which is made when the folder has none. */
-export async function startCoordinator(place: { machine: string; cwd?: string }, engine: CoordinatorEngine, choice: TerminalModelChoice): Promise<HerdrSpace | undefined> {
+export async function startCoordinator(place: { id?: string; machine: string; cwd?: string }, engine: CoordinatorEngine, choice: TerminalModelChoice): Promise<HerdrSpace | undefined> {
   try { localStorage.setItem(ENGINE_KEY, engine); } catch { /* ignore */ }
   const { space } = await api<{ space?: HerdrSpace }>("/api/external-agents/spaces", {
-    method: "POST", body: JSON.stringify({ machine: place.machine, ...(place.cwd ? { cwd: place.cwd } : {}), coordinator: engine, ...choice }),
+    method: "POST", body: JSON.stringify({ machine: place.machine, ...(place.id ? { spaceId: place.id } : {}), ...(place.cwd ? { cwd: place.cwd } : {}), coordinator: engine, ...choice }),
   });
   if (space) upsertWorkspaceSpace(space);
   return space;

@@ -3,7 +3,10 @@ import { AlertTriangle } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { imeComposing } from "@/lib/send-key";
 import { Layer } from "./Layer";
+
+const CONFIRM_FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]';
 
 export type ConfirmTone = "danger" | "neutral";
 
@@ -44,17 +47,22 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     cancelRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || imeComposing(event)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         cancelAction.current();
         return;
       }
       if (event.key === "Tab") {
-        const controls = dialogRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]), select:not([disabled]), textarea:not([disabled])");
-        if (!controls?.length) { event.preventDefault(); dialogRef.current?.focus(); return; }
+        const dialog = dialogRef.current;
+        const controls = dialog
+          ? Array.from(dialog.querySelectorAll<HTMLElement>(CONFIRM_FOCUSABLE))
+              .filter((el) => el.getAttribute("tabindex") !== "-1" && !el.closest("[hidden], [inert]"))
+          : [];
+        if (!controls.length) { event.preventDefault(); dialog?.focus(); return; }
         const first = controls[0]!;
         const last = controls[controls.length - 1]!;
-        if (event.shiftKey && document.activeElement === first) {
+        if (event.shiftKey && (document.activeElement === first || !dialog?.contains(document.activeElement) || document.activeElement === dialog)) {
           event.preventDefault();
           last.focus();
         } else if (!event.shiftKey && document.activeElement === last) {

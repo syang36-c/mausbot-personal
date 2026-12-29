@@ -419,6 +419,31 @@ describe("a space that has a coordinator", () => {
     clearWorkspaceSelection();
   });
 
+  it("hides coordinator choices during handover and shows handover indicator on row and collapsed space", async () => {
+    const next: ExternalAgentRecord = {
+      ...agent, id: "herdr:wsl:t9", terminalId: "wsl/t9", program: "codex", attention: "working", successorOf: lead.id,
+    };
+    fixture.api.mockClear();
+    fixture.api.mockImplementation(async (path: string) => {
+      if (path === "/api/external-agents") return { agents: [lead, next], herdrConnected: true };
+      if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
+      return null;
+    });
+    await act(async () => root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" })));
+    await vi.waitFor(() => expect(host.querySelector("[data-handover-badge]")).not.toBeNull());
+
+    await openMenu();
+    const items = [...document.body.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent);
+    expect(items).toContain("查看新终端");
+    expect(items.some((text) => text?.includes("换一个总协调者"))).toBe(false);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+
+    const foldBtn = host.querySelector<HTMLButtonElement>(`[data-sidebar-space-fold="${space.id}"]`)!;
+    await act(async () => foldBtn.click());
+    expect(host.querySelector(`[data-sidebar-space-id="${space.id}"] [aria-label="交接中"]`)).not.toBeNull();
+    await act(async () => foldBtn.click());
+  });
+
   it("hands it to an open terminal only after asking", async () => {
     await open(lead);
     await act(async () => { external.selectWorkspaceSpace(space.id, agent.id); });
