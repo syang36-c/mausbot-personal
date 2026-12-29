@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { openedTerminal, startCoordinator } from "@/lib/coordinator-start";
-import { selectWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
+import { resolveSpaceForAgent, selectWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { moveTerminalDraft } from "@/lib/terminal-composer";
 import { externalAgentMachineName, type ExternalAgentRecord } from "../../../shared/external-agents";
@@ -10,7 +10,7 @@ import { agentBrandLabel } from "./AgentBrandIcon";
 
 /** Says that a coordinator's AI has ended, and starts another in its place with what is still in the message box. */
 export function CoordinatorDown({ agent, cwd }: { agent: ExternalAgentRecord; cwd: string }) {
-  const { agents, refresh } = useExternalAgentsStore();
+  const { agents, spaces, refresh } = useExternalAgentsStore();
   const [starting, setStarting] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
@@ -18,7 +18,8 @@ export function CoordinatorDown({ agent, cwd }: { agent: ExternalAgentRecord; cw
     setStarting(true);
     setFailed(null);
     try {
-      const space = await startCoordinator({ machine: externalAgentMachineName(agent), cwd }, coordinator, agent.coordinatorEngine ? { model: agent.chosenModel?.model, effort: agent.chosenModel?.effort } : {});
+      const spaceId = resolveSpaceForAgent(agent, spaces)?.id ?? agent.space;
+      const space = await startCoordinator({ ...(spaceId ? { id: spaceId } : {}), machine: externalAgentMachineName(agent), cwd }, coordinator, agent.coordinatorEngine ? { model: agent.chosenModel?.model, effort: agent.chosenModel?.effort } : {});
       if (!space) return;
       const started = openedTerminal(space);
       if (started) moveTerminalDraft(agent.id, started);

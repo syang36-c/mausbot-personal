@@ -17,10 +17,12 @@ import type {
 } from "../../../shared/external-agents.ts";
 import { windowsToWslPath } from "../../harness/wsl-launch.ts";
 import {
+  applyFullTranscriptContent,
   cleanHarnessStepText,
   decodeFileUriToPath,
   formatAgyConversationTitle,
   inspectAgyTranscriptTailText,
+  parseAgyFullContentJsonl,
   parseAgyPbtxtLastViewMs,
   parseAgyTranscriptJsonl,
   summarizeAgyToolCallDetail,
@@ -282,6 +284,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   let cachedHub: AgyHubDaemonInfo | null = null;
   let cachedHubVerifiedAt = 0;
   const transcripts = appendedJsonl(parseAgyTranscriptJsonl);
+  const fullTranscripts = appendedJsonl(parseAgyFullContentJsonl);
   const tailSignalsCache = new Map<string, { size: number; mtimeMs: number; signals: AgyTranscriptTailSignals }>();
   const annotationViewCache = new Map<string, { mtimeMs: number; lastViewMs?: number }>();
   const projectMetaCache = new Map<string, { mtimeMs: number; meta: AgyProjectMeta | null }>();
@@ -459,7 +462,13 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     if (!/^[a-zA-Z0-9_-]+$/.test(cleanId)) return { steps: [] };
     const transcriptPath = join(rootDir, "brain", cleanId, ".system_generated", "logs", "transcript.jsonl");
     try {
-      const { steps, tokensUsed, model, effort, used } = await transcripts.read(transcriptPath);
+      let parsed: AgyTranscript = await transcripts.read(transcriptPath);
+      if (parsed.truncatedSteps?.length) {
+        const fullPath = join(rootDir, "brain", cleanId, ".system_generated", "logs", "transcript_full.jsonl");
+        const full = await fullTranscripts.read(fullPath).catch(() => undefined);
+        if (full) parsed = applyFullTranscriptContent(parsed, full.contents);
+      }
+      const { steps, tokensUsed, model, effort, used } = parsed;
       return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(used ? { used } : {}) };
     } catch (error) { return unreadSteps(error); }
   }

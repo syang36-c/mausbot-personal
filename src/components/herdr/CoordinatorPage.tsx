@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState, type HTMLAttributes, type ReactNode
 import { ChevronDown, Cpu, ScrollText } from "lucide-react";
 import { LazyAttachmentPreviewDialog, type PreviewImage } from "@/components/AttachmentPreview";
 import { agentBrandLabel, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
-import { HandoverBar } from "@/components/herdr/ChangeCoordinator";
 import { CoordinatorRules } from "@/components/herdr/CoordinatorRules";
 import { countsOf, Overview, pageRows } from "@/components/herdr/CoordinatorOverview";
 import { ModelButton, ModelMenu, ModelNote, useModelSwitch, type ModelInUse } from "@/components/herdr/ModelMenu";
@@ -28,7 +27,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   onSendMessage: SendsMessage; children: ReactNode;
 }) {
   const { agents, spaces } = useExternalAgentsStore();
-  const { overview: inHand, act, reread } = useCoordinatorOverview(agent);
+  const { overview: inHand, act, reread, readFailed } = useCoordinatorOverview(agent);
   const listOf = agent.space ?? "";
   const answers = useCoordinatorAnswers(listOf);
   const { formers = [] } = agent, replaced = formers[0]?.id;
@@ -55,7 +54,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   }, [agent.id, lost]);
   const busy = agent.attention === "error" ? t("externalAgents.coordinator.worker.error")
     : agent.attention === "working" ? t(agent.helping ? "externalAgents.coordinator.busy.workers" : "externalAgents.coordinator.busy.self") : undefined;
-  const started = inHand.goal !== "" || rows.length + inHand.rows.length + formers.length + (inHand.archived ?? 0) > 0 || Boolean(inHand.unread ?? inHand.leftover ?? inHand.putAway);
+  const started = inHand.goal !== "" || rows.length + inHand.rows.length + formers.length + (inHand.archived ?? 0) > 0 || Boolean(inHand.unread ?? inHand.leftover ?? inHand.putAway) || readFailed;
   /** Says something to the coordinator as the person, shown in the conversation at once and taken back when it does not go. */
   const tell = async (text: string, about?: ExternalAgentSendRequest["about"]): Promise<Pick<CoordinatorAnswer, "failed" | "reason"> | undefined> => {
     // Its terminal would take the words as the answer to the prompt that is open there.
@@ -85,7 +84,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
     return true;
   };
   const inOverview = {
-    overview: inHand, rows, formers, lead: agent.id, agents, space: listOf, spaceName, onReply: reply, onAct: act, looking: pictures !== undefined, onPicture: (all: PreviewImage[], at: number) => setPictures({ all, at }),
+    overview: inHand, rows, formers, lead: agent.id, agents, space: listOf, spaceName, onReply: reply, onAct: act, readFailed, onRetry: reread, looking: pictures !== undefined, onPicture: (all: PreviewImage[], at: number) => setPictures({ all, at }),
     onSay: async (text: string, about?: { leftover: true }) => {
       const failed = await tell(text, about);
       reread();
@@ -97,7 +96,7 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
   return (
     <div data-coordinator-page="" className="flex min-h-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header ref={header} {...drag} className="flex h-12 shrink-0 select-none items-center justify-between gap-3 border-b border-hairline px-4 @container @[920px]:h-14">
+        <header ref={header} {...drag} className={cn("flex h-12 shrink-0 select-none items-center justify-between gap-3 border-b border-hairline px-4 @container @[920px]:h-14", drag.draggable && "cursor-grab active:cursor-grabbing")}>
           <div className="flex min-w-0 items-center gap-3">
             {home && <SpaceBadge name={home.name} color={home.color} size="md" className="size-7 text-[14px]" />}
             <div className="min-w-0">
@@ -132,7 +131,6 @@ export function CoordinatorPage({ agent, runsOn, space, steps, drag, controls, n
           </button>
           <div id={panelId} hidden={!open} className="popover-surface absolute inset-x-2 top-full z-20 mt-1 max-h-[calc(100dvh-140px)] overflow-y-auto rounded-xl border border-hairline/50 bg-menu"><Overview within {...inOverview} /></div>
         </div>}
-        <HandoverBar key={agent.id} lead={agent} />
         {limit && !isCoordinatorDown(agent) && <LimitBar limit={limit} onChange={() => { model.forget(); setModelOpen(true); }} />}
 
         {children}

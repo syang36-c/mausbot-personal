@@ -18,6 +18,7 @@ interface RawTranscriptLine {
   model?: string;
   tool_calls?: Array<{ name?: string; args?: Record<string, unknown> }>;
   media?: Array<{ mime_type?: string; uri?: string }>;
+  truncated_fields?: string[];
 }
 
 export interface AgyToolCallSummaryInfo {
@@ -267,7 +268,16 @@ function summarizeStepText(text: string | undefined, fallback: string): string {
   return firstLine.length > 160 ? `${firstLine.slice(0, 157)}...` : firstLine;
 }
 
-export interface AgyTranscript { steps: ExternalAgentStep[]; tokensUsed?: number; model?: string; effort?: string; used?: ModelSeen; stepsUnread?: true }
+export interface AgyTranscript { steps: ExternalAgentStep[]; tokensUsed?: number; model?: string; effort?: string; used?: ModelSeen; stepsUnread?: true; truncatedSteps?: number[] }
+
+function transcriptEntryRole(entry: RawTranscriptLine, hasToolName: boolean): ExternalAgentStep["role"] {
+  const src = typeof entry.source === "string" ? entry.source : "";
+  const typ = typeof entry.type === "string" ? entry.type : "";
+  if (src === "USER" || src.startsWith("USER_") || typ === "USER_INPUT") return "user";
+  if (src.startsWith("SYSTEM") || typ === "SYSTEM_MESSAGE" || typ === "EPHEMERAL_MESSAGE") return "system";
+  if (src.startsWith("TOOL") || typ === "TOOL_RESPONSE" || typ === "TOOL_RESULT" || (typ === "GENERIC" && !entry.thinking && !hasToolName)) return "tool";
+  return "assistant";
+}
 
 /** What a session file that could not be read gives: nothing was said yet when there is none. */
 export const unreadSteps = (error: unknown): { steps: ExternalAgentStep[]; stepsUnread?: true } =>
@@ -275,6 +285,7 @@ export const unreadSteps = (error: unknown): { steps: ExternalAgentStep[]; steps
 
 export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTranscript>): AgyTranscript {
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
+  const truncatedSteps = new Set<number>(previous?.value.truncatedSteps);
   let totalTokens = previous?.value.tokensUsed ?? 0;
   let hasTokens = previous?.value.tokensUsed !== undefined;
   let used = previous?.value.used;
@@ -309,15 +320,14 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
     const toolName = toolNames.length ? toolNames.join(", ") : undefined;
 
     const src = typeof entry.source === "string" ? entry.source : "";
-    const typ = typeof entry.type === "string" ? entry.type : "";
-    let role: ExternalAgentStep["role"] = "assistant";
-    if (src === "USER" || src.startsWith("USER_") || typ === "USER_INPUT") role = "user";
-    else if (src.startsWith("SYSTEM") || typ === "SYSTEM_MESSAGE" || typ === "EPHEMERAL_MESSAGE") role = "system";
-    else if (src.startsWith("TOOL") || typ === "TOOL_RESPONSE" || typ === "TOOL_RESULT" || (typ === "GENERIC" && !entry.thinking && !toolName)) role = "tool";
+    let role = transcriptEntryRole(entry, Boolean(toolName));
 
     const asked = role === "tool" ? steps.at(-1)?.toolCalls?.find((call) => call.name === "ask_question") : undefined;
     const answered = asked && typeof entry.content === "string" ? agyAnswers(entry.content, asked.detail) : undefined;
     if (answered) role = "user";
+    if (!answered && (role === "user" || role === "assistant") && Array.isArray(entry.truncated_fields) && entry.truncated_fields.includes("content")) {
+      truncatedSteps.add(stepIndex);
+    }
     const cleanedContent = answered ?? cleanHarnessStepText(entry.content, role);
     const content = cleanedContent.length > 0 ? cleanedContent : undefined;
     const thinking = typeof entry.thinking === "string" && entry.thinking.trim().length > 0 ? entry.thinking : undefined;
@@ -357,7 +367,47 @@ export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTr
     });
   }
 
-  return { steps, ...(hasTokens ? { tokensUsed: totalTokens } : {}), ...(used ? { used, model: used.name } : {}), ...(used?.effort ? { effort: used.effort } : {}) };
+  return {
+    steps,
+    ...(hasTokens ? { tokensUsed: totalTokens } : {}),
+    ...(used ? { used, model: used.name } : {}),
+    ...(used?.effort ? { effort: used.effort } : {}),
+    ...(truncatedSteps.size ? { truncatedSteps: [...truncatedSteps] } : {}),
+  };
+}
+
+/** Extracts untruncated `user` and `assistant` message bodies from `transcript_full.jsonl`, skipping bulky tool output. */
+export function parseAgyFullContentJsonl(raw: string, previous?: JsonlParse<{ contents: ReadonlyMap<number, string> }>): { contents: ReadonlyMap<number, string> } {
+  const contents = new Map<number, string>(previous?.value.contents);
+  for (const row of jsonlRows(raw, previous)) {
+    const entry = row.entry as RawTranscriptLine;
+    const hasToolName = Boolean(entry.tool_calls?.some((call) => typeof call.name === "string" && call.name));
+    const role = transcriptEntryRole(entry, hasToolName);
+    if ((role !== "user" && role !== "assistant") || typeof entry.content !== "string") continue;
+    const cleaned = cleanHarnessStepText(entry.content, role);
+    if (!cleaned) continue;
+    const stepIndex = typeof entry.step_index === "number" ? entry.step_index : row.line;
+    contents.set(stepIndex, cleaned);
+  }
+  return { contents };
+}
+
+/** Replaces truncated `user`/`assistant` steps from compact `transcript.jsonl` with full bodies from `transcript_full.jsonl`. */
+export function applyFullTranscriptContent(transcript: AgyTranscript, fullByIndex: ReadonlyMap<number, string>): AgyTranscript {
+  if (!transcript.truncatedSteps?.length || fullByIndex.size === 0) return transcript;
+  const targets = new Set(transcript.truncatedSteps);
+  let changed = false;
+  const steps = transcript.steps.map((step) => {
+    if (!targets.has(step.index) || (step.role !== "user" && step.role !== "assistant")) return step;
+    const full = fullByIndex.get(step.index);
+    if (!full || full === step.content) return step;
+    changed = true;
+    return { ...step, content: full, summary: summarizeStepText(full, step.summary) };
+  });
+  if (!changed) return transcript;
+  const remaining = transcript.truncatedSteps.filter((idx) => !fullByIndex.has(idx));
+  const { truncatedSteps: _, ...rest } = transcript;
+  return { ...rest, steps, ...(remaining.length ? { truncatedSteps: remaining } : {}) };
 }
 
 /** Antigravity 1.6 records nothing of a turn stopped before its first step; only its screen says so, under the message. */

@@ -1014,7 +1014,7 @@ it("starts a coordinator where a terminal is started, and replaces the one the s
   await pick("Reasoning effort", "high");
   await submit();
   const posts = api.mock.calls.filter(([path, init]) => path === "/api/external-agents/spaces" && init?.method === "POST").map(([, init]) => JSON.parse(init.body));
-  expect(posts).toEqual([{ machine: "wsl", cwd: "/left", coordinator: "codex", model: "gpt-a", effort: "high" }]);
+  expect(posts).toEqual([{ machine: "wsl", spaceId: space.id, cwd: "/left", coordinator: "codex", model: "gpt-a", effort: "high" }]);
   expect(select).toHaveBeenLastCalledWith(space.id, "lead");
   api.mockClear();
   agents = agents.map((agent) => agent.id === "left" ? { ...agent, coordinator: true, space: space.id } : agent);
@@ -1866,4 +1866,65 @@ it("looks at a terminal's screen while a message to it is still being sent, and 
   const pressed = screenReads().length;
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(screenReads().length).toBeGreaterThan(pressed);
+});
+
+it("shows Space-level HandoverBar without lead, cancels via next.id with pending guard, and views successor without writing layout", async () => {
+  space.tabs = [];
+  agents = [{
+    id: "next", source: "herdr", machine: "wsl", program: "codex", title: "next", terminalId: "wsl/t9",
+    space: space.id, successorOf: "gone-lead", attention: "working", startedAt: new Date(Date.now() - 12_000).toISOString(),
+    updatedAt: "2026-12-29T00:00:00Z", canSend: true, canKeys: true, canInterrupt: true,
+  }];
+  const pendingDelete = Promise.withResolvers<unknown>();
+  api.mockImplementation((path: string, init?: { method?: string }) => {
+    if (path === "/api/external-agents/next/handover" && init?.method === "DELETE") return pendingDelete.promise;
+    return Promise.resolve(null);
+  });
+  await render();
+  const bar = host.querySelector("[data-handover]")!;
+  expect(bar).not.toBeNull();
+  expect(bar.querySelector("[data-handover-elapsed]")?.textContent).toMatch(/^\d+:\d{2}$/);
+  expect(host.querySelector('[data-empty-state="handover"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="Minimized"]')).toBeNull();
+
+  const viewBtn = [...bar.querySelectorAll("button")].find((b) => b.textContent === "View new terminal")!;
+  await act(async () => viewBtn.click());
+  expect(getAgentToReveal()).toBe("next");
+  expect(save).not.toHaveBeenCalled();
+  act(() => agentRevealed());
+
+  const cancelBtn = [...bar.querySelectorAll("button")].find((b) => b.textContent === "Keep this one")!;
+  act(() => cancelBtn.click());
+  expect(cancelBtn.disabled).toBe(true);
+  act(() => cancelBtn.click());
+  expect(api.mock.calls.filter(([p, init]) => p === "/api/external-agents/next/handover" && init?.method === "DELETE")).toHaveLength(1);
+  await act(async () => { pendingDelete.resolve({ ok: true }); });
+});
+
+it("renders empty Space minimized-only and truly-empty states distinctly", async () => {
+  space.tabs = [];
+  agents = [{ ...agents[0]!, space: space.id }];
+  await render();
+  expect(host.querySelector('[data-empty-state="minimized"]')).not.toBeNull();
+  expect(host.textContent).toContain("1 minimized");
+
+  agents = [];
+  await render();
+  expect(host.querySelector('[data-empty-state="empty"]')).not.toBeNull();
+  expect(host.querySelectorAll('[data-empty-state="empty"] .ui-button-primary')).toHaveLength(1);
+});
+
+it("shows non-blocking retry banner when coordinator overview read fails", async () => {
+  agents = agents.map((agent) => agent.id === "left" ? { ...agent, coordinator: true, space: space.id } : agent);
+  let fail = true;
+  api.mockImplementation((path: string) => {
+    if (path.endsWith("/overview")) return fail ? Promise.reject(new Error("boom")) : Promise.resolve({ goal: "Ship it", rows: [], decisions: [] });
+    return Promise.resolve(null);
+  });
+  await render("left");
+  await vi.waitFor(() => expect(host.querySelector("[data-overview-failed]")).not.toBeNull());
+  fail = false;
+  const retryBtn = host.querySelector<HTMLButtonElement>("[data-overview-failed] button")!;
+  await act(async () => retryBtn.click());
+  await vi.waitFor(() => expect(host.querySelector("[data-overview-failed]")).toBeNull());
 });

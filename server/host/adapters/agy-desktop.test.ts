@@ -98,6 +98,38 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
     await removeTempDir(home);
   });
 
+  it("restores truncated user and assistant messages from transcript_full.jsonl while keeping tool outputs compact", async () => {
+    const home = mkdtempSync(join(tmpdir(), "omb-agy-full-")), logs = join(home, "brain", "talk-long", ".system_generated", "logs");
+    mkdirSync(logs, { recursive: true });
+    const fullUser = `${"第一段长消息内容\n".repeat(40)}中间段落完整保留\n${"结尾段落长消息内容\n".repeat(40)}`.trim();
+    const compactUser = `${fullUser.slice(0, 120)}\n<truncated 1800 bytes>\n${fullUser.slice(-120)}`;
+    const fullReply = `${"回复开头\n".repeat(30)}完整结论\n${"回复结尾\n".repeat(30)}`.trim();
+    const compactReply = `${fullReply.slice(0, 80)}\n<truncated 900 bytes>\n${fullReply.slice(-80)}`;
+    const compactTool = "tool head\n<truncated 5000 bytes>\ntool tail";
+    const fullTool = "tool head\n" + "x".repeat(5000) + "\ntool tail";
+    writeFileSync(join(logs, "transcript.jsonl"), [
+      JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", content: `<USER_REQUEST>\n${compactUser}\n</USER_REQUEST>`, truncated_fields: ["content"], created_at: "2026-12-29T02:15:00Z" }),
+      JSON.stringify({ step_index: 1, source: "MODEL", type: "GENERIC", content: compactTool, truncated_fields: ["content"] }),
+      JSON.stringify({ step_index: 2, source: "MODEL", type: "PLANNER_RESPONSE", content: compactReply, truncated_fields: ["content"] }),
+    ].join("\n") + "\n");
+    writeFileSync(join(logs, "transcript_full.jsonl"), [
+      JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", content: `<USER_REQUEST>\n${fullUser}\n</USER_REQUEST>`, created_at: "2026-12-29T02:15:00Z" }),
+      JSON.stringify({ step_index: 1, source: "MODEL", type: "GENERIC", content: fullTool }),
+      JSON.stringify({ step_index: 2, source: "MODEL", type: "PLANNER_RESPONSE", content: fullReply }),
+    ].join("\n") + "\n");
+    const adapter = createAgyDesktopAdapter({ platform: "linux", wslCliDataDir: home });
+    const { steps } = await adapter.readSteps("talk-long", "wsl-cli");
+    expect(steps.map((s) => s.content)).toEqual([fullUser, compactTool, fullReply]);
+
+    // Falls back cleanly when transcript_full.jsonl is absent.
+    const noFullLogs = join(home, "brain", "talk-compact-only", ".system_generated", "logs");
+    mkdirSync(noFullLogs, { recursive: true });
+    writeFileSync(join(noFullLogs, "transcript.jsonl"), JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", content: compactUser, truncated_fields: ["content"] }) + "\n");
+    expect((await adapter.readSteps("talk-compact-only", "wsl-cli")).steps[0]?.content).toBe(compactUser);
+    await adapter.close();
+    await removeTempDir(home);
+  });
+
   it("names the model of the last answer", () => {
     const answer = (model: string) => JSON.stringify({ step_index: 0, source: "MODEL", type: "PLANNER_RESPONSE", content: "hi", model });
     expect(parseAgyTranscriptJsonl(answer("gemini-4-carbon-high") + "\n" + answer("gemini-helium-xhigh")).model).toBe("Gemini Helium");

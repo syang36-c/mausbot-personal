@@ -53,8 +53,9 @@ const Go = ({ isOpen = false }: { isOpen?: boolean }) => <ChevronRight size={12}
 const topicWord = (name: string) => name || t("externalAgents.coordinator.topic.none");
 const byTopic = (rows: readonly OverviewRow[]) => Map.groupBy(rows, ({ topic = "" }) => topic);
 
-export function Overview({ overview, rows, formers, within = false, looking, className, onReply, onAct, onSay, onPicture, ...asked }: {
+export function Overview({ overview, rows, formers, within = false, looking, className, readFailed = false, onRetry, onReply, onAct, onSay, onPicture, ...asked }: {
   overview: CoordinatorOverview; rows: readonly PageRow[]; formers: readonly FormerCoordinator[]; /** What is opened takes the list's place: there is no room beside it. */ within?: boolean; className?: string;
+  readFailed?: boolean; onRetry?: () => void;
   /** A picture stands over the page. */ looking: boolean; onPicture: (pictures: PreviewImage[], at: number) => void;
   /** Whether the answer is on its way; the question tells why not. */ onReply: (question: OverviewRow, text: string) => boolean;
   onAct: (request: OverviewAction) => Promise<OverviewActionResult>; /** Says something to the coordinator as the person; false when it did not go. */ onSay: (text: string, about?: { leftover: true }) => Promise<boolean>;
@@ -203,7 +204,12 @@ export function Overview({ overview, rows, formers, within = false, looking, cla
         {archived > 0 && (
           <div className="mt-3 border-t border-hairline/50 pt-2">
             {old === undefined ? <button type="button" onClick={lookBack} className={cn(LISTED, "text-ink-secondary")}><span className="flex-1">{t("externalAgents.coordinator.archived", { count: archived })}</span><Go /></button>
-              : old === "failed" ? <AskError>{t("externalAgents.coordinator.archived.failed")}</AskError>
+              : old === "failed" ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <AskError>{t("externalAgents.coordinator.archived.failed")}</AskError>
+                  <button type="button" onClick={lookBack} className={SMALL_BUTTON}>{t("chat.retry")}</button>
+                </div>
+              )
                 : <><h4 className="pb-2 text-[13px] font-medium leading-[18px] text-ink">{t("externalAgents.coordinator.archived", { count: archived })}</h4>{listed(old.rows, { kind: "done" })}{old.decisions.length > 0 && <DetailSection title={t("externalAgents.coordinator.decisions")}><Bullets lines={old.decisions} /></DetailSection>}</>}
           </div>
         )}
@@ -219,6 +225,15 @@ export function Overview({ overview, rows, formers, within = false, looking, cla
     : stopped.length ? t("externalAgents.coordinator.verdict.stuck", { count: stopped.length }) : isBare ? t("externalAgents.coordinator.noTasks") : t("externalAgents.coordinator.verdict.clear");
   const list = (
     <div hidden={within && detail !== null} className="p-3">
+      {readFailed && (
+        <div role="alert" data-overview-failed="" className="mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-[12px] leading-4 text-ink">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <CircleAlert size={13} className="shrink-0 text-warning" aria-hidden="true" />
+            <span className="truncate">{t(isBare && overview.goal === "" ? "externalAgents.coordinator.overview.failed" : "externalAgents.coordinator.overview.refreshFailed")}</span>
+          </span>
+          {onRetry && <button type="button" onClick={onRetry} className={SMALL_BUTTON}>{t("chat.retry")}</button>}
+        </div>
+      )}
       {waiting.length > 0 ? <AskNow rows={waiting} at={at} words={words} goal={overview.goal} desk={desk} dim={detail !== null} focus={focus} onTurn={(row) => setTurn({ key: row.key, at: 0 })} onReply={reply} />
         : (stopped.length > 0 || unread.length === 0) && (
           <div role="status" title={overview.goal || undefined} data-verdict="" className="flex items-center gap-2 px-2.5 pb-2.5 pt-0.5">

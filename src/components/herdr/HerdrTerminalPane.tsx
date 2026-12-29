@@ -18,6 +18,7 @@ import { copyText } from "@/lib/copy-text";
 import { compactSidebarRowTitle, nameToEdit, shortenAgentHomePath } from "@/lib/external-agents-store";
 import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { activeLocale, t } from "@/lib/i18n";
+import { imeComposing } from "@/lib/send-key";
 import { stageTerminalImage } from "@/lib/terminal-composer";
 import { api } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
@@ -676,8 +677,13 @@ export function HerdrTerminalPane({
     for (const file of files) pasteRef.current?.(file);
   };
 
-  const submitRename = async (e: FormEvent) => {
-    e.preventDefault();
+  const renameCancelled = useRef(false);
+  const submitRename = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (renameCancelled.current) {
+      renameCancelled.current = false;
+      return;
+    }
     const trimmed = renameDraft.trim();
     setRenaming(false);
     if (!trimmed || trimmed === nameToEdit(agent)) return;
@@ -731,14 +737,29 @@ export function HerdrTerminalPane({
         onDragStart={(e) => startHerdrPaneDrag(e, agent)}
         onDragEnd={endHerdrPaneDrag}
         onDoubleClick={(e) => { if (!(e.target as Element).closest("button, input")) onToggleZoom?.(); }}
-        className="touch-room flex h-8 touch:h-11 shrink-0 items-center justify-between gap-2 border-b border-hairline/60 bg-app px-3 text-[12px]">
+        className={cn(
+          "touch-room flex h-8 touch:h-11 shrink-0 items-center justify-between gap-2 border-b border-hairline/60 bg-app px-3 text-[12px]",
+          !renaming && agent.source === "herdr" && Boolean(agent.terminalId) && "cursor-grab active:cursor-grabbing",
+        )}>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="flex shrink-0 items-center text-ink-secondary">{brandIcon ?? <TerminalIcon size={13} aria-hidden="true" />}</span>
           {renaming ? (
             <form onSubmit={(e) => void submitRename(e)} className="flex min-w-0 flex-1 items-center gap-1">
               <input
                 type="text" dir="auto" autoFocus value={renameDraft}
-                onChange={(e) => setRenameDraft(e.target.value)} onBlur={() => setRenaming(false)}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                onBlur={() => void submitRename()}
+                onKeyDown={(e) => {
+                  if (imeComposing(e.nativeEvent)) {
+                    if (e.key === "Enter") e.preventDefault();
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    renameCancelled.current = true;
+                    setRenaming(false);
+                  }
+                }}
                 aria-label={t("externalAgents.editTitle")} placeholder={title}
                 className="h-6 min-w-0 flex-1 rounded-md border border-focus bg-inset px-1.5 text-[12px] text-ink focus:outline-none"
               />
@@ -794,7 +815,7 @@ export function HerdrTerminalPane({
       </div>
 
       {ctxMenu && typeof document !== "undefined" && createPortal(
-        <KeyboardMenu data-testid="herdr-terminal-context-menu" style={menuStyle}
+        <KeyboardMenu data-testid="herdr-terminal-context-menu" onClose={() => setCtxMenu(null)} style={menuStyle}
           className="fixed z-[90] max-h-[calc(100dvh-16px)] min-w-[232px] overflow-y-auto rounded-xl border border-hairline bg-card p-1.5 text-[13px] text-ink shadow-lg">
           <button
             type="button"

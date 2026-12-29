@@ -70,11 +70,21 @@ export interface SentMessage {
 export type SendsMessage = (text: string, options?: Pick<ExternalAgentSendRequest, "force" | "now" | "about">) => Promise<ExternalAgentSendResult | void> | void;
 
 const UNKNOWN_COMMAND = /^Unknown command: (\/[^\s.]+)/;
+const TRUNCATED_GAP = /\r?\n<truncated \d+ bytes>\r?\n/;
 
 function messageKey(raw: string, hasImages = false): string {
   const { text, imagePaths } = readOwnMessage(cleanHarnessStepText(raw), hasImages);
   // A plugin's command answers to its short name too, and is recorded by its full one.
   return text.replace(new RegExp(IMAGE_MARKER, "g"), "").replace(/^\/(?:[^\s:]+:)+/, "/").replace(/\s+/g, "") || (hasImages || imagePaths.length ? "\0image" : "");
+}
+
+function matchesTruncated(recorded: string, sent: string, hasImages: boolean): boolean {
+  const gap = TRUNCATED_GAP.exec(recorded);
+  if (!gap) return false;
+  const head = messageKey(recorded.slice(0, gap.index), hasImages);
+  const tail = messageKey(recorded.slice(gap.index + gap[0].length), hasImages);
+  const full = messageKey(sent);
+  return Boolean(head && tail) && full.length > head.length + tail.length && full.startsWith(head) && full.endsWith(tail);
 }
 
 /** The messages the conversation has not recorded yet. A terminal reads messages in the order they were sent, so one it has recorded also ends the wait of those before it.
@@ -90,8 +100,10 @@ export function unreadMessages(sent: readonly SentMessage[], steps: readonly Ext
     const dropped = unknown ? left.findIndex((message) => step.index > startOf(message) && message.text.split(/\s/, 1)[0] === unknown) : -1;
     if (dropped >= 0) left = left.toSpliced(dropped, 1);
     if (step.role !== "user" || !left.length || step.index <= startOf(left[0]!)) continue;
-    const key = messageKey(step.content || step.summary, Boolean(step.images?.length));
-    const itself = left.findIndex((message) => step.index > startOf(message) && messageKey(message.text) === key);
+    const recorded = step.content || step.summary;
+    const hasImages = Boolean(step.images?.length);
+    const key = messageKey(recorded, hasImages);
+    const itself = left.findIndex((message) => step.index > startOf(message) && (messageKey(message.text) === key || matchesTruncated(recorded, message.text, hasImages)));
     const read = itself >= 0 ? itself : left.findLastIndex((message) => step.index > startOf(message) && holdsMessage(step.content ?? "", message.text));
     if (read >= 0) left = left.slice(read + 1).map((message) => ({ ...message, after: Math.max(startOf(message), step.index) }));
   }

@@ -42,4 +42,11 @@ describe("HerdrMinimizedDock", () => {
     act(() => root.render(createElement(HerdrMinimizedDock, { agents: [], spaceName: "", onRestore: vi.fn() })));
     expect(host.innerHTML).toBe("");
   });
+
+  it("shows a StatusMark for minimized sessions needing attention", () => {
+    const blocked = terminal(3, "Blocked Agent", "blocked");
+    act(() => root.render(createElement(HerdrMinimizedDock, { agents: [blocked], spaceName: "StoraGent", onRestore: vi.fn() })));
+    const dock = host.querySelector('[aria-label="已最小化"]')!;
+    expect(dock.querySelector('[role="img"]')).not.toBeNull();
+  });
 });

@@ -577,6 +577,25 @@ it("takes messages the program put together as one for read", () => {
   expect(unreadMessages(sent, joined(`${letter}\none\n${letter}`)).map(({ text }) => text)).toEqual(["two", "three"]);
 });
 
+it("clears a long multiline pending message even when the recorded compact transcript step is middle-truncated", async () => {
+  const longText = Array.from({ length: 24 }, (_, i) => `第 ${i + 1} 行：这是一段用于测试长消息落盘对账的多行文本内容。`).join("\n");
+  const truncated = `${longText.slice(0, 260)}\n<truncated 1200 bytes>\n${longText.slice(-260)}`;
+  const sent: SentMessage[] = [{ id: 1, text: longText, at: "2026-12-29T02:15:00Z", after: 0 }];
+  expect(unreadMessages(sent, [said(1, truncated)])).toEqual([]);
+  expect(unreadMessages(sent, [said(1, `${longText.slice(0, 260)}\n<truncated 1200 bytes>\ncompletely different ending`)])).toHaveLength(1);
+
+  const post = vi.fn();
+  showProgram("antigravity", "dup-long", post, "working");
+  await send(longText);
+  expect(host.querySelectorAll('[data-look="user-bubble"]')).toHaveLength(1);
+  expect(waiting()).toBe(1);
+  act(() => root.render(createElement(StoreContext.Provider, { value: store as never }, createElement(UnifiedTranscriptView, {
+    agent: { ...agent("dup-long", "working"), program: "antigravity" }, steps: [said(1, truncated)], onSendMessage: post,
+  }))));
+  expect(host.querySelectorAll('[data-look="user-bubble"]')).toHaveLength(1);
+  expect(waiting()).toBe(0);
+});
+
 it("sends what is typed right after an option is picked, as a message and not as another answer", async () => {
   const post = vi.fn(async () => {});
   const press = vi.fn();
