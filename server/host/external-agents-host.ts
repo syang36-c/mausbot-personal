@@ -188,10 +188,17 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const correlationCache = new Map<string, CorrelationCacheEntry>();
   const agySignatureCache = new Map<string, string>();
   let started: Promise<void> | undefined;
-  const handover = createCoordinatorHandover({
-    herdr, replacePane: workspace.replacePane, talkOf: talks.of, lastWords: async (id) => (await readOwnDetail(id))?.agent.said,
-  });
   let layoutCleanup = Promise.resolve();
+  const handover = createCoordinatorHandover({
+    herdr,
+    replacePane: (from, to, spaceId) => {
+      const done = layoutCleanup.then(() => workspace.replacePane(from, to, spaceId));
+      layoutCleanup = done.catch(() => {});
+      return done;
+    },
+    talkOf: talks.of,
+    lastWords: async (id) => (await readOwnDetail(id))?.agent.said,
+  });
   let closed = false;
   let unsubHerdr: (() => void) | null = null;
   let agyPollTimer: ReturnType<typeof setTimeout> | null = null;

@@ -1069,4 +1069,37 @@ describe("createHerdrClient", () => {
     await client.stop();
     expect(client.isConnected()).toBe(false);
   });
+
+  it("pruneFinished preserves finished coordinator and former terminals", async () => {
+    const removed: string[] = [];
+    const terminals = [
+      { address: "wsl/t-dead", state: "finished", labels: { "herdr.space": "sp1" } },
+      { address: "wsl/t-coord", state: "finished", labels: { "herdr.space": "sp1", "herdr.role": "coordinator" } },
+      { address: "wsl/t-former", state: "finished", labels: { "herdr.space": "sp1", "herdr.role": "former" } },
+    ];
+    const client = createHerdrClient({
+      endpoint: { kind: "command", command: "fake", args: [], hostKind: "win32-bridge" },
+      autoEnsureDaemon: false,
+      openTransport: () => {
+        let onLine = (_line: string) => {};
+        return {
+          writeLine: (line) => {
+            const { id, method, params } = JSON.parse(line);
+            const result = method === "hello" ? { generation: 1, version: "0.1.22", core: { id: "c", name: "c" }, framed: false, methods: [], features: [] }
+              : method === "terminal.list" ? { terminals }
+                : method === "terminal.rm" ? (removed.push(String(params.terminal)), { removed: params.terminal })
+                  : {};
+            queueMicrotask(() => onLine(JSON.stringify({ jsonrpc: "2.0", id, result })));
+          },
+          onLine: (fn) => { onLine = fn; },
+          onClose: () => {},
+          close: () => {},
+        };
+      },
+    });
+    const res = await client.pruneFinished();
+    expect(res).toEqual({ ok: true, removed: ["wsl/t-dead"] });
+    expect(removed).toEqual(["wsl/t-dead"]);
+    await client.stop();
+  });
 });

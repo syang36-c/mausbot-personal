@@ -3,7 +3,7 @@
 // the coordinator, and its `herdr.handover` is the turn it was asked to prepare at, then `ready`, which it sets itself.
 // Once it is `coordinator`, `herdr.replaces` stays until everything else has changed hands.
 import { setTimeout as delay } from "node:timers/promises";
-import { COORDINATOR_RULES, isCoordinatorDown, isMidTurn, type CoordinatorHandoverRequest, type ExternalAgentRecord } from "../../shared/external-agents.ts";
+import { COORDINATOR_RULES, isCoordinatorDown, isMidTurn, spaceCoordinatorState, type CoordinatorHandoverRequest, type ExternalAgentRecord } from "../../shared/external-agents.ts";
 import type { HerdrClient } from "./herdr-client.ts";
 import { conflict, inOrder } from "./terminal-panel.ts";
 import type { TerminalTalk } from "./machine-facts.ts";
@@ -14,7 +14,25 @@ const NOTHING_SAID = /^\s*已处理。?/;
 /** herdr-core refuses what is sent to a program whose screen has not settled since its start. */
 const SEND_TRIES = 4;
 const SEND_AGAIN_MS = 2_000;
-const NOTHING = { "herdr.replaces": "", "herdr.handover": "", "herdr.now": "" };
+const NOTHING = { "herdr.replaces": "", "herdr.handover": "", "herdr.handover-asked": "", "herdr.now": "" };
+
+type HandoverPhase = "booting" | "needs_prepare" | "preparing" | "waiting_lead" | "ready" | "failed";
+
+function handoverPhase(
+  next: ExternalAgentRecord,
+  lead: ExternalAgentRecord | null,
+  labels: Record<string, string>,
+): HandoverPhase {
+  const { "herdr.handover": receipt, "herdr.handover-asked": asked, "herdr.now": now, "herdr.role": role } = labels;
+  const noAgent = next.program === "shell";
+  if (next.attention === "finished" || (noAgent && role === "appointee") || next.attention === "error") return "failed";
+  if (noAgent || next.starting || !isTurnOver(next)) return "booting";
+  if (receipt === "ready") return !now && lead && isMidTurn(lead) ? "waiting_lead" : "ready";
+  const askedTurn = asked || (receipt && receipt !== "ready" ? receipt : "");
+  if (askedTurn) return (next.turn ?? 0) > Number(askedTurn) ? "failed" : "preparing";
+  if (!now && lead && isMidTurn(lead)) return "waiting_lead";
+  return "needs_prepare";
+}
 
 /** How a terminal on `from`'s machine calls `address` to `hc`. */
 const hcName = (address: string, from: string) => {
@@ -44,7 +62,7 @@ const isAtWork = ({ attention }: ExternalAgentRecord) => attention === "working"
 export function createCoordinatorHandover({ herdr, replacePane, talkOf, lastWords }: {
   herdr: Pick<HerdrClient, "getAgents" | "getAgent" | "getTerminal" | "labelAgent" | "spawn" | "send" | "readScreen" | "closeAgent" | "rpcCall" | "workersOf">;
   /** Puts one terminal where another stands in its space's layout. */
-  replacePane(from: string, to: string): Promise<void>;
+  replacePane(from: string, to: string, spaceId?: string): Promise<void>;
   talkOf(agent: ExternalAgentRecord): Promise<TerminalTalk | null | undefined>;
   lastWords(agentId: string): Promise<string | undefined>;
 }) {
@@ -98,44 +116,52 @@ export function createCoordinatorHandover({ herdr, replacePane, talkOf, lastWord
   const finish = async (next: ExternalAgentRecord) => {
     const old = labelsOf(next.id)["herdr.replaces"]!, oldAgent = herdr.getAgent(old), name = next.terminalId!;
     const role = labelsOf(old)["herdr.role"], runs = oldAgent && oldAgent.attention !== "finished";
-    if (runs && next.attention === "finished") return fail(next, await lastLine(next.id));
+    if (next.attention === "finished") return fail(next, await lastLine(next.id));
+    const unheard = await passWorkers(old, name);
+    await replacePane(old, name, next.space).catch((error) => console.warn(`coordinator handover: ${name} has no pane: ${String(error)}`));
+    if (next.attention === "blocked") return;
     if (oldAgent && role === "coordinator") {
       const talk = runs ? await talkOf(oldAgent).catch(() => undefined) : undefined;
       await label(old, { ...NOTHING, "herdr.role": "former", ...(talk ? { "herdr.talk": JSON.stringify({ program: talk.program, id: talk.id, cwd: talk.cwd }) } : {}) });
     }
-    if (runs && (role === "coordinator" || role === "former")) await herdr.rpcCall("terminal.kill", { terminal: herdr.getTerminal(old)!.address }, 30_000);
-    if (next.attention === "blocked") return;
-    const unheard = await passWorkers(old, name);
-    await replacePane(old, name).catch((error) => console.warn(`coordinator handover: ${name} has no pane: ${String(error)}`));
+    const oldTerm = herdr.getTerminal(old);
+    if (runs && oldTerm && (role === "coordinator" || role === "former")) {
+      await herdr.rpcCall("terminal.kill", { terminal: oldTerm.address }, 30_000);
+    }
     const busy = herdr.workersOf(next.id).filter(isAtWork).map((worker) => hcName(worker.terminalId!, name));
-    if (next.attention !== "finished") await tell(next.id, takeOver(hcName(old, name), busy, unheard));
-    await label(next.id, NOTHING);
+    if (herdr.getAgent(next.id)?.attention !== "finished") await tell(next.id, takeOver(hcName(old, name), busy, unheard));
+    await label(next.id, { ...NOTHING, "herdr.lead": "" });
   };
 
   const step = async (next: ExternalAgentRecord) => {
-    const lead = herdr.getAgent(next.successorOf!), { "herdr.handover": asked, "herdr.now": now, "herdr.role": role } = labelsOf(next.id);
-    const noAgent = next.program === "shell";
-    if (next.attention === "finished" || (noAgent && role === "appointee")) {
-      return fail(next, await lastLine(next.id));
+    const lead = herdr.getAgent(next.successorOf!), labels = labelsOf(next.id);
+    const phase = handoverPhase(next, lead, labels);
+    if (phase === "booting" || phase === "preparing" || phase === "waiting_lead") return;
+    if (phase === "failed") {
+      const reason = next.attention === "error"
+        ? (next.statusMessage ?? await lastWords(next.id))
+        : (next.attention === "finished" || next.program === "shell" ? await lastLine(next.id) : await lastWords(next.id));
+      return fail(next, reason);
     }
-    if (next.attention === "error") return fail(next, next.statusMessage ?? await lastWords(next.id));
-    // A template's command runs in a shell until its program is up.
-    if (noAgent || next.starting || !isTurnOver(next)) return;
-    if (asked && asked !== "ready") return (next.turn ?? 0) > Number(asked) ? fail(next, await lastWords(next.id)) : undefined;
-    if (!now && lead && isMidTurn(lead)) return;
-    if (asked) {
+    if (phase === "ready") {
       const title: Record<string, string> = lead?.named ? { "herdr.title": lead.title } : {};
-      return finish((await label(next.id, { "herdr.role": "coordinator", "herdr.took-over": "1", "herdr.handover": "", ...title }))!);
+      return finish((await label(next.id, { "herdr.role": "coordinator", "herdr.took-over": "1", "herdr.handover": "", "herdr.handover-asked": "", "herdr.lead": "", ...title }))!);
     }
-    try { await tell(next.id, prepare(hcName(labelsOf(next.id)["herdr.replaces"]!, next.terminalId!), !lead || isCoordinatorDown(lead))); }
+    const turnBefore = next.turn ?? 0;
+    try { await tell(next.id, prepare(hcName(labels["herdr.replaces"]!, next.terminalId!), !lead || isCoordinatorDown(lead))); }
     catch (error) { return fail(next, (error as Error).message); }
-    if (labelsOf(next.id)["herdr.handover"] !== "ready") await label(next.id, { "herdr.handover": String(next.turn ?? 0) });
+    await label(next.id, { "herdr.handover-asked": String(turnBefore) });
   };
 
   return {
     passWorkers,
     refuseSecond(space: string | undefined, but?: string): void {
-      if (space && herdr.getAgents({ includeFinished: true }).some((agent) => agent.coordinator && agent.id !== but && agent.space === space)) throw conflict("这个空间已经有总协调者了，请用“换一个总协调者”。");
+      if (!space) return;
+      const state = spaceCoordinatorState(herdr.getAgents({ includeFinished: true }).filter((agent) => agent.id !== but && agent.space === space));
+      if (state.kind === "handover") throw conflict("已经在换总协调者了。");
+      if (state.kind === "active" || (state.kind === "handover_failed" && !isCoordinatorDown(state.lead))) {
+        throw conflict("这个空间已经有总协调者了，请用“换一个总协调者”。");
+      }
     },
     /** Takes every handover one step on, as far as the terminals now allow. */
     look(): void {
@@ -155,9 +181,9 @@ export function createCoordinatorHandover({ herdr, replacePane, talkOf, lastWord
       const lead = herdr.getAgent(leadId);
       if (!lead?.coordinator) throw conflict("这个终端现在不是总协调者，没有换。");
       const { "herdr.space": space = "", "herdr.tab": tab = "" } = labelsOf(lead.id);
-      if (!space || !lead.terminalId!.includes("/")) throw conflict("这个总协调者不在空间里，没有换。");
+      if (!space || (lead.machine !== "win32" && !lead.terminalId!.includes("/"))) throw conflict("这个总协调者不在空间里，没有换。");
       if (successorOf(lead.id)) throw conflict("已经在换总协调者了。");
-      const labels = { "herdr.replaces": lead.terminalId!, "herdr.handover": "", "herdr.now": request.now ? "1" : "" };
+      const labels = { "herdr.replaces": lead.terminalId!, "herdr.handover": "", "herdr.handover-asked": "", "herdr.now": request.now ? "1" : "" };
       await label(lead.id, { "herdr.handover": "" });
       if ("agentId" in request) {
         const next = herdr.getAgent(request.agentId);
@@ -168,17 +194,24 @@ export function createCoordinatorHandover({ herdr, replacePane, talkOf, lastWord
         await label(next.id, { ...labels, "herdr.role": "appointee" });
         return;
       }
-      const [on] = lead.terminalId!.split("/");
+      const [on, local] = lead.terminalId!.split("/");
       await herdr.spawn({
-        source: "herdr", machine: lead.machine, ...(lead.machine === "win32" ? { on } : {}), program: request.coordinator, template: `coordinator-${request.coordinator}`,
+        source: "herdr", machine: lead.machine, ...(lead.machine === "win32" && local ? { on } : {}), program: request.coordinator, template: `coordinator-${request.coordinator}`,
         cwd: herdr.getTerminal(lead.id)?.cwd ?? lead.cwd, model: request.model, effort: request.effort, space, tab,
       }, { ...labels, "herdr.role": "successor" });
     }),
-    /** Gives up a handover under way, or puts away why one failed. */
-    end: (leadId: string) => inTurn(async () => {
-      const next = successorOf(leadId);
+    /** Gives up a handover under way, or puts away why one failed; accepts either the lead id or the successor id. */
+    end: (id: string) => inTurn(async () => {
+      const target = herdr.getAgent(id);
+      if (target?.successorOf) {
+        const old = labelsOf(target.id)["herdr.replaces"];
+        await drop(target);
+        if (old && herdr.getTerminal(old) && labelsOf(old)["herdr.handover"]) await label(old, { "herdr.handover": "" });
+        return;
+      }
+      const next = successorOf(id);
       if (next) await drop(next);
-      if (labelsOf(leadId)["herdr.handover"]) await label(leadId, { "herdr.handover": "" });
+      if (herdr.getTerminal(id) && labelsOf(id)["herdr.handover"]) await label(id, { "herdr.handover": "" });
     }),
     close(): void { closed = true; },
   };

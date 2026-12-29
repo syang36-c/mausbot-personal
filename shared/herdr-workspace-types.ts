@@ -74,6 +74,8 @@ export const COORDINATOR_ENGINES = ["claude", "codex", "agy"] as const;
 export type CoordinatorEngine = (typeof COORDINATOR_ENGINES)[number];
 
 export interface HerdrCreateSpaceRequest extends TerminalModelChoice {
+  /** Targets an existing space by id instead of matching by folder. */
+  spaceId?: string;
   machine?: string;
   name?: string;
   cwd?: string;

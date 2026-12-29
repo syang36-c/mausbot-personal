@@ -152,6 +152,122 @@ describe("createHerdrWorkspaceHost", () => {
     expect((value as { spaces: { tabs: { root: unknown }[] }[] }).spaces[0]!.tabs.map(({ root }) => root)).toEqual([{ type: "block", content: { terminal: "t9" } }]);
   });
 
+  it("replacePane clears minimized, falls back to spaceId when from is missing, and updates lastSpaces cache", async () => {
+    let version = 1, state = "connected";
+    let value: { spaces: Array<{ id: string; folder: string; tabs: Array<{ id: string; root: Record<string, unknown> }> }> } = {
+      spaces: [{ id: "sp1", folder: "/work", tabs: [{ id: "tab0", root: { id: "p1", type: "block", minimized: true, content: { terminal: "t1" } } }] }],
+    };
+    const host = createHerdrWorkspaceHost({
+      herdrClient: {
+        getAgents: () => [], listAgents: async () => [], listMachines: async () => [{ name: "wsl", target: "wsl.exe", state, via: true }],
+        endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }), wslMachineName: "wsl",
+      } as never,
+      rpcCall: async <T,>(method: string, params: Record<string, unknown>) => {
+        if (params.on !== "wsl") return { version: 1, value: { spaces: [] } } as T;
+        if (method === "doc.set") { value = structuredClone(params.value) as typeof value; version += 1; }
+        return { version, value: structuredClone(value) } as T;
+      },
+    });
+    await host.listSpaces();
+    await host.replacePane("wsl/t1", "wsl/t9", "wsl/sp1");
+    expect(value.spaces[0]!.tabs[0]!.root).toEqual({ id: "p1", type: "block", content: { terminal: "t9" } });
+    // Calling replacePane again when t1 is already gone keeps t9 in place (idempotent)
+    await host.replacePane("wsl/t1", "wsl/t9", "wsl/sp1");
+    expect(value.spaces[0]!.tabs).toHaveLength(1);
+    // When neither from nor to is in doc, fallback mounts to into spaceId
+    value.spaces[0]!.tabs = [];
+    await host.replacePane("wsl/t1", "wsl/t8", "wsl/sp1");
+    expect(JSON.stringify(value.spaces[0]!.tabs)).toContain('"terminal":"t8"');
+    // Cached lastSpaces reflects the update even if machine goes unreachable
+    state = "unreachable";
+    const cached = (await host.listSpaces()).spaces.find(s => s.id === "wsl/sp1")!;
+    expect(cached.tabs.flatMap(t => collectHerdrLeafPanes(t.root).map(l => [l.terminalId, Boolean(l.minimized)]))).toContainEqual(["wsl/t8", false]);
+  });
+
+  it("openSpace targets explicit spaceId among spaces sharing the same folder", async () => {
+    const cwd = "/work/shared";
+    const agents: ExternalAgentRecord[] = [
+      sampleAgent({ id: "herdr:wsl:t1", terminalId: "wsl/t1", space: "wsl/sp1", cwd, coordinator: true }),
+    ];
+    let version = 1;
+    let value: { spaces: Array<{ id: string; folder: string; tabs: unknown[] }> } = {
+      spaces: [
+        { id: "sp1", folder: cwd, tabs: [{ id: "tab1", root: { type: "block", content: { terminal: "t1" } } }] },
+        { id: "sp2", folder: cwd, tabs: [] },
+      ],
+    };
+    const spawn = vi.fn(async (req: { space?: string }) => {
+      const a = sampleAgent({ id: "herdr:wsl:t2", terminalId: "wsl/t2", space: `wsl/${req.space}`, cwd, coordinator: true });
+      agents.push(a);
+      return { ok: true, terminalId: "wsl/t2", agent: a };
+    });
+    const host = createHerdrWorkspaceHost({
+      herdrClient: {
+        wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "wsl-local" }),
+        getAgents: () => agents, listAgents: async () => agents, listMachines: async () => [], spawn, announceClosing: vi.fn(), closeAgent: vi.fn(), labelAgent: vi.fn(),
+      },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.get") return { version, value: structuredClone(value) } as T;
+        if (method === "doc.set") { value = structuredClone(params.value) as typeof value; return { version: ++version } as T; }
+        return { code: 128 } as T;
+      },
+    });
+    const created = await host.createSpace({ machine: "wsl", cwd, spaceId: "wsl/sp2", coordinator: "codex" });
+    expect(created.id).toBe("wsl/sp2");
+    expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ space: "sp2", template: "coordinator-codex" }));
+  });
+
+  it("savedSpaces restores an unmounted coordinator into its space while excluding successorOf and former", async () => {
+    const cwd = "/work/repo";
+    const agents = [
+      sampleAgent({ id: "herdr:wsl:t1", terminalId: "wsl/t1", space: "wsl/sp1", cwd, coordinator: true }),
+      sampleAgent({ id: "herdr:wsl:t2", terminalId: "wsl/t2", space: "wsl/sp1", cwd, successorOf: "herdr:wsl:t1" }),
+      sampleAgent({ id: "herdr:wsl:t3", terminalId: "wsl/t3", space: "wsl/sp1", cwd }),
+      sampleAgent({ id: "herdr:wsl:t4", terminalId: "wsl/t4", space: "wsl/sp1", cwd }),
+    ];
+    const host = createHerdrWorkspaceHost({
+      herdrClient: {
+        wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "wsl-local" }),
+        getAgents: () => agents, listAgents: async () => agents, listMachines: async () => [],
+        getTerminal: (id: string) => id.endsWith("t3") ? { address: "t3", state: "live", labels: { "herdr.role": "former" } } as never : null,
+        spawn: vi.fn(), announceClosing: vi.fn(), closeAgent: vi.fn(), labelAgent: vi.fn(),
+      },
+      rpcCall: async <T>(method: string) => {
+        if (method === "doc.get") return { version: 1, value: { spaces: [{ id: "sp1", folder: cwd, tabs: [] }] } } as T;
+        return { code: 128 } as T;
+      },
+    });
+    const { spaces } = await host.listSpaces();
+    expect(spaces[0]!.tabs.flatMap(t => collectHerdrLeafPanes(t.root).map(l => l.terminalId))).toEqual(["wsl/t1"]);
+  });
+
+  it("deleteSpace cleans up orphan former terminals when no active coordinator exists", async () => {
+    const cwd = "/work/repo";
+    const liveAgents: ExternalAgentRecord[] = [];
+    const allAgents: ExternalAgentRecord[] = [
+      sampleAgent({ id: "herdr:wsl:t1", terminalId: "wsl/t1", space: "wsl/sp1", cwd, attention: "finished" }),
+      sampleAgent({ id: "herdr:wsl:t2", terminalId: "wsl/t2", space: "wsl/sp2", cwd, attention: "finished" }),
+    ];
+    const closed: string[] = [];
+    let value: unknown = { spaces: [{ id: "sp1", folder: cwd, tabs: [] }, { id: "sp2", folder: "/work/other", tabs: [] }] };
+    const host = createHerdrWorkspaceHost({
+      herdrClient: {
+        wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "wsl-local" }),
+        getAgents: () => liveAgents,
+        listAgents: async (opts?: { includeFinished?: boolean }) => opts?.includeFinished ? allAgents : liveAgents,
+        listMachines: async () => [], spawn: vi.fn(), announceClosing: vi.fn(), labelAgent: vi.fn(),
+        closeAgent: async (id: string) => { closed.push(id); return { ok: true }; },
+      },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.get") return { version: 1, value: structuredClone(value) } as T;
+        if (method === "doc.set") { value = structuredClone(params.value); return { version: 2 } as T; }
+        return { code: 128 } as T;
+      },
+    });
+    await host.deleteSpace("wsl/sp1");
+    expect(closed).toEqual(["wsl/t1"]);
+  });
+
   it("keeps a terminal minimized when its label names a space that is gone", async () => {
     const cwd = "/home/yangshuo/project/StoraGent";
     const agents = [

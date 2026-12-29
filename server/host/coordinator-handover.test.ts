@@ -239,12 +239,15 @@ it("tells a busy worker where to report once, also when a restart cut that short
 
 it("does not call a handover done while the former one runs on or the new one has not been told", async () => {
   const s = await space(lead(), ai("t2", "codex", "working", { parent: "t1" }), ai("t9", "codex", "blocked", { labels: { "herdr.role": "coordinator", "herdr.replaces": "wsl/t1" } }));
-  await expect.poll(() => s.core.killed).toEqual(["t1"]);
+  await expect.poll(() => JSON.stringify(s.core.doc.spaces[0]!.tabs)).toContain('"terminal":"t9"');
+  expect(s.told("t2")).toHaveLength(1);
   await quiet();
+  expect(s.core.killed).toEqual([]);
   expect(s.told("t9")).toEqual([]);
   expect(s.labels("t9")).toHaveProperty("herdr.replaces");
   s.reports("t9", "idle", true);
   await expect.poll(() => s.told("t9")).toHaveLength(1);
+  expect(s.core.killed).toEqual(["t1"]);
   expect(s.told("t2")).toHaveLength(1);
 
   const stuck = await space(lead(), ai("t2", "codex", "working", { parent: "t1" }));
@@ -254,10 +257,11 @@ it("does not call a handover done while the former one runs on or the new one ha
   await expect.poll(() => stuck.told("t9")).toHaveLength(1);
   stuck.label("t9", { "herdr.handover": "ready" });
   await quiet();
-  expect([stuck.told("t2"), stuck.told("t9").length]).toEqual([[], 1]);
+  expect([stuck.told("t2").length, stuck.told("t9").length]).toEqual([1, 1]);
   stuck.core.unkillable = false;
   stuck.reports("t9", "idle", true);
   await expect.poll(() => stuck.told("t9")).toHaveLength(2);
+  expect(stuck.told("t2")).toHaveLength(1);
 });
 
 it("asks one again to prepare when a restart came before the message went out", async () => {
@@ -324,4 +328,41 @@ it("starts one coordinator for a space however often it is asked at once", async
   const s = await space(ai("t1", "claude", "idle"));
   await Promise.all(["codex", "claude"].map((coordinator) => s.host.createSpace!({ machine: "wsl", cwd: "/work/shop", coordinator: coordinator as "codex" })));
   expect(s.core.terminals.filter(({ labels }) => labels?.["herdr.role"] === "coordinator")).toHaveLength(1);
+});
+
+it("does not overwrite ready when the successor labels ready before prepare returns", async () => {
+  const s = await space(lead());
+  await s.host.handOver!(LEAD, { coordinator: "codex" });
+  s.label("t9", { "herdr.handover": "ready" });
+  s.reports("t9", "idle");
+  await expect.poll(() => s.agent(NEXT)).toMatchObject({ coordinator: true });
+  expect(s.labels("t9")).not.toHaveProperty("herdr.handover-asked");
+});
+
+it("clears herdr.lead when a worker appointee takes over as coordinator", async () => {
+  const s = await space(lead(), ai("t5", "claude", "idle", { parent: "t1", labels: { "herdr.lead": "wsl/t1" } }));
+  await s.host.handOver!(LEAD, { agentId: "herdr:wsl:t5" });
+  await expect.poll(() => s.told("t5")).toHaveLength(1);
+  s.label("t5", { "herdr.handover": "ready" });
+  await expect.poll(() => s.agent("herdr:wsl:t5")).toMatchObject({ coordinator: true });
+  await expect.poll(() => s.labels("t5")).not.toHaveProperty("herdr.replaces");
+  expect(s.labels("t5")).not.toHaveProperty("herdr.lead");
+});
+
+it("cancels an orphan handover by nextId and blocks a second coordinator while handover is active", async () => {
+  const s = await space(ai("t9", "codex", "idle", { labels: { "herdr.role": "successor", "herdr.replaces": "wsl/t1" } }), ai("t5", "claude", "idle"));
+  await expect(s.host.labelAgent!("herdr:wsl:t5", { labels: { "herdr.role": "coordinator" } })).rejects.toMatchObject({ status: 409 });
+  await expect(s.host.spawn({ program: "codex", template: "coordinator-codex", space: "wsl/sp1" })).rejects.toMatchObject({ status: 409 });
+  await s.host.endHandover!(NEXT);
+  expect(s.core.closed).toEqual(["t9"]);
+});
+
+it("fails instead of promoting a finished successor even when the old coordinator is already stopped", async () => {
+  const s = await space(
+    lead({ state: "finished", reason: "exited" }),
+    ai("t9", "codex", "idle", { state: "finished", reason: "exited", labels: { "herdr.role": "coordinator", "herdr.replaces": "wsl/t1" } }),
+  );
+  await expect.poll(() => s.agent(LEAD)?.handoverFailed).toBeTruthy();
+  expect(s.agent(LEAD)).toMatchObject({ coordinator: true });
+  expect(s.agent(NEXT)).not.toHaveProperty("coordinator");
 });

@@ -903,7 +903,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       const res = await rpcCall<{ terminals?: HerdrTerminal[] }>("terminal.list", { all: true });
       const removed: string[] = [];
       for (const term of res.terminals ?? []) {
-        if (term.state !== "finished") continue;
+        if (term.state !== "finished" || hasLed(term.labels)) continue;
         sizer.detach(term.address);
         try { await rpcCall<{ removed: string }>("terminal.rm", { terminal: term.address }); }
         catch (err) { if (!(err instanceof HerdrRpcError && err.kind === "not_found")) continue; }

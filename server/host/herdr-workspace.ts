@@ -10,9 +10,9 @@ import { homedir } from "node:os";
 import { join as winJoin } from "node:path";
 import { posix, win32 } from "node:path";
 
-import { COORDINATOR_RULES, externalAgentMachineName, herdrAddressOfAgentId, isCoordinatorDown, type ExternalAgentRecord, type TerminalModels } from "../../shared/external-agents.ts";
+import { COORDINATOR_RULES, externalAgentMachineName, herdrAddressOfAgentId, isCoordinatorDown, spaceCoordinatorState, type ExternalAgentRecord, type TerminalModels } from "../../shared/external-agents.ts";
 import {
-  collectHerdrLeafPanes, detachHerdrAgentPane, herdrSpaceTerminals, pickHerdrSpaceColor,
+  collectHerdrLeafPanes, detachHerdrAgentPane, herdrSpaceTerminals, mapHerdrLeaves, pickHerdrSpaceColor,
   type HerdrCreateSpaceRequest, type HerdrCreateWorktreeRequest, type HerdrCreateWorktreeResult,
   type HerdrDirectoryResponse, type HerdrFileContentResponse, type HerdrFileEntry,
   type HerdrGitChangeGroup, type HerdrGitChangeStatus, type HerdrGitDiffResponse, type HerdrGitStatusResponse,
@@ -54,7 +54,7 @@ interface GitPlaceCacheEntry {
 }
 
 export interface HerdrWorkspaceHostDeps {
-  herdrClient: Pick<HerdrClient, "getAgents" | "listAgents" | "listMachines" | "spawn" | "announceClosing" | "closeAgent" | "labelAgent" | "endpoint" | "wslMachineName">;
+  herdrClient: Pick<HerdrClient, "getAgents" | "listAgents" | "listMachines" | "spawn" | "announceClosing" | "closeAgent" | "labelAgent" | "endpoint" | "wslMachineName"> & Partial<Pick<HerdrClient, "getTerminal">>;
   rpcCall: <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs?: number, options?: HerdrCallOptions) => Promise<T>;
   /** Gives the workers of one coordinator to another. */
   passWorkers?(from: string, to: string): Promise<unknown>;
@@ -68,8 +68,8 @@ export interface HerdrWorkspaceHost {
   createSpace(request: HerdrCreateSpaceRequest): Promise<HerdrSpace>;
   updateSpace(spaceId: string, patch: HerdrUpdateSpaceRequest): Promise<HerdrSpace>;
   removeTerminal(address: string): Promise<void>;
-  /** Shows `to` in the pane `from` has, and nowhere else. */
-  replacePane(from: string, to: string): Promise<void>;
+  /** Shows `to` in the pane `from` has, and nowhere else; falls back to mounting `to` in `spaceId` when `from` is gone. */
+  replacePane(from: string, to: string, spaceId?: string): Promise<void>;
   /** Whether the terminal shares a tab with others, on screen or minimized. */
   isInSplit(address: string): Promise<boolean>;
   deleteSpace(spaceId: string, options?: { closeTerminals?: boolean }): Promise<{ ok: boolean; removed: string }>;
@@ -364,8 +364,12 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       if (key && !byFolder.has(key)) byFolder.set(key, space);
     }
     for (const [address, agent] of terminals) {
-      if (!agent.space || agent.dispatched || mounted.has(address) || byId.has(localId(agent.space, machine))) continue;
-      const space = byFolder.get(folderKey(machine, await resolveMachineCwd(machine, agent.cwd)));
+      if (!agent.space || agent.dispatched || agent.successorOf || mounted.has(address)) continue;
+      if (deps.herdrClient.getTerminal?.(address)?.labels?.["herdr.role"] === "former") continue;
+      const existingById = byId.get(localId(agent.space, machine));
+      if (existingById && !agent.coordinator) continue;
+      if (!existingById && agent.attention === "finished") continue;
+      const space = existingById ?? byFolder.get(folderKey(machine, await resolveMachineCwd(machine, agent.cwd)));
       if (!space) continue;
       const terminal = localId(address, machine);
       space.tabs.push({
@@ -400,20 +404,22 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
   let lastRemotes: Array<{ name: string; connected: boolean }> = [];
 
   async function openSpace(request: HerdrCreateSpaceRequest): Promise<HerdrSpace> {
-    const machine = targetMachine(request.machine);
+    const machine = targetMachine(request.machine ?? (request.spaceId?.includes("/") ? parseSpaceMachine(request.spaceId) : undefined));
     const requestedCwdRaw = request.cwd?.trim() || "";
     const isHomeSpace = !requestedCwdRaw || requestedCwdRaw === "~";
     const resolvedCwd = await resolveMachineCwd(machine, requestedCwdRaw || "~");
     const key = folderKey(machine, resolvedCwd);
+    const requestedSpaceLocalId = request.spaceId?.trim() ? localId(request.spaceId.trim(), machine) : "";
     const [{ doc, version: docVersion }, agents] = await Promise.all([readMachineDoc(machine), deps.herdrClient.listAgents({ includeShells: true })]);
     const byTerm = machineTerminals(machine, agents);
-    const existing = (await savedSpaces(doc, machine, byTerm)).byFolder.get(key);
-    if (request.coordinator && existing && [...byTerm.values()].some(a =>
-      a.coordinator && !isCoordinatorDown(a) && a.space && localId(a.space, machine) === existing.id)) {
-      return { ...await hydrateSpace(existing, machine, byTerm), version: docVersion };
-    }
-    if (request.coordinator && existing && [...byTerm.values()].some(a => a.successorOf && a.attention !== "finished" && a.space && localId(a.space, machine) === existing.id)) {
-      throw Object.assign(new Error("已经在换总协调者了。"), { status: 409 });
+    const initialSaved = await savedSpaces(doc, machine, byTerm);
+    const existing = requestedSpaceLocalId ? initialSaved.byId.get(requestedSpaceLocalId) : initialSaved.byFolder.get(key);
+    if (request.coordinator && existing) {
+      const state = spaceCoordinatorState([...byTerm.values()].filter(a => a.space && localId(a.space, machine) === existing.id));
+      if (state.kind === "handover") throw Object.assign(new Error("已经在换总协调者了。"), { status: 409 });
+      if (state.kind === "active" || (state.kind === "handover_failed" && !isCoordinatorDown(state.lead))) {
+        return { ...await hydrateSpace(existing, machine, byTerm), version: docVersion };
+      }
     }
     const rawSpaceId = existing?.id || randomHexId("sp"), rawTabId = randomHexId("tb"), rawPaneId = randomHexId("p");
     const explicitName = request.name?.trim() || (isHomeSpace ? "~" : "");
@@ -434,7 +440,8 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     let saved: RawDocSpace = newRawSpace;
     try {
       ({ version } = await mutateMachineDoc(machine, async current => {
-        const space = (await savedSpaces(current, machine, byTerm)).byFolder.get(key);
+        const currentSaved = await savedSpaces(current, machine, byTerm);
+        const space = requestedSpaceLocalId ? currentSaved.byId.get(requestedSpaceLocalId) : currentSaved.byFolder.get(key);
         if (!space && existing) throw Object.assign(new Error("Space layout changed"), { status: 409 });
         saved = space ? { ...space, folder: space.folder || newRawSpace.folder, tabs: [...space.tabs, ...newRawSpace.tabs] } : newRawSpace;
         return putSpace(current, saved);
@@ -546,17 +553,81 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       await mutateMachineDoc(machine, doc => removeTerminals(doc, removed, machine) ? doc : null);
       lastSpaces.set(machine, (lastSpaces.get(machine) ?? []).map(space => ({ ...space, tabs: detachHerdrAgentPane(space.tabs, "", address)?.tabs ?? space.tabs })));
     },
-    async replacePane(from, to) {
+    async replacePane(from, to, spaceId) {
       const machine = parseSpaceMachine(from), old = localId(from, machine), next = localId(to, machine);
-      const swap = (node: RawDocNode): RawDocNode => ({
-        ...node, ...(node.content?.terminal && localId(node.content.terminal, machine) === old ? { content: { ...node.content, terminal: next } } : {}), ...(node.children ? { children: node.children.map(swap) } : {}),
-      });
-      await mutateMachineDoc(machine, doc => {
-        if (!removeTerminals(structuredClone(doc), new Set([old]), machine)) return null;
-        removeTerminals(doc, new Set([next]), machine);
-        for (const space of doc.spaces ?? []) space.tabs = space.tabs?.map(tab => (tab.root ? { ...tab, root: swap(tab.root) } : tab));
+      const targetSpaceLocalId = spaceId ? localId(spaceId, machine) : "";
+      let mutated = false, fallbackTabId = "", fallbackPaneId = "";
+      const hasTerminal = (doc: RawHerdrDocument, term: string) => removeTerminals(structuredClone(doc), new Set([term]), machine);
+      const swap = (target: string) => {
+        const walk = (node: RawDocNode): RawDocNode => {
+          if (node.content?.terminal && localId(node.content.terminal, machine) === target) {
+            const { minimized: _drop, ...rest } = node;
+            return { ...rest, content: { ...node.content, terminal: next } };
+          }
+          return node.children ? { ...node, children: node.children.map(walk) } : node;
+        };
+        return walk;
+      };
+      const { version } = await mutateMachineDoc(machine, doc => {
+        mutated = false;
+        fallbackTabId = "";
+        fallbackPaneId = "";
+        if (hasTerminal(doc, old)) {
+          removeTerminals(doc, new Set([next]), machine);
+          const walk = swap(old);
+          for (const space of doc.spaces ?? []) space.tabs = space.tabs?.map(tab => (tab.root ? { ...tab, root: walk(tab.root) } : tab));
+          mutated = true;
+          return doc;
+        }
+        if (hasTerminal(doc, next)) {
+          const walk = swap(next);
+          for (const space of doc.spaces ?? []) space.tabs = space.tabs?.map(tab => (tab.root ? { ...tab, root: walk(tab.root) } : tab));
+          mutated = true;
+          return doc;
+        }
+        const targetSpace = targetSpaceLocalId ? (doc.spaces ?? []).find(s => s.id === targetSpaceLocalId) : undefined;
+        if (!targetSpace) return null;
+        fallbackTabId = randomHexId("tb");
+        fallbackPaneId = randomHexId("p");
+        targetSpace.tabs = [
+          ...(targetSpace.tabs ?? []),
+          { id: fallbackTabId, name: "", root: { id: fallbackTabId, type: "row", children: [{ id: fallbackPaneId, type: "block", content: { terminal: next } }] } },
+        ];
+        mutated = true;
         return doc;
       });
+      const cached = lastSpaces.get(machine);
+      if (cached && mutated) {
+        const fromQ = qualifyId(old, machine), toQ = qualifyId(next, machine);
+        const toAgentId = agentIdForTerminal(machine, next, deps.herdrClient.wslMachineName);
+        let placed = false;
+        const anyHasOld = cached.some(space => space.tabs.some(tab => collectHerdrLeafPanes(tab.root).some(leaf => leaf.terminalId === fromQ)));
+        const nextCached = cached.map((space) => {
+          const baseTabs = anyHasOld ? (detachHerdrAgentPane(space.tabs, "", toQ)?.tabs ?? space.tabs) : space.tabs;
+          const tabs = baseTabs.map((tab) => ({
+            ...tab,
+            root: mapHerdrLeaves(tab.root, (leaf) => {
+              if (leaf.terminalId !== fromQ && (anyHasOld || leaf.terminalId !== toQ)) return leaf;
+              placed = true;
+              const { minimized: _drop, ...rest } = leaf;
+              return { ...rest, terminalId: toQ, agentId: toAgentId };
+            }),
+          }));
+          return { ...space, tabs, version };
+        });
+        if (!placed && targetSpaceLocalId) {
+          const idx = nextCached.findIndex(s => localId(s.id, machine) === targetSpaceLocalId);
+          if (idx >= 0) {
+            const space = nextCached[idx]!;
+            const tab: HerdrTab = {
+              id: qualifyId(fallbackTabId || randomHexId("tb"), machine), title: "Terminal", named: false,
+              root: { kind: "leaf", id: qualifyId(fallbackPaneId || randomHexId("p"), machine), terminalId: toQ, agentId: toAgentId, viewMode: "terminal" },
+            };
+            nextCached[idx] = { ...space, tabs: [...space.tabs, tab], version };
+          }
+        }
+        lastSpaces.set(machine, nextCached);
+      }
     },
     async isInSplit(address) {
       const machine = parseSpaceMachine(address), terminalId = qualifyId(address, machine);
@@ -577,7 +648,23 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
           tabs: s.tabs.map(tab => ({ root: parsePaneTree(tab.root, machine, tab.id || "tb", deps.herdrClient.wslMachineName) })),
         }));
         const listed = herdrSpaceTerminals(spaceId, machine, spaces, agents);
-        const owned = [...listed, ...agents.flatMap(({ terminalId, formers }) => (terminalId && listed.has(terminalId) ? formers?.map(former => former.id) ?? [] : []))];
+        const allAgents = await deps.herdrClient.listAgents({ includeFinished: true, includeShells: true });
+        const formersBySpace = allAgents
+          .filter((a) => a.source === "herdr" && a.terminalId && a.space && localId(a.space, machine) === target && externalAgentMachineName(a) === machine
+            && (a.attention === "finished" || deps.herdrClient.getTerminal?.(a.id)?.labels?.["herdr.role"] === "former"))
+          .map((a) => a.terminalId!);
+        const seenOwned = new Set<string>();
+        const owned: string[] = [];
+        for (const candidate of [
+          ...listed,
+          ...agents.flatMap(({ terminalId, formers }) => (terminalId && listed.has(terminalId) ? formers?.map(former => former.id) ?? [] : [])),
+          ...formersBySpace,
+        ]) {
+          const key = localId(candidate.startsWith("herdr:") ? herdrAddressOfAgentId(candidate) : candidate, machine);
+          if (seenOwned.has(key)) continue;
+          seenOwned.add(key);
+          owned.push(candidate);
+        }
         deps.herdrClient.announceClosing(owned);
         for (const terminal of owned) {
           try {

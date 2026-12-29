@@ -627,6 +627,37 @@ export function herdrAddressOfAgentId(id: string): string {
 export function isCoordinatorDown(agent: Pick<ExternalAgentRecord, "coordinator" | "program" | "attention">): boolean {
   return Boolean(agent.coordinator) && (agent.program === "shell" || agent.attention === "finished");
 }
+
+/** Unified coordinator lifecycle state for a single space, shared across server and UI. */
+export type SpaceCoordinatorState =
+  | { kind: "none" }
+  | { kind: "active"; lead: ExternalAgentRecord }
+  | { kind: "down"; lead: ExternalAgentRecord }
+  | { kind: "handover"; lead?: ExternalAgentRecord; next: ExternalAgentRecord }
+  | { kind: "handover_failed"; lead: ExternalAgentRecord; reason: string };
+
+export function spaceCoordinatorState(
+  spaceAgents: readonly ExternalAgentRecord[],
+): SpaceCoordinatorState {
+  const next = spaceAgents.find((a) => Boolean(a.successorOf) && a.attention !== "finished");
+  if (next) {
+    const lead = spaceAgents.find((a) => a.id === next.successorOf) ?? spaceAgents.find((a) => a.coordinator);
+    return { kind: "handover", ...(lead ? { lead } : {}), next };
+  }
+  const active = spaceAgents.find((a) => Boolean(a.coordinator) && !isCoordinatorDown(a));
+  if (active) {
+    return active.handoverFailed
+      ? { kind: "handover_failed", lead: active, reason: active.handoverFailed }
+      : { kind: "active", lead: active };
+  }
+  const down = spaceAgents.find((a) => Boolean(a.coordinator));
+  if (down) {
+    return down.handoverFailed
+      ? { kind: "handover_failed", lead: down, reason: down.handoverFailed }
+      : { kind: "down", lead: down };
+  }
+  return { kind: "none" };
+}
 /** Whether its own turn is under way, one that waits for the person included; waiting for terminals it started is not. */
 export function isMidTurn({ attention, helping }: Pick<ExternalAgentRecord, "attention" | "helping">): boolean {
   return attention === "blocked" || (attention === "working" && !helping);
