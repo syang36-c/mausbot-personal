@@ -25,12 +25,11 @@ import { keepZoomedPanes, newLayoutId, newTerminalPane, newTerminalTab, readZoom
 import { agentMark, agentRestored, agentRevealed, clearWorkspaceSelection, closeExternalAgent, compactSidebarRowTitle, coordinatorOf, formatAgentDisplay, getSelectedWorkspaceSpaceId, normalizeWorkspaceMachineBucket, openedConversation, removeWorkspaceSpace, renameExternalAgent, resolveSpaceForAgent, revealWorkspaceAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, setStagePanes, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToRestore, useAgentToReveal, useExternalAgentsStore, useTerminalsListed } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { usePageVisible } from "@/lib/page-visible";
-import { spaceCoordinatorState } from "@/lib/space-coordinator-state";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import { externalAgentMachineName, isCoordinatorDown, isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest, type ExternalAgentSendResult, type ExternalAgentSpawnResult, type TerminalModelChoice } from "../../shared/external-agents";
+import { externalAgentMachineName, isCoordinatorDown, isLiveExternalAgent, spaceCoordinatorState, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSendRequest, type ExternalAgentSendResult, type ExternalAgentSpawnResult, type TerminalModelChoice } from "../../shared/external-agents";
 import { collectHerdrLeafPanes, findHerdrAgentPane, findHerdrPane, herdrSpaceTerminals, mapHerdrLeaves, minimizeHerdrPane, placeHerdrAgentPane, shownHerdrTabs, splitHerdrPane, swapHerdrPanes, updateHerdrSplitRatio, withoutHerdrPanes, type CoordinatorEngine, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneSide, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
 /** The tab a space shows: the one holding the chosen agent, none for a chosen terminal kept out of every tab (minimized,

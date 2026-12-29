@@ -7,9 +7,8 @@ import { ModelDialog } from "@/components/herdr/ModelDialog";
 import { compactSidebarRowTitle, resolveSpaceForAgent, revealWorkspaceAgent, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { failureText } from "@/lib/failure-text";
 import { t } from "@/lib/i18n";
-import type { SpaceCoordinatorState } from "@/lib/space-coordinator-state";
 import { api } from "@/state/api";
-import { externalAgentMachineName, isCoordinatorDown, isMidTurn, type CoordinatorHandoverRequest, type ExternalAgentRecord } from "../../../shared/external-agents";
+import { externalAgentMachineName, isCoordinatorDown, isMidTurn, type CoordinatorHandoverRequest, type ExternalAgentRecord, type SpaceCoordinatorState } from "../../../shared/external-agents";
 import type { CoordinatorEngine, HerdrSpace } from "../../../shared/herdr-workspace-types";
 
 const handoverPath = (id: string) => `/api/external-agents/${encodeURIComponent(id)}/handover`;

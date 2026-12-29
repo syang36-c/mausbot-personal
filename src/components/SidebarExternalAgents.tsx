@@ -68,7 +68,6 @@ import { newTerminalTab } from "@/lib/herdr-layout";
 import { draggedHerdrPane, endHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import { imeComposing } from "@/lib/send-key";
-import { spaceCoordinatorState } from "@/lib/space-coordinator-state";
 import { useActiveLocale } from "@/lib/use-active-locale";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
@@ -78,6 +77,7 @@ import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import {
   COORDINATOR_BRIEF,
   isCoordinatorDown,
+  spaceCoordinatorState,
   type ExternalAgentRecord,
   type ExternalAgentSpawnResult,
   type TerminalModelChoice,
