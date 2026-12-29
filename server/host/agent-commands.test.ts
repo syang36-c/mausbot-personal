@@ -123,7 +123,7 @@ describe("a terminal's commands", () => {
   it("gives a program's own commands at once while it is asked, then its skills, and the last answer after a restart", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agent-commands-")), file = join(dir, "commands.json");
     try {
-      let answer = (_: string) => {};
+      let answer: (value: string) => void = () => {};
       const exec = vi.fn<AgentCommandsExec>(() => new Promise((resolve) => { answer = resolve; }));
       const commands = createAgentCommands(exec, { file });
       const first = commands.known(CLAUDE);

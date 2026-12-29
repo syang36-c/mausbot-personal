@@ -89,7 +89,7 @@ it("lists the program's own commands before anything answers, and adds the skill
   vi.useFakeTimers();
   try {
     await show("claude");
-    let answer = (_: unknown) => {};
+    let answer: (value: unknown) => void = () => {};
     apiMock.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
     await type("/");
     expect(labels()).toEqual(BUILTIN_COMMANDS.claude!.map((command) => command.text));

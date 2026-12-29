@@ -190,7 +190,7 @@ it("says a command sent to a working terminal waits its turn, and that the conve
 it("says a command is opening its panel, then that it waits for the terminal, and offers the terminal when no panel was seen", async () => {
   vi.useFakeTimers();
   try {
-    let done = (_: ExternalAgentSendResult) => {};
+    let done: (value: ExternalAgentSendResult) => void = () => {};
     const seeTerminal = vi.fn();
     const view = (screenText?: string) => act(() => root.render(createElement(StoreContext.Provider, { value: store as never }, createElement(UnifiedTranscriptView, {
       agent: { ...agent("opens"), program: "claude" }, steps: [], screenText, onSwitchToTerminal: seeTerminal, onSendMessage: () => new Promise<ExternalAgentSendResult>((resolve) => { done = resolve; }),
