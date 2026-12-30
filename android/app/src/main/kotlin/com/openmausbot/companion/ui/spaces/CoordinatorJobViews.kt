@@ -190,15 +190,11 @@ private fun MarkSign(mark: Mark) {
     }
 }
 
-/** One of the five steps of [row], joined to the one before it. Of anything but a job and a question only where it is is known. */
+/** One of the five steps of [row], joined to the one before it. Of anything but a job and a question what came before is not known, so it begins where it is. */
 @Composable
 private fun BoxScope.RoadStep(step: OverviewStep, row: CoordinatorRow, item: OverviewItem?, modifier: Modifier) {
     val at = row.task.step ?: return
-    val steps = if (row.task.asks) OverviewStep.entries else item?.steps
-    if (steps == null) {
-        if (step == at) MarkSign(markOf(row))
-        return
-    }
+    val steps = if (row.task.asks) OverviewStep.entries else item?.steps ?: OverviewStep.entries.drop(at.ordinal)
     val first = steps.firstOrNull() ?: at
     if (step < first) return
     val ink = MaterialTheme.colorScheme.onSurface.copy(alpha = if (step <= at) 0.7f else 0.3f)

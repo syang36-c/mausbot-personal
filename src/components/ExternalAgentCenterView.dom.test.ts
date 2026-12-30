@@ -555,6 +555,7 @@ it("puts one thing that needs the person in front, and everything not done yet i
   expect(front(panel)!.textContent).toContain("installs two");
   expect(undone(panel)).toEqual(["Restart now?: Needs you · Ask", "Which blue?: Needs you · Ask", "Build: Claude Code · Do", "Review: Claude Code · Check", "Fold rows: Queued · Ship", "No state: Unclear", "Later: Queued · Do"]);
   expect([...panel.querySelectorAll("[data-undone] li[data-row]")].map((row) => row.querySelector("[data-at]")?.getAttribute("data-step"))).toEqual(["ask", "ask", "do", "review", "install", undefined, "do"]);
+  expect([...panel.querySelectorAll("[data-undone] li[data-row]")].map((row) => row.querySelectorAll("[data-step]").length), "drawn from the step it is at to the last").toEqual([5, 5, 4, 3, 2, 0, 4]);
   expect(lines(panel)).toEqual(["Done1", "Decided1"]);
   expect(strip.textContent).toBe("2 needs you · 1 in progress · 1 to install · 1 unclear");
   expect(panel.textContent).not.toMatch(/Running cd|after Build|noted/);

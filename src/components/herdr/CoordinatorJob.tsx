@@ -42,12 +42,12 @@ function Mark({ row, desk }: { row: OverviewRow; desk: Desk }) {
 
 const ROAD = "before:absolute before:start-[calc(-50%+9px)] before:top-1/2 before:h-[1.5px] before:w-[calc(100%-18px)] before:-translate-y-1/2 before:content-['']";
 
-/** The five steps in their columns: what a job has gone through, where it is and what is still to come. Of anything but a job and a question only where it is is known. */
+/** The five steps in their columns: what a job has gone through, where it is and what is still to come. Of anything but a job and a question what came before is not known, so it begins where it is. */
 function Road({ row, desk }: { row: OverviewRow; desk: Desk }) {
-  const at = row.step ? OVERVIEW_STEPS.indexOf(row.step) : -1, steps = row.asks ? OVERVIEW_STEPS : itemOf(row, desk)?.steps, first = steps ? OVERVIEW_STEPS.findIndex((step) => steps.includes(step)) : at;
+  const at = row.step ? OVERVIEW_STEPS.indexOf(row.step) : -1, known = row.asks ? OVERVIEW_STEPS : itemOf(row, desk)?.steps, steps = known ?? OVERVIEW_STEPS.slice(at), first = OVERVIEW_STEPS.findIndex((step) => steps.includes(step));
   return OVERVIEW_STEPS.map((step, index) => {
-    if (at < 0 || index < first || (!steps && index !== at)) return <span key={step} />;
-    const isPast = index <= at, isSkipped = steps && !steps.includes(step);
+    if (at < 0 || index < first) return <span key={step} />;
+    const isPast = index <= at, isSkipped = !steps.includes(step);
     return (
       <span key={step} data-step={step} data-at={index === at || undefined} aria-hidden="true" className={cn("relative grid h-4 place-items-center", index > first && ROAD, index > first && (isPast ? "before:bg-ink/70" : "before:bg-ink/30"))}>
         {index === at ? <Mark row={row} desk={desk} /> : isSkipped ? <span className={cn("h-[1.5px] w-[18px]", isPast ? "bg-ink/70" : "bg-ink/30")} />
