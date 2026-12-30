@@ -91,7 +91,7 @@ tree=$(mktemp -d)
 trap 'rm -rf "$tree"' EXIT
 git -C "$REPO" archive "$SHA" | tar -x -C "$tree"
 echo "type-checking $SHA and building its UI (about 1 minute)"
-(cd "$tree" && pnpm install --frozen-lockfile --prefer-offline --silent &&
+(cd "$tree" && pnpm install --frozen-lockfile --prefer-offline --store-dir "$REPO/.pnpm-store" --silent &&
   heavy tsc sh -c 'pnpm -s typecheck && pnpm -s exec vite build --logLevel error') ||
   { echo "the typecheck or the UI build failed or never started; nothing was installed"; exit 1; }
 

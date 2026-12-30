@@ -1,6 +1,7 @@
 # Dependencies and build outputs
 node_modules
 **/node_modules
+.pnpm-store
 dist
 dist-server
 dist-electron
